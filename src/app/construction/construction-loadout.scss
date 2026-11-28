@@ -845,7 +845,6 @@ tech-base-badge {
 
 .system-slot {
   position: relative;
-  min-height: calc(var(--slot-span, 1) * var(--slot-height) + (var(--slot-span, 1) - 1) * var(--slot-gap));
   background:
     linear-gradient(90deg, #ffffff08, transparent 30%, transparent 70%, #ffffff05),
     repeating-linear-gradient(135deg, #ffffff04 0 2px, transparent 2px 6px), #292d30;

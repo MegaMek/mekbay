@@ -1305,11 +1305,19 @@ export class UnitConstructionComponent {
             (issue) => issue.severity === 'error' && issue.location && issue.code.startsWith('FRANKEN_'),
           )
         : [];
-    const locations = getConstructionLocations(entity).map((location) => ({
-      donorIssue: donorIssues.find((issue) => issue.location === location.id)?.message,
-      ...location,
-      rows: this.slotRows(location.slots),
-    }));
+    const locations = getConstructionLocations(entity).map((location) => {
+      const rows = this.slotRows(location.slots);
+      // One grid track per critical slot: a multi-slot system is only as tall as its content.
+      const slotTracks = Array<string>(location.slotCapacity ?? 0).fill('minmax(var(--slot-height), auto)');
+      for (const row of rows)
+        if (row.system && row.componentId && row.span > 1) slotTracks.fill('auto', row.index, row.index + row.span);
+      return {
+        donorIssue: donorIssues.find((issue) => issue.location === location.id)?.message,
+        ...location,
+        rows,
+        slotTracks: location.slotCapacity === null ? null : slotTracks.join(' '),
+      };
+    });
     const engine =
       locations.find((location) => location.id === 'CT')?.rows.find((row) => row.system === 'Engine') ??
       locations.flatMap((location) => location.rows).find((row) => row.system === 'Engine');

@@ -626,11 +626,7 @@
         [cdkDropListAutoScrollDisabled]="true"
         [cdkDropListEnterPredicate]="acceptEquipmentDrop"
         (cdkDropListDropped)="onDrop($event)"
-        [style.grid-template-rows]="
-          location.slotCapacity !== null
-            ? 'repeat(' + location.slotCapacity + ', minmax(var(--slot-height), auto))'
-            : null
-        "
+        [style.grid-template-rows]="location.slotTracks"
         [class.drop-rejected]="
           dragging() && dragTarget()?.location === location.id && !!dropPlans().get(location.id)?.issue
         "
@@ -662,7 +658,6 @@
               [class.tech-incompatible]="techBaseMismatch(systemTechBase(row.system))"
               [style.grid-row]="row.index + 1 + ' / span ' + row.span"
               [class.armored-equipment]="armoredSystemCount(location.id, row) > 0"
-              [style.--slot-span]="row.span"
               [class.single-slot]="row.span === 1"
               [class.hovered-equipment]="hoveredSystemId() === row.componentId"
               (mouseenter)="hoveredSystemId.set(row.componentId)"
