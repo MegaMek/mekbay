@@ -17,8 +17,8 @@ import { PREDEFINED_INFANTRY_MOUNTS } from '../../models/entity/types/infantry';
 import { CONSTRUCTION_VALIDATE_EXTINCTION } from './construction-config';
 
 const sink = new MiscEquipment({
-  id: 'Historical double sink',
-  name: 'Historical double sink',
+  id: 'Test double sink',
+  name: 'Test double sink',
   type: 'misc',
   flags: ['F_DOUBLE_HEAT_SINK'],
   stats: { tonnage: 1, criticalSlots: 3 },
@@ -229,6 +229,10 @@ describe('construction system choices', () => {
     expect(allowed(entity, 'heatSinkType').includes(sink.id)).toBe(!CONSTRUCTION_VALIDATE_EXTINCTION);
     entity.originalBuildYear.set(2750);
     expect(allowed(entity, 'heatSinkType')).toContain(sink.id);
+    // Inner Sphere and Clan sinks share a name, so the entry names its tech base.
+    expect(field(entity, 'heatSinkType').options!.find((option) => option.value === sink.id)!.label).toBe(
+      'Test double sink · IS',
+    );
     expect(allowed(entity, 'rulesLevel')).toEqual([1, 2, 3, 4, 5]);
     expect(allowed(entity, 'techBase')).toEqual(['IS', 'Clan']);
     entity.cockpitType.set('Primitive');
@@ -239,11 +243,27 @@ describe('construction system choices', () => {
     const mek = design();
     expect(field(mek, 'role').get()).toBe('');
     expect(allowed(mek, 'role')).toEqual([
-      '', 'None', 'Ambusher', 'Brawler', 'Juggernaut', 'Missile Boat', 'Scout', 'Skirmisher', 'Sniper', 'Striker',
+      '',
+      'None',
+      'Ambusher',
+      'Brawler',
+      'Juggernaut',
+      'Missile Boat',
+      'Scout',
+      'Skirmisher',
+      'Sniper',
+      'Striker',
     ]);
     const fighter = createConstructionEntity('Aero', registry);
     expect(allowed(fighter, 'role')).toEqual([
-      '', 'None', 'Attack Fighter', 'Dogfighter', 'Fast Dogfighter', 'Fire Support', 'Interceptor', 'Transport',
+      '',
+      'None',
+      'Attack Fighter',
+      'Dogfighter',
+      'Fast Dogfighter',
+      'Fire Support',
+      'Interceptor',
+      'Transport',
     ]);
     mek.role.set('Interceptor');
     expect(field(mek, 'role').invalid).toBeTrue();
@@ -404,9 +424,18 @@ describe('construction system choices', () => {
       entity.engineTechRating.set(3);
     }
     expect(allowed(entity, 'structuralTechRating')).toEqual([0, 1, 2, 3, 4, 5]);
-    expect(field(entity, 'structuralTechRating').options!.map((option) => option.label)).toEqual(['A', 'B', 'C', 'D', 'E', 'F']);
+    expect(field(entity, 'structuralTechRating').options!.map((option) => option.label)).toEqual([
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+      'F',
+    ]);
     expect(field(entity, 'structuralTechRating').invalid).toBeFalse();
-    expect(constructionTechnologyMessages(entity).filter((message) => message.message.includes('tech rating'))).toEqual([]);
+    expect(constructionTechnologyMessages(entity).filter((message) => message.message.includes('tech rating'))).toEqual(
+      [],
+    );
     entity.mountedEngine.set(new MountedEngine({ type: 'Fusion', rating: 100, techBase: 'Clan' }));
     expect(allowed(entity, 'engineTechRating')).not.toContain(0);
     expect(allowed(entity, 'engineTechRating')).not.toContain(1);

@@ -11,7 +11,7 @@ table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 
 th, td { padding: 3px 8px; text-align: left; border-bottom: 1px solid #ffffff15; overflow-wrap: anywhere; }
 :host table, :host th, :host td, :host h2, :host span, :host small { user-select: text; -webkit-user-select: text; }
 tbody th { font-weight: 500; }
-td:last-child, th:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.value, thead th:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 tbody tr:hover { background-color: var(--background-highlight); }
 thead { color: var(--text-color-secondary); }
-td:nth-child(2) { color: var(--text-color-secondary); }
+.calculation { color: var(--text-color-secondary); }

@@ -44,24 +44,26 @@ export function constructionBreakdown(
     }
     const weight = calculateEntityWeightBreakdown(entity);
     const rows: ConstructionBreakdownRow[] = [];
+    const mek = entity instanceof MekEntity ? entity : undefined;
+    // Only what adds weight is listed; a row that explains itself stays even at zero.
     const append = (values: object, depth = 0) => {
         for (const [key, value] of Object.entries(values)) {
             if (key === 'rounded' || key === 'exact' || key === 'trooper') continue;
-            if (typeof value === 'number') rows.push({ label: key.replace(/([A-Z])/g, ' $1').replace(/^./, ch => ch.toUpperCase()), value, depth });
-            else if (Array.isArray(value)) for (const suit of value) {
+            if (typeof value === 'number') {
+                const calculation = mek && key === 'heatSinks'
+                    ? `${mek.heatSinkCount()} installed; ${mek.mountedEngine().weightFreeHeatSinks} weight-free with engine` : undefined;
+                if (value === 0 && !calculation) continue;
+                rows.push({ label: key.replace(/([A-Z])/g, ' $1').replace(/^./, ch => ch.toUpperCase()), calculation, value, depth });
+                if (mek && key === 'equipment') for (const { mount, tonnage } of calculateMekEquipmentWeightDetails(mek)) {
+                    rows.push({ label: `${mount.displayName(true)} · ${mount.location}`, value: tonnage, depth: depth + 1 });
+                }
+            } else if (Array.isArray(value)) for (const suit of value) {
                 rows.push({ label: `Trooper ${suit.trooper + 1}`, value: suit.exact, depth });
                 append(suit, depth + 1);
             }
         }
     };
     append(weight);
-    rows.push({ label: 'Rounding', value: weight.rounded - weight.exact });
-    if (entity instanceof MekEntity) {
-        rows.push({ label: 'Equipment subtotal details' });
-        for (const { mount, tonnage } of calculateMekEquipmentWeightDetails(entity)) {
-            rows.push({ label: `${mount.displayName(true)} · ${mount.location}`, value: tonnage, depth: 1 });
-        }
-        rows.push({ label: 'Heat sinks', calculation: `${entity.heatSinkCount()} installed; ${entity.mountedEngine().weightFreeHeatSinks} weight-free with engine` });
-    }
+    if (weight.rounded !== weight.exact) rows.push({ label: 'Rounding', value: weight.rounded - weight.exact });
     return { title: 'Weight breakdown', unit: 't', total: weight.rounded, rows };
 }

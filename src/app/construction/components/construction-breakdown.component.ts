@@ -15,8 +15,9 @@ import type { ConstructionBreakdownData } from '../domain/construction-breakdown
             <colgroup><col class="item-column"><col><col class="value-column"></colgroup>
             <thead><tr><th>Item</th><th>Calculation</th><th>{{ data().unit }}</th></tr></thead>
             <tbody>@for (row of data().rows; track $index) {
-                <tr><th [style.padding-left.px]="10 + (row.depth ?? 0) * 16">{{ row.label }}</th>
-                    <td>{{ row.calculation }}</td><td>{{ row.value === undefined ? '' : (row.value | number:'1.0-3') }}</td></tr>
+                <tr><th [attr.colspan]="row.calculation ? null : row.value === undefined ? 3 : 2" [style.padding-left.px]="10 + (row.depth ?? 0) * 16">{{ row.label }}</th>
+                    @if (row.calculation) { <td class="calculation" [attr.colspan]="row.value === undefined ? 2 : null">{{ row.calculation }}</td> }
+                    @if (row.value !== undefined) { <td class="value">{{ row.value | number:'1.0-3' }}</td> }</tr>
             }</tbody>
         </table></div>`,
     styleUrl: './construction-breakdown.component.scss',

@@ -106,6 +106,11 @@ export interface ConstructionField {
 }
 
 /** Explicit bindings keep designer inputs separate from parsed/runtime/derived signals. */
+/** A catalog name with its tech base: Inner Sphere and Clan versions of an item share the name. */
+export function constructionTechLabel(equipment: { readonly name: string; readonly techBase: string }): string {
+  return `${equipment.name}${equipment.techBase === 'All' ? '' : equipment.techBase === 'Clan' ? ' · Clan' : ' · IS'}`;
+}
+
 export function getConstructionFields(entity: BaseEntity, showIncompatible = false): ConstructionField[] {
   const fields: ConstructionField[] = [];
   type Group = ConstructionField['group'];
@@ -200,7 +205,7 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
     format: (value: T) => string = (value) =>
       id === 'rulesLevel'
         ? ['Introductory', 'Standard', 'Advanced', 'Experimental', 'Unofficial'][Number(value) - 1]
-        : id === 'techBase' && value === 'IS'
+        : value === 'IS'
           ? 'Inner Sphere'
           : String(value),
   ) => {
@@ -575,7 +580,10 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
           // This selector replaces the whole system; installed-sink conflicts apply only when adding equipment.
           return !!sink && technologyAllowed(sink.tech) && constructionEquipmentPlatformIssues(entity, sink).length === 0;
         },
-        (value) => sinks.find((eq) => eq.id === value)?.name ?? value,
+        (value) => {
+          const sink = sinks.find((eq) => eq.id === value);
+          return sink ? constructionTechLabel(sink) : value;
+        },
       );
       number('heatSinkCount', 'Heat sinks', entity.heatSinkCount, (value) => {
         const sink = entity.heatSinkEquipment() ?? sinks[0];

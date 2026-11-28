@@ -219,6 +219,7 @@ import {
   CONSTRUCTION_UNIT_TYPES,
   createConstructionEntity,
   getConstructionFields,
+  constructionTechLabel,
   getConstructionLocations,
   getConstructionMass,
   getConstructionMassCapacity,
@@ -2118,7 +2119,7 @@ export class UnitConstructionComponent {
     return formatEquipmentRulesRefs(eq.rulesRefs);
   }
   materialLabel(eq: Equipment, location?: string): string {
-    return `${eq.name}${eq.techBase === 'All' ? '' : eq.techBase === 'Clan' ? ' · Clan' : ' · IS'}${this.materialInvalid(eq, location) ? ' (incompatible)' : ''}`;
+    return `${constructionTechLabel(eq)}${this.materialInvalid(eq, location) ? ' (incompatible)' : ''}`;
   }
   weapon(eq: Equipment): WeaponEquipment | null {
     return eq instanceof WeaponEquipment ? eq : null;

@@ -14,13 +14,17 @@ describe('construction breakdown presentation', () => {
 
     it('updates its report from new input and emits close without a dialog dependency', () => {
         const fixture = create({ title: 'Weight breakdown', unit: 't', total: 50.125,
-            rows: [{ label: 'Equipment' }, { label: 'Laser', value: 1, depth: 1 }, { label: 'Rounding', value: 0 }] });
+            rows: [{ label: 'Equipment' }, { label: 'Laser', value: 1, depth: 1 }, { label: 'Rounding', value: 0 },
+                { label: 'Heat sinks', calculation: '11 installed' }] });
         const root = fixture.nativeElement as HTMLElement;
         const rows = root.querySelectorAll('tbody tr');
+        const spans = (row: Element) => Array.from(row.children, cell => (cell as HTMLTableCellElement).colSpan);
         expect(root.querySelector('.report-total')!.textContent).toContain('50.125');
-        expect(rows[0].querySelector('td:last-child')!.textContent).toBe('');
+        expect(spans(rows[0])).toEqual([3]);
+        expect(spans(rows[1])).toEqual([2, 1]);
         expect(rows[1].querySelector('th')!.style.paddingLeft).toBe('26px');
-        expect(rows[2].querySelector('td:last-child')!.textContent).toBe('0');
+        expect(rows[2].querySelector('.value')!.textContent).toBe('0');
+        expect(spans(rows[3])).toEqual([1, 2]);
         fixture.componentRef.setInput('data', { title: 'Battle Value breakdown', unit: 'BV', total: 1020,
             rows: [{ label: 'Offensive BV', calculation: '200 × 1.1', value: 220 }] } satisfies ConstructionBreakdownData);
         fixture.detectChanges();
