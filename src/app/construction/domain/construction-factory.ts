@@ -178,9 +178,13 @@ export function createConstructionEntity(kind: ConstructionUnitKind, registry: E
               : 50,
   );
 
+  if (entity instanceof NavalEntity || entity instanceof SupportNavalEntity) entity.motiveType.set('Naval');
+  if (entity instanceof VtolEntity || entity instanceof SupportVtolEntity) entity.motiveType.set('VTOL');
   if (entity instanceof MekEntity || entity instanceof VehicleEntity || entity instanceof AeroEntity) {
     entity.originalWalkMP.set(4);
-    const rating = entity instanceof MekEntity ? 200 : entity.entityType === 'Aero' ? 100 : 200;
+    // A vehicle's rating also depends on the suspension factor of its movement system.
+    const rating = entity instanceof VehicleEntity ? entity.calculateEngineRating('Fusion')
+      : entity.entityType === 'Aero' ? 100 : 200;
     entity.mountedEngine.set(new MountedEngine({ type: 'Fusion', rating, techBase: entity.techBase() }));
   }
   if (entity instanceof MekEntity) {
@@ -258,8 +262,6 @@ export function createConstructionEntity(kind: ConstructionUnitKind, registry: E
     entity.motiveType.set('Station Keeping');
     entity.originalWalkMP.set(0);
   }
-  if (entity instanceof NavalEntity || entity instanceof SupportNavalEntity) entity.motiveType.set('Naval');
-  if (entity instanceof VtolEntity || entity instanceof SupportVtolEntity) entity.motiveType.set('VTOL');
   if (entity instanceof ProtoMekEntity) {
     entity.techBase.set('Clan');
     entity.originalWalkMP.set(4);

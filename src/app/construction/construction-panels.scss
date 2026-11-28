@@ -78,6 +78,29 @@
 .system-fields .checkbox-field small {
   grid-column: 1 / -1;
 }
+// One location per line while their materials can differ: its name, then its armor or its structure.
+.system-panel h3 {
+  margin: 16px 0 8px;
+  font-size: 12px;
+}
+.location-materials {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 11px;
+  color: #bbb;
+}
+.location-materials select {
+  width: 100%;
+  font-size: 12px;
+}
+.location-materials label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 4px;
+}
 .system-fields.special-fields {
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -554,8 +577,13 @@
     font-size: 9px;
     letter-spacing: 0;
   }
-  .location-defense {
+  .location-defense,
+  .unit-materials {
     padding-inline: 4px;
+  }
+  .unit-materials h3,
+  .unit-materials select {
+    font-size: 9px;
   }
   .defense-label,
   .defense-label small {

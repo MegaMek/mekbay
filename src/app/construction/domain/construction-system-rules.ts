@@ -37,7 +37,7 @@ export function replaceConstructionEngine(entity: BaseEntity,
 }
 
 export function mekConstructionEngineLimit(entity: BaseEntity, primitive = entity instanceof MekEntity && entity.mountedCockpit().isPrimitive): number {
-  return primitive || entity.mountedEngine().type() === 'Compact' ? 400 : 500;
+  return primitive || !ENGINE_DATA[entity.mountedEngine().type()].largeTech ? 400 : 500;
 }
 
 export function syncConstructionMekEngine(entity: MekEntity, walkMP = entity.originalWalkMP(), tonnage = entity.tonnage(),
@@ -155,7 +155,8 @@ export function constructionEngineApplies(
   rating = entity.mountedEngine().rating,
 ): boolean {
   if (!entity.isSupportVehicle() && base === 'Clan' && (type === 'Light' || type === 'Fission')) return false;
-  if (!entity.isSupportVehicle() && type === 'Compact' && rating > 400) return false;
+  // TO:AUE p. 120: Large Engines exist as ICE and standard, light, XL and XXL fusion only.
+  if (!entity.isSupportVehicle() && rating > 400 && !ENGINE_DATA[type].largeTech) return false;
   if (entity.isSupportVehicle()) return constructionSupportEngineApplies(entity, type);
   if (entity instanceof MekEntity) {
     const primitive = entity.mountedCockpit().isPrimitive;

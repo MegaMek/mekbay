@@ -1207,9 +1207,6 @@ describe('construction component blocks', () => {
     expect(defense.querySelectorAll('.armor-repair-button').length).toBe(2);
     const damage = defense.querySelector<HTMLElement>('.structure-damage')!;
     expect(parseFloat(damage.style.width)).toBeCloseTo((3 / location.internalPoints) * 100);
-    const config = defense.querySelector<HTMLDetailsElement>('.location-config')!;
-    config.querySelector<HTMLElement>('summary')!.click();
-    expect(config.open).toBeTrue();
     defense.querySelector<HTMLButtonElement>('.armor-repair-button')!.click();
     await f.view.whenStable();
     f.view.detectChanges();
@@ -1228,7 +1225,6 @@ describe('construction component blocks', () => {
     defense.querySelector<HTMLButtonElement>('.structure-repair-button')!.click();
     await f.view.whenStable();
     f.view.detectChanges();
-    expect(config.open).toBeTrue();
     expect(f.editor.internalRemaining('LT', location.internalPoints)).toBe(location.internalPoints);
     expect(f.editor.internalRepair('LT', location.internalPoints)).toBe(3);
     expect(defense.querySelector('.structure-label .repair-gain')?.textContent).toBe('+3');

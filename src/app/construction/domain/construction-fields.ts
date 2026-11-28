@@ -1222,36 +1222,31 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
     ...field,
     set: (value) => {
       field.set(value);
+      const fighter =
+        entity instanceof AeroEntity && !(entity instanceof SmallCraftEntity || entity instanceof JumpShipEntity);
+      let rating: number;
       if (entity instanceof VehicleEntity || entity instanceof ProtoMekEntity) {
-        const engine = entity.mountedEngine();
-        entity.mountedEngine.set(
-          new MountedEngine({
-            type: engine.type(),
-            rating: entity.calculatedEngineRating(),
-            techBase: engine.techBase,
-            installed: engine.installed,
-          }),
-        );
-      } else if (
-        entity instanceof AeroEntity &&
-        !(entity instanceof SmallCraftEntity || entity instanceof JumpShipEntity)
-      ) {
-        const engine = entity.mountedEngine();
+        rating = entity.calculatedEngineRating();
+      } else if (fighter) {
         const basic =
           entity.tonnage() *
           (entity instanceof ConvFighterEntity || entity.isSupportVehicle()
             ? entity.originalWalkMP()
             : entity.originalWalkMP() - 2);
-        const rating = entity.isSupportVehicle()
+        rating = entity.isSupportVehicle()
           ? Math.min(500, basic)
           : entity.cockpitType() === 'Primitive'
             ? Math.ceil(Math.round(basic * 1.2) / 5) * 5
             : basic;
-        entity.mountedEngine.set(
-          new MountedEngine({ type: engine.type(), rating, techBase: engine.techBase, installed: engine.installed }),
-        );
-        entity.autoSetStructuralIntegrity();
-      }
+      } else return;
+      const engine = entity.mountedEngine();
+      // The engine tables end at rating 500 (TO:AUE p. 120): a higher rating has no engine to weigh.
+      if (rating > 500 && rating !== engine.rating)
+        throw new Error(`This movement and tonnage require engine rating ${rating}; the largest engine is rated 500.`);
+      entity.mountedEngine.set(
+        new MountedEngine({ type: engine.type(), rating, techBase: engine.techBase, installed: engine.installed }),
+      );
+      if (fighter) entity.autoSetStructuralIntegrity();
     },
   }));
 }

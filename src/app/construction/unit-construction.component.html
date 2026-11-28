@@ -614,6 +614,122 @@
     [attr.inert]="busy() || (mobileEquipment() && inspectorOpen()) ? '' : null"
     cdkDropListGroup
   >
+    <!-- The whole unit's armor and structure, shown by the Materials panel and by the body location's card. -->
+    <ng-template #unitMaterialFields>
+      @if (armorOptions().length) {
+        <label [class.full-row]="!structureOptions().length && !armorTechRating()"
+          >Armor<select
+            class="bt-select"
+            aria-label="Armor material"
+            [class.danger]="materialInvalid(entity().uniformArmor()?.armor)"
+            [attr.aria-invalid]="materialInvalid(entity().uniformArmor()?.armor) || null"
+            [ngModel]="entity().hasPatchworkArmor() ? 'patchwork' : entity().uniformArmor()?.armor?.id"
+            (ngModelChange)="setArmorMaterial($event)"
+            [disabled]="!designEditing()"
+          >
+            @if (supportsPatchwork()) {
+              <option value="patchwork">Patchwork armor</option>
+            }
+            @for (armor of armorOptions(); track armor.id) {
+              <option [value]="armor.id" [disabled]="materialInvalid(armor)">
+                {{ materialLabel(armor) }}
+              </option>
+            }
+          </select></label
+        >
+      }
+      @if (armorTechRating(); as rating) {
+        <label
+          >Armor tech rating<select
+            class="bt-select"
+            aria-label="Armor tech rating"
+            [ngModel]="rating"
+            (ngModelChange)="setArmorTechRating($event)"
+            [disabled]="!designEditing()"
+          >
+            @for (option of techRatings; track option) {
+              <option [value]="option">{{ option }}</option>
+            }
+          </select></label
+        >
+      }
+      @if (structureOptions().length) {
+        <label
+          >Structure<select
+            class="bt-select"
+            aria-label="Structure material"
+            [class.danger]="!hybridStructure() && materialInvalid(entity().uniformStructureMaterial()?.structure)"
+            [attr.aria-invalid]="
+              (!hybridStructure() && materialInvalid(entity().uniformStructureMaterial()?.structure)) || null
+            "
+            [ngModel]="hybridStructure() ? 'hybrid' : entity().uniformStructureMaterial()?.structure?.id"
+            (ngModelChange)="setStructure($event)"
+            [disabled]="!designEditing()"
+          >
+            @if (isMek()) {
+              <option value="hybrid">Hybrid structure</option>
+            }
+            @for (structure of structureOptions(); track structure.id) {
+              <option [value]="structure.id" [disabled]="materialInvalid(structure)">
+                {{ materialLabel(structure) }}
+              </option>
+            }
+          </select></label
+        >
+      }
+    </ng-template>
+    <!-- One location's own armor and structure, shown by its card and by the Materials panel's location list. -->
+    <ng-template #locationArmorFields let-location>
+      <select
+        class="bt-select"
+        [class.danger]="materialInvalid(entity().armorByLocation().get(location.id)?.armor, location.id)"
+        [attr.aria-invalid]="materialInvalid(entity().armorByLocation().get(location.id)?.armor, location.id) || null"
+        [attr.aria-label]="location.label + ' armor material'"
+        [title]="location.label + ' armor material'"
+        [ngModel]="armorAt(location.id)"
+        (ngModelChange)="setArmorMaterial($event, location.id)"
+        [disabled]="!designEditing()"
+      >
+        @for (armor of armorOptions(location.id); track armor.id) {
+          <option [value]="armor.id" [disabled]="materialInvalid(armor, location.id)">
+            {{ materialLabel(armor, location.id) }}
+          </option>
+        }
+      </select>
+      @if (armorTechRating(location.id); as rating) {
+        <label
+          >Armor tech rating<select
+            class="bt-select"
+            [attr.aria-label]="location.label + ' armor tech rating'"
+            [ngModel]="rating"
+            (ngModelChange)="setArmorTechRating($event, location.id)"
+            [disabled]="!designEditing()"
+          >
+            @for (option of techRatings; track option) {
+              <option [value]="option">{{ option }}</option>
+            }
+          </select></label
+        >
+      }
+    </ng-template>
+    <ng-template #locationStructureField let-location>
+      <select
+        class="bt-select"
+        [class.danger]="materialInvalid(entity().structureByLocation().get(location.id)?.structure)"
+        [attr.aria-invalid]="materialInvalid(entity().structureByLocation().get(location.id)?.structure) || null"
+        [attr.aria-label]="location.label + ' structure material'"
+        [title]="location.label + ' structure material'"
+        [ngModel]="structureAt(location.id)"
+        (ngModelChange)="setStructure($event, location.id)"
+        [disabled]="!designEditing()"
+      >
+        @for (structure of structureOptions(location.id); track structure.id) {
+          <option [value]="structure.id" [disabled]="materialInvalid(structure)">
+            {{ materialLabel(structure) }}
+          </option>
+        }
+      </select>
+    </ng-template>
     <ng-template #locationEquipment let-location>
       @let placementReady = placementActive && (!dragging() || !dropPlans().get(location.id)?.issue);
       <div
@@ -1645,75 +1761,40 @@
                 <section #systemPanel class="system-panel framed-borders" data-system-group="Materials">
                   <h2>Materials</h2>
                   <div class="system-fields">
-                    @if (armorOptions().length) {
-                      <label [class.full-row]="!structureOptions().length && !armorTechRating()"
-                        >Armor<select
-                          class="bt-select"
-                          aria-label="Armor material"
-                          [class.danger]="materialInvalid(entity().uniformArmor()?.armor)"
-                          [attr.aria-invalid]="materialInvalid(entity().uniformArmor()?.armor) || null"
-                          [ngModel]="entity().hasPatchworkArmor() ? 'patchwork' : entity().uniformArmor()?.armor?.id"
-                          (ngModelChange)="setArmorMaterial($event)"
-                          [disabled]="!designEditing()"
-                        >
-                          @if (supportsPatchwork()) {
-                            <option value="patchwork">Patchwork armor</option>
-                          }
-                          @for (armor of armorOptions(); track armor.id) {
-                            <option [value]="armor.id" [disabled]="materialInvalid(armor)">
-                              {{ materialLabel(armor) }}
-                            </option>
-                          }
-                        </select></label
-                      >
-                    }
-                    @if (armorTechRating(); as rating) {
-                      <label
-                        >Armor tech rating<select
-                          class="bt-select"
-                          aria-label="Armor tech rating"
-                          [ngModel]="rating"
-                          (ngModelChange)="setArmorTechRating($event)"
-                          [disabled]="!designEditing()"
-                        >
-                          @for (option of techRatings; track option) {
-                            <option [value]="option">{{ option }}</option>
-                          }
-                        </select></label
-                      >
-                    }
-                    @if (structureOptions().length) {
-                      <label
-                        >Structure<select
-                          class="bt-select"
-                          aria-label="Structure material"
-                          [class.danger]="
-                            !hybridStructure() && materialInvalid(entity().uniformStructureMaterial()?.structure)
-                          "
-                          [attr.aria-invalid]="
-                            (!hybridStructure() && materialInvalid(entity().uniformStructureMaterial()?.structure)) ||
-                            null
-                          "
-                          [ngModel]="hybridStructure() ? 'hybrid' : entity().uniformStructureMaterial()?.structure?.id"
-                          (ngModelChange)="setStructure($event)"
-                          [disabled]="!designEditing()"
-                        >
-                          @if (isMek()) {
-                            <option value="hybrid">Hybrid structure</option>
-                          }
-                          @for (structure of structureOptions(); track structure.id) {
-                            <option [value]="structure.id" [disabled]="materialInvalid(structure)">
-                              {{ materialLabel(structure) }}
-                            </option>
-                          }
-                        </select></label
-                      >
-                    }
+                    <ng-container [ngTemplateOutlet]="unitMaterialFields" />
                   </div>
-                  @if (entity().hasPatchworkArmor() || hybridStructure()) {
-                    <p class="muted">
-                      Expand the chevron beside Structure in the loadout to edit a location’s materials.
-                    </p>
+                  @if (entity().hasPatchworkArmor()) {
+                    <h3>Armor by location</h3>
+                    <div class="location-materials">
+                      @for (location of locations(); track location.id) {
+                        @if (armorOptions(location.id).length && entity().armorByLocation().has(location.id)) {
+                          <span>{{ location.label }}</span>
+                          <div>
+                            <ng-container
+                              [ngTemplateOutlet]="locationArmorFields"
+                              [ngTemplateOutletContext]="{ $implicit: location }"
+                            />
+                          </div>
+                        }
+                      }
+                    </div>
+                  }
+                  @if (hybridStructure()) {
+                    <h3>Structure by location</h3>
+                    <div class="location-materials">
+                      @for (location of locations(); track location.id) {
+                        @if (structureOptions(location.id).length && entity().structureByLocation().has(location.id)) {
+                          <span>{{ location.label }}</span>
+                          <ng-container
+                            [ngTemplateOutlet]="locationStructureField"
+                            [ngTemplateOutletContext]="{ $implicit: location }"
+                          />
+                        }
+                      }
+                    </div>
+                  }
+                  @if (hybridStructure()) {
+                    <p class="muted">Expand the chevron beside Structure in the loadout to edit a location’s donor.</p>
                   }
                 </section>
               }
@@ -1742,6 +1823,13 @@
             @for (column of group.columns; track $index) {
               <div class="location-column">
                 @for (location of column; track location.id) {
+                  @if (location.id === materialsLocation()) {
+                    <!-- The whole unit's materials sit above its body: they are no location's own. -->
+                    <section class="unit-materials framed-borders" aria-label="Unit materials">
+                      <h3>Unit materials</h3>
+                      <ng-container [ngTemplateOutlet]="unitMaterialFields" />
+                    </section>
+                  }
                   <article
                     class="location-card"
                     [class.invalid-donor]="!!location.donorIssue"
@@ -1827,10 +1915,24 @@
                             (valueChange)="setArmor(location.id, 'rear', $event)"
                           />
                         }
-                        @let configurableStructure =
-                          (supportsPatchwork() && armorOptions(location.id).length) ||
-                          structureOptions(location.id).length ||
-                          (!isMek() && caseState?.configurable);
+                        @if (
+                          entity().hasPatchworkArmor() &&
+                          armorOptions(location.id).length &&
+                          entity().armorByLocation().has(location.id)
+                        ) {
+                          <div class="location-config location-armor-material">
+                            <ng-container
+                              [ngTemplateOutlet]="locationArmorFields"
+                              [ngTemplateOutletContext]="{ $implicit: location }"
+                            />
+                          </div>
+                        }
+                        <!-- Only a hybrid's locations have structure of their own to edit. -->
+                        @let hybridLocation =
+                          hybridStructure() &&
+                          structureOptions(location.id).length &&
+                          entity().structureByLocation().has(location.id);
+                        @let configurableStructure = hybridLocation || (!isMek() && caseState?.configurable);
                         <ng-template #structureDisplay>
                           <div class="defense-label structure-label">
                             <span>STRUCTURE</span
@@ -1917,120 +2019,54 @@
                             <details class="location-config">
                               <summary
                                 [attr.aria-label]="'Configure ' + location.label"
-                                [title]="isMek() ? 'Materials & structure' : 'Materials, structure & CASE'"
+                                [title]="isMek() ? 'Structure & donor' : 'CASE options'"
                               >
                                 <ng-container [ngTemplateOutlet]="structureDisplay" />
                               </summary>
-                              @if (
-                                supportsPatchwork() &&
-                                armorOptions(location.id).length &&
-                                entity().armorByLocation().has(location.id)
-                              ) {
+                              @if (hybridLocation) {
                                 <label
-                                  >Armor<select
+                                  >Structure<ng-container
+                                    [ngTemplateOutlet]="locationStructureField"
+                                    [ngTemplateOutletContext]="{ $implicit: location }"
+                                /></label>
+                                <label
+                                  >Donor chassis tonnage<input
+                                    class="bt-input"
+                                    type="number"
+                                    min="10"
+                                    max="200"
+                                    step="5"
+                                    [attr.aria-label]="location.label + ' donor structure tonnage'"
+                                    [ngModel]="donorTonnage(location.id)"
+                                    [ngModelOptions]="{ updateOn: 'blur' }"
+                                    (ngModelChange)="setStructure(structureAt(location.id), location.id, $event)"
+                                    [disabled]="!designEditing()"
+                                /></label>
+                                <label
+                                  >Donor chassis<input
+                                    class="bt-input"
+                                    type="text"
+                                    placeholder="Unspecified"
+                                    [attr.aria-label]="location.label + ' donor chassis'"
+                                    [ngModel]="donorAt(location.id)?.name ?? ''"
+                                    [ngModelOptions]="{ updateOn: 'blur' }"
+                                    (ngModelChange)="setDonor(location.id, 'name', $event)"
+                                    [disabled]="!designEditing()"
+                                /></label>
+                                <label
+                                  >Donor type<select
                                     class="bt-select"
-                                    [class.danger]="
-                                      materialInvalid(entity().armorByLocation().get(location.id)?.armor, location.id)
-                                    "
-                                    [attr.aria-invalid]="
-                                      materialInvalid(
-                                        entity().armorByLocation().get(location.id)?.armor,
-                                        location.id
-                                      ) || null
-                                    "
-                                    [attr.aria-label]="location.label + ' armor material'"
-                                    [ngModel]="armorAt(location.id)"
-                                    (ngModelChange)="setArmorMaterial($event, location.id)"
+                                    [attr.aria-label]="location.label + ' donor type'"
+                                    [ngModel]="donorAt(location.id)?.unitType ?? ''"
+                                    (ngModelChange)="setDonor(location.id, 'unitType', $event)"
                                     [disabled]="!designEditing()"
                                   >
-                                    @for (armor of armorOptions(location.id); track armor.id) {
-                                      <option [value]="armor.id" [disabled]="materialInvalid(armor, location.id)">
-                                        {{ materialLabel(armor, location.id) }}
-                                      </option>
-                                    }
+                                    <option value="">Unspecified</option>
+                                    <option value="BattleMek">BattleMek</option>
+                                    <option value="OmniMek">OmniMek</option>
+                                    <option value="IndustrialMek">IndustrialMek</option>
                                   </select></label
                                 >
-                                @if (armorTechRating(location.id); as rating) {
-                                  <label
-                                    >Armor tech rating<select
-                                      class="bt-select"
-                                      [attr.aria-label]="location.label + ' armor tech rating'"
-                                      [ngModel]="rating"
-                                      (ngModelChange)="setArmorTechRating($event, location.id)"
-                                      [disabled]="!designEditing()"
-                                    >
-                                      @for (option of techRatings; track option) {
-                                        <option [value]="option">{{ option }}</option>
-                                      }
-                                    </select></label
-                                  >
-                                }
-                              }
-                              @if (
-                                structureOptions(location.id).length && entity().structureByLocation().has(location.id)
-                              ) {
-                                <label
-                                  >Structure<select
-                                    class="bt-select"
-                                    [class.danger]="
-                                      materialInvalid(entity().structureByLocation().get(location.id)?.structure)
-                                    "
-                                    [attr.aria-invalid]="
-                                      materialInvalid(entity().structureByLocation().get(location.id)?.structure) ||
-                                      null
-                                    "
-                                    [attr.aria-label]="location.label + ' structure material'"
-                                    [ngModel]="structureAt(location.id)"
-                                    (ngModelChange)="setStructure($event, location.id)"
-                                    [disabled]="!designEditing()"
-                                  >
-                                    @for (structure of structureOptions(location.id); track structure.id) {
-                                      <option [value]="structure.id" [disabled]="materialInvalid(structure)">
-                                        {{ materialLabel(structure) }}
-                                      </option>
-                                    }
-                                  </select></label
-                                >
-                                @if (hybridStructure()) {
-                                  <label
-                                    >Donor chassis tonnage<input
-                                      class="bt-input"
-                                      type="number"
-                                      min="10"
-                                      max="200"
-                                      step="5"
-                                      [attr.aria-label]="location.label + ' donor structure tonnage'"
-                                      [ngModel]="donorTonnage(location.id)"
-                                      [ngModelOptions]="{ updateOn: 'blur' }"
-                                      (ngModelChange)="setStructure(structureAt(location.id), location.id, $event)"
-                                      [disabled]="!designEditing()"
-                                  /></label>
-                                  <label
-                                    >Donor chassis<input
-                                      class="bt-input"
-                                      type="text"
-                                      placeholder="Unspecified"
-                                      [attr.aria-label]="location.label + ' donor chassis'"
-                                      [ngModel]="donorAt(location.id)?.name ?? ''"
-                                      [ngModelOptions]="{ updateOn: 'blur' }"
-                                      (ngModelChange)="setDonor(location.id, 'name', $event)"
-                                      [disabled]="!designEditing()"
-                                  /></label>
-                                  <label
-                                    >Donor type<select
-                                      class="bt-select"
-                                      [attr.aria-label]="location.label + ' donor type'"
-                                      [ngModel]="donorAt(location.id)?.unitType ?? ''"
-                                      (ngModelChange)="setDonor(location.id, 'unitType', $event)"
-                                      [disabled]="!designEditing()"
-                                    >
-                                      <option value="">Unspecified</option>
-                                      <option value="BattleMek">BattleMek</option>
-                                      <option value="OmniMek">OmniMek</option>
-                                      <option value="IndustrialMek">IndustrialMek</option>
-                                    </select></label
-                                  >
-                                }
                               }
                               <ng-container [ngTemplateOutlet]="caseControl" />
                             </details>

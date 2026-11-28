@@ -745,6 +745,43 @@ tech-base-badge {
   padding-block: 5px;
 }
 
+// A patchwork location's own armor, directly under its armor points.
+.location-armor-material {
+  padding-bottom: 4px;
+}
+
+// The whole unit's materials: a bracketed panel above the body location, not a location card.
+.unit-materials {
+  --frame-color: #777;
+  display: grid;
+  gap: 5px;
+  padding: 6px 8px 8px;
+  background-color: var(--background-color-menu);
+  color: #bbb;
+  font-size: 9px;
+}
+
+.unit-materials h3 {
+  color: var(--text-color);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.35px;
+  text-transform: uppercase;
+}
+
+// One material per line, so long names fit the card.
+.unit-materials label {
+  display: grid;
+  gap: 3px;
+  text-transform: uppercase;
+}
+
+.unit-materials select {
+  width: 100%;
+  padding-block: 5px;
+  font-size: 10px;
+}
+
 .location-config .case-opt-out {
   flex-direction: row;
   align-items: center;

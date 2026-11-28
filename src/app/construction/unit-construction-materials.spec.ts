@@ -229,31 +229,72 @@ describe('construction material selections and CASE controls', () => {
       );
   });
 
-  it('selects patchwork without changing location materials and restores the selection and hint through undo', async () => {
+  it('selects patchwork without changing location materials, lists every location for editing, and restores both through undo', async () => {
     await render();
     const materials = [...editor.entity().armorByLocation().values()].map((mounted) => mounted.armor.id);
     expect(panel().querySelector('input[type="checkbox"]')).toBeNull();
     expect(select('Armor').value).toBe(STANDARD_ARMOR_EQUIPMENT.id);
-    expect(hint()).toBeNull();
+    const list = () => panel().querySelector('.location-materials');
+    expect(list()).toBeNull();
 
     await choose('Armor', 'patchwork');
     expect(editor.entity().hasPatchworkArmor()).toBeTrue();
     expect([...editor.entity().armorByLocation().values()].map((mounted) => mounted.armor.id)).toEqual(materials);
     expect(select('Armor').value).toBe('patchwork');
-    expect(hint()?.textContent).toContain('chevron beside Structure');
+    expect(list()!.querySelectorAll('select').length).toBe(editor.entity().armorLocations.length);
+    const rightArm = list()!.querySelector<HTMLSelectElement>('select[aria-label="Right Arm armor material"]')!;
+    rightArm.value = isFerro.id;
+    rightArm.dispatchEvent(new Event('change', { bubbles: true }));
+    await render();
+    expect(editor.entity().armorAt('RA').armor).toBe(isFerro);
+    editor.undo();
+    await render();
 
     await choose('Armor', STANDARD_ARMOR_EQUIPMENT.id);
     expect(editor.entity().hasPatchworkArmor()).toBeFalse();
     expect(select('Armor').value).toBe(STANDARD_ARMOR_EQUIPMENT.id);
-    expect(hint()).toBeNull();
+    expect(list()).toBeNull();
     editor.undo();
     await render();
     expect(select('Armor').value).toBe('patchwork');
-    expect(hint()).not.toBeNull();
+    expect(list()).not.toBeNull();
     editor.redo();
     await render();
     expect(select('Armor').value).toBe(STANDARD_ARMOR_EQUIPMENT.id);
-    expect(hint()).toBeNull();
+    expect(list()).toBeNull();
+  });
+
+  it('edits the whole unit from the panel above the center torso and adds location materials only for patchwork and hybrid', async () => {
+    editor.panel.set('loadout');
+    await render();
+    const armorSelects = () => root().querySelectorAll('.location-armor-material select');
+    const structureSettings = () => [...root().querySelectorAll<HTMLDetailsElement>('.structure-defense details')];
+    expect(select('Armor').closest('.unit-materials')!.nextElementSibling).toBe(card('CT'));
+    expect(armorSelects().length).toBe(0);
+    expect(root().querySelector('.structure-disclosure')).toBeNull();
+
+    await choose('Armor', isFerro.id);
+    expect([...editor.entity().armorByLocation().values()].every((mounted) => mounted.armor === isFerro)).toBeTrue();
+    expect(armorSelects().length).toBe(0);
+
+    await choose('Armor', 'patchwork');
+    expect(armorSelects().length).toBe(editor.entity().armorLocations.length);
+    expect(root().querySelector('.structure-disclosure')).toBeNull();
+
+    await choose('Structure', 'hybrid');
+    expect(structureSettings().length).toBe(editor.locations().length);
+    expect(structureSettings().some((details) => details.open)).toBeFalse();
+  });
+
+  it('puts the unit armor above the body card of a vehicle, whose locations take theirs once it is patchwork', async () => {
+    editor.entity.set(createConstructionEntity('Tank', registry));
+    editor.panel.set('loadout');
+    await render();
+    expect(select('Armor').closest('.unit-materials')!.nextElementSibling).toBe(card('Body'));
+    await choose('Armor', 'patchwork');
+    expect(root().querySelectorAll('.location-armor-material select').length).toBe(
+      editor.entity().armorLocations.length,
+    );
   });
 
   it('marks each incompatible donor card and clears the border as donors are corrected', async () => {

@@ -26,7 +26,7 @@ import {
   viewChildren,
 } from '@angular/core';
 import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
-import { FormsModule, type NgModel } from '@angular/forms';
+import { FormsModule, NgModel } from '@angular/forms';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { firstValueFrom } from 'rxjs';
 import { UnitIconComponent } from '../components/unit-icon/unit-icon.component';
@@ -511,6 +511,7 @@ export class UnitConstructionComponent {
   });
   readonly panel = signal<'loadout' | 'systems' | 'topology' | 'fluff' | 'quirks' | 'preview'>('loadout');
   private readonly systemPanels = viewChildren<ElementRef<HTMLElement>>('systemPanel');
+  private readonly ngModels = viewChildren(NgModel);
   readonly picker = signal<'new' | null>(null);
   readonly newType = signal<ConstructionUnitKind>('Biped');
   readonly query = signal('');
@@ -1545,6 +1546,12 @@ export class UnitConstructionComponent {
     const entity = this.entity();
     return entity instanceof MekEntity && entity.hasHybridStructure();
   });
+  /** The unit-wide materials panel sits above the body location on the families whose locations can differ. */
+  readonly materialsLocation = computed(() =>
+    this.supportsPatchwork() && (this.armorOptions().length || this.structureOptions().length)
+      ? (['CT', 'Body', 'Fuselage'].find((id) => this.locations().some((location) => location.id === id)) ?? null)
+      : null,
+  );
   readonly mass = computed(() => getConstructionMass(this.entity()));
   readonly massCapacity = computed(() => getConstructionMassCapacity(this.entity()));
   readonly massRatio = computed(() => Math.min(100, ((this.mass() ?? 0) / (this.massCapacity() || 1)) * 100));
@@ -2228,6 +2235,13 @@ export class UnitConstructionComponent {
         this.entity.set(restored);
         this.mountOrigins.set(previous.origins);
         this.selectedMountId.set(null);
+      }
+      // The restored design binds the same value as before the edit, so nothing rewrites the control that still
+      // shows the rejected entry.
+      for (const model of this.ngModels()) {
+        if (Object.is(model.viewModel, model.model)) continue;
+        model.control.setValue(model.model, { emitViewToModelChange: false });
+        model.viewModel = model.model;
       }
       this.reportError(error);
     }

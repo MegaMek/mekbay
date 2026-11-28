@@ -25,6 +25,6 @@ export const SUSPENSION_FACTOR_TABLE: Record<string, (tonnage: number) => number
 
 function navalSuspensionFactor(tonnage: number): number {
   if (tonnage <= 300) return 30;
-  const factor = Math.ceil(tonnage / 10);
-  return factor + (factor % 5);
+  // TO:AUE p. 190: tonnage ÷ 10, rounded up to the nearest 5.
+  return Math.ceil(tonnage / 50) * 5;
 }

@@ -325,6 +325,28 @@ describe('construction system choices', () => {
     expect(support.tonnage()).toBe(0.1);
   });
 
+  it('starts a new vehicle with the engine rating its movement system derives', () => {
+    const rating = (kind: 'Tank' | 'Naval' | 'VTOL') => createConstructionEntity(kind, registry).mountedEngine().rating;
+    // 50 tons at cruise 4, less a suspension factor of 0, 30 and 185.
+    expect([rating('Tank'), rating('Naval'), rating('VTOL')]).toEqual([200, 170, 15]);
+  });
+
+  it('sizes superheavy naval engines by the printed suspension factor and stops at rating 500', () => {
+    const boat = createConstructionEntity('Naval', registry) as VehicleEntity;
+    boat.rulesLevel.set(4);
+    field(boat, 'engineType').set('ICE');
+    field(boat, 'walkMP').set(1);
+    field(boat, 'tonnage').set(360);
+    expect(boat.mountedEngine().rating).toBe(320); // 360 − 40: 36 rounded up to the nearest 5 (TO:AUE p. 190)
+    expect(allowed(boat, 'engineType')).toContain('Fuel Cell');
+    field(boat, 'tonnage').set(500);
+    expect(boat.mountedEngine().rating).toBe(450);
+    // Large Engines come as ICE and standard, light, XL and XXL fusion only (TO:AUE p. 120).
+    expect(allowed(boat, 'engineType')).toContain('ICE');
+    for (const type of ['Compact', 'Fuel Cell', 'Fission']) expect(allowed(boat, 'engineType')).not.toContain(type);
+    expect(() => field(boat, 'walkMP').set(2)).toThrowError(/engine rating 950/);
+  });
+
   it('does not let removable loadout mass or an absent engine hide movement choices', () => {
     const entity = design();
     entity.transporters.set([{ id: 'cargo', kind: 'troop-space', omni: false, totalSpace: 50 }]);
