@@ -614,11 +614,22 @@
     [attr.inert]="busy() || (mobileEquipment() && inspectorOpen()) ? '' : null"
     cdkDropListGroup
   >
-    <!-- The whole unit's armor and structure, shown by the Materials panel and by the body location's card. -->
-    <ng-template #unitMaterialFields>
+    <!-- What a material costs the design: tons, and the critical slots it takes, if any. -->
+    <ng-template #materialCost let-cost>
+      @if (cost) {
+        <small class="material-cost"
+          >{{ cost.weight | number: '1.0-3' }} t
+          @if (cost.criticals) {
+            · {{ cost.criticals }} slot{{ cost.criticals === 1 ? '' : 's' }}
+          }
+        </small>
+      }
+    </ng-template>
+    <!-- The whole unit's armor and structure, shown by the Materials panel and, with their costs, above the body location. -->
+    <ng-template #unitMaterialFields let-costs>
       @if (armorOptions().length) {
         <label [class.full-row]="!structureOptions().length && !armorTechRating()"
-          >Armor<select
+          >Armor<ng-container [ngTemplateOutlet]="materialCost" [ngTemplateOutletContext]="{ $implicit: costs?.armor }" /><select
             class="bt-select"
             aria-label="Armor material"
             [class.danger]="materialInvalid(entity().uniformArmor()?.armor)"
@@ -627,13 +638,13 @@
             (ngModelChange)="setArmorMaterial($event)"
             [disabled]="!designEditing()"
           >
-            @if (supportsPatchwork()) {
-              <option value="patchwork">Patchwork armor</option>
-            }
             @for (armor of armorOptions(); track armor.id) {
               <option [value]="armor.id" [disabled]="materialInvalid(armor)">
                 {{ materialLabel(armor) }}
               </option>
+            }
+            @if (supportsPatchwork()) {
+              <option value="patchwork">Patchwork armor</option>
             }
           </select></label
         >
@@ -655,7 +666,10 @@
       }
       @if (structureOptions().length) {
         <label
-          >Structure<select
+          >Structure<ng-container
+            [ngTemplateOutlet]="materialCost"
+            [ngTemplateOutletContext]="{ $implicit: costs?.structure }"
+          /><select
             class="bt-select"
             aria-label="Structure material"
             [class.danger]="!hybridStructure() && materialInvalid(entity().uniformStructureMaterial()?.structure)"
@@ -666,13 +680,13 @@
             (ngModelChange)="setStructure($event)"
             [disabled]="!designEditing()"
           >
-            @if (isMek()) {
-              <option value="hybrid">Hybrid structure</option>
-            }
             @for (structure of structureOptions(); track structure.id) {
               <option [value]="structure.id" [disabled]="materialInvalid(structure)">
                 {{ materialLabel(structure) }}
               </option>
+            }
+            @if (isMek()) {
+              <option value="hybrid">Hybrid structure</option>
             }
           </select></label
         >
@@ -1825,9 +1839,14 @@
                 @for (location of column; track location.id) {
                   @if (location.id === materialsLocation()) {
                     <!-- The whole unit's materials sit above its body: they are no location's own. -->
-                    <section class="unit-materials framed-borders" aria-label="Unit materials">
-                      <h3>Unit materials</h3>
-                      <ng-container [ngTemplateOutlet]="unitMaterialFields" />
+                    <section class="unit-materials" aria-label="Unit materials">
+                      <h3 class="location-title"><span class="location-name">Unit materials</span></h3>
+                      <div class="unit-materials-fields">
+                        <ng-container
+                          [ngTemplateOutlet]="unitMaterialFields"
+                          [ngTemplateOutletContext]="{ $implicit: materialCosts() }"
+                        />
+                      </div>
                     </section>
                   }
                   <article

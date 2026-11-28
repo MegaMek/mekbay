@@ -233,6 +233,15 @@ describe('construction material selections and CASE controls', () => {
     await render();
     const materials = [...editor.entity().armorByLocation().values()].map((mounted) => mounted.armor.id);
     expect(panel().querySelector('input[type="checkbox"]')).toBeNull();
+    expect(panel().querySelector('.material-cost')).toBeNull();
+    // Standard leads each list and the per-location mode closes it.
+    for (const [label, standard, mode] of [
+      ['Armor', STANDARD_ARMOR_EQUIPMENT.id, 'patchwork'],
+      ['Structure', STANDARD_STRUCTURE_EQUIPMENT.id, 'hybrid'],
+    ]) {
+      const values = [...select(label).options].map((option) => option.value);
+      expect([values[0], values.at(-1)]).withContext(label).toEqual([standard, mode]);
+    }
     expect(select('Armor').value).toBe(STANDARD_ARMOR_EQUIPMENT.id);
     const list = () => panel().querySelector('.location-materials');
     expect(list()).toBeNull();
@@ -284,6 +293,16 @@ describe('construction material selections and CASE controls', () => {
     await choose('Structure', 'hybrid');
     expect(structureSettings().length).toBe(editor.locations().length);
     expect(structureSettings().some((details) => details.open)).toBeFalse();
+  });
+
+  it('prices each unit material in the loadout panel, naming critical slots only when it takes some', async () => {
+    editor.panel.set('loadout');
+    await render();
+    const costs = () =>
+      [...root().querySelectorAll('.unit-materials .material-cost')].map((cost) => cost.textContent!.replace(/\s+/g, ' ').trim());
+    expect(costs()).toEqual(['0 t', '5 t']);
+    await choose('Structure', isEndo.id);
+    expect(costs()).toEqual(['0 t', '2.5 t · 14 slots']);
   });
 
   it('puts the unit armor above the body card of a vehicle, whose locations take theirs once it is patchwork', async () => {

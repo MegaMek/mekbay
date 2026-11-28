@@ -164,6 +164,7 @@ import {
   type ConstructionRenameField,
 } from './components/construction-rename-dialog.component';
 import { ConstructionSummaryComponent } from './components/construction-summary.component';
+import { constructionSummary } from './domain/construction-summary';
 import { unitQuirkApplies } from '../models/entity/utils/unit-quirks';
 import { applyBmmQuirks, applyBmmWeaponQuirks } from './domain/construction-bmm-quirks';
 import {
@@ -1552,6 +1553,18 @@ export class UnitConstructionComponent {
       ? (['CT', 'Body', 'Fuselage'].find((id) => this.locations().some((location) => location.id === id)) ?? null)
       : null,
   );
+  /** What the unit's armor and structure cost, taken from the Summary panel's rows; null where it has none. */
+  readonly materialCosts = computed(() => {
+    try {
+      const rows = constructionSummary(this.entity()).rows;
+      return {
+        armor: rows.find((row) => row.key === 'armor'),
+        structure: rows.find((row) => row.key === 'structure'),
+      };
+    } catch {
+      return null;
+    }
+  });
   readonly mass = computed(() => getConstructionMass(this.entity()));
   readonly massCapacity = computed(() => getConstructionMassCapacity(this.entity()));
   readonly massRatio = computed(() => Math.min(100, ((this.mass() ?? 0) / (this.massCapacity() || 1)) * 100));

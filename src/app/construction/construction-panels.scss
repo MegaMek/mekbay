@@ -565,7 +565,8 @@
   .location-column {
     gap: 5px;
   }
-  .location-card {
+  .location-card,
+  .unit-materials {
     --wedge-left: 9px;
     --wedge-right: 9px;
   }
@@ -578,10 +579,9 @@
     letter-spacing: 0;
   }
   .location-defense,
-  .unit-materials {
+  .unit-materials-fields {
     padding-inline: 4px;
   }
-  .unit-materials h3,
   .unit-materials select {
     font-size: 9px;
   }

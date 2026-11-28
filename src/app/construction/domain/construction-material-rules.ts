@@ -77,6 +77,11 @@ export function constructionMaterialMessages(entity: BaseEntity, material: Armor
   return messages;
 }
 
+/** Standard leads a material list; the others follow by name. */
+function standardThenName<T extends ArmorEquipment | StructureEquipment>(isStandard: (material: T) => boolean) {
+  return (a: T, b: T) => Number(isStandard(b)) - Number(isStandard(a)) || a.name.localeCompare(b.name);
+}
+
 export function getConstructionArmorOptions(entity: BaseEntity, showIncompatible = false): readonly ArmorEquipment[] {
   if (!constructionEquipmentPlatformFlag(entity)) return [];
   const existing = [...entity.armorByLocation().values()].map(item => item.armor);
@@ -84,7 +89,7 @@ export function getConstructionArmorOptions(entity: BaseEntity, showIncompatible
     .filter((eq): eq is ArmorEquipment => eq instanceof ArmorEquipment && eq.armorType !== 'PATCHWORK')]
     .map(eq => [eq.id, eq])).values()]
     .filter(eq => showIncompatible || !constructionMaterialMessages(entity, eq).length)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort(standardThenName(eq => eq.armorType === 'STANDARD'));
 }
 
 export function getConstructionStructureOptions(entity: BaseEntity, showIncompatible = false): readonly StructureEquipment[] {
@@ -94,5 +99,6 @@ export function getConstructionStructureOptions(entity: BaseEntity, showIncompat
     .filter((eq): eq is StructureEquipment => eq instanceof StructureEquipment)];
   if (!candidates.some(eq => eq.structureTypeId === STRUCTURE_TYPE.STANDARD)) candidates.push(STANDARD_STRUCTURE_EQUIPMENT);
   return [...new Map(candidates.map(eq => [eq.id, eq])).values()]
-    .filter(eq => showIncompatible || !constructionMaterialMessages(entity, eq).length);
+    .filter(eq => showIncompatible || !constructionMaterialMessages(entity, eq).length)
+    .sort(standardThenName(eq => eq.structureTypeId === STRUCTURE_TYPE.STANDARD));
 }

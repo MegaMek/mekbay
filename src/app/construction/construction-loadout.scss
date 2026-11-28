@@ -750,34 +750,67 @@ tech-base-badge {
   padding-bottom: 4px;
 }
 
-// The whole unit's materials: a bracketed panel above the body location, not a location card.
+// The whole unit's materials: a location's frame, but white and with every corner cut, because it is no location.
+@mixin all-corners-cut($inset) {
+  clip-path: polygon(
+    calc(var(--wedge-left) - #{$inset}) 0,
+    calc(100% - var(--wedge-right) + #{$inset}) 0,
+    100% calc(var(--wedge-right) - #{$inset}),
+    100% calc(100% - var(--wedge-right) + #{$inset}),
+    calc(100% - var(--wedge-right) + #{$inset}) 100%,
+    calc(var(--wedge-left) - #{$inset}) 100%,
+    0 calc(100% - var(--wedge-left) + #{$inset}),
+    0 calc(var(--wedge-left) - #{$inset})
+  );
+}
+
 .unit-materials {
-  --frame-color: #777;
-  display: grid;
-  gap: 5px;
-  padding: 6px 8px 8px;
-  background-color: var(--background-color-menu);
+  @include wedge.panel;
+  @include all-corners-cut(0px);
+  --location-border: #fff;
   color: #bbb;
   font-size: 9px;
+
+  &::before {
+    @include all-corners-cut(0.6px);
+  }
 }
 
-.unit-materials h3 {
+.unit-materials .location-title {
   color: var(--text-color);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.35px;
+}
+
+// minmax(0, …) lets a cost that does not fit beside its caption wrap under it instead of widening the card.
+.unit-materials-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 6px 8px 10px;
+}
+
+// One material per line, so long names fit the card: caption and cost, then the control.
+.unit-materials label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 6px;
   text-transform: uppercase;
 }
 
-// One material per line, so long names fit the card.
-.unit-materials label {
-  display: grid;
-  gap: 3px;
-  text-transform: uppercase;
+// The auto margin keeps a wrapped cost on the right, where the others sit.
+.material-cost {
+  margin-left: auto;
+  color: var(--text-color);
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  white-space: nowrap;
 }
 
 .unit-materials select {
-  width: 100%;
+  flex: 0 0 100%;
+  min-width: 0;
   padding-block: 5px;
   font-size: 10px;
 }
