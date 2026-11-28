@@ -307,6 +307,15 @@ describe('construction editor document lifecycle', () => {
     expect(editor.rulesLevelLabel()).toBe('Experimental');
   });
 
+  it('greys out incompatible header choices without the text label the native selects carry', async () => {
+    await editor.openUnit({ uuid: coreUuid, origin: 'megamek', name: 'Hunchback HBK-4G' } as UnitSummary);
+    editor.showIncompatibleEquipment.set(true);
+    const disabled = editor.tonnageOptions()!.filter((option) => option.disabled);
+    expect(disabled.length).toBeGreaterThan(0);
+    expect(disabled.some((option) => option.label.includes('incompatible'))).toBeFalse();
+    expect(editor.tonnageField()!.options!.find((option) => option.disabled)!.label).toContain('(incompatible)');
+  });
+
   it('shows only native refit references and confirms unlinking before changing the draft', async () => {
     await editor.openUnit({ uuid: customUuid, origin: 'user', originalUnitUuid: coreUuid } as UnitSummary);
     expect(editor.refitReference()).toBeNull();

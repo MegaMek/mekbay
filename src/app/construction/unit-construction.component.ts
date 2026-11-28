@@ -2321,12 +2321,15 @@ export class UnitConstructionComponent {
       mixed?.set(flag === 'mixed');
     }, this.canEditField(base));
   }
-  /** A select field's choices for an inline dropdown; null for a field without a fixed list. */
+  /**
+   * A select field's choices for an inline dropdown, which greys out a disabled choice itself; null for a field
+   * without a fixed list.
+   */
   private inlineOptions(field: ConstructionField | null): readonly MultilineDropdownOption[] | null {
     return (
       field?.options?.map((option) => ({
         value: String(option.value),
-        label: option.label,
+        label: option.name,
         disabled: option.disabled,
       })) ?? null
     );

@@ -67,6 +67,7 @@ import { firstCriticalSlots } from '../../models/entity/utils/critical-slot-allo
 import { constructionArmorTechRating, constructionMaterialMessages } from './construction-material-rules';
 import {
   syncConstructionMekEngine,
+  mekConstructionMaxWalkMP,
   constructionOmniApplies,
   constructionOmniWeaponRemovesArmActuators,
 } from './construction-system-rules';
@@ -455,7 +456,12 @@ export function setConstructionMekTonnage(entity: MekEntity, tonnage: number): v
   const hybrid = entity.hasHybridStructure();
   resizeMekChassis(entity, tonnage, () => {
     if (hybrid) entity.originalWalkMP.set(entity.frankenMekWalkMP(tonnage));
-    else syncConstructionMekEngine(entity, entity.originalWalkMP(), tonnage);
+    else {
+      // The chassis keeps its Walk MP while an engine exists for it, and otherwise slows to the fastest one that does.
+      const walkMP = Math.min(entity.originalWalkMP(), mekConstructionMaxWalkMP(entity, tonnage));
+      syncConstructionMekEngine(entity, walkMP, tonnage);
+      entity.originalWalkMP.set(walkMP);
+    }
     entity.setTonnage(tonnage);
   });
 }

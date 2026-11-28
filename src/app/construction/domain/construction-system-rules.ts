@@ -40,6 +40,15 @@ export function mekConstructionEngineLimit(entity: BaseEntity, primitive = entit
   return primitive || !ENGINE_DATA[entity.mountedEngine().type()].largeTech ? 400 : 500;
 }
 
+/** The fastest Walk MP an engine exists for at this tonnage: tonnage × Walk MP may not pass the engine's limit. */
+export function mekConstructionMaxWalkMP(entity: MekEntity, tonnage = entity.tonnage()): number {
+  const limit = mekConstructionEngineLimit(entity);
+  let walkMP = Math.max(1, Math.floor(limit / tonnage));
+  // A primitive engine is rated 20% above tonnage × Walk MP.
+  while (walkMP > 1 && entity.calculateEngineRating(walkMP, tonnage) > limit) walkMP--;
+  return walkMP;
+}
+
 export function syncConstructionMekEngine(entity: MekEntity, walkMP = entity.originalWalkMP(), tonnage = entity.tonnage(),
   primitive = entity.mountedCockpit().isPrimitive): void {
   const rating = entity.calculateEngineRating(walkMP, tonnage, primitive);

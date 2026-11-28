@@ -94,7 +94,8 @@ export interface ConstructionField {
   readonly kind: 'text' | 'number' | 'select' | 'boolean';
   readonly get: () => ConstructionFieldValue;
   readonly set: (value: ConstructionFieldValue) => void;
-  readonly options?: readonly { value: string | number; label: string; disabled?: boolean }[];
+  /** `label` is the `name` plus its state, for lists that cannot show a disabled choice any other way. */
+  readonly options?: readonly { value: string | number; name: string; label: string; disabled?: boolean }[];
   readonly min?: number;
   readonly max?: number;
   readonly step?: number;
@@ -213,11 +214,15 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
     const options = [...new Set([...choices, current])]
       .map((value) => ({ value, compatible: choices.includes(value) && compatible(value) }))
       .filter((option) => option.compatible || showIncompatible || option.value === current)
-      .map((option) => ({
-        value: option.value,
-        label: `${format(option.value)}${option.compatible ? '' : ' (incompatible)'}`,
-        disabled: !option.compatible,
-      }));
+      .map((option) => {
+        const name = format(option.value);
+        return {
+          value: option.value,
+          name,
+          label: `${name}${option.compatible ? '' : ' (incompatible)'}`,
+          disabled: !option.compatible,
+        };
+      });
     fields.push({
       id,
       label,

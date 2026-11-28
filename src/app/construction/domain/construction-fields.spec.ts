@@ -62,7 +62,7 @@ describe('construction system choices', () => {
     expect(entity.originalWalkMP()).toBe(5);
     expect(entity.mountedEngine().rating).toBe(250);
     expect(field(entity, 'walkMP').kind).toBe('select');
-    expect(field(entity, 'walkMP').options).toContain({ value: 5, label: '250 · 5 Walk MP', disabled: false });
+    expect(field(entity, 'walkMP').options).toContain(jasmine.objectContaining({ value: 5, label: '250 · 5 Walk MP', disabled: false }));
     expect(getConstructionFields(entity).some((item) => item.id === 'engineRating')).toBeFalse();
     field(entity, 'walkMP').set(6);
     expect(entity.originalWalkMP()).toBe(6);
@@ -87,7 +87,7 @@ describe('construction system choices', () => {
 
   it('leaves engine ratings whose engine is out of tonnage out of the selector', () => {
     const entity = design();
-    expect(field(entity, 'walkMP').options).toContain({ value: 7, label: '350 · 7 Walk MP', disabled: false });
+    expect(field(entity, 'walkMP').options).toContain(jasmine.objectContaining({ value: 7, label: '350 · 7 Walk MP', disabled: false }));
     expect(field(entity, 'walkMP').options!.some((option) => option.value === 8)).toBeFalse();
     expect(() => field(entity, 'walkMP').set(8)).toThrowError();
     field(entity, 'walkMP').set(7);
@@ -95,7 +95,7 @@ describe('construction system choices', () => {
     expect(entity.loadoutTonnage()).toBeLessThanOrEqual(entity.tonnage());
   });
 
-  it('preserves Walk MP when tonnage changes and updates the available engine ratings', () => {
+  it('preserves Walk MP when tonnage changes while an engine exists for it, and otherwise slows to the largest', () => {
     const entity = design();
     field(entity, 'tonnage').set(55);
     expect(entity.originalWalkMP()).toBe(4);
@@ -106,10 +106,11 @@ describe('construction system choices', () => {
     expect(() => field(entity, 'walkMP').set(8)).toThrowError();
     expect(() => field(entity, 'walkMP').set(4.5)).toThrowError();
     expect(() => field(entity, 'walkMP').set(0)).toThrowError();
-    expect(() => field(entity, 'tonnage').set(85)).toThrowError(/510/);
-    expect(entity.tonnage()).toBe(55);
-    expect(entity.originalWalkMP()).toBe(6);
-    expect(entity.mountedEngine().rating).toBe(330);
+    // 85 tons at 6 Walk MP would need a 510 engine: the chassis slows to 5 instead of refusing the tonnage.
+    field(entity, 'tonnage').set(85);
+    expect(entity.tonnage()).toBe(85);
+    expect(entity.originalWalkMP()).toBe(5);
+    expect(entity.mountedEngine().rating).toBe(425);
   });
 
   it('uses primitive rating increments without rounding Walk MP and updates cockpit transitions', () => {
@@ -301,7 +302,7 @@ describe('construction system choices', () => {
     field(entity, 'tonnage').set(70);
     expect(field(entity, 'walkMP').get()).toBe(4);
     expect(entity.mountedEngine().rating).toBe(280);
-    expect(field(entity, 'walkMP').options).toContain({ value: 4, label: '280 · 4 Walk MP', disabled: false });
+    expect(field(entity, 'walkMP').options).toContain(jasmine.objectContaining({ value: 4, label: '280 · 4 Walk MP', disabled: false }));
   });
 
   it('offers five-ton Mek chassis choices and gates superheavies at Advanced', () => {
