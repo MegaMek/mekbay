@@ -3,6 +3,7 @@
 }
 
 .panel {
+    position: relative;
     width: min(460px, 100vw);
 }
 
@@ -21,6 +22,21 @@
 
 .critical-dialog-body p {
     margin: 0;
+}
+
+.critical-subject {
+    color: var(--text-color);
+    font-size: 1.1em;
+    font-weight: 700;
+}
+
+.critical-queue-position {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    color: var(--text-color-secondary);
+    font-size: 0.75em;
+    font-variant-numeric: tabular-nums;
 }
 
 .critical-random-row {
@@ -234,4 +250,156 @@
     width: 100%;
     height: 40px;
     white-space: nowrap;
+}
+
+.critical-non-explosive-action {
+    align-self: stretch;
+    min-width: 0;
+    min-height: 38px;
+    white-space: normal;
+}
+
+.critical-slot-options {
+    align-self: stretch;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+}
+
+.critical-slot-block {
+    display: grid;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 2px;
+    min-width: 0;
+}
+
+.critical-slot-single-block {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.critical-slot-first-die {
+    display: grid;
+    place-items: center;
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    background: var(--border-color);
+    color: var(--text-color);
+    font-size: 0.75em;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+}
+
+.critical-slot-block-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    min-width: 0;
+}
+
+.critical-slot-option {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 64px;
+    min-height: 32px;
+    min-width: 0;
+    border: 1px solid var(--border-color);
+    background: var(--background-input);
+    text-align: left;
+    transition: opacity 0.15s ease-in-out, border-color 0.15s ease-in-out;
+}
+
+.critical-slot-number {
+    display: grid;
+    place-items: center;
+    background-color: var(--border-color);
+    color: var(--text-color);
+    font-size: 0.8em;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.critical-slot-name {
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 4px 8px;
+    border-right: 1px solid var(--border-color);
+    color: var(--text-color-secondary);
+}
+
+.critical-slot-explosion-icon {
+    flex: 0 0 auto;
+    width: 16px;
+    height: 16px;
+    fill: #f60;
+}
+
+.critical-slot-hit-button {
+    width: 100%;
+    min-width: 0;
+    min-height: 100%;
+}
+
+.critical-slot-option.critical-slot-hit {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 18%, var(--background-highlight));
+    opacity: 1;
+}
+
+.critical-slot-option.critical-slot-dimmed {
+    opacity: 0.3;
+}
+
+.critical-slot-option.critical-slot-collapsed {
+    grid-template-columns: 24px minmax(0, 1fr);
+    height: 18px;
+    min-height: 18px;
+    overflow: hidden;
+}
+
+.critical-slot-option.critical-slot-collapsed .critical-slot-number {
+    font-size: 0.6em;
+}
+
+.critical-slot-option.critical-slot-collapsed .critical-slot-name {
+    padding: 0 6px;
+    border-right: 0;
+    font-size: 0.7em;
+    line-height: 1;
+}
+
+.critical-slot-option.critical-slot-collapsed .critical-slot-explosion-icon {
+    width: 9px;
+    height: 9px;
+}
+
+.critical-slot-option.critical-slot-hit .critical-slot-number {
+    background-color: var(--danger);
+    font-size: 1.2em;
+}
+
+.critical-slot-option.critical-slot-hit .critical-slot-name {
+    color: #fff;
+}
+
+.critical-slot-unavailable {
+    width: 100%;
+    height: 4px;
+    background: var(--border-color);
+    transition: opacity 0.15s ease-in-out;
+}
+
+.critical-slot-unavailable.critical-slot-destroyed {
+    background: color-mix(in srgb, var(--danger) 32%, var(--background-input));
+}
+
+.critical-slot-unavailable.critical-slot-hit {
+    background: var(--danger);
+    opacity: 1;
+}
+
+.critical-slot-unavailable.critical-slot-dimmed {
+    opacity: 0.3;
 }

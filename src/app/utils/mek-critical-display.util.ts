@@ -86,6 +86,18 @@ export function mekCriticalSlotLines(
     }));
 }
 
+/** A slot occupant's critical-table name: the record sheet and critical hit reports name it alike. */
+export function mekCriticalOccupantLabel(
+    entity: MekEntity,
+    occupant: Readonly<{ kind: 'equipment'; mount: EntityMountedEquipment } | { kind: 'system'; systemType: MekSystemType }>,
+    location: string,
+    slotIndex: number,
+): string {
+    return occupant.kind === 'equipment'
+        ? mekCriticalMountName(entity, occupant.mount)
+        : mekSystemSlotLabel(entity, occupant.systemType, location, slotIndex);
+}
+
 /**
  * A system slot's critical-table name. Cockpits name their crew station as MegaMekLab does: a robotic control
  * system replaces the cockpit, a command console's first station is the cockpit, and dual and QuadVee cockpits

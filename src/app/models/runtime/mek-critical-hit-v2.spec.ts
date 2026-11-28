@@ -20,6 +20,7 @@ import {
     type DirectMekRuntimeFixture,
 } from './testing/direct-mek-runtime-fixture';
 import type { ComponentId } from '../entity/entity-identifiers';
+import { mekSystemLabel } from '../../utils/mek-critical-display.util';
 import { BOMBAST_LASER_CHARGING_STATE } from './component-bombast-laser';
 import { PPC_CAPACITOR_CHARGING_STATE } from './component-ppc-capacitor';
 
@@ -35,6 +36,17 @@ describe('direct Mek critical-hit rules', () => {
         expect(criticalRollDiceCount('HD')).toBe(1);
         expect(criticalRollDiceCount('LL')).toBe(1);
         expect(criticalRollDiceCount('LA')).toBe(2);
+    });
+
+    it('names a rolled system slot as the record sheet prints it', () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const engine = [...fixture.index.components.values()]
+            .find(component => component.kind === 'system' && component.systemType === 'Engine')!;
+        const plan = criticalRollPlan(fixture, engine.id);
+
+        expect(plan.kind).toBe('applied');
+        expect(plan.kind === 'applied' && plan.equipment).toBe(mekSystemLabel('Engine', fixture.entity));
+        expect(mekSystemLabel('Engine', fixture.entity)).toContain('Fusion Engine');
     });
 
     it('selects the Total Warfare IndustrialMech table from entity facts', () => {

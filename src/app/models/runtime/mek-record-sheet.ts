@@ -10,8 +10,7 @@ import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import { compareText } from '../../utils/string.util';
 import {
     formatMekCriticalSlotLines,
-    mekCriticalMountName,
-    mekSystemSlotLabel,
+    mekCriticalOccupantLabel,
 } from '../../utils/mek-critical-display.util';
 import { isCoolantPodEquipment } from './component-coolant-pod';
 import { recordSheetAmmoName } from '../../utils/record-sheet-ammo.util';
@@ -398,9 +397,7 @@ export function projectMekRecordSheet(
             const components = slot.componentIds.map(componentId => {
                 const component = index.components.get(componentId);
                 if (!component) throw new Error(`Slot ${slot.id} references unknown component ${componentId}`);
-                const label = component.kind === 'equipment'
-                    ? mekCriticalMountName(entity, component.mount)
-                    : mekSystemSlotLabel(entity, component.systemType, location.code, slot.slotIndex);
+                const label = mekCriticalOccupantLabel(entity, component, location.code, slot.slotIndex);
                 // Coolant pods are catalogued as ammunition but print as equipment, as MegaMekLab does.
                 const loadouts = component.kind === 'equipment' && isCoolantPodEquipment(component.mount.equipment)
                     ? [] : mekAmmoLoadouts(entity, index, componentId, ruleset);

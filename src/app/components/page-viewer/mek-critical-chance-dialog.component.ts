@@ -12,6 +12,10 @@ import { mekCriticalChanceTotal, resolveMekCriticalChance } from '../../models/r
 import { DiceRollerComponent } from '../dice-roller/dice-roller.component';
 
 export interface MekCriticalChanceDialogData {
+    /** The unit, when automation opens the dialog away from its record sheet. */
+    readonly subject?: string;
+    /** This check's place among the unit's queued critical checks, such as `1/2`. */
+    readonly queuePosition?: string;
     readonly locationLabel: string;
     readonly canBlowOff: boolean;
     readonly industrialMek?: boolean;
@@ -25,8 +29,16 @@ export interface MekCriticalChanceDialogData {
     template: `
         <div class="panel glass preventZoomReset framed-borders has-shadow" (click)="$event.stopPropagation()">
             <div class="header">Critical Chance: {{ data.locationLabel }}</div>
+            @if (data.queuePosition; as position) {
+                <div class="critical-queue-position" [title]="'Critical check ' + position + ' on this unit'">
+                    {{ position }}
+                </div>
+            }
             <div class="body">
                 <div class="critical-dialog-body">
+                    @if (data.subject; as subject) {
+                        <div class="critical-subject">{{ subject }}</div>
+                    }
                     <div class="roll-details critical-roll-details" aria-label="Critical chance modifiers">
                         <div class="roll-details-label">Modifiers</div>
                         <div class="modifiers critical-modifiers">

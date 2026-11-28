@@ -8,10 +8,11 @@ import { hasMekRuntime } from '../../models/cbt-unit-snapshot';
 import type { LocationId } from '../../models/entity/entity-identifiers';
 import { getMekLocationLabel } from '../../models/entity/types';
 import type { CBTMekForceMember } from '../../models/force-member.model';
-import type {
-MekCriticalMutationTarget,
-MekCriticalRollPlanV2,
-MekCriticalRollProfileV2,
+import {
+mekExplosionProtectionBadge,
+type MekCriticalMutationTarget,
+type MekCriticalRollPlanV2,
+type MekCriticalRollProfileV2,
 } from '../../models/runtime/mek-critical-hit-v2';
 import { isUnitEditContextCurrent,type UnitEditContext } from '../../models/runtime/unit-edit-context';
 import { ToastService } from '../../services/toast.service';
@@ -133,8 +134,7 @@ export class MekCriticalRollDialogComponent {
     });
     readonly initialExplosionProtection = this.profile().explosionProtection;
     readonly initialExplosionProtectionNote = this.profile().explosionProtectionNote;
-    readonly explosionProtectionLabel = this.initialExplosionProtection === 'case-ii' ? '[CASE II]'
-        : this.initialExplosionProtection === 'case-p' ? '[CASE-P]' : '[CASE]';
+    readonly explosionProtectionLabel = mekExplosionProtectionBadge(this.initialExplosionProtection);
 
     roll(): void {
         if (this.complete()) {

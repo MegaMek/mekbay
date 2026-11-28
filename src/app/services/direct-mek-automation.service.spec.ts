@@ -25,6 +25,8 @@ createDirectTorsoCockpitRuntimeFixture,
 createDirectTripodRuntimeFixture,
 type DirectMekRuntimeFixture,
 } from '../models/runtime/testing/direct-mek-runtime-fixture';
+import { MekCriticalChanceDialogComponent } from '../components/page-viewer/mek-critical-chance-dialog.component';
+import type { MekCriticalSlotRollDialogData } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
 import { CBTAutomationCheckService,resolveAutomationChecksAutomatically } from './cbt-automation-check.service';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { CBTAutomationService } from './cbt-automation.service';
@@ -2808,9 +2810,21 @@ describe('DirectMekAutomationService', () => {
             tooltip: [jasmine.objectContaining({ value: 'Roll pending' })],
         }));
 
-        // Reopened from the badge, the player's own result becomes the owed critical hits.
-        createDialog.and.returnValue({ closed: of({ kind: 'critical-hits', count: 2 }) });
-        resolveAutomation.and.resolveTo(null);
+        // Reopened from the badge, the player's own result becomes the owed critical hits,
+        // whose slots the player rolls as well: the first is applied, the second dialog closed.
+        const slotRolls: Pick<MekCriticalSlotRollDialogData, 'remainingHits'>[] = [];
+        createDialog.and.callFake((component: unknown, config: { readonly data: unknown }) => {
+            if (component === MekCriticalChanceDialogComponent) {
+                return { closed: of({ kind: 'critical-hits', count: 2 }) };
+            }
+            const data = config.data as MekCriticalSlotRollDialogData;
+            slotRolls.push({ remainingHits: data.remainingHits });
+            const dice = data.roll();
+            expect(data.describe(dice)).toEqual(jasmine.objectContaining({ applies: true }));
+            // The list offers the same slots a roll can land on.
+            expect(data.slots.flatMap(row => row.option ? [row.option.dice] : [])).toContain(dice);
+            return { closed: of(slotRolls.length === 1 ? dice : undefined) };
+        });
         expect(await service.resumePendingAutomation(
             harness.force,
             harness.instanceId,
@@ -2818,14 +2832,61 @@ describe('DirectMekAutomationService', () => {
             true,
         )).toBeFalse();
 
-        expect(createDialog).toHaveBeenCalledTimes(2);
-        expect(harness.fixture.instance.query().turnState().pendingCriticalEvents?.[0])
-            .toEqual(jasmine.objectContaining({
-                type: 'critical-hit',
+        expect(slotRolls).toEqual([{ remainingHits: 2 }, { remainingHits: 1 }]);
+        expect(resolveAutomation.calls.allArgs().map(args => args[0]))
+            .not.toContain('criticalHitChanceCheck');
+        const hit = harness.fixture.instance.query().turnState().pendingCriticalEvents?.[0];
+        expect(hit).toEqual(jasmine.objectContaining({
+            type: 'critical-hit',
+            locationId: location.id,
+            remainingHits: 1,
+            caseIIDiscards: [false],
+        }));
+        expect(hit?.roll).toBeUndefined();
+    });
+
+    it('numbers the open critical check only while several are queued', async () => {
+        const harness = createHarness();
+        automationModes['criticalHitChanceCheck'] = 'ask';
+        const locations = [...harness.fixture.index.locations.values()]
+            .filter(candidate => harness.fixture.instance.query().mekCriticalRollProfile(
+                candidate.id,
+                'committed',
+            ).validRolls.length > 0)
+            .slice(0, 2);
+        // Each dialog is closed, so the second hit's chance queues behind the first.
+        createDialog.and.returnValue({ closed: of(undefined) });
+        for (const location of locations) {
+            const before = harness.snapshot();
+            const command: CBTUnitCommand = {
+                type: 'damage-internal',
                 locationId: location.id,
-                remainingHits: 2,
-                caseIIDiscards: [false, false],
-            }));
+                amount: 1,
+                target: 'committed',
+            };
+            const result = harness.fixture.instance.dispatch(command);
+            await service.afterCommand(
+                harness.force,
+                harness.instanceId,
+                before,
+                { command, deferredPilotHits: 0 },
+                result,
+                harness.dispatch,
+            );
+        }
+
+        expect(createDialog.calls.allArgs().map(args => args[1].data.queuePosition)).toEqual([undefined, '1/2']);
+
+        // Resumed, the first check resolves and the second counts on from it.
+        createDialog.calls.reset();
+        createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+        expect(await service.resumePendingAutomation(
+            harness.force,
+            harness.instanceId,
+            harness.dispatch,
+            true,
+        )).toBeTrue();
+        expect(createDialog.calls.allArgs().map(args => args[1].data.queuePosition)).toEqual(['1/2', '2/2']);
     });
 
     it('retains and resumes the exact critical chance when its review is closed', async () => {

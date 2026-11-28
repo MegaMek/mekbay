@@ -15,6 +15,7 @@ import type {
     LocationId,
 } from '../entity/entity-identifiers';
 import type { MekEntity } from '../entity/entities/mek/mek-entity';
+import { mekCriticalOccupantLabel } from '../../utils/mek-critical-display.util';
 import {
     LEG_LOCATIONS,
     MEK_TORSO_LOCATIONS,
@@ -82,6 +83,10 @@ export interface MekCriticalRuntimeViewV2 {
  * to vent the explosion in time and the explosion is resolved as if the unit does not have CASE" (IO:AE p. 65).
  */
 export type MekInstalledExplosionProtection = MekExplosionProtection | 'case-p';
+
+export function mekExplosionProtectionBadge(protection: MekInstalledExplosionProtection): string {
+    return protection === 'case-ii' ? '[CASE II]' : protection === 'case-p' ? '[CASE-P]' : '[CASE]';
+}
 
 export interface HotLoadExplosionRoll {
     readonly dice: readonly number[];
@@ -286,7 +291,10 @@ export function projectMekBlowOffV2(
     if (equipment !== null) {
         const slot = slotsAt(index, locationId).find(candidate =>
             candidate.armored
-            && criticalSlotLabel(index, candidate) === equipment
+            && candidate.componentIds.some(componentId => {
+                const component = index.components.get(componentId);
+                return component?.kind === 'system' && component.systemType === equipment;
+            })
             && runtime.criticalHits(candidate.id, criticalPerspective(target)) === 0);
         if (slot) return Object.freeze({ kind: 'absorbed', equipment, slotId: slot.id });
     }
@@ -351,7 +359,7 @@ export function projectMekCriticalRollV2(
             targetLocationId,
             targetLocationCode: targetLocation.code,
             slotNumber: slotIndex + 1,
-            equipment: slot ? criticalSlotLabel(index, slot) : null,
+            equipment: slot ? criticalSlotLabel(entity, index, slot) : null,
             reason: rollability === 'rollable' ? 'empty' : rollability,
         });
     }
@@ -433,7 +441,7 @@ export function projectMekCriticalRollV2(
         targetLocationCode: targetLocation.code,
         slotId: slot.id,
         slotNumber: slotIndex + 1,
-        equipment: criticalSlotLabel(index, slot) ?? 'System',
+        equipment: criticalSlotLabel(entity, index, slot) ?? 'System',
         armoredAbsorption: !directHitApplied,
         ...(explosion === undefined ? {} : { explosion }),
         ...(pendingExplosion === undefined ? {} : { pendingExplosion }),
@@ -996,12 +1004,13 @@ function slotIndexesForLocation(index: MekRuntimeIndex, locationId: LocationId):
     return Array.from({ length: count }, (_, slotIndex) => slotIndex);
 }
 
-function criticalSlotLabel(index: MekRuntimeIndex, slot: MekIndexedCriticalSlot): string | null {
+/** The slot's occupants as the record sheet's critical table names them. */
+function criticalSlotLabel(entity: MekEntity, index: MekRuntimeIndex, slot: MekIndexedCriticalSlot): string | null {
+    const location = requireLocation(index, slot.locationId).code;
     const labels = slot.componentIds.flatMap(componentId => {
         const component = index.components.get(componentId);
-        if (component?.kind === 'system') return [component.systemType];
-        const label = component?.mount.displayName();
-        return label?.trim() ? [label.trim()] : [];
+        const label = component && mekCriticalOccupantLabel(entity, component, location, slot.slotIndex).trim();
+        return label ? [label] : [];
     });
     return labels.length === 0 ? null : labels.join(' / ');
 }

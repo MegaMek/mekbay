@@ -14,7 +14,10 @@ describe('MekCriticalChanceDialogComponent', () => {
             imports: [MekCriticalChanceDialogComponent],
             providers: [
                 { provide: DialogRef, useValue: { close: jasmine.createSpy('close') } },
-                { provide: DIALOG_DATA, useValue: { locationLabel: 'Left Torso', canBlowOff: false } },
+                {
+                    provide: DIALOG_DATA,
+                    useValue: { subject: 'Timber Wolf Prime', queuePosition: '2/3', locationLabel: 'Left Torso', canBlowOff: false },
+                },
             ],
         }).compileComponents();
         jasmine.clock().install();
@@ -43,6 +46,11 @@ describe('MekCriticalChanceDialogComponent', () => {
         // Confirming "no critical" is a result, unlike closing the dialog.
         fixture.nativeElement.querySelector('.critical-result-action').click();
         expect(close).toHaveBeenCalledOnceWith({ kind: 'none' });
+    });
+
+    it('names the unit and its place among the queued checks', () => {
+        expect(fixture.nativeElement.querySelector('.critical-subject').textContent).toBe('Timber Wolf Prime');
+        expect(fixture.nativeElement.querySelector('.critical-queue-position').textContent.trim()).toBe('2/3');
     });
 
     it('recomputes a completed roll when situational modifiers change', () => {
