@@ -23,25 +23,42 @@
     margin: 0;
 }
 
+.critical-random-row {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    cursor: pointer;
+
+    .random-button {
+        flex: 0 0 64px;
+        width: 64px;
+        height: 64px;
+        background-size: 50px 50px;
+    }
+
+    &:not(.roll-disabled):hover .random-button,
+    &:not(.roll-disabled):focus-within .random-button {
+        opacity: 1;
+    }
+
+    &.roll-disabled {
+        cursor: not-allowed;
+    }
+}
+
+.critical-dice-trigger {
+    cursor: inherit;
+
+    &:focus-visible {
+        outline: 2px solid var(--bt-yellow);
+        outline-offset: 4px;
+    }
+}
+
 .critical-table-hint {
     color: var(--text-color-tertiary);
     font-size: 0.85em;
-}
-
-.critical-result-slot {
-    align-self: stretch;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    place-items: center;
-}
-
-.critical-result-slot > * {
-    grid-area: 1 / 1;
-    min-width: 0;
-}
-
-.result-slot-hidden {
-    visibility: hidden;
 }
 
 .critical-roll-details {
@@ -191,12 +208,30 @@
     flex-wrap: wrap;
 }
 
-.critical-chance-actions .critical-action {
-    order: -1;
-    flex: 0 0 100%;
-    width: 100%;
+.critical-manual-results {
+    flex: 1 0 100%;
+    display: grid;
+    gap: 6px;
 }
 
-.critical-chance-actions .critical-action.action-unavailable {
-    visibility: hidden;
+.critical-manual-results-label {
+    color: var(--text-color-secondary);
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.critical-chance-options {
+    width: 100%;
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: auto;
+    gap: 4px;
+}
+
+.critical-chance-options .bt-button {
+    width: 100%;
+    height: 40px;
+    white-space: nowrap;
 }

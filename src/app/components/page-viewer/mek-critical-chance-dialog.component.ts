@@ -24,7 +24,7 @@ export interface MekCriticalChanceDialogData {
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <div class="panel glass preventZoomReset framed-borders has-shadow" (click)="$event.stopPropagation()">
-            <div class="header">Critical Chance · {{ data.locationLabel }}</div>
+            <div class="header">Critical Chance: {{ data.locationLabel }}</div>
             <div class="body">
                 <div class="critical-dialog-body">
                     <div class="roll-details critical-roll-details" aria-label="Critical chance modifiers">
@@ -106,49 +106,69 @@ export interface MekCriticalChanceDialogData {
                             </div>
                         </div>
                     </div>
-                    <dice-roller
-                        #roller
-                        [diceCount]="2"
-                        [modifier]="modifierTotal()"
-                        (finished)="onFinished($event)"
-                    />
-                    <div class="critical-result-slot">
+                    <div
+                        class="critical-random-row"
+                        [class.roll-disabled]="isRolling()"
+                        (click)="roll()"
+                    >
+                        <button
+                            class="random-button"
+                            type="button"
+                            aria-label="Roll critical chance"
+                            title="Roll critical chance"
+                            [disabled]="isRolling()"
+                        ></button>
                         <div
-                            class="critical-result"
-                            [class.no-critical]="result()?.kind === 'none'"
-                            [class.result-slot-hidden]="!result()"
-                            aria-live="polite"
+                            class="critical-dice-trigger"
+                            role="button"
+                            [attr.tabindex]="isRolling() ? -1 : 0"
+                            aria-label="Roll critical chance dice"
+                            [attr.aria-disabled]="isRolling()"
+                            (keydown.enter)="roll()"
+                            (keydown.space)="roll(); $event.preventDefault()"
                         >
-                            @if (result(); as currentResult) {
-                                {{ resultLabel(currentResult) }}
-                            } @else {
-                                No critical hits.
-                            }
-                        </div>
-                        <div class="critical-table-hint" [class.result-slot-hidden]="result()">
-                            @if (data.industrialMek) {
-                                2–7: None | 8–9: 1 | 10–11: 2 | 12–13: {{ data.canBlowOff ? 'blow off' : '3' }} | 14: {{ data.canBlowOff ? 'blow off' : '4' }}
-                            } @else {
-                                2–7: No Critical | 8–9: 1 | 10–11: 2 | 12: {{ data.canBlowOff ? 'blow off' : '3' }}
-                            }
+                            <dice-roller
+                                #roller
+                                [diceCount]="2"
+                                [modifier]="modifierTotal()"
+                                (finished)="onFinished($event)"
+                            />
                         </div>
                     </div>
+                    <div class="critical-table-hint">{{ criticalTableHint }}</div>
                 </div>
             </div>
             <div class="actions critical-chance-actions">
-                <button class="bt-button" type="button" [disabled]="roller.isRolling()" (click)="roll()">
-                    {{ result() ? 'ROLL AGAIN' : 'ROLL 2D6' }}
-                </button>
-                <button
-                    class="bt-button primary critical-action"
-                    type="button"
-                    [disabled]="!canContinue()"
-                    [class.action-unavailable]="!canContinue()"
-                    (click)="continueWithCurrentResult()"
-                >
-                    {{ result() ? continueLabel(result()!) : '' }}
-                </button>
-                <button class="bt-button" type="button" (click)="close()">DISMISS</button>
+                @if (result(); as currentResult) {
+                    <div class="critical-chance-options">
+                        <button
+                            class="bt-button critical-result-action"
+                            [class.success]="currentResult.kind === 'none'"
+                            [class.danger]="currentResult.kind !== 'none'"
+                            type="button"
+                            [disabled]="isRolling()"
+                            (click)="continueWith(currentResult)"
+                        >
+                            {{ continueLabel(currentResult) }}
+                        </button>
+                    </div>
+                } @else {
+                    <div class="critical-manual-results">
+                        <div class="critical-manual-results-label">Criticals</div>
+                        <div class="critical-chance-options" aria-label="Set critical hit count manually">
+                            @for (manualResult of manualResults; track $index) {
+                                <button
+                                    class="bt-button"
+                                    [class.success]="manualResult.kind === 'none'"
+                                    [class.primary]="manualResult.kind !== 'none'"
+                                    type="button"
+                                    [disabled]="isRolling()"
+                                    (click)="continueWith(manualResult)">{{ manualLabel(manualResult) }}</button>
+                            }
+                        </div>
+                    </div>
+                }
+                <button class="bt-button" type="button" [disabled]="isRolling()" (click)="close()">CLOSE</button>
             </div>
         </div>
     `,
@@ -164,23 +184,25 @@ export class MekCriticalChanceDialogComponent {
     readonly result = signal<MekCriticalChanceResult | null>(null);
     readonly modifiers = this.data.modifiers ?? [];
     readonly isRolling = computed(() => this.roller()?.isRolling() ?? false);
-    readonly canContinue = computed(() => {
-        const result = this.result();
-        return !this.isRolling() && result !== null && result.kind !== 'none';
-    });
     private readonly optionalModifiers = signal(new Set(
         this.modifiers.filter(modifier => modifier.optional && modifier.enabled !== false)
             .map(modifier => modifier.label),
     ));
     readonly situationalModifierEnabled = signal(false);
     readonly situationalModifier = signal(0);
+    /** Every result of the table, for a player who rolled real dice. */
+    readonly manualResults: readonly MekCriticalChanceResult[] = [
+        7, 9, 11, 12, ...(this.data.industrialMek && !this.data.canBlowOff ? [14] : []),
+    ].map(total => resolveMekCriticalChance(total, this.data.canBlowOff, this.data.industrialMek));
+    readonly criticalTableHint = this.data.industrialMek
+        ? `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12–13: ${this.data.canBlowOff ? 'blow off' : '3'} | 14: ${this.data.canBlowOff ? 'blow off' : '4'}`
+        : `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12: ${this.data.canBlowOff ? 'blow off' : '3'}`;
     readonly modifierTotal = computed(() => this.modifiers.reduce((total, modifier) =>
         total + (!modifier.optional || this.optionalModifiers().has(modifier.label) ? modifier.value : 0),
     this.situationalModifierEnabled() ? this.situationalModifier() : 0));
 
     roll(): void {
-        this.result.set(null);
-        this.roller()?.roll();
+        if (!this.isRolling()) this.roller()?.roll();
     }
 
     onFinished(event: { readonly results: readonly number[] }): void {
@@ -234,25 +256,22 @@ export class MekCriticalChanceDialogComponent {
         return value >= 0 ? `+${value}` : String(value);
     }
 
-    resultLabel(result: MekCriticalChanceResult): string {
-        if (result.kind === 'none') return 'No critical hits.';
-        if (result.kind === 'blown-off') return 'Location blown off!';
-        return `${result.count} critical hit${result.count === 1 ? '' : 's'}.`;
+    manualLabel(result: MekCriticalChanceResult): string {
+        if (result.kind === 'none') return 'NO CRITICAL';
+        return result.kind === 'blown-off' ? 'BLOWN OFF' : String(result.count);
     }
 
     continueLabel(result: MekCriticalChanceResult): string {
-        if (result.kind === 'none') return '';
+        if (result.kind === 'none') return 'NO CRITICAL HITS';
         if (result.kind === 'blown-off') return 'APPLY BLOWN-OFF';
         return `APPLY ${result.count} CRITICAL${result.count === 1 ? '' : 'S'}`;
     }
 
-    continueWithCurrentResult(): void {
-        const result = this.result();
-        if (!result || result.kind === 'none') return;
+    continueWith(result: MekCriticalChanceResult): void {
         this.dialogRef.close(result);
     }
 
     close(): void {
-        this.dialogRef.close();
+        if (!this.isRolling()) this.dialogRef.close();
     }
 }

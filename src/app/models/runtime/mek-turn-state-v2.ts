@@ -57,18 +57,30 @@ interface MekPendingCriticalEventBaseV2 {
     readonly locationDestroyed?: true;
 }
 
-/** Exact already-rolled chance retained while its review is closed. */
-export interface MekPendingCriticalChanceV2 extends MekPendingCriticalEventBaseV2 {
+interface MekPendingCriticalChanceBaseV2 extends MekPendingCriticalEventBaseV2 {
     readonly type: 'critical-chance';
-    readonly roll: readonly [number, number];
     readonly modifier: number;
+    readonly breakdown: readonly MekPendingCriticalBreakdownV2[];
+}
+
+/** Exact already-rolled chance retained while its review is closed. */
+export interface MekRolledCriticalChanceV2 extends MekPendingCriticalChanceBaseV2 {
+    readonly roll: readonly [number, number];
     readonly total: number;
     readonly result: MekPendingCriticalChanceResultV2;
-    readonly breakdown: readonly MekPendingCriticalBreakdownV2[];
     readonly effects: readonly string[];
     /** One entry per resulting hit; true means its Total Warfare CASE II check discarded it. */
     readonly caseIIDiscards: readonly boolean[];
 }
+
+/** Chance whose 2D6 the player still rolls ("ask" automation). */
+export interface MekUnrolledCriticalChanceV2 extends MekPendingCriticalChanceBaseV2 {
+    readonly roll?: undefined;
+    /** Total Warfare CASE II: every resulting hit gets its own 8+ check. */
+    readonly caseII?: true;
+}
+
+export type MekPendingCriticalChanceV2 = MekRolledCriticalChanceV2 | MekUnrolledCriticalChanceV2;
 
 /** Exact unresolved slot stage retained while a follow-up review is closed. */
 export interface MekPendingCriticalHitV2 extends MekPendingCriticalEventBaseV2 {
@@ -451,20 +463,13 @@ function canonicalPendingCriticalEvent(
                 : { roll: canonicalDice(record['roll'], `${path}.roll`, 1, 2) }),
         });
     }
-    exactKeys(record, [
-        ...baseKeys, 'roll', 'modifier', 'total', 'result', 'breakdown', 'effects',
-        'caseIIDiscards',
-    ], path);
+    const rolled = record['roll'] !== undefined;
+    const rolledKeys = ['roll', 'total', 'result', 'effects', 'caseIIDiscards'] as const;
+    exactKeys(record, [...baseKeys, 'modifier', 'breakdown', ...(rolled ? rolledKeys : ['caseII'])], path);
     requireKeys(record, [
         ...baseKeys.filter(key => key !== 'locationDestroyed'),
-        'roll', 'modifier', 'total', 'result', 'breakdown', 'effects', 'caseIIDiscards',
+        'modifier', 'breakdown', ...(rolled ? rolledKeys : []),
     ], path);
-    const result = canonicalCriticalChanceResult(record['result'], `${path}.result`);
-    const caseIIDiscards = canonicalBooleanArray(record['caseIIDiscards'], `${path}.caseIIDiscards`);
-    const expectedHits = typeof result === 'number' ? result : 0;
-    if (caseIIDiscards.length !== expectedHits) {
-        fail('must contain one CASE II result per critical hit', `${path}.caseIIDiscards`);
-    }
     const breakdown = requireArray(record['breakdown'], `${path}.breakdown`).map((row, index) => {
         const itemPath = `${path}.breakdown[${index}]`;
         const item = requireRecord(row, itemPath);
@@ -475,34 +480,53 @@ function canonicalPendingCriticalEvent(
             value: canonicalInteger(item['value'], `${itemPath}.value`, -100, 100),
         });
     });
+    const chance = {
+        type: 'critical-chance' as const,
+        ...base,
+        modifier: canonicalInteger(record['modifier'], `${path}.modifier`, -100, 100),
+        breakdown: Object.freeze(breakdown),
+    };
+    if (!rolled) {
+        if (record['caseII'] !== undefined && record['caseII'] !== true) {
+            fail('canonical sparse value must be true', `${path}.caseII`);
+        }
+        return Object.freeze({ ...chance, ...(record['caseII'] === true ? { caseII: true as const } : {}) });
+    }
+    const result = canonicalCriticalChanceResult(record['result'], `${path}.result`);
+    const caseIIDiscards = canonicalBooleanArray(record['caseIIDiscards'], `${path}.caseIIDiscards`);
+    const expectedHits = typeof result === 'number' ? result : 0;
+    if (caseIIDiscards.length !== expectedHits) {
+        fail('must contain one CASE II result per critical hit', `${path}.caseIIDiscards`);
+    }
     const effects = requireArray(record['effects'], `${path}.effects`).map((row, index) =>
         canonicalText(row, `${path}.effects[${index}]`, MAX_MEK_TURN_EVENT_TEXT_LENGTH));
     return Object.freeze({
-        type,
-        ...base,
+        ...chance,
         roll: canonicalDice(record['roll'], `${path}.roll`, 2, 2) as readonly [number, number],
-        modifier: canonicalInteger(record['modifier'], `${path}.modifier`, -100, 100),
         total: canonicalInteger(record['total'], `${path}.total`, -100, 100),
         result,
-        breakdown: Object.freeze(breakdown),
         effects: Object.freeze(effects),
         caseIIDiscards,
     });
 }
 
 function freezePendingCriticalEvent(event: MekPendingCriticalEventV2): MekPendingCriticalEventV2 {
-    return event.type === 'critical-chance'
-        ? Object.freeze({
-            ...event,
-            roll: Object.freeze([event.roll[0], event.roll[1]] as const),
-            breakdown: Object.freeze(event.breakdown.map(row => Object.freeze({ ...row }))),
-            effects: Object.freeze([...event.effects]),
-            caseIIDiscards: Object.freeze([...event.caseIIDiscards]),
-        })
-        : Object.freeze({
+    if (event.type === 'critical-hit') {
+        return Object.freeze({
             ...event,
             caseIIDiscards: Object.freeze([...event.caseIIDiscards]),
             ...(event.roll === undefined ? {} : { roll: Object.freeze([...event.roll]) }),
+        });
+    }
+    const breakdown = Object.freeze(event.breakdown.map(row => Object.freeze({ ...row })));
+    return event.roll === undefined
+        ? Object.freeze({ ...event, breakdown })
+        : Object.freeze({
+            ...event,
+            roll: Object.freeze([event.roll[0], event.roll[1]] as const),
+            breakdown,
+            effects: Object.freeze([...event.effects]),
+            caseIIDiscards: Object.freeze([...event.caseIIDiscards]),
         });
 }
 

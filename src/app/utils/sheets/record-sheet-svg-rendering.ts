@@ -1485,7 +1485,7 @@ export function drawClusterHitsReference(
   rackColumns: readonly number[],
   presentation: 'auto' | 'full-width' = 'auto',
   notes: readonly string[] = [],
-): void {
+): SVGGElement {
   const profile = clusterHitsReferenceProfile(box, rackColumns.length, presentation);
   // Equipment notes (Artemis, Apollo, HAG) take the frame's bottom lines; the grid fits above them.
   const noteLineHeight = RECORD_SHEET_FONT.small * 1.2;
@@ -1552,6 +1552,7 @@ export function drawClusterHitsReference(
     class: 'reference-table-note',
     maxWidth: box.width - 12,
   }));
+  return group;
 }
 
 interface ClusterHitsReferenceProfile {

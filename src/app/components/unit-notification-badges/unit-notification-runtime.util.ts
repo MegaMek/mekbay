@@ -117,7 +117,7 @@ function projectMekNotifications(
                 label: `${critical.type === 'critical-hit' ? 'Critical Hit' : 'Critical Chance'}: ${locationLabel}`,
                 value: critical.type === 'critical-hit'
                     ? `${critical.remainingHits} hit${critical.remainingHits === 1 ? '' : 's'} pending`
-                    : criticalChanceStatus(critical.result),
+                    : critical.roll === undefined ? 'Roll pending' : criticalChanceStatus(critical.result),
             })]),
         }));
     }

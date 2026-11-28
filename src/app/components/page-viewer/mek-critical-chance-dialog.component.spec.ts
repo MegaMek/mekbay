@@ -27,22 +27,22 @@ describe('MekCriticalChanceDialogComponent', () => {
         jasmine.clock().uninstall();
     });
 
-    it('reserves the full-row action and reveals it only for an applicable result', () => {
-        const roller = fixture.componentInstance.roller()!;
-        const action = fixture.nativeElement.querySelector('.critical-action') as HTMLButtonElement;
+    const optionLabels = (): string[] => [...fixture.nativeElement.querySelectorAll(
+        '.critical-chance-options .bt-button',
+    )].map((button: HTMLButtonElement) => button.textContent!.trim());
 
-        expect(action.parentElement?.classList).toContain('critical-chance-actions');
-        expect(action.disabled).toBeTrue();
+    it('offers every table result until the dice are rolled, then the rolled result', () => {
+        const close = TestBed.inject(DialogRef).close as jasmine.Spy;
+        expect(optionLabels()).toEqual(['NO CRITICAL', '1', '2', '3']);
 
-        roller.roll([1, 1]);
+        fixture.componentInstance.roller()!.roll([1, 1]);
         jasmine.clock().tick(500);
         fixture.detectChanges();
-        expect(action.disabled).toBeTrue();
+        expect(optionLabels()).toEqual(['NO CRITICAL HITS']);
 
-        roller.roll([4, 4]);
-        jasmine.clock().tick(500);
-        fixture.detectChanges();
-        expect(action.disabled).toBeFalse();
+        // Confirming "no critical" is a result, unlike closing the dialog.
+        fixture.nativeElement.querySelector('.critical-result-action').click();
+        expect(close).toHaveBeenCalledOnceWith({ kind: 'none' });
     });
 
     it('recomputes a completed roll when situational modifiers change', () => {

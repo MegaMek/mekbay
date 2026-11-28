@@ -625,7 +625,8 @@ function appendGeneratedFluffImage(
     return;
   }
 
-  const boxes = Array.from(svg.querySelectorAll<SVGGElement>('.referenceTable[data-mekbay-region="center-panel"]'))
+  const frames = Array.from(svg.querySelectorAll<SVGGElement>('.referenceTable[data-mekbay-region="center-panel"]'));
+  const boxes = frames
     .map(frameBox)
     .filter((box): box is { x: number; y: number; width: number; height: number } => box !== null);
   if (boxes.length === 0) return;
@@ -644,7 +645,8 @@ function appendGeneratedFluffImage(
   });
   image.setAttribute('href', source);
   image.style.display = 'none';
-  svg.appendChild(image);
+  // The frames' boxes are in their parent's coordinates: a compact block is moved into place on its page.
+  frames[0].parentNode!.appendChild(image);
 }
 
 function frameBox(frame: SVGGElement): { x: number; y: number; width: number; height: number } | null {

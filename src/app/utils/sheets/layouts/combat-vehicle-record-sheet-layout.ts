@@ -6,13 +6,10 @@ import { RANDOM_HIT_BUTTON_SIZE } from '../paperdoll-generator';
 
 import type { BaseEntity } from '../../../models/entity/base-entity';
 import { isVehicleEntity } from '../../../models/entity/utils/entity-type-guards';
-import { clusterTableForEntity, recordSheetClusterNotes } from '../../record-sheet-reference-table';
 import type { RecordSheetPageProfile } from '../record-sheet-layout';
 import {
     type Box,
-    addFrame,
     appendTspan,
-    drawClusterHitsReference,
     drawCounterBox,
     drawElevationTracker,
     drawGeneratedFooter,
@@ -25,6 +22,7 @@ import { CompactRecordSheetLayout, type RecordSheetLayoutRequest } from './recor
 import {
     appendVehicleDamageTrackBindings,
     compactVehicleSheetTitle,
+    drawCompactVehicleCenterPanel,
     drawCompactVehicleChrome,
     drawCompactVehicleCrewPanel,
     drawCompactVehicleCriticalPanel,
@@ -115,18 +113,8 @@ export class CombatVehicleRecordSheetLayout extends CompactRecordSheetLayout {
             at({ x: 230.4, y: 164.905, width: 145.6, height: 91 }),
             airborne,
         );
-        const cluster = clusterTableForEntity(entity);
-        if (cluster.clusterSizes.length > 0) {
-            drawClusterHitsReference(
-                svg,
-                at({ x: 230.4, y: 259.952, width: 154.6, height: 96.048 }),
-                cluster.clusterSizes,
-                'auto',
-                recordSheetClusterNotes(cluster.equipment),
-            );
-        } else {
-            addFrame(svg, 'NOTES', at({ x: 230.4, y: 260, width: 145.6, height: 93 }));
-        }
+        // As wide as the panels above it, and ending level with the data panel.
+        drawCompactVehicleCenterPanel(svg, entity, at({ x: 230.4, y: 260, width: 145.6, height: 93 }));
         const diagramBox = { x: Number(svg.getAttribute('width')) - 189, y: 3, width: 189, height: 350 };
         const diagram = await drawCompactVehicleDiagram(
             svg,

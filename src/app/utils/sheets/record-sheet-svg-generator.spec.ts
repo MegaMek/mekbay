@@ -1777,6 +1777,33 @@ describe('RecordSheetSvgGenerator', () => {
         });
     }
 
+    it('swaps a vehicle center panel for its artwork, inside the unit block and under the panels above', async () => {
+        const source = '/images/record-sheet-art/custom-unit-fluff.png';
+        const svg = await RecordSheetSvgGenerator.generate(new TestTankEntity(), { ruleset: 'total-warfare', fluffImageUrl: source });
+        const panel = svg.querySelector<SVGGElement>('.referenceTable[data-mekbay-region="center-panel"]')!;
+        const critical = [...svg.querySelectorAll<SVGGElement>('[data-mekbay-frame-width]')]
+            .find(frame => frame.textContent?.includes('CRITICAL DAMAGE'))!;
+        const image = svg.querySelector<SVGImageElement>('#fluff-image-injected')!;
+        const left = (frame: SVGGElement) => frame.getAttribute('transform')!.split(/[( ]/u)[1];
+
+        expect(left(panel)).toBe(left(critical));
+        expect(panel.dataset['mekbayFrameWidth']).toBe(critical.dataset['mekbayFrameWidth']);
+        expect(image.parentElement).toBe(panel.parentElement);
+        expect(image.parentElement?.classList).toContain('compact-sheet-block');
+        expect([image.getAttribute('x'), image.getAttribute('width')]).toEqual([left(panel), panel.dataset['mekbayFrameWidth']!]);
+
+        document.body.appendChild(svg);
+        try {
+            const presentation = new PageViewerPresentationService();
+            presentation.applyFluffImageVisibilityToSvg(svg, true);
+            expect([panel.style.display, image.style.display]).toEqual(['none', 'block']);
+            presentation.applyFluffImageVisibilityToSvg(svg, false);
+            expect([panel.style.display, image.style.display]).toEqual(['block', 'none']);
+        } finally {
+            svg.remove();
+        }
+    });
+
     it('composes mixed compact sheets into distinct unit blocks', async () => {
         const vehicle = await RecordSheetSvgGenerator.generate(new TestTankEntity(), { ruleset: 'total-warfare', format: 'compact' });
         const battleArmor = await RecordSheetSvgGenerator.generate(new TestBattleArmorEntity(), { ruleset: 'total-warfare', format: 'compact' });

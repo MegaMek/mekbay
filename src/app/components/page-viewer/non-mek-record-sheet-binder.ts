@@ -104,7 +104,8 @@ export function bindNonMekRecordSheet(
     const bind = createRecordSheetBind(abort.signal, onInteraction);
     const bindPresentation = createRecordSheetBind(abort.signal, onPresentationInteraction);
     const context = (): UnitEditContext => current.editContext;
-    for (const table of svg.querySelectorAll<SVGElement>('[data-mekbay-reference="cluster-hits"]')) {
+    // The artwork that replaces the center panel opens the tables it hides, as on a Mek sheet.
+    for (const table of svg.querySelectorAll<SVGElement>('[data-mekbay-reference="cluster-hits"], #fluff-image-injected')) {
         bindPresentation(table, () => Object.freeze({ kind: 'reference-table', context: context() }), 'control');
     }
     const bindHeatCell = (element: SVGElement, heat: number): void => {

@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { inject,Injectable,Injector } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import {
+MekCriticalChanceDialogComponent,
+type MekCriticalChanceDialogData,
+} from '../components/page-viewer/mek-critical-chance-dialog.component';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import { prototypeCaseFails } from '../models/case-equipment.model';
 
@@ -991,7 +996,8 @@ export class DirectMekAutomationService {
         // prevents rules-generated chances from becoming pending work at all.
         // A chance that was already persisted is still manually resumable via
         // resumePendingCriticalChance (for example after changing the option).
-        if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') return;
+        const mode = this.options.cbtAutomationMode('criticalHitChanceCheck');
+        if (mode === 'no') return;
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return;
         const profile = snapshot.query.mekCriticalChance(locationId, target);
@@ -1002,48 +1008,45 @@ export class DirectMekAutomationService {
             modifiers.push(Object.freeze({ label: 'CASE II internal explosion', value: -1 }));
         }
         modifiers.push(...context.causeModifiers ?? []);
-        const dice = roll2D6();
         const modifier = modifiers.reduce((total, row) =>
             total + (!row.optional || row.enabled ? row.value : 0), 0);
-        const total = mekCriticalChanceTotal(twoD6Total(dice), modifier, profile.industrialMek);
-        const outcome = resolveMekCriticalChance(total, profile.canBlowOff, profile.industrialMek);
-        const caseIIChecks = snapshot.ruleset === 'total-warfare'
-            && context.explosionProtection === 'case-ii'
-            && outcome.kind === 'critical-hits'
-            ? Array.from({ length: outcome.count }, () => {
-                const checkDice = roll2D6();
-                const checkTotal = twoD6Total(checkDice);
-                return Object.freeze({ dice: checkDice, total: checkTotal, discarded: checkTotal >= 8 });
-            })
-            : [];
-        const pending: MekPendingCriticalChanceV2 = Object.freeze({
-            type: 'critical-chance',
+        const caseII = snapshot.ruleset === 'total-warfare' && context.explosionProtection === 'case-ii';
+        const chance = {
+            type: 'critical-chance' as const,
             eventId: `critical:${instanceId}:${snapshot.query.stateRevision}:${locationId}`,
             locationId,
             target,
             ...(context.locationDestroyed ? { locationDestroyed: true as const } : {}),
-            roll: dice,
             modifier,
-            total,
-            result: criticalChanceResult(outcome),
             breakdown: Object.freeze(modifiers
                 .filter(row => !row.optional || row.enabled)
                 .map(row => Object.freeze({ label: row.label, value: row.value }))),
-            effects: Object.freeze([
-                context.locationDestroyed
-                    ? 'Destroyed location: only critical slots that would explode can be hit.'
-                    : undefined,
-                describeCriticalChance(outcome),
-                ...caseIIChecks.map((check, index) =>
-                    `CASE II check ${index + 1}: ${check.total} vs 8+ — ${check.discarded ? 'critical discarded' : 'critical applies'}`),
-            ].filter((row): row is string => row !== undefined)),
-            caseIIDiscards: Object.freeze(outcome.kind === 'critical-hits'
-                ? Array.from(
-                    { length: outcome.count },
-                    (_, index) => caseIIChecks[index]?.discarded ?? false,
-                )
-                : []),
-        });
+        };
+        let pending: MekPendingCriticalChanceV2;
+        if (mode === 'ask') {
+            // The player rolls this chance in the critical chance dialog.
+            pending = Object.freeze({ ...chance, ...(caseII ? { caseII: true as const } : {}) });
+        } else {
+            const dice = roll2D6();
+            const total = mekCriticalChanceTotal(twoD6Total(dice), modifier, profile.industrialMek);
+            const outcome = resolveMekCriticalChance(total, profile.canBlowOff, profile.industrialMek);
+            const hits = outcome.kind === 'critical-hits' ? outcome.count : 0;
+            const caseIIChecks = caseII ? rollCaseIIChecks(hits) : [];
+            pending = Object.freeze({
+                ...chance,
+                roll: dice,
+                total,
+                result: criticalChanceResult(outcome),
+                effects: Object.freeze([
+                    context.locationDestroyed
+                        ? 'Destroyed location: only critical slots that would explode can be hit.'
+                        : undefined,
+                    describeCriticalChance(outcome),
+                    ...caseIIChecks.map(describeCaseIICheck),
+                ].filter((row): row is string => row !== undefined)),
+                caseIIDiscards: caseIIDiscards(hits, caseIIChecks),
+            });
+        }
         if (!await this.appendPendingCriticalEvent(force, instanceId, pending, dispatch)) return;
         await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive);
     }
@@ -1115,13 +1118,43 @@ export class DirectMekAutomationService {
     ): Promise<boolean> {
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return false;
+        if (pending.roll === undefined) {
+            const profile = snapshot.query.mekCriticalChance(pending.locationId, pending.target);
+            const ref = this.dialogs.createDialog<MekCriticalChanceResult | undefined>(
+                MekCriticalChanceDialogComponent,
+                {
+                    data: {
+                        locationLabel: getMekLocationLabel(profile.locationCode) ?? profile.locationCode,
+                        canBlowOff: profile.canBlowOff,
+                        industrialMek: profile.industrialMek,
+                        modifiers: pending.breakdown,
+                    } satisfies MekCriticalChanceDialogData,
+                },
+            );
+            const outcome = await firstValueFrom(ref.closed);
+            // Closing keeps the unrolled chance on the unit badge.
+            if (!outcome) return false;
+            const hits = outcome.kind === 'critical-hits' ? outcome.count : 0;
+            const caseIIChecks = pending.caseII ? rollCaseIIChecks(hits) : [];
+            caseIIChecks.forEach((check, index) => this.toast(
+                snapshot,
+                describeCaseIICheck(check, index),
+                check.discarded ? 'success' : 'error',
+            ));
+            return this.applyCriticalChance(
+                force,
+                instanceId,
+                pending,
+                criticalChanceResult(outcome),
+                caseIIDiscards(hits, caseIIChecks),
+                dispatch,
+            );
+        }
         const event: AutomationReviewEvent = Object.freeze({
             id: pending.eventId,
             subject: this.subject(snapshot),
             event: 'Critical Hit Chance',
-            description: `Rolled ${twoD6Total(pending.roll)}`
-                + `${pending.modifier === 0 ? '' : ` ${pending.modifier > 0 ? '+' : '−'} ${Math.abs(pending.modifier)}`}`
-                + ` = ${pending.total}.`,
+            description: `Rolled ${describeRoll(pending.roll, pending.modifier, pending.total)}.`,
             breakdown: Object.freeze(pending.breakdown.map((row, index) => Object.freeze({
                 id: String(index), label: row.label, value: row.value,
             }))),
@@ -1141,16 +1174,33 @@ export class DirectMekAutomationService {
             },
         );
         if (accepted === null) return false;
-        if (!accepted.has(event.id) || pending.result === 'none') {
+        if (!accepted.has(event.id)) {
             return this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch);
         }
-        if (pending.result === 'blown-off') {
-            const result = await dispatch({
+        return this.applyCriticalChance(
+            force, instanceId, pending, pending.result, pending.caseIIDiscards, dispatch,
+        );
+    }
+
+    /** Turns a settled chance into its blow-off or its owed critical hits. */
+    private async applyCriticalChance(
+        force: CBTForce,
+        instanceId: string,
+        pending: MekPendingCriticalChanceV2,
+        result: MekPendingCriticalChanceResultV2,
+        caseIIDiscards: readonly boolean[],
+        dispatch: CBTForceUnitCommandDispatch,
+    ): Promise<boolean> {
+        if (result === 'none') {
+            return this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch);
+        }
+        if (result === 'blown-off') {
+            const blownOff = await dispatch({
                 type: 'apply-mek-blow-off',
                 locationId: pending.locationId,
                 target: pending.target,
             }, false);
-            return result.accepted
+            return blownOff.accepted
                 && this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch);
         }
         const hit: MekPendingCriticalHitV2 = Object.freeze({
@@ -1159,8 +1209,8 @@ export class DirectMekAutomationService {
             locationId: pending.locationId,
             target: pending.target,
             ...(pending.locationDestroyed ? { locationDestroyed: true as const } : {}),
-            remainingHits: pending.result,
-            caseIIDiscards: pending.caseIIDiscards,
+            remainingHits: result,
+            caseIIDiscards,
         });
         return this.replacePendingCriticalEvent(force, instanceId, hit, dispatch);
     }
@@ -1632,9 +1682,8 @@ export class DirectMekAutomationService {
             id: `override-kit-malfunction:${instanceId}:${snapshot.query.stateRevision}`,
             subject: this.subject(snapshot),
             event: 'RISC Override Kit Malfunction',
-            description: `Center torso critical check rolled ${twoD6Total(malfunction.roll)}`
-                + `${modifier === 0 ? '' : ` ${modifier > 0 ? '+' : '−'} ${Math.abs(modifier)}`}`
-                + ` = ${malfunction.total}: ${malfunction.hits} engine critical hit${malfunction.hits === 1 ? '' : 's'}.`,
+            description: `Center torso critical check rolled ${describeRoll(malfunction.roll, modifier, malfunction.total)}`
+                + `: ${malfunction.hits} engine critical hit${malfunction.hits === 1 ? '' : 's'}.`,
             breakdown: Object.freeze(malfunction.modifiers.map((row, index) => Object.freeze({
                 id: String(index), label: row.label, value: row.value,
             }))),
@@ -2565,6 +2614,34 @@ export class DirectMekAutomationService {
             type,
         );
     }
+}
+
+/** The dice as rolled: `2 + 4 = 6`, modified `2 + 4 − 1 = 5`; one unmodified die stands alone. */
+function describeRoll(dice: readonly number[], modifier: number, total: number): string {
+    const terms = dice.join(' + ')
+        + (modifier === 0 ? '' : ` ${modifier > 0 ? '+' : '−'} ${Math.abs(modifier)}`);
+    return dice.length === 1 && modifier === 0 ? terms : `${terms} = ${total}`;
+}
+
+interface CaseIICheck {
+    readonly total: number;
+    readonly discarded: boolean;
+}
+
+/** Total Warfare CASE II: each critical hit is discarded on its own 8+. */
+function rollCaseIIChecks(hits: number): readonly CaseIICheck[] {
+    return Array.from({ length: hits }, () => {
+        const total = twoD6Total(roll2D6());
+        return Object.freeze({ total, discarded: total >= 8 });
+    });
+}
+
+function describeCaseIICheck(check: CaseIICheck, index: number): string {
+    return `CASE II check ${index + 1}: ${check.total} vs 8+ — ${check.discarded ? 'critical discarded' : 'critical applies'}`;
+}
+
+function caseIIDiscards(hits: number, checks: readonly CaseIICheck[]): readonly boolean[] {
+    return Object.freeze(Array.from({ length: hits }, (_, index) => checks[index]?.discarded ?? false));
 }
 
 function describeCriticalChance(result: MekCriticalChanceResult): string {

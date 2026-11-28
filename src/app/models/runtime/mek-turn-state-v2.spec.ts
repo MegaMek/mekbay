@@ -113,6 +113,15 @@ describe('Mek V2 turn state', () => {
                 remainingHits: 2,
                 caseIIDiscards: [false, true],
                 roll: [4, 2],
+            }, {
+                // "Ask" automation: the player still owes this roll.
+                type: 'critical-chance',
+                eventId: 'critical:unit:9:ct',
+                locationId,
+                target: 'pending',
+                modifier: -1,
+                breakdown: [{ label: 'Reinforced structure', value: -1 }],
+                caseII: true,
             }],
         });
 
@@ -122,7 +131,8 @@ describe('Mek V2 turn state', () => {
         expect(restored.pendingCriticalEvents).toEqual(state.pendingCriticalEvents);
         expect(Object.isFrozen(restored.pendingCriticalEvents)).toBeTrue();
         expect(Object.isFrozen(restored.pendingCriticalEvents?.[0])).toBeTrue();
-        expect(Object.isFrozen(restored.pendingCriticalEvents?.[0]?.caseIIDiscards)).toBeTrue();
+        expect(restored.pendingCriticalEvents?.every(event =>
+            !('caseIIDiscards' in event) || Object.isFrozen(event.caseIIDiscards))).toBeTrue();
         expect(Object.isFrozen(restored.pendingCriticalEvents?.[1]?.roll)).toBeTrue();
     });
 

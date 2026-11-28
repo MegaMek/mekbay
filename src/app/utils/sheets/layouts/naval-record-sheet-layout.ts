@@ -7,7 +7,6 @@ import { navalPaperdollAsset } from './vehicle-paperdoll-asset';
 import type { BaseEntity } from '../../../models/entity/base-entity';
 import { isVehicleEntity } from '../../../models/entity/utils/entity-type-guards';
 import { systemDamageControls, systemDamageLocationControls } from '../../../models/runtime/system-damage-presentation';
-import { clusterTableForEntity, recordSheetClusterNotes } from '../../record-sheet-reference-table';
 import type { RecordSheetPageProfile } from '../record-sheet-layout';
 import {
   type Box,
@@ -15,7 +14,6 @@ import {
   addReferenceShade,
   addText,
   appendTspan,
-  drawClusterHitsReference,
   drawGeneratedFooter,
   scaleCompactBox,
   setAttributes,
@@ -29,6 +27,7 @@ import {
   drawVehicleDamageTrackRow,
   drawVehicleLabeledDamageCheckbox,
   compactVehicleSheetTitle,
+  drawCompactVehicleCenterPanel,
   drawCompactVehicleChrome,
   drawCompactVehicleCrewPanel,
   drawCompactVehicleDataPanel,
@@ -137,17 +136,8 @@ export class NavalRecordSheetLayout extends CompactRecordSheetLayout {
     });
     drawCompactVehicleCrewPanel(svg, at({ x: 231.366, y: 69.857, width: 145.6, height: 91 }), { airborne: false });
     drawNavalCriticalPanel(svg, entity, at({ x: 231.366, y: 165.905, width: 150.1, height: 88.548 }));
-    const cluster = clusterTableForEntity(entity);
-    const referenceBox = at({ x: 230.4, y: 261.952, width: 154.6, height: 96.048 });
-    if (cluster.clusterSizes.length > 0) {
-      drawClusterHitsReference(
-        svg,
-        referenceBox,
-        cluster.clusterSizes,
-        'auto',
-        recordSheetClusterNotes(cluster.equipment),
-      );
-    } else addFrame(svg, 'NOTES', referenceBox);
+    // As wide as the Critical Damage panel above it, evenly spaced between that panel and the motive table.
+    drawCompactVehicleCenterPanel(svg, entity, at({ x: 231.366, y: 259.5, width: 150.1, height: 96.5 }));
     // Each table gets its authored width, so its content is drawn at full size.
     drawNavalHitLocationReference(svg, at({ x: 0.965, y: 360.988, width: 225.4, height: 214.6 }));
     drawNavalMotiveReference(svg, at({ x: 231.365, y: 360.983, width: 151.6, height: 214.6 }));

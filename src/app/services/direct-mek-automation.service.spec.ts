@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 
 import { resolveAutomaticFallingDamage } from '../components/falling-damage-dialog/falling-damage-dialog.component';
@@ -48,6 +49,7 @@ describe('DirectMekAutomationService', () => {
     let shakeOff: jasmine.Spy;
     let removalModifier: jasmine.Spy;
     let choose: jasmine.Spy;
+    let createDialog: jasmine.Spy;
     let service: DirectMekAutomationService;
     let automationModes: Record<string, 'yes' | 'no' | 'ask'>;
     let floatingCriticals: boolean;
@@ -57,7 +59,9 @@ describe('DirectMekAutomationService', () => {
         shakeOff = jasmine.createSpy('shakeOff').and.returnValue(true);
         removalModifier = jasmine.createSpy('removalModifier').and.returnValue(0);
         choose = jasmine.createSpy('choose');
+        createDialog = jasmine.createSpy('createDialog');
         automationModes = {
+            criticalHitChanceCheck: 'yes',
             heatAndDissipationResolution: 'yes',
             heatEffectsCheck: 'ask',
             pilotHitsAndConsciousnessCheck: 'ask',
@@ -83,7 +87,7 @@ describe('DirectMekAutomationService', () => {
                 { provide: MekFallingAutomationService, useValue: { resolve: resolveFalling } },
                 { provide: CBTAutomationToastService, useValue: { show: showAutomationToast } },
                 { provide: SwarmService, useValue: { shakeOff, removalModifier } },
-                { provide: DialogsService, useValue: { choose } },
+                { provide: DialogsService, useValue: { choose, createDialog } },
                 {
                     provide: OptionsService,
                     useValue: {
@@ -1184,7 +1188,7 @@ describe('DirectMekAutomationService', () => {
                 'criticalHitChanceCheck',
                 [jasmine.objectContaining({
                     event: 'RISC Override Kit Malfunction',
-                    description: 'Center torso critical check rolled 2 = 2: 1 engine critical hit.',
+                    description: 'Center torso critical check rolled 1 + 1 = 2: 1 engine critical hit.',
                 })],
                 jasmine.anything(),
             );
@@ -2759,9 +2763,73 @@ describe('DirectMekAutomationService', () => {
             .not.toContain('criticalHitChanceCheck');
     });
 
-    it('retains and resumes the exact critical chance when its review is closed', async () => {
+    it('lets the player roll the critical chance when automation asks', async () => {
         const harness = createHarness();
         automationModes['criticalHitChanceCheck'] = 'ask';
+        const location = [...harness.fixture.index.locations.values()]
+            .find(candidate => harness.fixture.instance.query().mekCriticalRollProfile(
+                candidate.id,
+                'committed',
+            ).validRolls.length > 0)!;
+        const before = harness.snapshot();
+        const command: CBTUnitCommand = {
+            type: 'damage-internal',
+            locationId: location.id,
+            amount: 1,
+            target: 'committed',
+        };
+        const random = spyOn(Math, 'random').and.returnValue(0);
+        // The player closes the dialog without rolling.
+        createDialog.and.returnValue({ closed: of(undefined) });
+        const result = harness.fixture.instance.dispatch(command);
+
+        await service.afterCommand(
+            harness.force,
+            harness.instanceId,
+            before,
+            { command, deferredPilotHits: 0 },
+            result,
+            harness.dispatch,
+        );
+
+        expect(random).not.toHaveBeenCalled();
+        expect(resolveAutomation.calls.allArgs().map(args => args[0]))
+            .not.toContain('criticalHitChanceCheck');
+        const pending = harness.fixture.instance.query().turnState().pendingCriticalEvents?.[0];
+        expect(pending).toEqual(jasmine.objectContaining({ type: 'critical-chance', locationId: location.id }));
+        expect(pending?.roll).toBeUndefined();
+        expect(projectRuntimeUnitNotifications(harness.snapshot(), {
+            pilotSkillCheck: 'ask',
+            pilotHitsAndConsciousnessCheck: 'ask',
+            heatAndDissipationResolution: 'yes',
+            heatEffectsCheck: 'ask',
+        })?.pendingEvents).toContain(jasmine.objectContaining({
+            kind: 'critical-chance',
+            tooltip: [jasmine.objectContaining({ value: 'Roll pending' })],
+        }));
+
+        // Reopened from the badge, the player's own result becomes the owed critical hits.
+        createDialog.and.returnValue({ closed: of({ kind: 'critical-hits', count: 2 }) });
+        resolveAutomation.and.resolveTo(null);
+        expect(await service.resumePendingAutomation(
+            harness.force,
+            harness.instanceId,
+            harness.dispatch,
+            true,
+        )).toBeFalse();
+
+        expect(createDialog).toHaveBeenCalledTimes(2);
+        expect(harness.fixture.instance.query().turnState().pendingCriticalEvents?.[0])
+            .toEqual(jasmine.objectContaining({
+                type: 'critical-hit',
+                locationId: location.id,
+                remainingHits: 2,
+                caseIIDiscards: [false, false],
+            }));
+    });
+
+    it('retains and resumes the exact critical chance when its review is closed', async () => {
+        const harness = createHarness();
         const location = [...harness.fixture.index.locations.values()]
             .find(candidate => harness.fixture.instance.query().mekCriticalRollProfile(
                 candidate.id,
@@ -2812,12 +2880,13 @@ describe('DirectMekAutomationService', () => {
         }));
         const firstReview = resolveAutomation.calls.allArgs()
             .find(args => args[0] === 'criticalHitChanceCheck');
+        expect(firstReview?.[1][0].description).toBe('Rolled 1 + 1 = 2.');
         expect(firstReview?.[2]).toEqual(jasmine.objectContaining({
             manualResolution: false,
         }));
 
         // Turning automation off later must not discard work that was already
-        // serialized while ASK was active.
+        // serialized while automation was active.
         automationModes['criticalHitChanceCheck'] = 'no';
         resolveAutomation.and.callFake(async (
             _key: string,

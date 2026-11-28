@@ -10,6 +10,7 @@ import type { CBTRuleset } from '../../../models/cbt-ruleset.model';
 import { vehicleHasChargeAttack } from '../../../models/rules/vehicle-runtime-rules';
 import { projectRecordSheetBays } from '../../../models/entity/bays/record-sheet-bay-projection';
 import { isVehicleEntity } from '../../../models/entity/utils/entity-type-guards';
+import { clusterTableForEntity, recordSheetClusterNotes } from '../../record-sheet-reference-table';
 import { intrinsicActionBaseDamageText } from '../../../models/entity/utils/mek-intrinsic-actions';
 import type { Equipment } from '../../../models/equipment.model';
 import { isHeatSinkEquipment } from '../../../models/heat-equipment.model';
@@ -50,6 +51,7 @@ appendDataPanelFacts,
 condenseDataPanelCaption,
 valueXAfterCaptions,
 appendDataPanelType,
+drawClusterHitsReference,
 drawCriticalDamageBox,
 drawDamageLocationGrid,
 formatNumber,
@@ -523,6 +525,19 @@ export function drawCompactVehicleCrewPanel(
 
 }
 
+/**
+ * The panel under Critical Damage: the Cluster Hits Table, or Notes for a unit without cluster weapons. It is the
+ * sheet's center panel, which the unit's artwork replaces when the reader prefers artwork.
+ */
+export function drawCompactVehicleCenterPanel(svg: SVGSVGElement, entity: BaseEntity, box: Box): void {
+    const cluster = clusterTableForEntity(entity);
+    const panel = cluster.clusterSizes.length > 0
+        ? drawClusterHitsReference(svg, box, cluster.clusterSizes, 'auto', recordSheetClusterNotes(cluster.equipment))
+        : addFrame(svg, 'NOTES', box);
+    panel.classList.add('referenceTable');
+    panel.setAttribute('data-mekbay-region', 'center-panel');
+}
+
 export function drawCompactVehicleCriticalPanel(
     svg: SVGSVGElement,
     entity: BaseEntity,
@@ -533,6 +548,8 @@ export function drawCompactVehicleCriticalPanel(
         cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 45 },
     });
 
+    // The controls keep Letter's 4.814 gap to the border: A4 narrows the frame, so they move left with it.
+    const shift = SvgFrameUtil.innerRight(box.width) - 4.814 - 138.32;
     const isVtol = airborne;
     const hasTurret = isVehicleEntity(entity) && (entity.hasTurret() || entity.hasDualTurret());
     const firstRowY = isVtol && !hasTurret ? 23.754 : 22.932;
@@ -541,16 +558,16 @@ export function drawCompactVehicleCriticalPanel(
             size: RECORD_SHEET_FONT.inventory,
             maxWidth: isVtol ? 46.265 : 39.254,
         });
-        if (isVtol) drawVehicleDamageCheckbox(group, 'flight_stabilizer_hit', 75.08, firstRowY,
+        if (isVtol) drawVehicleDamageCheckbox(group, 'flight_stabilizer_hit', 75.08 + shift, firstRowY,
             systemDamageControls(entity, 'flight-stabilizer').modifiers[0]);
         else {
             const turrets = systemDamageLocationControls(entity, 'turret-lock');
             turrets.forEach((control, index) => drawVehicleDamageCheckbox(group, control.id,
-                75.08 - (turrets.length - 1 - index) * 11, firstRowY,
+                75.08 + shift - (turrets.length - 1 - index) * 11, firstRowY,
                 turrets.length > 1 ? control.label[0] : undefined));
         }
-        addText(group, 'Engine Hit', 90.36, firstRowY + 6.4, { size: RECORD_SHEET_FONT.inventory, maxWidth: 28.081 });
-        drawVehicleDamageCheckbox(group, 'engine_hit_1', 130.32, firstRowY);
+        addText(group, 'Engine Hit', 90.36 + shift, firstRowY + 6.4, { size: RECORD_SHEET_FONT.inventory, maxWidth: 28.081 });
+        drawVehicleDamageCheckbox(group, 'engine_hit_1', 130.32 + shift, firstRowY);
     } else {
         addText(group, 'Engine Hit', 6, firstRowY + 6.4, { size: RECORD_SHEET_FONT.inventory, maxWidth: 28.081 });
         drawVehicleDamageCheckbox(group, 'engine_hit_1', 45.96, firstRowY);
@@ -559,15 +576,15 @@ export function drawCompactVehicleCriticalPanel(
     if (isVtol && hasTurret) {
         addText(group, 'Turret Locked', 6, 39.196, { size: RECORD_SHEET_FONT.inventory, maxWidth: 39.254 });
         for (const control of systemDamageLocationControls(entity, 'turret-lock')) {
-            drawVehicleDamageCheckbox(group, control.id, 75.08, 32.796);
+            drawVehicleDamageCheckbox(group, control.id, 75.08 + shift, 32.796);
         }
     }
     const sensorRowY = isVtol ? hasTurret ? 42.66 : 35.262 : 32.796;
     addText(group, 'Sensor Hits', 6, sensorRowY + 6.4, { size: RECORD_SHEET_FONT.inventory, maxWidth: 32.801 });
-    drawVehicleDamageTrackRow(group, 'sensor_hit_', 97.32, sensorRowY, systemDamageControls(entity, 'sensors').modifiers);
+    drawVehicleDamageTrackRow(group, 'sensor_hit_', 97.32 + shift, sensorRowY, systemDamageControls(entity, 'sensors').modifiers);
     if (!isVtol) {
         addText(group, 'Motive System Hits', 6, 49.06, { size: RECORD_SHEET_FONT.inventory, maxWidth: 54.079 });
-        drawVehicleDamageTrackRow(group, 'motive_system_hit_', 97.32, 42.66, systemDamageControls(entity, 'motive').modifiers);
+        drawVehicleDamageTrackRow(group, 'motive_system_hit_', 97.32 + shift, 42.66, systemDamageControls(entity, 'motive').modifiers);
     }
 
     const stabilizerTitleY = isVtol && !hasTurret ? 52.524 : 57.456;
@@ -575,11 +592,12 @@ export function drawCompactVehicleCriticalPanel(
     const stabilizerSecondRowY = isVtol && !hasTurret ? 69.786 : 72.252;
     const stabilizers = systemDamageLocationControls(entity, 'stabilizer');
     const stabilizerColumns = Math.max(3, Math.ceil(stabilizers.length / 2));
+    const stabilizerColumnWidth = (138 + shift) / stabilizerColumns;
     stabilizers.forEach((control, index) => drawVehicleLabeledDamageCheckbox(group,
-        control.label, control.id, 6 + (index % stabilizerColumns) * 138 / stabilizerColumns,
+        control.label, control.id, 6 + (index % stabilizerColumns) * stabilizerColumnWidth,
         index < stabilizerColumns ? stabilizerFirstRowY : stabilizerSecondRowY,
-        138 / stabilizerColumns));
-    addText(group, 'Stabilizers', 75.8, stabilizerTitleY, { size: RECORD_SHEET_FONT.inventory, weight: 700, anchor: 'middle' });
+        stabilizerColumnWidth));
+    addText(group, 'Stabilizers', 75.8 + shift / 2, stabilizerTitleY, { size: RECORD_SHEET_FONT.inventory, weight: 700, anchor: 'middle' });
     if (isVtol) addText(group, '*Move at Cruising speed only', 6, 84.294, { size: 4.83, maxWidth: 58.681 });
 
 }
