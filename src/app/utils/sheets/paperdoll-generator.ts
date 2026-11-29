@@ -1196,9 +1196,16 @@ export class PaperdollGenerator {
     location: string,
   ): SVGGElement | null {
     const options = this.getPlaceholderPipOptions(type, layerOptions);
+    const rowHeight = this.fillRowHeight(geometry, options.rowHeight);
+    // The Distributed layout places its own rows and only asks the outline where a pip fits: it reads the outline
+    // in rows a fraction of a pip tall, so a rounded or slanted border is followed closely.
+    const profileRowHeight =
+      layout === 'distributed'
+        ? Math.min(rowHeight ?? Infinity, PipRendererShared.getRequestedPipRadius(options) / 3)
+        : rowHeight;
     const generated =
       layerOptions.generateFillRows !== false
-        ? PipShapeProfileGenerator.createProfile(geometry, options.rowHeight)
+        ? PipShapeProfileGenerator.createProfile(geometry, profileRowHeight)
         : null;
     const bounds = generated
       ? {
@@ -1240,7 +1247,9 @@ export class PaperdollGenerator {
               height: bounds.maxY - bounds.minY,
             },
           ]);
-        const pips = profile ? DistributedPipRenderer.createPips(profile, count, options, type, location) : null;
+        const pips = profile
+          ? DistributedPipRenderer.createPips(profile, count, options, type, location, rowHeight)
+          : null;
         if (pips && sourceTransform) {
           pips.setAttribute('transform', sourceTransform);
         }
@@ -1275,7 +1284,9 @@ export class PaperdollGenerator {
    */
   private static fillAreaWeights(group: FillPlaceholderGroup, generateRows: boolean, rowHeight?: number): number[] {
     return group.areas.map((area) => {
-      const profile = generateRows ? PipShapeProfileGenerator.createProfile(area.geometry, rowHeight)?.profile : null;
+      const profile = generateRows
+        ? PipShapeProfileGenerator.createProfile(area.geometry, this.fillRowHeight(area.geometry, rowHeight))?.profile
+        : null;
       if (profile) {
         return profile.spans.reduce((sum, span) => sum + span.width * span.height, 0);
       }
@@ -1286,6 +1297,15 @@ export class PaperdollGenerator {
         return 0;
       }
     });
+  }
+
+  /**
+   * The height of the rows an area is laid out in: its own `data-row-height`, for a location much narrower or more
+   * jagged than the sheet's rows suit, or the sheet's.
+   */
+  private static fillRowHeight(geometry: SVGGeometryElement, rowHeight?: number): number | undefined {
+    const own = Number(geometry.getAttribute('data-row-height'));
+    return own > 0 ? own : rowHeight;
   }
 
   /** Shares pips among areas in proportion to their weights; an area of no weight gets none. */

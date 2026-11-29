@@ -61,9 +61,12 @@ function basePitch(file, type, rowHeight) {
 }
 
 /** Clear space between a pip and the drawn silhouette of a biped location (half the outline plus air). */
-/** Share of a row height the merged fill outlines keep clear of their authored rows, which run up to the border. */
-const FILL_CLEARANCE = 0.12;
-/** Rails are laid out by hand-like rules and keep more air; they give it up only when a location needs the room. */
+/**
+ * Share of a row height the merged fill outlines keep clear of their authored rows, which run up to the border:
+ * the same air as the rails start with, so a pip of the filler never sits against the drawn outline.
+ */
+const FILL_CLEARANCE = 0.25;
+/** Rails are laid out by hand-like rules; they give their air up only when a location needs the room. */
 const RAIL_CLEARANCES = [0.25, 0.12, 0];
 /** Share of a row height below which a part of a shape is too narrow for a pip and is left out. */
 const MIN_WIDTH = 0.7;
@@ -743,9 +746,11 @@ function collectLocations(file, document, mask) {
     const flip = (loop) => loop.map(([x, y]) => [2 * axis - x, y]).reverse();
     return {
       levels: source.levels.map((loops) => loops.map(flip)),
-      areas: source.areas.map((area) => (area.matrix
-        ? { loops: area.loops, matrix: multiply([-1, 0, 0, 1, 2 * axis, 0], area.matrix) }
-        : { loops: area.loops.map(flip), matrix: null })),
+      // The filler reads each area on its own: the same outline, placed by a mirror, gives both sides the same pips.
+      areas: source.areas.map((area) => {
+        const mirror = [-1, 0, 0, 1, 2 * axis, 0];
+        return { loops: area.loops, matrix: area.matrix ? multiply(mirror, area.matrix) : mirror };
+      }),
       droppedShare: source.droppedShare,
     };
   };
@@ -787,18 +792,27 @@ function collectLocations(file, document, mask) {
     const levels = RAIL_CLEARANCES
       .map((share) => erode(share).flatMap((frame, index) => (frame.rects.length ? placed(frame, fitted(index, frame.rects, share * rowHeight)) : [])))
       .filter((loops) => loops.length > 0);
-    const fillShare = [FILL_CLEARANCE, FILL_CLEARANCE / 2, 0].find((share) => erode(share).some((frame) => frame.rects.length > 0));
-    const pieces = erode(fillShare).flatMap((frame, index) => splitSections(frame.rects)
-      .flatMap((section) => fitted(index, section, fillShare * rowHeight).filter((loop) => signedArea(loop) > 0))
-      .map((loop) => ({ loops: [loop], matrix: frame.matrix, area: signedArea(loop) })));
-    if (pieces.length === 0) throw new Error(`${file}: ${entry.type} ${entry.location} has no fill area`);
-    // Slivers beside a main body (a row split by a cockpit, a corner tab) stay out of the filler's
-    // outline; only pieces of comparable size remain separate areas.
-    const largest = Math.max(...pieces.map((piece) => piece.area));
-    const total = pieces.reduce((sum, piece) => sum + piece.area, 0);
-    // A rotated stack keeps its own axes (rows stay rows for the filler) and carries the rotation.
-    const areas = pieces.filter((piece) => piece.area >= largest * 0.25).map(({ loops, matrix }) => ({ loops, matrix }));
-    return { levels, areas, droppedShare: pieces.filter((piece) => piece.area < largest * 0.25).reduce((sum, piece) => sum + piece.area, 0) / total };
+    const areasAt = (share) => {
+      const pieces = erode(share).flatMap((frame, index) => splitSections(frame.rects)
+        .flatMap((section) => fitted(index, section, share * rowHeight).filter((loop) => signedArea(loop) > 0))
+        .map((loop) => ({ loops: [loop], matrix: frame.matrix, area: signedArea(loop) })));
+      if (pieces.length === 0) return null;
+      // Slivers beside a main body (a row split by a cockpit, a corner tab) stay out of the filler's
+      // outline; only pieces of comparable size remain separate areas.
+      const largest = Math.max(...pieces.map((piece) => piece.area));
+      const total = pieces.reduce((sum, piece) => sum + piece.area, 0);
+      // A rotated stack keeps its own axes (rows stay rows for the filler) and carries the rotation.
+      return {
+        areas: pieces.filter((piece) => piece.area >= largest * 0.25).map(({ loops, matrix }) => ({ loops, matrix })),
+        droppedShare: pieces.filter((piece) => piece.area < largest * 0.25).reduce((sum, piece) => sum + piece.area, 0) / total,
+      };
+    };
+    // The most air that leaves the location in as few areas as it can be: air that closes a neck parts the
+    // location in two, and the filler would scatter its pips between the parts.
+    const choices = [FILL_CLEARANCE, FILL_CLEARANCE / 2, 0].map(areasAt).filter(Boolean);
+    if (choices.length === 0) throw new Error(`${file}: ${entry.type} ${entry.location} has no fill area`);
+    const fewest = Math.min(...choices.map((choice) => choice.areas.length));
+    return { levels, ...choices.find((choice) => choice.areas.length === fewest) };
   };
   for (const entry of byKey.values()) {
     const { levels, areas, droppedShare } = shapeOf(entry);

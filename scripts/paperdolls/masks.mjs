@@ -2,6 +2,7 @@
 // app's hit testing and the eye see it, so build.mjs can size fill areas and rails to the real outlines.
 //
 //   node scripts/paperdolls/masks.mjs [file ...]
+//   ART=1 node scripts/paperdolls/masks.mjs biped-armor.svg biped-structure.svg biped-armor-back.svg
 //
 // Needs playwright-core, which the repo does not depend on: install it without saving, or point
 // PLAYWRIGHT_CORE at an installed copy (a file:// URL of its index.mjs). CHROME overrides the browser.
@@ -12,7 +13,9 @@ import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE ?? 'playwright-core');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const srcDir = path.join(ROOT, 'public/images/paperdolls');
-const outDir = path.join(ROOT, 'tmp/paperdolls/masks');
+// ART=1 also keeps the biped samples clear of drawn lines (for biped-areas.mjs), in a folder of their own.
+const bipedArt = process.env.ART === '1';
+const outDir = path.join(ROOT, bipedArt ? 'tmp/paperdolls/masks-art' : 'tmp/paperdolls/masks');
 const only = process.argv.slice(2);
 const files = fs.readdirSync(srcDir)
   .filter((file) => file.endsWith('.svg') && !/transfer|^jumpship|^warship|^spacestation/.test(file))
@@ -72,7 +75,7 @@ for (const file of files) {
       rows.push(String.fromCharCode(...Array.from(row, (value) => 48 + value)));
     }
     return { keys, rows };
-  }, { width, height, withArt: !file.startsWith('biped-') });
+  }, { width, height, withArt: bipedArt || !file.startsWith('biped-') });
   fs.writeFileSync(`${outDir}/${file}.json`, JSON.stringify({ viewBox, scale, width, height, ...result }));
   console.log(file, width, height, result.keys.join(' '));
   await page.close();

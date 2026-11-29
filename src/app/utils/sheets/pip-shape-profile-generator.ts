@@ -190,7 +190,7 @@ export class PipShapeProfileGenerator {
                 if (inside && !previousInside) {
                     runStart = this.findBoundary(containsAcrossBand, previousX, x);
                 } else if (!inside && previousInside && runStart !== undefined) {
-                    this.addRow(rows, runStart, this.findBoundary(containsAcrossBand, x, previousX), top, height);
+                    this.addRow(rows, runStart, this.findBoundary(containsAcrossBand, x, previousX), top, height, bandHeight);
                     runStart = undefined;
                 }
                 previousX = x;
@@ -259,9 +259,11 @@ export class PipShapeProfileGenerator {
         right: number,
         top: number,
         height: number,
+        bandHeight: number,
     ): void {
         const width = right - left;
-        if (width < MIN_PIP_SHAPE_SIZE || height < MIN_PIP_SHAPE_SIZE) {
+        // A band cut short by the end of the shape is dropped, unless the bands are that short themselves.
+        if (width < MIN_PIP_SHAPE_SIZE || height < Math.min(MIN_PIP_SHAPE_SIZE, bandHeight)) {
             return;
         }
         const safeHeight = Math.min(height, width);
