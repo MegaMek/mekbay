@@ -30,7 +30,7 @@ import {
     armorForCriticalCheck,
     armorPiercingCheckModifiers,
     armorPiercingCheckPassesDestroyedLocation,
-    armorPiercingIgnoresSpecialArmor,
+    ignoresSpecialArmor,
     swarmCriticalModifier,
 } from '../models/rules/armor-damage-rules';
 import { gameRulesFor } from '../models/rules/game-rules';
@@ -807,7 +807,7 @@ function vehicleCriticalChecks(
     const armorDamage = outcome.armorHit?.locationId === group.locationId ? outcome.armorHit.damage : 0;
     const struckArmorType = armorForCriticalCheck(snapshot.ruleset, struck ? entity.armorAt(struck.code).type : null,
         outcome.struckArmor, armorDamage);
-    const specialArmorProtects = !armorPiercingIgnoresSpecialArmor(snapshot.ruleset, struckArmorType, group.source);
+    const specialArmorProtects = !ignoresSpecialArmor(snapshot.ruleset, struckArmorType, group.source);
     const hardened = specialArmorProtects && struckArmorType === 'HARDENED' ? -2 : 0;
     const ablation = specialArmorProtects && throughArmor && struckArmorType === 'ANTI_PENETRATIVE_ABLATION';
     // A ferro-lamellor hit reduced to zero cannot cause a TAC (Core p.202), or a penetrating location critical

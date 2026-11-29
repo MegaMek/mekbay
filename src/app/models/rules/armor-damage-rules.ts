@@ -27,8 +27,20 @@ export type DamageSource =
     /**
      * `rifle`: each hit loses 3 points where it strikes (`rifleHitDamage`). `rackSize`: the autocannon firing
      * armor-piercing rounds, whose size sets its armor-piercing check (`armorPiercingCheckModifiers`).
+     * `reEngineered`: a re-engineered laser (`reEngineeredLaserStrikesAsStandard`).
      */
-    | Readonly<{ kind: 'weapon'; types: readonly WeaponType[]; rifle?: true; capitalScale?: true; ammo?: ArmorSpecialAmmo; rackSize?: number }>;
+    | Readonly<{
+        kind: 'weapon'; types: readonly WeaponType[]; rifle?: true; capitalScale?: true; ammo?: ArmorSpecialAmmo;
+        rackSize?: number; reEngineered?: true;
+    }>;
+
+/** The re-engineered lasers, by equipment id. */
+const RE_ENGINEERED_LASERS: ReadonlySet<string> = new Set(
+    ['Small Re-engineered Laser', 'Medium Re-engineered Laser', 'Large Re-engineered Laser']);
+
+export function isReEngineeredLaser(equipment: Readonly<{ id: string }>): boolean {
+    return RE_ENGINEERED_LASERS.has(equipment.id);
+}
 
 export const FALL_DAMAGE: DamageSource = Object.freeze({ kind: 'fall' });
 export const PHYSICAL_DAMAGE: DamageSource = Object.freeze({ kind: 'physical' });
@@ -37,6 +49,7 @@ export const PHYSICAL_DAMAGE: DamageSource = Object.freeze({ kind: 'physical' })
 export function attackDamageSource(
     attack: Readonly<{
         physical?: unknown; critical?: boolean; types: readonly WeaponType[]; rifle?: true; capitalScale?: true; ammo?: ArmorSpecialAmmo; rackSize?: number;
+        reEngineered?: true;
     }>,
 ): DamageSource {
     // TW pp.220, 223: leg attacks and battle armor's swarm damage roll a separate critical check.
@@ -52,17 +65,19 @@ export function attackDamageSource(
             ...(attack.capitalScale ? { capitalScale: true as const } : {}),
             ...(attack.ammo ? { ammo: attack.ammo } : {}),
             ...(attack.rackSize === undefined ? {} : { rackSize: attack.rackSize }),
+            ...(attack.reEngineered ? { reEngineered: true as const } : {}),
         });
 }
 
 /**
  * Armors whose pips absorb two points from these weapon types (Core p.202; TacOps, IntOps). Battle armor's laser-
- * reflective armor keeps the benefit without the drawbacks (TO:AUE p. 93).
+ * reflective and reactive armors keep the benefit without the drawbacks (TO:AUE pp. 93-94).
  */
 const WEAPON_HALVING_ARMOR: Partial<Record<ArmorType, readonly WeaponType[]>> = {
     REFLECTIVE: ['DE', 'P'],
     BA_REFLECTIVE: ['DE', 'P'],
     REACTIVE: ['M', 'AE'],
+    BA_REACTIVE: ['M', 'AE'],
     BALLISTIC_REINFORCED: ['DB', 'M'],
 };
 
@@ -133,17 +148,29 @@ export interface ArmorDamageResolution {
 }
 
 /**
- * Core p.191: against armor-piercing rounds, ABA, ballistic-reinforced and hardened armor take "standard damage dealt
- * to standard armor" and "provide no damage reduction or other special protective bonuses of any kind".
+ * A re-engineered laser damages hardened, ferro-lamellor and laser-reflective armor as standard armor: every point of
+ * its damage removes one armor point (Core p.185; IO:AE p.83).
  */
-export function armorPiercingIgnoresSpecialArmor(
+function reEngineeredLaserStrikesAsStandard(armorType: ArmorType | null, source: DamageSource): boolean {
+    return source.kind === 'weapon' && source.reEngineered === true
+        && (armorType === 'HARDENED' || armorType === 'FERRO_LAMELLOR' || armorType === 'REFLECTIVE'
+            || armorType === 'BA_REFLECTIVE');
+}
+
+/**
+ * Core: armor that gives a hit no "special protective bonuses of any kind". Against armor-piercing rounds: ABA,
+ * ballistic-reinforced and hardened armor, which take "standard damage dealt to standard armor" (p.191). Against a
+ * re-engineered laser: hardened, ferro-lamellor and laser-reflective armor (p.185).
+ */
+export function ignoresSpecialArmor(
     ruleset: CBTRuleset,
     armorType: ArmorType | null,
     source: DamageSource,
 ): boolean {
-    return ruleset === 'core-2026' && source.kind === 'weapon' && source.ammo === 'armor-piercing'
-        && (armorType === 'ANTI_PENETRATIVE_ABLATION' || armorType === 'BALLISTIC_REINFORCED'
-            || armorType === 'HARDENED');
+    if (ruleset !== 'core-2026' || source.kind !== 'weapon') return false;
+    return (source.ammo === 'armor-piercing' && (armorType === 'ANTI_PENETRATIVE_ABLATION'
+        || armorType === 'BALLISTIC_REINFORCED' || armorType === 'HARDENED'))
+        || reEngineeredLaserStrikesAsStandard(armorType, source);
 }
 
 /**
@@ -198,7 +225,7 @@ export function armorPiercingCheckModifiers(
         const size = source.rackSize;
         if (source.ammo !== 'armor-piercing' || size === undefined) return null;
         if (ruleset === 'core-2026') {
-            return armorPiercingIgnoresSpecialArmor(ruleset, armorType, source)
+            return ignoresSpecialArmor(ruleset, armorType, source)
                 ? null : [{ label: 'Armor-piercing ammo', value: size <= 2 ? -3 : size <= 5 ? -2 : -1 }];
         }
         modifiers.push({ label: 'Armor-piercing ammo', value: size <= 2 ? -4 : size <= 6 ? -3 : size <= 15 ? -2 : -1 });
@@ -226,11 +253,12 @@ export function resolveArmorDamage(
     const physical = source.kind === 'physical';
     const weaponTypes = source.kind === 'weapon' ? source.types : [];
     const ammo = source.kind === 'weapon' ? source.ammo : undefined;
-    const standardVsArmorPiercing = armorPiercingIgnoresSpecialArmor(ruleset, armorType, source);
-    if (armorType === 'HARDENED' && (ammo === 'armor-piercing'
+    // Total Warfare's re-engineered laser ignores only the damage reduction (IO:AE p.83), which is all that acts here.
+    const asStandard = ignoresSpecialArmor(ruleset, armorType, source) || reEngineeredLaserStrikesAsStandard(armorType, source);
+    if (armorType === 'HARDENED' && (ammo === 'armor-piercing' || asStandard
         || (ammo === 'tandem-charge' && (!targetEntity || !isAeroEntity(targetEntity))))) {
-        // AP rounds and tandem-charge warheads deal standard damage to hardened armor (Core p.191; TO:AUE p.93).
-        // Each point removes a full pip, two hardened marks.
+        // AP rounds, tandem-charge warheads and re-engineered lasers deal standard damage to hardened armor (Core
+        // pp.185, 191; TO:AUE p.93; IO:AE p.83). Each point removes a full pip, two hardened marks.
         return Object.freeze({
             armorDamage: Math.min(armor, 2 * incoming),
             remainingDamage: Math.max(0, incoming - Math.ceil(armor / 2)),
@@ -243,7 +271,7 @@ export function resolveArmorDamage(
         const acidDamage = Math.ceil(incoming * 3 / 2);
         return Object.freeze({ armorDamage: Math.min(armor, acidDamage), remainingDamage: Math.max(0, acidDamage - armor) });
     }
-    const unreduced = standardVsArmorPiercing || (ruleset === 'core-2026' && ammo === 'acid');
+    const unreduced = asStandard || (ruleset === 'core-2026' && ammo === 'acid');
     if (!unreduced
         && ((ruleset === 'core-2026' && armorType === 'HEAT_DISSIPATING' && weaponTypes.includes('H'))
         || WEAPON_HALVING_ARMOR[armorType ?? 'STANDARD']?.some(type => weaponTypes.includes(type)))) {

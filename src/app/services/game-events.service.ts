@@ -87,6 +87,8 @@ export interface AttackWeaponReport {
     readonly critical?: true;
     /** A rifle: each hit loses 3 points where it strikes (`rifleHitDamage`). */
     readonly rifle?: true;
+    /** A re-engineered laser, which some armors cannot reduce (`resolveArmorDamage`). */
+    readonly reEngineered?: true;
     readonly capitalScale?: true;
     /** Ammunition with a special effect on the armor struck. */
     readonly ammo?: ArmorSpecialAmmo;
@@ -233,7 +235,7 @@ function parseWeaponReport(value: unknown): AttackWeaponReport | null {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
     const {
         name, types, partialCover, targetNumber, toHit, cluster, table, physical, arc, inferno, heat, aim, infantryClass, infantryInOpen, infantryBurstDice, infantryDice,
-        critical, rifle, capitalScale, ammo, rackSize, swarmRelease, swarmStrike, ams, narcPod, mekPhysical, projectileDamage, heatPerGroup, groups,
+        critical, rifle, reEngineered, capitalScale, ammo, rackSize, swarmRelease, swarmStrike, ams, narcPod, mekPhysical, projectileDamage, heatPerGroup, groups,
     } = value as Record<string, unknown>;
     const { infantryBuilding, collateralBuilding, shelteringBuilding, automaticBuildingHit, cfHit, strayBuildingDamage } = value as Record<string, unknown>;
     if (strayBuildingDamage !== undefined && (!isInteger(strayBuildingDamage, 1, MAX_DAMAGE) || cfHit || physical || inferno || narcPod)) return null;
@@ -260,6 +262,7 @@ function parseWeaponReport(value: unknown): AttackWeaponReport | null {
         || (table !== undefined && table !== 'punch' && table !== 'kick' && table !== 'swarm')
         || (critical !== undefined && critical !== true)
         || (rifle !== undefined && (rifle !== true || physical !== undefined))
+        || (reEngineered !== undefined && (reEngineered !== true || physical !== undefined))
         || (capitalScale !== undefined && (capitalScale !== true || physical !== undefined))
         || (ammo !== undefined && ammo !== 'armor-piercing' && ammo !== 'acid' && ammo !== 'tandem-charge')
         || (rackSize !== undefined && (ammo !== 'armor-piercing' || !isInteger(rackSize, 1, MAX_DAMAGE)))
@@ -355,6 +358,7 @@ function parseWeaponReport(value: unknown): AttackWeaponReport | null {
         ...(table === undefined ? {} : { table: table as Exclude<HitTable, 'standard'> }),
         ...(critical ? { critical: true as const } : {}),
         ...(rifle ? { rifle: true as const } : {}),
+        ...(reEngineered ? { reEngineered: true as const } : {}),
         ...(capitalScale ? { capitalScale: true as const } : {}),
         ...(ammo === undefined ? {} : { ammo: ammo as ArmorSpecialAmmo }),
         ...(rackSize === undefined ? {} : { rackSize: rackSize as number }),

@@ -15,18 +15,20 @@ export interface ArmorDamageKind {
     readonly source: DamageSource;
 }
 
-const weapon = (types: readonly WeaponType[], ammo?: ArmorSpecialAmmo): DamageSource =>
-    Object.freeze({ kind: 'weapon', types, ...(ammo ? { ammo } : {}) });
+const weapon = (types: readonly WeaponType[], ammo?: ArmorSpecialAmmo, reEngineered?: true): DamageSource =>
+    Object.freeze({ kind: 'weapon', types, ...(ammo ? { ammo } : {}), ...(reEngineered ? { reEngineered } : {}) });
 const typed = (type: WeaponType): ArmorDamageKind =>
     ({ id: type, label: type, name: WEAPON_TYPE_DISPLAY_NAMES[type], source: weapon([type]) });
 
 /** Damage of no named kind: what every hit does to this armor. */
 const ANY_HIT: ArmorDamageKind = { id: 'hit', label: 'HIT', name: 'Any hit', source: weapon([]) };
 
-/** The kinds a player can name; `base` is the kind an ammunition's damage otherwise is. */
+/** The kinds a player can name; `base` is the kind a special weapon's or ammunition's damage otherwise is. */
 const DAMAGE_KINDS: readonly (ArmorDamageKind & { readonly base?: string })[] = [
     ANY_HIT,
-    typed('DE'), typed('P'), typed('DB'), typed('M'), typed('AE'), typed('H'),
+    typed('DE'), typed('P'),
+    { id: 're-engineered-laser', label: 'REL', name: 'Re-engineered laser', source: weapon(['P'], undefined, true), base: 'P' },
+    typed('DB'), typed('M'), typed('AE'), typed('H'),
     { id: 'physical', label: 'PHYS', name: 'Physical attack', source: PHYSICAL_DAMAGE },
     { id: 'fall', label: 'FALL', name: 'Fall', source: FALL_DAMAGE },
     { id: 'armor-piercing', label: 'AP', name: 'Armor-piercing rounds', source: weapon(['DB'], 'armor-piercing'), base: 'DB' },
@@ -40,8 +42,9 @@ const PROBES: readonly (readonly [damage: number, armor: number])[] =
 
 /**
  * The kinds of damage this armor treats by a rule of its own (`resolveArmorDamage`): the ones a player marking damage
- * by hand has to name. A kind that marks point for point is left out, and so is one that does what any hit, or its
- * ammunition's own damage type, already does.
+ * by hand has to name. A damage type that marks point for point is left out, and so is one that does what any hit
+ * does. A special weapon or ammunition is offered wherever it does something other than its own damage type: there
+ * the player must be able to say which of the two struck.
  */
 export function specialArmorDamageKinds(
     ruleset: CBTRuleset,
@@ -56,8 +59,8 @@ export function specialArmorDamageKinds(
     const effects = new Map(DAMAGE_KINDS.map(kind => [kind.id, effect(kind.source)]));
     return DAMAGE_KINDS.filter(kind => {
         const own = effects.get(kind.id);
-        if (own === pointForPoint) return false;
-        return kind === ANY_HIT || (own !== effects.get(ANY_HIT.id) && own !== (kind.base && effects.get(kind.base)));
+        if (kind.base) return own !== effects.get(kind.base);
+        return own !== pointForPoint && (kind === ANY_HIT || own !== effects.get(ANY_HIT.id));
     }).map(({ id, label, name, source }) => ({ id, label, name, source }));
 }
 

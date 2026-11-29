@@ -8,7 +8,7 @@ import type { WeaponType } from '../weapon-types.model';
 import {
     armorForCriticalCheck,
     armorPiercingCheckModifiers,
-    armorPiercingIgnoresSpecialArmor,
+    ignoresSpecialArmor,
     FALL_DAMAGE,
     PHYSICAL_DAMAGE,
     reflectedHeat,
@@ -59,9 +59,9 @@ describe('resolveArmorDamage', () => {
             expect(resolveArmorDamage(ruleset, 5, 6, 'HARDENED', ap)).withContext(ruleset)
                 .toEqual({ armorDamage: 6, remainingDamage: 2 });
         }
-        expect(armorPiercingIgnoresSpecialArmor('core-2026', 'ANTI_PENETRATIVE_ABLATION', ap)).toBeTrue();
-        expect(armorPiercingIgnoresSpecialArmor('core-2026', 'REACTIVE', ap)).toBeFalse();
-        expect(armorPiercingIgnoresSpecialArmor('total-warfare', 'HARDENED', ap)).toBeFalse();
+        expect(ignoresSpecialArmor('core-2026', 'ANTI_PENETRATIVE_ABLATION', ap)).toBeTrue();
+        expect(ignoresSpecialArmor('core-2026', 'REACTIVE', ap)).toBeFalse();
+        expect(ignoresSpecialArmor('total-warfare', 'HARDENED', ap)).toBeFalse();
     });
 
     it('reads the armor-piercing check modifiers by ruleset, autocannon size and armor', () => {

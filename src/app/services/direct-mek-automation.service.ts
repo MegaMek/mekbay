@@ -81,7 +81,7 @@ import {
     armorForCriticalCheck,
     armorPiercingCheckModifiers,
     armorPiercingCheckPassesDestroyedLocation,
-    armorPiercingIgnoresSpecialArmor,
+    ignoresSpecialArmor,
     FALL_DAMAGE,
     resolveArmorDamage,
     rifleHitDamage,
@@ -2273,7 +2273,7 @@ export class DirectMekAutomationService {
                 if (result.accepted) {
                     const criticalArmor = armorForCriticalCheck(snapshot.ruleset, location.armor.type, remainingArmor, armor.armorDamage);
                     if (code === criticalCode) {
-                        struckArmor = armorPiercingIgnoresSpecialArmor(snapshot.ruleset, criticalArmor, group.source)
+                        struckArmor = ignoresSpecialArmor(snapshot.ruleset, criticalArmor, group.source)
                             ? null : criticalArmor;
                         // Core p.91: ablation negates the TAC as the hit lands, including one whose damage transfers.
                         tacNegated ||= throughArmorCritical && snapshot.ruleset === 'core-2026'

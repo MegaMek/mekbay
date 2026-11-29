@@ -10,7 +10,7 @@ import { aerospaceRapidFireShots, rapidFireAutocannonJamRoll, rapidFireAutocanno
 import type { ComponentId } from '../entity/entity-identifiers';
 import { isFusilladeLauncher } from '../entity/utils/weapon-damage-kernel';
 import type { WeaponType } from '../weapon-types.model';
-import type { ArmorSpecialAmmo } from './armor-damage-rules';
+import { isReEngineeredLaser, type ArmorSpecialAmmo } from './armor-damage-rules';
 import type { CBTGameRules } from './game-rules';
 import type { MekHitArc } from '../../utils/record-sheet-reference-table';
 import type { TnTargetUnitType } from '../target-number-calculator.model';
@@ -100,6 +100,8 @@ export interface WeaponAttackProfile {
     readonly heatWeapon?: AttackHeatWeapon;
     /** A rifle: each hit loses 3 points where it strikes (`rifleHitDamage`). */
     readonly rifle?: true;
+    /** A re-engineered laser, which some armors cannot reduce (`resolveArmorDamage`). */
+    readonly reEngineered?: true;
     readonly capitalScale?: true;
     /** Ammunition with a special effect on the armor struck (`resolveArmorDamage`). */
     readonly ammo?: ArmorSpecialAmmo;
@@ -308,6 +310,7 @@ export function weaponAttackProfile(facts: WeaponAttackFacts, rules: CBTGameRule
             ...(facts.buildingCf && rules.id === 'total-warfare' ? { buildingAbsorption: Math.ceil(facts.buildingCf / 10) } : {}),
             groupSize: Math.max(damagePerHit, groupSize),
             ...(equipment.ammoType === 'RIFLE' ? { rifle: true as const } : {}),
+            ...(isReEngineeredLaser(equipment) ? { reEngineered: true as const } : {}),
             ...(equipment.capital || equipment.subCapital ? { capitalScale: true as const } : {}),
             ...(specialAmmo === null ? {} : { ammo: specialAmmo }),
             ...(specialAmmo === 'armor-piercing' ? { rackSize: equipment.rackSize } : {}),
