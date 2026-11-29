@@ -344,15 +344,7 @@ function nonMekHitArc(entity: BaseEntity, arc: NonMekHitArc): NonMekHitArc {
 function readAimedLocation(member: CBTForceMember, arc: NonMekHitArc, code: string): AttackHitLocation | null {
     const entity = member.entity;
     if (isMekEntity(entity)) {
-        if (!entity.locationOrder.some(location => location === code)) return null;
-        const rear = arc === 'rear' && MEK_TORSO_LOCATIONS.has(code);
-        return Object.freeze({
-            kind: 'mek',
-            label: `${getMekLocationLabel(code) ?? code}${rear ? ' (rear)' : ''}`,
-            location: code,
-            rear: arc === 'rear',
-            throughArmorCritical: false,
-        });
+        return entity.locationOrder.some(location => location === code) ? mekLocationHit(code, arc === 'rear') : null;
     }
     const location = aimedShotLocations(member, arc).find(candidate => candidate.code === code);
     if (!location) return null;
@@ -362,6 +354,84 @@ function readAimedLocation(member: CBTForceMember, arc: NonMekHitArc, code: stri
     return locationId === undefined ? null : Object.freeze({
         kind: 'non-mek', label: location.label, locationId, arc: nonMekHitArc(entity, arc), effects: Object.freeze([]),
     });
+}
+
+/** A hit on a 'Mech location; a torso struck from behind takes it on its rear armor. */
+function mekLocationHit(location: string, rear: boolean, throughArmorCritical = false, label = getMekLocationLabel(location) ?? location) {
+    return Object.freeze({
+        kind: 'mek' as const,
+        label: `${label}${rear && MEK_TORSO_LOCATIONS.has(location) ? ' (rear)' : ''}`,
+        location,
+        rear,
+        throughArmorCritical,
+    });
+}
+
+/** Reads one roll on a 'Mech's hit-location tables, by how the 'Mech is built. */
+function readMekHitLocation(
+    chassis: Pick<MekEntity, 'chassisConfig'>,
+    ruleset: CBTRuleset | undefined,
+    arc: NonMekHitArc,
+    total: number,
+    aux: number,
+    partialCover: boolean,
+    table: HitTable,
+    aim?: AimedShotRoll,
+    floating?: TwoDice,
+): AttackHitLocation | null {
+    const leg = (location: string) => isMekLegLocation(chassis.chassisConfig, location);
+    if (table === 'swarm') {
+        // Swarming infantry strikes where it clings, whatever side the attack is recorded from (TW p. 222).
+        const hit = swarmHitLocation(mekHitLocationTable(chassis) === 'quad', total);
+        return mekLocationHit(hit.location, hit.rear);
+    }
+    if (table === 'punch' || table === 'kick') {
+        if (!ruleset) return null;
+        // Quad and tripod cells may name the front or rear leg pair.
+        const row = mekPhysicalLocationRows(mekHitLocationTable(chassis), ruleset).find(candidate => candidate.roll === total);
+        if (!row) return null;
+        const cell = row[`${table}${arc === 'left' ? 'LeftSide' : arc === 'right' ? 'RightSide' : 'FrontRear'}`];
+        const [front, rear = front] = cell.split('/');
+        const location = arc === 'rear' ? rear! : front!;
+        // A Core kick-table attack intercepted by Level 1 building cover hits the building (p. 136).
+        if (partialCover && (table === 'kick' || leg(location))) return Object.freeze({ kind: 'miss', label: 'Cover' });
+        return mekLocationHit(location, arc === 'rear');
+    }
+    // An aimed shot at a 'Mech in partial cover rerolls a leg result until another location comes up
+    // (Core p. 70); should every roll made ahead be a leg, the shot strikes the location it named.
+    const initial = standardMekTableHit(chassis, fourDirection(arc), total, aux, aim);
+    if (!initial) return mekLocationHit(aim!.location, arc === 'rear');
+    const floated = initial.throughArmorCritical && floating !== undefined;
+    const result = floated
+        ? resolveMekHitLocation(mekHitLocationTable(chassis), fourDirection(arc), initial.hitLocationRoll, aux, twoD6Total(floating))
+        : initial;
+    if (!result.location) return null;
+    // TW and Core p.66: a leg hit on a 'Mech in partial cover strikes the cover instead.
+    if (partialCover && leg(result.location)) return Object.freeze({ kind: 'miss', label: 'Cover' });
+    return Object.freeze({
+        ...mekLocationHit(result.location, result.rear, result.throughArmorCritical,
+            (result.locationLabel ?? result.location) + (initial.hitLocationRoll === total ? '' : ' (leg rerolled)')),
+        ...(floated ? { floatingCritical: true as const } : {}),
+    });
+}
+
+/**
+ * The same roll for a target that is not open here, read on the 'Mech tables of its declared type; a target of no
+ * declared type is a 'Mech. Null for any other type, whose table is on its own sheet.
+ */
+export function declaredHitLocation(
+    unitType: TnTargetUnitType | undefined,
+    ruleset: CBTRuleset,
+    arc: NonMekHitArc,
+    weapon: WeaponLocationTable,
+    group: LocationRoll,
+): AttackHitLocation | null {
+    if (unitType && !unitType.startsWith('mek-')) return null;
+    const struck = weapon.arc ?? arc;
+    if (weapon.aim && aimedShotStrikes(weapon.aim.roll)) return mekLocationHit(weapon.aim.location, struck === 'rear');
+    return readMekHitLocation({ chassisConfig: targetMekConfig(unitType) }, ruleset, struck,
+        group.location.reduce((sum: number, die) => sum + die, 0), group.aux, weapon.partialCover === true,
+        weapon.table ?? 'standard', weapon.aim, group.floating);
 }
 
 /**
@@ -383,61 +453,10 @@ export function readAttackHitLocation(
     const entity = member.entity;
     const aimed = aim !== undefined && aimedShotStrikes(aim.roll) ? readAimedLocation(member, arc, aim.location) : null;
     if (aimed) return aimed;
-    if (isMekEntity(entity) && table === 'swarm') {
-        // Swarming infantry strikes where it clings, whatever side the attack is recorded from (TW p. 222).
-        const hit = swarmHitLocation(mekHitLocationTable(entity) === 'quad', total);
-        return Object.freeze({
-            kind: 'mek',
-            label: `${getMekLocationLabel(hit.location) ?? hit.location}${hit.rear ? ' (rear)' : ''}`,
-            location: hit.location,
-            rear: hit.rear,
-            throughArmorCritical: false,
-        });
-    }
-    if (isMekEntity(entity) && (table === 'punch' || table === 'kick')) {
-        const ruleset = member.force.getUnitSnapshot(member.id)?.ruleset;
-        if (!ruleset) return null;
-        // Quad and tripod cells may name the front or rear leg pair.
-        const row = mekPhysicalLocationRows(mekHitLocationTable(entity), ruleset).find(candidate => candidate.roll === total);
-        if (!row) return null;
-        const cell = row[`${table}${arc === 'left' ? 'LeftSide' : arc === 'right' ? 'RightSide' : 'FrontRear'}`];
-        const [front, rear = front] = cell.split('/');
-        const location = arc === 'rear' ? rear! : front!;
-        // A Core kick-table attack intercepted by Level 1 building cover hits the building (p. 136).
-        if (partialCover && (table === 'kick' || entity.locationIsLeg(location))) {
-            return Object.freeze({ kind: 'miss', label: 'Cover' });
-        }
-        const rearArmor = arc === 'rear' && MEK_TORSO_LOCATIONS.has(location);
-        return Object.freeze({
-            kind: 'mek',
-            label: `${getMekLocationLabel(location) ?? location}${rearArmor ? ' (rear)' : ''}`,
-            location,
-            rear: arc === 'rear',
-            throughArmorCritical: false,
-        });
-    }
     if (isMekEntity(entity)) {
-        // An aimed shot at a 'Mech in partial cover rerolls a leg result until another location comes up
-        // (Core p. 70); should every roll made ahead be a leg, the shot strikes the location it named.
-        const initial = standardMekTableHit(entity, fourDirection(arc), total, aux, aim);
-        if (!initial) return readAimedLocation(member, arc, aim!.location);
-        const floated = initial.throughArmorCritical && floating !== undefined;
-        const result = floated
-            ? resolveMekHitLocation(mekHitLocationTable(entity), fourDirection(arc), initial.hitLocationRoll, aux, twoD6Total(floating))
-            : initial;
-        if (!result.location) return null;
-        // TW and Core p.66: a leg hit on a 'Mech in partial cover strikes the cover instead.
-        if (partialCover && entity.locationIsLeg(result.location)) return Object.freeze({ kind: 'miss', label: 'Cover' });
-        const rear = result.rear && MEK_TORSO_LOCATIONS.has(result.location);
-        return Object.freeze({
-            kind: 'mek',
-            label: `${result.locationLabel ?? result.location}${rear ? ' (rear)' : ''}`
-                + (initial.hitLocationRoll === total ? '' : ' (leg rerolled)'),
-            location: result.location,
-            rear: result.rear,
-            throughArmorCritical: result.throughArmorCritical,
-            ...(floated ? { floatingCritical: true as const } : {}),
-        });
+        // Only the physical attack tables differ by ruleset.
+        const ruleset = table === 'punch' || table === 'kick' ? member.force.getUnitSnapshot(member.id)?.ruleset : undefined;
+        return readMekHitLocation(entity, ruleset, arc, total, aux, partialCover, table, aim, floating);
     }
     const snapshot = member.nonMekRecordSheetSnapshot();
     if (!snapshot) return null;

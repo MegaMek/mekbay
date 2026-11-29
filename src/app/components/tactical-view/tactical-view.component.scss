@@ -66,7 +66,8 @@ button:focus-visible {
   gap: var(--tactical-panel-gap);
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 6px max(8px, var(--safe-area-inset-right)) 12px max(8px, var(--safe-area-inset-left));
+  --tactical-scroll-top: 6px;
+  padding: var(--tactical-scroll-top) max(8px, var(--safe-area-inset-right)) 12px max(8px, var(--safe-area-inset-left));
   scrollbar-gutter: stable;
 }
 .tactical-scroll > * {
@@ -527,6 +528,10 @@ weapons-equipment-panel {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+.fire-controls {
+  display: flex;
+  align-items: center;
   gap: 10px;
 }
 .unit-position {
@@ -554,6 +559,52 @@ weapons-equipment-panel {
 .fire-button,
 .clear-selection {
   min-height: 44px;
+}
+/*
+ * Away from phones the inventory heading carries the fire controls, on one line beside the title. It stays
+ * in view while its list scrolls, with the list's own pinned titles under it, and never changes height, so
+ * selecting a weapon moves nothing.
+ */
+.inventory-panel {
+  --inventory-heading-height: 30px;
+  --weapon-equipment-sticky-top: calc(var(--inventory-heading-height) - var(--tactical-scroll-top));
+}
+.inventory-panel .panel-heading {
+  position: sticky;
+  top: calc(-1 * var(--tactical-scroll-top));
+  z-index: 4;
+  flex-wrap: nowrap;
+  height: var(--inventory-heading-height);
+}
+.panel-heading h2 {
+  white-space: nowrap;
+}
+.panel-heading .fire-controls {
+  margin-right: auto;
+}
+.panel-heading .fire-heat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.panel-heading .fire-heat strong {
+  font-size: 1.1rem;
+}
+.panel-heading .fire-button,
+.panel-heading .clear-selection {
+  min-height: 24px;
+  padding: 2px 12px;
+  font-size: 0.75rem;
+}
+:host-context(.layout-phone) .inventory-panel {
+  --weapon-equipment-sticky-top: 0px;
+}
+:host-context(.layout-phone) .inventory-panel .panel-heading {
+  position: static;
+}
+:host-context(.layout-phone) .panel-heading .fire-controls {
+  display: none;
 }
 .damage-strip:hover:not(:disabled),
 .critical-row:hover:not(:disabled),
@@ -1183,7 +1234,7 @@ weapons-equipment-panel {
     width: 16px;
     height: 16px;
   }
-  .tactical-footer-center {
+  .fire-controls {
     gap: 6px;
   }
   .nav-unit-name {
@@ -1204,6 +1255,11 @@ weapons-equipment-panel {
 }
 /* Phones: each crew member takes two lines, identity and skills above wounds and states. */
 @container tactical-view (max-width: 640px) {
+  /* A narrow heading keeps the projected heat and drops its captions. */
+  .panel-heading .fire-heat span,
+  .panel-heading .fire-heat small {
+    display: none;
+  }
   .crew-roster {
     display: block;
     padding-inline: 8px;

@@ -1,10 +1,6 @@
 <div class="panel glass preventZoomReset framed-borders has-shadow" (click)="$event.stopPropagation()">
     <div class="header">Attack · {{ data.attacker }}</div>
     <div class="body attack-body">
-        <button type="button" class="bt-button reroll-all" (click)="rerollAll()" [disabled]="hasCommittedDefense()">
-            <span class="roll-icon" aria-hidden="true"></span>
-            <span>RE-ROLL ALL</span>
-        </button>
         @for (row of targets(); track $index; let t = $index) {
             <section class="attack-target">
                 <div class="target-heading">
@@ -15,7 +11,9 @@
                             @if (row.target.delivery && !manualTargets().has(t)) { · hits go to its owner } @else { · apply on the target's sheet }
                         </span>
                     </div>
-                    @if (!row.awaiting.includes(true)) {
+                    @if (row.pending) {
+                    <div class="target-totals"><span>Hits</span><strong>?</strong></div>
+                    } @else if (!row.awaiting.includes(true)) {
                     <div class="target-totals">
                         <span>{{ row.hits }} hit{{ row.hits === 1 ? '' : 's' }}</span>
                         <strong>{{ row.damage }}</strong>
@@ -34,27 +32,29 @@
                         <p>Apply charge damage to the attacker using the struck hex’s current CF divided by 10, rounded up.</p>
                     }
                 }
-                @if (row.awaiting.includes(true)) {
-                    @if (row.target.delivery && !manualTargets().has(t)) {
+                @let remoteDefense = row.target.delivery !== null && !manualTargets().has(t);
+                @if (remoteDefense && row.awaiting.includes(true)) {
+                    <div class="defense-prompt">
                         <p>Missile damage is revealed to the defender after their AMS decision.</p>
                         <button type="button" class="bt-button" (click)="recordOnTable(t)">Resolve on tabletop instead</button>
-                    } @else {
-                        @for (profile of row.target.profiles; track $index; let w = $index) {
-                            @if (row.awaiting[w]) {
-                                <p>{{ profile.name }} hit. Choose defending AMS before revealing damage.</p>
-                                @if (profile.aerospace) {
-                                    <label>Systems engaging <input #mounts type="number" min="0" max="128" step="1" value="0" /></label>
-                                    <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,mounts.valueAsNumber)">Confirm</button>
-                                } @else {
-                                    <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,0)">Decline</button>
-                                    <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,1)">Ballistic AMS</button>
-                                    <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,1,true)">Laser AMS</button>
-                                }
-                            }
-                        }
-                    }
+                    </div>
                 }
-                <attack-report [weapons]="row.weapons" [editable]="true" [concealed]="row.awaiting" [locked]="row.locked"
+                <!-- Each missile attack that hits gets its own answer, in its own row (TW p. 129, Core p. 206). -->
+                <ng-template #defense let-w>
+                    <div class="defense-prompt">
+                        <span class="defense-label">Defending AMS</span>
+                        @if (row.target.profiles[w].aerospace) {
+                            <label>Systems engaging <input #mounts type="number" min="0" max="128" step="1" value="0" /></label>
+                            <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,mounts.valueAsNumber)">Confirm</button>
+                        } @else {
+                            <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,0)">Decline</button>
+                            <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,1)">Ballistic AMS</button>
+                            <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,1,true)">Laser AMS</button>
+                        }
+                    </div>
+                </ng-template>
+                <attack-report [weapons]="row.weapons" [editable]="true" [concealed]="row.awaiting"
+                    [concealedPrompt]="remoteDefense ? null : defense"
                     (rollSet)="setRoll(t, $event)"
                     (clusterModifierSet)="setClusterModifier(t, $event)"
                     (rerolled)="reroll(t, $event)" />
@@ -62,11 +62,16 @@
         }
     </div>
     <div class="actions">
+        <!-- The next step is the primary button: roll first, then settle. -->
+        <button type="button" class="bt-button roll-all" [class.primary]="!rolled()" (click)="roll()">
+            <span class="roll-icon" aria-hidden="true"></span>
+            <span>{{ rolled() ? 'RE-ROLL ALL' : 'ROLL' }}</span>
+        </button>
         @if (deliverable().length > 0) {
-            <button type="button" class="bt-button primary" (click)="send()" [disabled]="awaitingManual() || awaitingHex()">SEND HITS</button>
-            <button type="button" class="bt-button" (click)="close()" [disabled]="awaitingManual() || awaitingHex()">CLOSE</button>
+            <button type="button" class="bt-button" [class.primary]="rolled()" (click)="send()" [disabled]="unsettled()">SEND HITS</button>
+            <button type="button" class="bt-button" (click)="close()" [disabled]="unsettled()">CLOSE</button>
         } @else {
-            <button type="button" class="bt-button primary" (click)="close()" [disabled]="awaitingManual() || awaitingHex()">DONE</button>
+            <button type="button" class="bt-button" [class.primary]="rolled()" (click)="close()" [disabled]="unsettled()">DONE</button>
         }
     </div>
 </div>

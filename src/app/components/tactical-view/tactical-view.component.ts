@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Overlay } from '@angular/cdk/overlay';
+import { NgTemplateOutlet } from '@angular/common';
 import {
 ChangeDetectionStrategy,
 Component,
@@ -12,6 +13,7 @@ computed,
 effect,
 inject,
 signal,
+untracked,
 viewChild,
 } from '@angular/core';
 import type { CBTUnitCommand } from '../../models/runtime/unit-command';
@@ -158,7 +160,7 @@ const CREW_POSITION_LABELS = Object.freeze(['Pilot', 'Gunner', 'Officer'] as con
         PageViewerMekInteractionService,
         PageViewerNonMekRuntimeService,
     ],
-    imports: [TacticalHeatScaleComponent, WeaponsEquipmentPanelComponent, AmmoLoadoutPanelComponent, TacticalArmorLayoutDirective, TacticalPipMatrixDirective, TacticalTurnTrackerComponent, UnitIconComponent, TooltipDirective],
+    imports: [NgTemplateOutlet, TacticalHeatScaleComponent, WeaponsEquipmentPanelComponent, AmmoLoadoutPanelComponent, TacticalArmorLayoutDirective, TacticalPipMatrixDirective, TacticalTurnTrackerComponent, UnitIconComponent, TooltipDirective],
     templateUrl: './tactical-view.component.html',
     styleUrl: './tactical-view.component.scss',
 })
@@ -445,13 +447,15 @@ export class TacticalViewComponent {
                 this.equipmentRuntime.set(null);
                 return;
             }
-            const runtime = new EquipmentDialogRuntimeController(
+            // Only another unit rebuilds the runtime: reading its first snapshot here must not tie this effect,
+            // which closes the targets window, to every change of the force.
+            const runtime = untracked(() => new EquipmentDialogRuntimeController(
                 member,
                 this.options,
                 this.toast,
                 this.dialogs,
                 this.attacks,
-            );
+            ));
             this.equipmentRuntime.set(runtime);
             onCleanup(() => {
                 runtime.dispose();
@@ -470,6 +474,14 @@ export class TacticalViewComponent {
         const section = this.host.nativeElement.querySelector('#' + id) as HTMLElement | null;
         section?.scrollIntoView({ block: 'start' });
         section?.focus({ preventScroll: true });
+    }
+
+    /** The loadout opens at the top of the inventory, which may have scrolled away under its pinned heading. */
+    protected toggleAmmoLoadout(): void {
+        this.ammoLoadoutExpanded.update(expanded => !expanded);
+        if (this.ammoLoadoutExpanded()) {
+            this.host.nativeElement.querySelector('#tactical-weapons')?.scrollIntoView({ block: 'start' });
+        }
     }
 
     protected previousUnit(): void {

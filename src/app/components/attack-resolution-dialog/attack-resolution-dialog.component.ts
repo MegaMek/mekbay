@@ -11,6 +11,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 
 import type { ComponentId } from '../../models/entity/entity-identifiers';
+import { DialogsService } from '../../services/dialogs.service';
 import type { BuildingChargeHex } from '../../models/runtime/building-cf';
 import type { CBTForceMember } from '../../models/force-member.model';
 import { hitTableDice, physicalAttackAlwaysHits, type PhysicalAttackKind } from '../../models/rules/physical-attack-rules';
@@ -135,6 +136,7 @@ interface WeaponRolls {
 })
 export class AttackResolutionDialogComponent {
     private readonly dialogRef = inject<DialogRef<AttackResolution>>(DialogRef);
+    private readonly dialogs = inject(DialogsService);
     protected readonly data = inject<AttackResolutionDialogData>(DIALOG_DATA);
     protected readonly arcLabels = ATTACK_ARC_LABELS;
     protected readonly chargeHexes = signal(this.data.targets.map(target =>
@@ -148,11 +150,15 @@ export class AttackResolutionDialogComponent {
     protected readonly awaitingHex = computed(() => this.data.targets.some((target, t) =>
         !!target.buildingChargeHexes?.length && !this.chargeHexes()[t]));
 
-    private readonly rolls = signal(this.rollAll());
+    /** Each weapon's dice; null until the attacker rolls it. */
+    private readonly rolls = signal<readonly (readonly (WeaponRolls | null)[])[]>(
+        this.data.targets.map(target => target.profiles.map(() => null)));
+    protected readonly rolled = computed(() => this.rolls().every(weapons => weapons.every(rolls => rolls !== null)));
     protected readonly manualTargets = signal<ReadonlySet<number>>(new Set());
-    protected readonly hasCommittedDefense = computed(() => this.rolls().some(rows => rows.some(row => row.amsDice !== undefined)));
     protected readonly awaitingManual = computed(() => this.targets().some((row, t) =>
         (!row.target.delivery || this.manualTargets().has(t)) && row.awaiting.some(Boolean)));
+    /** The attack cannot be settled yet: a weapon is not rolled, or a defense or charged hex is not chosen. */
+    protected readonly unsettled = computed(() => !this.rolled() || this.awaitingManual() || this.awaitingHex());
 
     protected readonly targets = computed(() => this.data.targets.map((target, t) => {
         // Hits are previewed in the order the struck unit takes them.
@@ -164,24 +170,27 @@ export class AttackResolutionDialogComponent {
         const countCasualties = infantryCasualtyCounter(strength);
         const rolls = this.rolls()[t];
         const awaiting = target.profiles.map((profile, w) => {
-            if (!profile.missileDefense || rolls[w].amsDice !== undefined || !toHitSucceeds(rolls[w].toHit, profile.targetNumber)) return false;
+            const rolled = rolls[w];
+            if (!rolled || !profile.missileDefense || rolled.amsDice !== undefined || !toHitSucceeds(rolled.toHit, profile.targetNumber)) return false;
             if (!target.delivery || this.manualTargets().has(t)) return true;
             const snap = target.defender?.force.getUnitSnapshot(target.defender.id);
             return !snap || missileDefenseSystems(target.defender!.entity, snap.index, snap.state, snap.query,
                 snap.ruleset, profile.arc ?? target.arc).length > 0;
         });
         const weapons = target.profiles.map((profile, w): AttackReportWeapon => {
+            const rolled = rolls[w];
+            if (!rolled) return { ...weaponIdentity(profile), toHit: null, hit: false, cluster: null, groups: [] };
             // A hidden hit cannot spend preview armor or troopers and reveal its result through the next weapon.
             if (awaiting[w]) return {
-                name: profile.name, targetNumber: profile.targetNumber, toHit: rolls[w].toHit, hit: true, groups: [],
+                name: profile.name, targetNumber: profile.targetNumber, toHit: rolled.toHit, hit: true, groups: [],
                 ...(profile.automaticBuildingHit ? { automaticHit: true as const, rollForEffects: true as const } : {}),
-                cluster: needsClusterRoll(profile) ? clusterReport(profile, rolls[w], 0) : null,
+                cluster: needsClusterRoll(profile) ? clusterReport(profile, rolled, 0) : null,
             };
-            return reportWeapon(target, profile, rolls[w], deal, ledger, countCasualties);
+            return reportWeapon(target, profile, rolled, deal, ledger, countCasualties);
         });
         return {
             target, weapons, awaiting,
-            locked: rolls.map(roll => roll.amsDice !== undefined),
+            pending: rolls.includes(null),
             hits: weapons.reduce((sum, weapon) => sum + weapon.groups.length, 0),
             damage: weapons.reduce((sum, weapon) => weapon.inferno ? sum
                 : sum + weapon.groups.reduce((total, group) => total + group.damage, 0), 0),
@@ -191,17 +200,35 @@ export class AttackResolutionDialogComponent {
         (!this.manualTargets().has(t) && target.delivery !== null && weapons.some(weapon => !weapon.capacitorBurnout))
         || target.profiles.some((profile, index) => profile.shelteringBuilding && weapons[index].buildingDamage)));
 
-    protected rerollAll(): void {
-        if (!this.hasCommittedDefense()) this.rolls.set(this.rollAll());
+    /**
+     * Rolls the weapons not rolled yet; once every weapon is rolled, rolls them all again. A new roll is a new
+     * attack roll: a missile attack that hits asks for its defense again.
+     */
+    protected roll(): void {
+        if (!this.rolled()) this.rollWhere((_t, _w, rolls) => rolls === null);
+        else this.rollAgain('Roll every weapon again? Their current results are lost.', () => true);
     }
 
     protected reroll(target: number, weapon: number): void {
-        if (this.rolls()[target][weapon].amsDice !== undefined) return;
-        this.updateWeapon(target, weapon, () => rollWeapon(this.data.targets[target].profiles[weapon], this.data.targets[target]));
+        const only = (t: number, w: number) => t === target && w === weapon;
+        if (!this.rolls()[target][weapon]) this.rollWhere(only);
+        else this.rollAgain(`Roll ${this.data.targets[target].profiles[weapon].name} again? Its current result is lost.`, only);
+    }
+
+    /** A second roll replaces a result, so it asks first: a double tap must not throw the first one away. */
+    private rollAgain(question: string, pick: (t: number, w: number, rolls: WeaponRolls | null) => boolean): void {
+        void this.dialogs.requestConfirmation(question, 'Roll again', 'warning').then(confirmed => {
+            if (confirmed) this.rollWhere(pick);
+        });
+    }
+
+    private rollWhere(pick: (t: number, w: number, rolls: WeaponRolls | null) => boolean): void {
+        this.rolls.update(all => all.map((weapons, t) => weapons.map((rolls, w) => pick(t, w, rolls) ? this.rollWeapon(t, w) : rolls)));
     }
 
     protected setRoll(target: number, edit: AttackReportRollEdit): void {
-        if (this.rolls()[target][edit.weapon].amsDice !== undefined) return;
+        // Setting the to-hit of a weapon not rolled yet rolls its other dice, each open to the same edit.
+        if (!this.rolls()[target][edit.weapon]) this.reroll(target, edit.weapon);
         const dice = diceForTotal(edit.total);
         if (typeof edit.roll === 'object') {
             const index = edit.roll.additionalCluster;
@@ -234,8 +261,7 @@ export class AttackResolutionDialogComponent {
     }
 
     protected setClusterModifier(target: number, edit: Readonly<{ weapon: number; modifier: number }>): void {
-        if (this.rolls()[target][edit.weapon].amsDice === undefined)
-            this.updateWeapon(target, edit.weapon, rolls => ({ ...rolls, clusterModifier: edit.modifier }));
+        this.updateWeapon(target, edit.weapon, rolls => ({ ...rolls, clusterModifier: edit.modifier }));
     }
 
     protected send(): void {
@@ -249,8 +275,9 @@ export class AttackResolutionDialogComponent {
                 });
                 const chargeHex = this.chargeHexes()[t];
                 const reports = target.profiles.flatMap((profile, w) => {
-                    if (weapons[w].capacitorBurnout) return [];
-                    const report = deliveredWeapon(profile, this.rolls()[t][w]);
+                    const rolled = this.rolls()[t][w];
+                    if (!rolled || weapons[w].capacitorBurnout) return [];
+                    const report = deliveredWeapon(profile, rolled);
                     return [chargeHex ? { ...report, groups: report.groups.map(group => ({ ...group, buildingLocation: chargeHex.location })) } : report];
                 });
                 return reports.length ? [Object.freeze({
@@ -288,10 +315,13 @@ export class AttackResolutionDialogComponent {
     }
 
     private jammed(): readonly ComponentId[] {
-        return Object.freeze(this.data.targets.flatMap((target, t) => target.profiles.flatMap((profile, w) =>
-            profile.aerospace?.jamChecks
-                ? profile.aerospace.jamChecks.filter(check => this.rolls()[t][w].toHit[0] + this.rolls()[t][w].toHit[1] <= check.threshold).map(check => check.id)
-                : profile.componentId !== null && this.targets()[t].weapons[w].jammed ? [profile.componentId] : [])));
+        return Object.freeze(this.data.targets.flatMap((target, t) => target.profiles.flatMap((profile, w) => {
+            const rolled = this.rolls()[t][w];
+            if (!rolled) return [];
+            return profile.aerospace?.jamChecks
+                ? profile.aerospace.jamChecks.filter(check => rolled.toHit[0] + rolled.toHit[1] <= check.threshold).map(check => check.id)
+                : profile.componentId !== null && this.targets()[t].weapons[w].jammed ? [profile.componentId] : [];
+        })));
     }
 
     private insulatorFailed(): readonly ComponentId[] {
@@ -315,13 +345,15 @@ export class AttackResolutionDialogComponent {
         return this.targets()[target].weapons[weapon].heat?.dice.length ?? 0;
     }
 
+    /** Edits a rolled weapon's dice; a weapon not rolled yet has none to edit. */
     private updateWeapon(target: number, weapon: number, update: (rolls: WeaponRolls) => WeaponRolls): void {
         this.rolls.update(all => all.map((weapons, t) => t !== target ? weapons
-            : weapons.map((rolls, w) => w === weapon ? this.float(target, weapon, update(rolls)) : rolls)));
+            : weapons.map((rolls, w) => w === weapon && rolls ? this.float(target, weapon, update(rolls)) : rolls)));
     }
 
-    private rollAll(): WeaponRolls[][] {
-        return this.data.targets.map((target, t) => target.profiles.map((profile, w) => this.float(t, w, rollWeapon(profile, target))));
+    private rollWeapon(t: number, w: number): WeaponRolls {
+        const target = this.data.targets[t];
+        return this.float(t, w, rollWeapon(target.profiles[w], target));
     }
 
     private float(t: number, w: number, rolls: WeaponRolls): WeaponRolls {
@@ -364,8 +396,8 @@ function rollWeapon(profile: WeaponAttackProfile, target: AttackResolutionTarget
 }
 
 /** An insulated laser's failure roll, which only an unmodified to-hit roll of 2 calls for; undefined otherwise. */
-function insulatorCheck(rolls: WeaponRolls): NonNullable<AttackReportWeapon['insulator']> | undefined {
-    return rolls.insulator && rolls.toHit[0] + rolls.toHit[1] === 2 ? Object.freeze({
+function insulatorCheck(rolls: WeaponRolls | null): NonNullable<AttackReportWeapon['insulator']> | undefined {
+    return rolls?.insulator && rolls.toHit[0] + rolls.toHit[1] === 2 ? Object.freeze({
         dice: rolls.insulator,
         failed: rolls.insulator[0] + rolls.insulator[1] >= LASER_INSULATOR_FAILURE_TARGET,
     }) : undefined;
@@ -438,10 +470,7 @@ function reportWeapon(
         ? readAttackThermalEffects(target.defender, target.arc, [delivered], attackDamageLedger(ledger)).heat
         : outcome.heat;
     return Object.freeze({
-        name: profile.name,
-        targetNumber: profile.targetNumber,
-        ...(physicalAttackAlwaysHits(profile.physical) || profile.automaticBuildingHit ? { automaticHit: true as const } : {}),
-        ...(profile.automaticBuildingHit ? { rollForEffects: true as const } : {}),
+        ...weaponIdentity(profile),
         toHit: rolls.toHit,
         hit: outcome.hit,
         ...(outcome.capacitorBurnout ? { capacitorBurnout: true as const } : {}),
@@ -468,13 +497,23 @@ function reportWeapon(
         // Inferno missiles deal no damage of their own: the struck unit decides their effect.
         groups: casualty ? [{ damage: casualties, troopers: true as const, label: 'Troopers', location: rolls.toHit }] : Object.freeze(delivered.groups.map(group => {
             const report = attackReportGroup(target.defender, target.arc, delivered, group,
-                profile.inferno ? undefined : (location, damage) => deal(location, damage, source));
+                profile.inferno ? undefined : (location, damage) => deal(location, damage, source), target);
             if (!target.defender && group.buildingDamage !== undefined && shelterGroupDamage(null, target.arc, delivered, group, target.ruleset, target.unitType) > group.buildingDamage) {
                 return { ...report, damage: 0, label: 'Building' };
             }
             return report;
         })),
     });
+}
+
+/** What a weapon's line shows whether or not its dice are rolled. */
+function weaponIdentity(profile: WeaponAttackProfile): Pick<AttackReportWeapon, 'name' | 'targetNumber' | 'automaticHit' | 'rollForEffects'> {
+    return {
+        name: profile.name,
+        targetNumber: profile.targetNumber,
+        ...(physicalAttackAlwaysHits(profile.physical) || profile.automaticBuildingHit ? { automaticHit: true as const } : {}),
+        ...(profile.automaticBuildingHit ? { rollForEffects: true as const } : {}),
+    };
 }
 
 function clusterReport(profile: WeaponAttackProfile, rolls: WeaponRolls, hits: number): NonNullable<AttackWeaponReport['cluster']> {

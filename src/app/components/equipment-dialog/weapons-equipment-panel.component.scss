@@ -76,7 +76,7 @@
 .weapon-equipment-header {
     position: sticky;
     margin-top: -1px;
-    top: calc(var(--weapon-equipment-title-height) - 1px);
+    top: calc(var(--weapon-equipment-sticky-top, 0px) + var(--weapon-equipment-title-height) - 1px);
     z-index: 2;
     background: var(--background-color);
     color: var(--text-color-secondary);
@@ -125,7 +125,8 @@
 
 .weapon-equipment-section h3 {
     position: sticky;
-    top: 0;
+    // A host that pins its own heading above the panel says where that heading ends.
+    top: var(--weapon-equipment-sticky-top, 0px);
     z-index: 3;
     display: grid;
     grid-column: 1 / -1;
@@ -837,8 +838,7 @@
     --weapon-equipment-columns: 0px var(--weapon-equipment-content-columns) 0px;
     max-width: none;
     .weapon-equipment-list { margin-top: 0; }
-    .weapon-equipment-section h3 { position: static; }
-    .weapon-equipment-header { position: static; font-size: .72rem; }
+    .weapon-equipment-header { font-size: .72rem; }
     .weapon-equipment-row { cursor: pointer; }
     .weapon-equipment-row:hover { background-color: var(--hover-highlight-transparent); }
     .weapon-equipment-row.row-selected { background-color: color-mix(in srgb, var(--primary-focus-color) 10%, transparent); box-shadow: inset 3px 0 var(--primary-focus-color); }
@@ -946,6 +946,8 @@
 @container weapons-panel (max-width: 600px) {
     .tactical-inventory {
         @include card-layout;
+        // Cards are tall: a pinned section title would cost a phone too much of its view.
+        .weapon-equipment-section h3 { position: static; }
         .group-actions { display: none; }
         .controls-expanded .group-actions { display: block; padding-left: 8px; }
     }

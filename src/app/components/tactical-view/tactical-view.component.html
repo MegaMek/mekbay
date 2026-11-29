@@ -146,8 +146,9 @@
             <section class="tactical-panel framed-borders inventory-panel" id="tactical-weapons" tabindex="-1" aria-label="Weapons and equipment">
                 <div class="panel-heading">
                     <h2>Weapons & Equipment</h2>
+                    <ng-container [ngTemplateOutlet]="fireControls" />
                     @if (equipmentRuntime()?.ammo()?.length) {
-                        <button type="button" class="bt-button ammo-loadout-toggle" [attr.aria-expanded]="ammoLoadoutExpanded()" (click)="ammoLoadoutExpanded.set(!ammoLoadoutExpanded())">Ammo loadout<span class="chevron" [class.collapsed]="!ammoLoadoutExpanded()" aria-hidden="true"></span></button>
+                        <button type="button" class="bt-button ammo-loadout-toggle" [attr.aria-expanded]="ammoLoadoutExpanded()" (click)="toggleAmmoLoadout()">Ammo loadout<span class="chevron" [class.collapsed]="!ammoLoadoutExpanded()" aria-hidden="true"></span></button>
                     }
                 </div>
                 @if (equipmentRuntime(); as runtime) {
@@ -395,18 +396,9 @@
             </span>
         </button>
         <div class="tactical-footer-center">
-            @if (weaponsPanel(); as panel) {
-                @if (panel.hasSelectedRows()) {
-                    @if (panel.selectedHeatProjection(); as heat) {
-                        <div class="fire-heat" aria-live="polite"><span>Projected heat</span><strong [class.hot]="heat.final > 0">{{ heat.final }}</strong><small>+{{ heat.selection }} selected</small></div>
-                    }
-                    @if (equipmentRuntime()?.canFireSelectedWeapons()) {
-                        <button type="button" class="bt-button danger fire-button" [disabled]="readOnly() || panel.fireInFlight()" (click)="panel.consumeSelectedHeatAndAmmo()">{{ equipmentRuntime()?.fireLabel() }}</button>
-                    }
-                    <button type="button" class="bt-button clear-selection" (click)="panel.resetSelections()" aria-label="Clear weapon selections">Clear</button>
-                } @else {
-                    <span class="unit-position" aria-label="Unit position">{{ unitIndex() + 1 }} / {{ forceMembers().length }}</span>
-                }
+            <ng-container [ngTemplateOutlet]="fireControls" />
+            @if (!equipmentRuntime()?.hasSelections()) {
+                <span class="unit-position" aria-label="Unit position">{{ unitIndex() + 1 }} / {{ forceMembers().length }}</span>
             }
         </div>
         <button type="button" class="tactical-footer-nav tactical-footer-nav-right"
@@ -421,6 +413,23 @@
         </button>
     </nav>
 </div>
+<!-- The fire controls of the selected weapons: in the footer on phones, in the inventory heading elsewhere. -->
+<ng-template #fireControls>
+    <!-- Read from the runtime: the heading renders before the weapons panel has its inputs. -->
+    @if (equipmentRuntime(); as runtime) {
+        @if (runtime.hasSelections()) {
+            <div class="fire-controls">
+                @if (runtime.selectedHeatProjection(); as heat) {
+                    <div class="fire-heat" aria-live="polite"><span>Projected heat</span><strong [class.hot]="heat.final > 0">{{ heat.final }}</strong><small>+{{ heat.selection }} selected</small></div>
+                }
+                @if (runtime.canFireSelectedWeapons()) {
+                    <button type="button" class="bt-button danger fire-button" [disabled]="readOnly() || !!weaponsPanel()?.fireInFlight()" (click)="weaponsPanel()?.consumeSelectedHeatAndAmmo()">{{ runtime.fireLabel() }}</button>
+                }
+                <button type="button" class="bt-button clear-selection" (click)="runtime.resetSelections()" aria-label="Clear weapon selections">Clear</button>
+            </div>
+        }
+    }
+</ng-template>
 } @else {
 <div class="tactical-empty">Select a Classic BattleTech unit to open Tactical View.</div>
 }

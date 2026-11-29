@@ -12,6 +12,7 @@ import { createDirectMekRuntimeFixture } from '../../models/runtime/testing/dire
 import { interceptedReport } from '../../models/runtime/anti-missile-defense';
 import { buildingChargeHexes } from '../../models/runtime/building-cf';
 import { parseGameEvent } from '../../services/game-events.service';
+import { DialogsService } from '../../services/dialogs.service';
 import { attackReportGroup } from '../attack-report/attack-report.component';
 import {
     AttackResolutionDialogComponent,
@@ -38,7 +39,7 @@ const INSULATED_LASER: WeaponAttackProfile = Object.freeze({
 });
 
 function createAttackDialog(profiles: readonly WeaponAttackProfile[], ruleset: CBTRuleset, infantry = false, defender: CBTForceMember | null = null,
-    targetOptions: Pick<AttackResolutionTarget, 'buildingChargeHexes' | 'unitType'> = {}) {
+    targetOptions: Pick<AttackResolutionTarget, 'buildingChargeHexes' | 'unitType'> = {}, rolled = true) {
     const close = jasmine.createSpy('close');
     const data: AttackResolutionDialogData = {
         attacker: 'Attacker',
@@ -52,6 +53,8 @@ function createAttackDialog(profiles: readonly WeaponAttackProfile[], ruleset: C
         providers: [{ provide: DialogRef, useValue: { close } }, { provide: DIALOG_DATA, useValue: data }],
     });
     const fixture = TestBed.createComponent(AttackResolutionDialogComponent);
+    // Nothing is rolled until the attacker asks: most cases start from a rolled attack.
+    if (rolled) fixture.componentInstance['roll']();
     return {
         fixture, dialog: fixture.componentInstance,
         result: () => close.calls.mostRecent().args[0] as AttackResolution,
@@ -78,7 +81,7 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
         });
     }
 
-    it('withholds missile outcomes until the defender commits, locks that roll, and excludes manually resolved hits from delivery', () => {
+    it('withholds missile outcomes until the defender commits, asks again after a new roll, and excludes manually resolved hits from delivery', async () => {
         const lrm: WeaponAttackProfile = { ...INSULATED_LASER, name: 'LRM 15', targetNumber: 2, projectiles: 15,
             damagePerHit: 1, groupSize: 5, types: ['M'], insulated: undefined, missileDefense: 'total-warfare' };
         const { dialog, result } = createAttackDialog([lrm], 'total-warfare');
@@ -96,14 +99,20 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
         expect(dialog['targets']()[0].awaiting).toEqual([false]);
         expect(dialog['targets']()[0].weapons[0].groups).toEqual([]);
         dialog['confirmManualDefense'](0, 0, 0);
-        dialog['setRoll'](0, { weapon: 0, roll: 'cluster', total: 12 });
-        dialog['reroll'](0, 0);
         expect(dialog['targets']()[0].weapons[0].groups).toEqual([]);
+        // The answer stands while the dice are corrected; a new attack roll asks for the defense again.
+        dialog['setRoll'](0, { weapon: 0, roll: 'cluster', total: 12 });
+        expect(dialog['targets']()[0].awaiting).toEqual([false]);
+        expect(dialog['targets']()[0].weapons[0].amsDice?.length).toBe(1);
+        spyOn(TestBed.inject(DialogsService), 'requestConfirmation').and.resolveTo(true);
+        dialog['reroll'](0, 0);
+        await new Promise(resolve => setTimeout(resolve));
+        expect(dialog['targets']()[0].awaiting).toEqual([true]);
         dialog['send']();
         expect(result().deliveries).toEqual([]);
     });
 
-    it('edits known cluster modifiers and other weapons in the displayed volley before committing AMS', () => {
+    it('edits known cluster modifiers and other weapons in the displayed volley before and after the AMS answer', () => {
         const lrm: WeaponAttackProfile = { ...INSULATED_LASER, name: 'LRM 15', targetNumber: 2, projectiles: 15,
             damagePerHit: 1, groupSize: 5, types: ['M'], insulated: undefined, missileDefense: 'total-warfare' };
         const { fixture, dialog, result } = createAttackDialog([lrm, INSULATED_LASER], 'total-warfare');
@@ -122,7 +131,7 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
             Array.from(host.querySelectorAll('button')).find(button => button.textContent?.trim() === label)!.click();
             fixture.detectChanges();
         };
-        expect(missile.querySelector('.cluster-hits, .hit-groups, [aria-label="Set LRM 15 cluster roll"]')).toBeNull();
+        expect(missile.querySelector('.cluster-hits, .hit-group, [aria-label="Set LRM 15 cluster roll"]')).toBeNull();
         expect(host.querySelector('.target-totals')).toBeNull();
         change(laser.querySelector<HTMLSelectElement>('[aria-label="Set hit location roll 1"]')!, '9');
         change(modifier()!, '2');
@@ -135,10 +144,12 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
         click('Resolve on tabletop instead');
         change(modifier()!, '3');
         click('Ballistic AMS');
-        expect(modifier()).toBeNull();
         expect(missile.querySelector('.cluster-hits strong')?.textContent).toBe('9'); // 6 + 3 - 4
-        expect(missile.querySelector('.hit-groups')).not.toBeNull();
-        expect(missile.querySelector('select')).toBeNull();
+        expect(missile.querySelector('.hit-group')).not.toBeNull();
+        // The answered defense stands while the attacker corrects the roll.
+        change(modifier()!, '-4');
+        expect(missile.querySelector('.cluster-hits strong')?.textContent).toBe('5'); // 6 - 4 - 4, never below 2
+        expect(missile.querySelector('[aria-label="Set LRM 15 cluster roll"]')).not.toBeNull();
         expect(laser.querySelector('[aria-label="Set hit location roll 1"]')).not.toBeNull();
     });
 
@@ -187,6 +198,7 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
             providers: [{ provide: DialogRef, useValue: { close } }, { provide: DIALOG_DATA, useValue: data }] });
         const random = spyOn(Math, 'random').and.returnValue(0.5);
         const dialog = TestBed.createComponent(AttackResolutionDialogComponent).componentInstance;
+        dialog['roll']();
         random.and.returnValues(0.2, 0.4, 0.4, 0.4); // 2 + 3 hits a covered leg, 3 + 3 hits the right torso.
         dialog['setRoll'](0, { weapon: 0, roll: 0, total: 2 });
         random.and.throwError('The location was already rolled');
@@ -446,5 +458,59 @@ describe('AttackResolutionDialogComponent PPC capacitor burnout', () => {
         dialog['send']();
         expect(result().burnedOutPpcs).toEqual([]);
         expect(result().deliveries[0].weapons.map(weapon => weapon.name)).toEqual(['PPC']);
+    });
+});
+
+describe('AttackResolutionDialogComponent rolling on demand', () => {
+    const laser: WeaponAttackProfile = { ...INSULATED_LASER, insulated: undefined };
+    const totals = (dialog: AttackResolutionDialogComponent) => dialog['targets']()[0].weapons
+        .map(weapon => weapon.toHit && weapon.toHit[0] + weapon.toHit[1]);
+
+    it('shows every weapon unrolled, keeps a set roll when the rest are rolled, and settles only once all are', () => {
+        const { dialog, fixture } = createAttackDialog([laser, laser], 'total-warfare', false, null, {}, false);
+        fixture.detectChanges();
+        expect(totals(dialog)).toEqual([null, null]);
+        expect(dialog['unsettled']()).toBeTrue();
+        expect([...fixture.nativeElement.querySelectorAll('.verdict')].map(verdict => verdict.textContent.trim())).toEqual(['', '']);
+
+        dialog['setRoll'](0, { weapon: 1, roll: 'to-hit', total: 9 });
+        expect(totals(dialog)).toEqual([null, 9]);
+        expect(dialog['unsettled']()).toBeTrue();
+
+        dialog['roll']();
+        expect(totals(dialog)[0]).not.toBeNull();
+        expect(totals(dialog)[1]).toBe(9);
+        expect(dialog['unsettled']()).toBeFalse();
+    });
+
+    it('asks before rolling a rolled weapon again, and keeps its result when declined', async () => {
+        const { dialog } = createAttackDialog([laser], 'total-warfare');
+        const confirm = spyOn(TestBed.inject(DialogsService), 'requestConfirmation').and.resolveTo(false);
+        dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 9 });
+        dialog['reroll'](0, 0);
+        dialog['roll']();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(confirm).toHaveBeenCalledTimes(2);
+        expect(totals(dialog)).toEqual([9]);
+
+        confirm.and.resolveTo(true);
+        spyOn(Math, 'random').and.returnValue(0);
+        dialog['roll']();
+        await new Promise(resolve => setTimeout(resolve));
+        expect(totals(dialog)).toEqual([2]);
+    });
+
+    it('names the location struck on a target that is not open here when its declared type is a Mek', () => {
+        const struck = (unitType: AttackResolutionTarget['unitType'], roll: number) => {
+            TestBed.resetTestingModule();
+            const { dialog } = createAttackDialog([laser], 'total-warfare', false, null, { unitType });
+            dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 12 });
+            dialog['setRoll'](0, { weapon: 0, roll: 0, total: roll });
+            return dialog['targets']()[0].weapons[0].groups[0].label;
+        };
+        expect(struck('mek-biped', 6)).toBe('Right Torso');
+        expect(struck('mek-biped', 10)).toBe('Left Arm');
+        expect(struck(undefined, 12)).toBe('Head');
+        expect(struck('vehicle', 6)).toBeNull();
     });
 });

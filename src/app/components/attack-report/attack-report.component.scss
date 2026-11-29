@@ -1,7 +1,10 @@
-:host { display: block; }
+// The report owns its query container, so every dialog that shows it lays out by the width it gives.
+:host {
+    display: block;
+    container: attack-report / inline-size;
+}
 
-.attack-weapons,
-.hit-groups {
+.attack-weapons {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -20,18 +23,34 @@
     background: var(--background-input);
 
     &.hit { border-left-color: var(--success); }
-    &.miss { opacity: 0.72; }
+    // A miss dims its name only: its dice stay readable and its roll button stays a live control.
+    &.miss .weapon-name { color: var(--text-color-secondary); }
 }
 
 .weapon-line,
-.cluster-line,
-.hit-group,
+.result-line,
+.line-dice,
 .weapon-roll {
     display: flex;
     align-items: center;
     gap: 6px;
     min-width: 0;
 }
+
+// What the weapon's hit leads to, under its to-hit roll; beside it where the report is wide.
+.weapon-results {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    padding-left: 12px;
+
+    &:empty { display: none; }
+}
+
+.result-line { flex-wrap: wrap; }
+
+// The dice sit at the line's right edge, in one column down the weapon.
+.line-dice { margin-left: auto; }
 
 .weapon-line {
     justify-content: space-between;
@@ -63,7 +82,7 @@
 .cluster-hits strong { color: var(--text-color); font-size: 1.2em; }
 
 .verdict {
-    min-width: 40px;
+    min-width: 48px;
     font-weight: 800;
     text-align: center;
 
@@ -118,12 +137,6 @@ select.modifier {
     cursor: pointer;
 }
 
-.hit-groups {
-    display: grid;
-    gap: 4px;
-    padding-left: 12px;
-}
-
 .hit-group .damage {
     min-width: 28px;
     color: var(--damage-color);
@@ -146,5 +159,21 @@ select.modifier {
         font-size: 0.8em;
         font-style: normal;
         font-weight: 700;
+    }
+}
+
+@container attack-report (min-width: 760px) {
+    .attack-weapon {
+        grid-template-columns: minmax(0, 9fr) minmax(0, 10fr);
+        column-gap: 12px;
+        align-items: start;
+    }
+
+    .weapon-line,
+    .result-line { min-height: 28px; }
+
+    .weapon-results {
+        padding-left: 12px;
+        border-left: 1px solid var(--border-color);
     }
 }

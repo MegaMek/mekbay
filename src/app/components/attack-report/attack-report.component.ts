@@ -5,12 +5,14 @@ import { NgTemplateOutlet } from '@angular/common';
 import { battleArmorMissileColumns } from '../../utils/cluster-hit-table';
 import { physicalAttackTroopersHit } from '../../models/rules/physical-attack-rules';
 import { isInfantryEntity } from '../../models/entity/utils/entity-type-guards';
-import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input, output, type TemplateRef } from '@angular/core';
 
 import type { CBTForceMember } from '../../models/force-member.model';
 import { INFERNO_LABEL } from '../../models/rules/inferno-rules';
 import type { HitLocationDice, TwoDice } from '../../models/rules/weapon-attack-resolution';
-import { weaponHitLocation, type AttackHitLocation } from '../../models/runtime/attack-hit-location';
+import { declaredHitLocation, weaponHitLocation, type AttackHitLocation } from '../../models/runtime/attack-hit-location';
+import type { CBTRuleset } from '../../models/cbt-ruleset.model';
+import type { TnTargetUnitType } from '../../models/target-number-calculator.model';
 import type { AttackHitGroup, AttackWeaponReport } from '../../services/game-events.service';
 import { aimedShotStrikes, type AimedShotRoll } from '../../models/rules/aimed-shot-rules';
 import { getMekLocationLabel } from '../../models/entity/types/mek';
@@ -22,7 +24,7 @@ export interface AttackReportGroup {
     readonly damage: number;
     readonly troopers?: true;
     readonly location: HitLocationDice;
-    /** Null when the struck unit's table is not available here: the roll is read on its sheet. */
+    /** Null when the struck unit's table is not known here: the roll is read on its sheet. */
     readonly label: string | null;
     readonly floating?: TwoDice;
     readonly criticalCheck?: 'TAC check' | 'Critical check';
@@ -38,7 +40,8 @@ export interface AttackReportWeapon {
     readonly automaticHit?: true;
     readonly rollForEffects?: true;
     readonly buildingDamage?: number;
-    readonly toHit: TwoDice;
+    /** Null until the attacker rolls the weapon: its dice and outcome then show as unknown. */
+    readonly toHit: TwoDice | null;
     readonly hit: boolean;
     readonly capacitorBurnout?: true;
     readonly jammed?: boolean;
@@ -87,9 +90,10 @@ export const ATTACK_ARC_LABELS: Readonly<Record<TnAttackDirection, string>> = Ob
 });
 
 /**
- * One damage group as reported, read on the struck unit's own table when that unit is open here, dealing what `deal`
- * says it deals where it strikes (`attackDamagePreview`). A physical attack on conventional infantry reports the
- * troopers it eliminates (`physicalAttackTroopersHit`).
+ * One damage group as reported, read on the struck unit's own table when that unit is open here and on the table of
+ * its declared type otherwise (`declaredHitLocation`), dealing what `deal` says it deals where it strikes
+ * (`attackDamagePreview`). A physical attack on conventional infantry reports the troopers it eliminates
+ * (`physicalAttackTroopersHit`).
  */
 export function attackReportGroup(
     defender: CBTForceMember | null,
@@ -97,9 +101,11 @@ export function attackReportGroup(
     weapon: AttackWeaponReport,
     group: AttackHitGroup,
     deal: (location: AttackHitLocation | null, damage: number) => number = (_, damage) => damage,
+    declared?: Readonly<{ unitType?: TnTargetUnitType; ruleset: CBTRuleset }>,
 ): AttackReportGroup {
-    const { physical, aim } = weapon;
-    const read = defender ? weaponHitLocation(defender, arc, weapon, group) : null;
+    const { physical } = weapon;
+    const read = defender ? weaponHitLocation(defender, arc, weapon, group)
+        : declared ? declaredHitLocation(declared.unitType, declared.ruleset, arc, weapon, group) : null;
     const dealt = deal(read, group.damage);
     const infantry = defender !== null && physical !== undefined && isInfantryEntity(defender.entity)
         ? defender.entity : null;
@@ -109,8 +115,7 @@ export function attackReportGroup(
             : { damage: dealt }),
         location: group.location,
         ...(!defender || (read?.kind === 'mek' && read.floatingCritical) ? { floating: group.floating } : {}),
-        // Without the struck unit here, an aimed shot that strikes still names its location.
-        label: read?.label ?? (!defender && aim && aimedShotStrikes(aim.roll) ? attackReportAim(aim).label : null),
+        label: read?.label ?? null,
         // A leg attack and battle armor's swarm damage roll for a critical hit wherever they strike a 'Mech.
         criticalCheck: read?.kind !== 'mek' || weapon.narcPod || group.damage === 0 ? undefined
             : read.throughArmorCritical ? 'TAC check' : weapon.critical ? 'Critical check' : undefined,
@@ -134,7 +139,8 @@ export class AttackReportComponent {
     readonly weapons = input.required<readonly AttackReportWeapon[]>();
     readonly editable = input(false);
     readonly concealed = input<readonly boolean[]>([]);
-    readonly locked = input<readonly boolean[]>([]);
+    /** What a concealed weapon's row asks before its result shows, given the weapon's index. */
+    readonly concealedPrompt = input<TemplateRef<{ $implicit: number }> | null>(null);
 
     readonly rollSet = output<AttackReportRollEdit>();
     readonly clusterModifierSet = output<Readonly<{ weapon: number; modifier: number }>>();
@@ -144,10 +150,10 @@ export class AttackReportComponent {
     protected readonly missileColumns = battleArmorMissileColumns;
     protected readonly infernoLabel = INFERNO_LABEL;
 
-    /** The totals a roll of these dice can show: 1D6 (punch and kick tables), 2D6, or 3D6 (plasma). */
-    protected totals(dice: readonly number[]): readonly number[] {
-        return dice.length === 1 ? ONE_D6_TOTALS : dice.length === 2 ? TWO_D6_TOTALS : dice.length === 3 ? THREE_D6_TOTALS
-            : Array.from({ length: 5 * dice.length + 1 }, (_, index) => dice.length + index);
+    /** The totals a roll of this many dice can show: 1D6 (punch and kick tables), 2D6, or 3D6 (plasma). */
+    protected totals(dice: number): readonly number[] {
+        return dice === 1 ? ONE_D6_TOTALS : dice === 2 ? TWO_D6_TOTALS : dice === 3 ? THREE_D6_TOTALS
+            : Array.from({ length: 5 * dice + 1 }, (_, index) => dice + index);
     }
 
     protected sum(dice: readonly number[]): number {
