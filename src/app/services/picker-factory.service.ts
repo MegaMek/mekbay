@@ -12,6 +12,8 @@ import type {
     NumericPickerInstance,
     NumericPickerResult,
     PickerChoice,
+    PickerMode,
+    PickerModePreview,
     PickerPosition,
     PickerTargetType,
     PickerValue
@@ -67,6 +69,17 @@ interface BasePickerConfig {
     onCancel: () => void;
 }
 
+/**
+ * Ways to read a picked number, offered on the dial and on the vertical and diagonal lists: `prompt` names them,
+ * `preview` says what a value comes to in one, and `onChange` reports the chosen mode (null for none).
+ */
+export interface PickerModesConfig {
+    prompt: string;
+    modes: readonly PickerMode[];
+    preview: PickerModePreview;
+    onChange: (mode: string | null) => void;
+}
+
 /** Configuration for numeric picker */
 export interface NumericPickerConfig extends BasePickerConfig {
     min: number;
@@ -76,6 +89,7 @@ export interface NumericPickerConfig extends BasePickerConfig {
     stepRangeBounds?: [number, number];
     selected?: number;
     step?: number;
+    modes?: PickerModesConfig;
     onPick: (result: NumericPickerResult) => void;
 }
 
@@ -93,6 +107,8 @@ export interface ChoicePickerConfig extends BasePickerConfig {
     horizontal?: boolean;
     /** Alignment for linear picker */
     align?: 'topleft' | 'left' | 'center' | 'top';
+    /** Shown by the vertical and diagonal lists. */
+    modes?: PickerModesConfig;
     onPick: (choice: PickerChoice) => void;
 }
 
@@ -141,6 +157,7 @@ export class PickerFactoryService {
         if (config.stepRangeBounds) {
             compRef.setInput('stepRangeBounds', config.stepRangeBounds);
         }
+        this.configureModes(compRef, config.modes);
 
         // Create destroy signal for subscription cleanup
         const destroy$ = new Subject<void>();
@@ -202,7 +219,20 @@ export class PickerFactoryService {
             elementInjector: this.injector
         });
         compRef.setInput('layout', this.optionsService.options().linearPickerLayout);
+        this.configureModes(compRef, config.modes);
         return this.configureChoicePicker(compRef, config);
+    }
+
+    private configureModes(
+        compRef: ComponentRef<RotatingPickerComponent> | ComponentRef<LinearPickerVerticalComponent>,
+        modes: PickerModesConfig | undefined,
+    ): void {
+        if (!modes) return;
+        compRef.setInput('modes', modes.modes);
+        compRef.setInput('modesPrompt', modes.prompt);
+        compRef.setInput('modePreview', modes.preview);
+        // The output completes with its picker.
+        outputToObservable(compRef.instance.modeChanged).subscribe(modes.onChange);
     }
 
     private configureChoicePicker<T extends ChoicePickerComponent>(compRef: ComponentRef<T>, config: ChoicePickerConfig): ChoicePickerInstance {

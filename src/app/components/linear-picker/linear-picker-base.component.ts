@@ -195,6 +195,12 @@ export abstract class LinearPickerBaseComponent implements ChoicePickerComponent
     };
 
     private readonly pointerUpListener = (event: PointerEvent): void => {
+        // A press-and-drag released on the picker's modes chooses a mode and keeps the list open.
+        const modes = (event.target as Element | null)?.closest?.('picker-modes');
+        if (modes) {
+            (event.target as Element).closest<HTMLElement>('.chip')?.click();
+            return;
+        }
         const hoveredChoice = this.hoveredChoice();
         if (!hoveredChoice || hoveredChoice.disabled) {
             this.cancel();
@@ -207,7 +213,7 @@ export abstract class LinearPickerBaseComponent implements ChoicePickerComponent
 
     private readonly handleOutsideClick = (event: PointerEvent): void => {
         const target = event.target as HTMLElement;
-        if (!target?.closest('.linear-picker')) {
+        if (!target?.closest('.linear-picker, picker-modes')) {
             this.cancel();
         }
     };

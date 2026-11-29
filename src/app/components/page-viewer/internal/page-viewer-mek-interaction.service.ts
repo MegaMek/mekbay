@@ -57,7 +57,9 @@ type MekCriticalRollDialogData,
 } from '../mek-critical-roll-dialog.component';
 import {
 recordSheetCommand,
+namedDamagePicker,
 recordSheetDamageChoices,
+type NamedDamagePicker,
 recordSheetDamagePickerRange,
 type MekRecordSheetCommandSource,
 } from '../mek-record-sheet-interaction.util';
@@ -292,17 +294,41 @@ export class PageViewerMekInteractionService {
             snapshot,
             this.options.options().trackPhaseAndTurn,
         );
+        const named = interaction.kind === 'armor' ? this.namedDamage(member, interaction, snapshot, range.max) : null;
+        const max = named?.max ?? range.max;
         this.overlays.openNumberPicker(member.id, event, {
             min: range.min,
-            max: range.max,
+            max,
             threshold: range.threshold,
             selected: 0,
             title: range.title,
             targetType: 'armor',
-            choices: recordSheetDamageChoices(range.min, range.max),
-        }, value => {
-            if (value !== 0) void this.dispatchDamage(member, interaction, value, snapshot);
+            choices: recordSheetDamageChoices(range.min, max),
+            modes: named?.modes,
+        }, (value, kind) => {
+            if (value !== 0) void this.dispatchDamage(member, interaction, value, snapshot, named?.marks(value, kind));
         });
+    }
+
+    /** The kinds of damage this face's armor treats by rules of its own, for its damage picker. */
+    private namedDamage(
+        member: CBTMekForceMember,
+        interaction: Extract<RecordSheetInteraction, { readonly kind: 'armor' }>,
+        snapshot: MekRecordSheetSnapshot,
+        plainMax: number,
+    ): NamedDamagePicker | null {
+        const ruleset = member.force.getUnitSnapshot(member.id)?.ruleset;
+        const location = snapshot.locations.find(candidate => candidate.locationId === interaction.locationId);
+        const face = location?.armor.find(candidate => candidate.faceId === interaction.faceId);
+        if (!ruleset || !location || !face) return null;
+        const pending = this.options.options().trackPhaseAndTurn;
+        return namedDamagePicker(ruleset, member.entity, {
+            armorType: member.entity.armorAt(location.code).type,
+            armor: pending ? face.previewRemaining : face.committedRemaining,
+            modularArmor: location.modularArmor
+                ? pending ? location.modularArmor.previewRemaining : location.modularArmor.committedRemaining : 0,
+            internal: pending ? location.previewRemainingInternal : location.committedRemainingInternal,
+        }, plainMax);
     }
 
     private async dispatchDamage(
@@ -310,6 +336,7 @@ export class PageViewerMekInteractionService {
         interaction: Extract<RecordSheetInteraction, { readonly kind: 'armor' | 'internal' | 'shield' }>,
         delta: number,
         snapshot: MekRecordSheetSnapshot,
+        named?: Readonly<{ armor: number; internal: number }> | null,
     ): Promise<void> {
         if (interaction.kind !== 'armor' || delta <= 0) {
             if (await this.dispatchDirect(member, interaction, delta)) this.showDamageToast(member, interaction, delta);
@@ -327,7 +354,11 @@ export class PageViewerMekInteractionService {
                     ? location.modularArmor.previewRemaining
                     : location.modularArmor.committedRemaining
                 : 0);
-        const armorDamage = Math.min(delta, armorRemaining);
+        // Damage of a named kind marks what the armor's own rules make of it; plain damage marks point for point.
+        const armorDamage = named ? named.armor : Math.min(delta, armorRemaining);
+        const internalRemaining = location
+            ? pending ? location.previewRemainingInternal : location.committedRemainingInternal : 0;
+        const internalDamage = named ? named.internal : Math.min(delta - armorDamage, internalRemaining);
         let context = interaction.context;
         if (armorDamage > 0) {
             const accepted = await this.dispatchDirect(
@@ -338,7 +369,6 @@ export class PageViewerMekInteractionService {
             if (!accepted) return;
             context = accepted;
         }
-        const internalDamage = delta - armorDamage;
         if (internalDamage > 0) {
             if (!this.currentMekUnit(member, context)) return;
             const accepted = await this.dispatchCommand(member, {
@@ -350,7 +380,7 @@ export class PageViewerMekInteractionService {
             }, context);
             if (!accepted) return;
         }
-        this.showDamageToast(member, interaction, delta);
+        this.showDamageToast(member, interaction, armorDamage + internalDamage);
     }
 
     /** Reports a damage or repair on armor or internal structure, as every unit's sheet does. */

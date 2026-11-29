@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { LinearPickerBaseComponent } from './linear-picker-base.component';
 import type { LinearPickerLayout } from '../../models/options.model';
-import type { PickerPosition } from '../picker/picker.interface';
+import type { PickerMode, PickerModePreview, PickerPosition } from '../picker/picker.interface';
+import { PickerModesComponent } from '../picker/picker-modes.component';
 
 /** The longest label of a number list, such as "-500" or "..."; a list with longer labels holds words and stays vertical. */
 const DIAGONAL_LABEL_LENGTH = 4;
@@ -88,6 +89,7 @@ function clamp(value: number, min: number, max: number): number {
 
 @Component({
     selector: 'linear-picker-vertical',
+    imports: [PickerModesComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './linear-picker-vertical.component.html',
     styleUrls: ['./linear-picker-common.scss', './linear-picker-vertical.component.scss']
@@ -102,18 +104,71 @@ export class LinearPickerVerticalComponent extends LinearPickerBaseComponent {
     /** The diagonal list stays hidden until it is measured and placed. */
     readonly placed = signal(false);
 
+    /** Ways to read the picked number, chosen beside the list (`PickerMode`). */
+    readonly modes = input<readonly PickerMode[]>([]);
+    readonly modesPrompt = input('');
+    readonly modePreview = input<PickerModePreview | null>(null);
+    readonly modeChanged = output<string | null>();
+    readonly mode = signal<string | null>(null);
+    readonly modesPlaced = signal(false);
+    /** The modes column stands left of the list. */
+    readonly modesLeft = signal(false);
+    /** What the number under the pointer comes to in the chosen mode. */
+    readonly modeCaption = computed(() => {
+        const hovered = this.hoveredChoice();
+        return this.modePreview()?.(typeof hovered?.value === 'number' ? hovered.value : 0, this.mode()) ?? null;
+    });
+
+    setMode(mode: string | null): void {
+        this.mode.set(mode);
+        this.modeChanged.emit(mode);
+    }
+
     protected positionPicker(picker: HTMLDivElement): void {
         if (this.diagonal()) {
             this.placeDiagonal(picker);
+        } else {
+            const selectedCell = this.selectedCell(picker);
+            if (!selectedCell) {
+                this.centerPickerAtPosition(picker);
+            } else {
+                this.centerPickerOnSelectedCell(picker, selectedCell);
+            }
+            this.computeLabelSide(picker);
+        }
+        this.placeModes(picker);
+    }
+
+    /**
+     * A vertical list's modes stand in a column beside it, on the side its title leaves free, or the other side
+     * where the screen ends. A diagonal strip's modes are a row with its title, on the title's side away from the strip.
+     */
+    private placeModes(picker: HTMLDivElement): void {
+        const modes = picker.parentElement?.querySelector<HTMLElement>('picker-modes');
+        if (!modes) return;
+        const gap = 6;
+        const edge = 8;
+        if (!this.diagonal()) {
+            const list = picker.getBoundingClientRect();
+            const fitsRight = list.right + gap + modes.offsetWidth <= window.innerWidth - edge;
+            const fitsLeft = list.left - gap - modes.offsetWidth >= edge;
+            // The title hangs left of the list unless it lacks the room (`labelOnRight`).
+            const left = this.labelOnRight() ? fitsLeft || !fitsRight : !fitsRight && fitsLeft;
+            modes.style.left = `${left ? list.left - gap - modes.offsetWidth : list.right + gap}px`;
+            modes.style.top = `${clamp(list.top, edge, Math.max(edge, window.innerHeight - modes.offsetHeight - edge))}px`;
+            this.modesLeft.set(left);
+            this.modesPlaced.set(true);
             return;
         }
-        const selectedCell = this.selectedCell(picker);
-        if (!selectedCell) {
-            this.centerPickerAtPosition(picker);
-        } else {
-            this.centerPickerOnSelectedCell(picker, selectedCell);
-        }
-        this.computeLabelSide(picker);
+        const title = picker.parentElement?.querySelector<HTMLElement>('.linear-picker-diagonal-title');
+        const anchor = (title ?? picker).getBoundingClientRect();
+        const fitsBelow = anchor.bottom + gap + modes.offsetHeight <= window.innerHeight - edge;
+        const fitsAbove = anchor.top - gap - modes.offsetHeight >= edge;
+        const below = title && fitsAbove && fitsBelow ? anchor.top + anchor.height / 2 > this.position().y : fitsBelow;
+        const left = anchor.left + anchor.width / 2 - modes.offsetWidth / 2;
+        modes.style.left = `${clamp(left, edge, Math.max(edge, window.innerWidth - modes.offsetWidth - edge))}px`;
+        modes.style.top = `${Math.max(edge, below ? anchor.bottom + gap : anchor.top - gap - modes.offsetHeight)}px`;
+        this.modesPlaced.set(true);
     }
 
     private placeDiagonal(picker: HTMLDivElement): void {

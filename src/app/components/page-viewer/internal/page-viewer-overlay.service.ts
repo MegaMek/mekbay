@@ -30,7 +30,7 @@ import { DialogsService } from '../../../services/dialogs.service';
 import { ForcePilotEditorService } from '../../../services/force-pilot-editor.service';
 import { OptionsService } from '../../../services/options.service';
 import { OverlayManagerService } from '../../../services/overlay-manager.service';
-import { PickerFactoryService } from '../../../services/picker-factory.service';
+import { PickerFactoryService, type PickerModesConfig } from '../../../services/picker-factory.service';
 import { ToastService } from '../../../services/toast.service';
 import { ClusterTableDialogComponent } from '../../cluster-table-dialog/cluster-table-dialog.component';
 import { WeaponTargetChoiceMenuComponent } from '../../equipment-dialog/weapon-target-choice-menu.component';
@@ -331,6 +331,7 @@ export class PageViewerOverlayService {
             suggestedStyle?: 'linear' | 'radial' | 'auto';
             targetType?: PickerTargetType;
             atPointer?: boolean;
+            modes?: PickerModesConfig;
             onPick: (choice: PickerChoice) => void;
         }>,
     ): void {
@@ -355,6 +356,7 @@ export class PageViewerOverlayService {
             horizontal: inventory || critical,
             align: critical ? 'topleft' : inventory ? 'left' : 'center',
             initialEvent: event instanceof PointerEvent ? event : undefined,
+            modes: options.modes,
             onPick: options.onPick,
             onCancel: () => this.closePicker(),
         }));
@@ -362,7 +364,8 @@ export class PageViewerOverlayService {
 
     /**
      * Picks a number in the user's picker style: the dial, or a list of `choices` (every value by default) when linear.
-     * `linear` always picks from the list. The picker closes before `pick` runs.
+     * `linear` always picks from the list. `modes` offers ways to read the number on either picker; `pick` receives
+     * the chosen one, or null. The picker closes before `pick` runs.
      */
     openNumberPicker(
         unitId: string,
@@ -376,12 +379,15 @@ export class PageViewerOverlayService {
             targetType?: PickerTargetType;
             choices?: readonly PickerChoice[];
             linear?: boolean;
+            modes?: Omit<PickerModesConfig, 'onChange'>;
         }>,
-        pick: (value: number) => void,
+        pick: (value: number, mode: string | null) => void,
     ): void {
+        let mode: string | null = null;
+        const modes = options.modes && { ...options.modes, onChange: (chosen: string | null) => { mode = chosen; } };
         const apply = (value: number): void => {
             this.closePicker();
-            pick(value);
+            pick(value, mode);
         };
         if (options.linear || this.options.options().pickerStyle === 'linear') {
             this.openChoicePicker(unitId, event, {
@@ -395,6 +401,7 @@ export class PageViewerOverlayService {
                 title: options.title,
                 style: 'linear',
                 targetType: options.targetType,
+                modes,
                 onPick: choice => apply(Number(choice.value)),
             });
             return;
@@ -409,6 +416,7 @@ export class PageViewerOverlayService {
             title: options.title,
             lightTheme: this.lightTheme(),
             initialEvent: event instanceof PointerEvent ? event : undefined,
+            modes,
             onPick: result => apply(result.value),
             onCancel: () => this.closePicker(),
         }));

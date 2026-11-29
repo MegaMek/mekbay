@@ -32,6 +32,26 @@ export type PickerTargetType = 'skill' | 'crit' | 'armor' | 'inventory' | 'heats
 export type PickerValue = string | number;
 
 // =============================================================================
+// Picker Modes
+// =============================================================================
+
+/**
+ * A way to read the number being picked, chosen on the picker itself: a kind of damage, for one. With none chosen
+ * the number is read plainly.
+ */
+export interface PickerMode {
+    readonly id: string;
+    /** The chip's short text. */
+    readonly label: string;
+    readonly name: string;
+    /** The value above which the dial warns while this mode is chosen. */
+    readonly threshold?: number;
+}
+
+/** What picking `value` in a mode (null for none) comes to, shown under the modes as the value changes. */
+export type PickerModePreview = (value: number, mode: string | null) => string | null;
+
+// =============================================================================
 // Choice Picker Types (Linear/Radial)
 // =============================================================================
 

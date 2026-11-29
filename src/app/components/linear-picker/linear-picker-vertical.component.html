@@ -68,3 +68,8 @@
 @if (diagonal() && title()) {
 <div class="linear-picker-diagonal-title" [class.placed]="placed()" [class.light-theme]="lightTheme()">{{ title() }}</div>
 }
+@if (modes().length > 0) {
+<picker-modes class="linear-picker-modes" [class.placed]="modesPlaced()" [column]="!diagonal()" [trailing]="modesLeft()"
+    [modes]="modes()" [prompt]="modesPrompt()"
+    [selected]="mode()" [caption]="modeCaption()" [lightTheme]="lightTheme()" (selectedChange)="setMode($event)" />
+}

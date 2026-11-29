@@ -105,3 +105,11 @@
 .linear-picker-diagonal-title:not(.placed) {
     visibility: hidden;
 }
+
+// The modes float beside the list, clear of it, wherever the screen has room.
+.linear-picker-modes {
+    position: fixed;
+    z-index: 9999;
+
+    &:not(.placed) { visibility: hidden; }
+}

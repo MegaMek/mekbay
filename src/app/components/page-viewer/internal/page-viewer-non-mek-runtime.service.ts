@@ -36,6 +36,7 @@ import { OptionsService } from '../../../services/options.service';
 import { UnitNameService } from '../../../services/unit-name.service';
 import { isAirshipSpeed, suggestedVelocityRecordValue,VELOCITY_RECORD_LABELS } from '../../../models/aerospace-velocity-record.model';
 import {
+namedDamagePicker,
 recordSheetDamageChoices,
 recordSheetDamageCommand,
 type RecordSheetDamagePickerRange,
@@ -643,21 +644,30 @@ export class PageViewerNonMekRuntimeService {
         snapshot: NonMekRecordSheetSnapshot,
         event: Event,
     ): void {
-        const range = nonMekDamagePickerRange(
-            interaction,
-            snapshot,
-            this.options.options().trackPhaseAndTurn,
-        );
+        const pending = this.options.options().trackPhaseAndTurn;
+        const range = nonMekDamagePickerRange(interaction, snapshot, pending);
+        const location = snapshot.locations.find(candidate => candidate.locationId === interaction.locationId);
+        const face = interaction.kind === 'armor'
+            ? location?.armor.find(candidate => candidate.faceId === interaction.faceId) : undefined;
+        const ruleset = member.force.getUnitSnapshot(member.id)?.ruleset;
+        // The kinds of damage this face's armor treats by rules of its own.
+        const named = ruleset && location && face ? namedDamagePicker(ruleset, member.entity, {
+            armorType: member.entity.armorAt(location.code)?.type ?? null,
+            armor: pending ? face.previewRemaining : face.remaining,
+            internal: pending ? location.previewRemainingInternal : location.remainingInternal,
+        }, range.max) : null;
+        const max = named?.max ?? range.max;
         this.overlays.openNumberPicker(member.id, event, {
             min: range.min,
-            max: range.max,
+            max,
             threshold: range.threshold,
             selected: 0,
             title: range.title,
             targetType: 'armor',
-            choices: recordSheetDamageChoices(range.min, range.max),
-        }, delta => {
-            if (delta !== 0) void this.dispatchDamage(member, interaction, delta);
+            choices: recordSheetDamageChoices(range.min, max),
+            modes: named?.modes,
+        }, (delta, kind) => {
+            if (delta !== 0) void this.dispatchDamage(member, interaction, delta, named?.marks(delta, kind));
         });
     }
 
@@ -687,12 +697,18 @@ export class PageViewerNonMekRuntimeService {
         member: CBTForceMember,
         interaction: Extract<RecordSheetInteraction, { readonly kind: 'armor' | 'internal' }>,
         delta: number,
+        named?: Readonly<{ armor: number; internal: number }> | null,
     ): Promise<void> {
         const snapshot = this.snapshot(member, interaction.context);
         if (!snapshot) return;
         const target = this.options.options().trackPhaseAndTurn ? 'pending' : 'committed';
         let context = interaction.context;
-        for (const part of nonMekDamageParts(interaction, snapshot, delta, target === 'pending')) {
+        // Damage of a named kind marks what the armor's own rules make of it; plain damage marks point for point.
+        const parts = named ? [
+            { interaction, delta: named.armor },
+            { interaction: { kind: 'internal' as const, locationId: interaction.locationId, context }, delta: named.internal },
+        ].filter(part => part.delta > 0) : nonMekDamageParts(interaction, snapshot, delta, target === 'pending');
+        for (const part of parts) {
             const accepted = await this.dispatchDelta(member, { ...part.interaction, context }, part.delta, target);
             if (!accepted) return;
             context = accepted;
@@ -700,7 +716,7 @@ export class PageViewerNonMekRuntimeService {
         this.showDamageToast(
             member,
             interaction.locationId,
-            delta,
+            named ? named.armor + named.internal : delta,
             interaction.kind === 'armor' ? interaction.faceId : undefined,
         );
     }

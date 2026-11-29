@@ -3,7 +3,10 @@
 
 import type { CBTUnitCommand } from '../../models/runtime/unit-command';
 import type { MekUnitQueryPort } from '../../models/runtime/unit-instance';
-import type { PickerChoice } from '../picker/picker.interface';
+import type { PickerChoice, PickerMode, PickerModePreview } from '../picker/picker.interface';
+import type { CBTRuleset } from '../../models/cbt-ruleset.model';
+import type { BaseEntity } from '../../models/entity/base-entity';
+import { namedDamageLimits, namedDamageMarks, specialArmorDamageKinds } from '../../models/rules/armor-damage-kinds';
 import type { DirectRecordSheetInteraction,RecordSheetInteraction,RecordSheetInteractionPayload } from './record-sheet-interaction';
 
 import type { MekRecordSheetSnapshot } from '../../models/runtime/mek-record-sheet';
@@ -82,6 +85,48 @@ export function recordSheetDamageChoices(min: number, max: number): PickerChoice
     return [...new Set([...preferred.filter(value => value >= min && value <= max), min, max])]
         .sort((left, right) => left - right)
         .map(value => ({ label: String(value), value }));
+}
+
+/** What an armor damage picker offers when the armor treats some kinds of damage by rules of their own. */
+export interface NamedDamagePicker {
+    /** The most damage worth dialing in any kind, or plainly. */
+    readonly max: number;
+    readonly modes: Readonly<{ prompt: string; modes: readonly PickerMode[]; preview: PickerModePreview }>;
+    /** The marks damage of the chosen kind makes; null with no kind chosen, when the number is itself the marks. */
+    marks(damage: number, kind: string | null): Readonly<{ armor: number; internal: number }> | null;
+}
+
+/**
+ * The kinds of damage to offer on one armor face's damage picker (`specialArmorDamageKinds`), for any unit; null when
+ * its armor has none, or none is left to act.
+ */
+export function namedDamagePicker(
+    ruleset: CBTRuleset,
+    entity: BaseEntity,
+    location: Parameters<typeof namedDamageMarks>[2],
+    plainMax: number,
+): NamedDamagePicker | null {
+    const kinds = specialArmorDamageKinds(ruleset, location.armorType, entity);
+    if (kinds.length === 0 || location.armor <= 0) return null;
+    const limits = new Map(kinds.map(kind => [kind.id, namedDamageLimits(ruleset, location, kind.source, entity)]));
+    const marks: NamedDamagePicker['marks'] = (damage, id) => {
+        const kind = kinds.find(candidate => candidate.id === id);
+        return kind && damage > 0 ? namedDamageMarks(ruleset, damage, location, kind.source, entity) : null;
+    };
+    return {
+        max: Math.max(plainMax, ...[...limits.values()].map(limit => limit.max)),
+        modes: {
+            prompt: 'Damage type',
+            modes: kinds.map(kind => ({ id: kind.id, label: kind.label, name: kind.name, threshold: limits.get(kind.id)!.threshold })),
+            preview: (value, id) => {
+                const kind = kinds.find(candidate => candidate.id === id);
+                const made = marks(value, id);
+                if (!kind) return null;
+                return made ? `${kind.name}: ${made.armor} armor${made.internal ? ` + ${made.internal} internal` : ''}` : kind.name;
+            },
+        },
+        marks,
+    };
 }
 
 /** Damages (a positive delta) or repairs one armor face, internal structure, critical slot or shield track. */
