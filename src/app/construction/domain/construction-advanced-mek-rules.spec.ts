@@ -84,6 +84,30 @@ describe('advanced Mek construction combinations', () => {
         expect(codes(quad)).toContain('MEK_QUAD_SHOULDER_TURRET');
     });
 
+    it('requires a turret mechanism for turret-mounted equipment, in a location that can carry one', () => {
+        const laser = new MiscEquipment({ id: 'Turreted', name: 'Turreted', type: 'misc', flags: [] });
+        const entity = mek();
+        entity.setTonnage(200);
+        addTestEquipment(entity, laser, { location: 'LT', turretMounted: true });
+        expect(codes(entity)).toContain('MEK_TURRET_MECHANISM');
+        equipment(entity, ['F_SHOULDER_TURRET'], 'RT');
+        expect(codes(entity)).toContain('MEK_TURRET_MECHANISM');
+        equipment(entity, ['F_SHOULDER_TURRET'], 'LT');
+        expect(codes(entity)).not.toContain('MEK_TURRET_MECHANISM');
+        addTestEquipment(entity, laser, { location: 'HD', turretMounted: true });
+        expect(codes(entity)).toContain('MEK_TURRET_MECHANISM');
+        equipment(entity, ['F_HEAD_TURRET'], 'CT');
+        expect(codes(entity)).not.toContain('MEK_TURRET_MECHANISM');
+        expect(codes(entity)).not.toContain('MEK_TURRET_LOCATION');
+        addTestEquipment(entity, laser, { location: 'RA', turretMounted: true });
+        expect(codes(entity)).toContain('MEK_TURRET_LOCATION');
+        const quad = mek('Quad');
+        addTestEquipment(quad, laser, { location: 'RT', turretMounted: true });
+        expect(codes(quad)).toContain('MEK_TURRET_MECHANISM');
+        equipment(quad, ['F_QUAD_TURRET'], 'RT');
+        expect(codes(quad)).not.toContain('MEK_TURRET_MECHANISM');
+    });
+
     it('allows cape chain drapes but rejects aprons/ponchos on quads and torso cockpits', () => {
         const entity = mek('Quad');
         const cape = equipment(entity, ['F_CHAIN_DRAPE_CAPE'], 'RT');

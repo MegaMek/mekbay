@@ -65,6 +65,17 @@ export function constructionAdvancedMekMessages(entity: BaseEntity): EntityValid
         const local = misc.filter(mount => mount.location === location);
         if (local.filter(mount => mount.equipment!.hasFlag('F_SHIELD')).length > 1) add('MEK_SHIELD_LOCATION', 'Only one shield is permitted per location.', location);
         if (['LT', 'RT'].includes(location) && local.filter(mount => mount.equipment!.hasFlag('F_SHOULDER_TURRET')).length > 1) add('MEK_SHOULDER_TURRET_LOCATION', 'Only one shoulder turret is permitted per side torso.', location);
+        // TO:AUE p. 159: a Mek turret needs its mechanism slot and holds only the items of its own location; the
+        // head turret's mechanism sits in the center torso.
+        if (mounts.some(mount => mount.turretMounted && mount.location === location)) {
+            if (location === 'HD') {
+                if (!has('F_HEAD_TURRET')) add('MEK_TURRET_MECHANISM', 'Turret-mounted equipment in the head requires a head turret.', location);
+            } else if (!['LT', 'RT'].includes(location)) {
+                add('MEK_TURRET_LOCATION', 'Equipment can be turret mounted only in a side torso or the head.', location);
+            } else if (!local.some(mount => mount.equipment!.hasAnyFlag(['F_SHOULDER_TURRET', 'F_QUAD_TURRET']))) {
+                add('MEK_TURRET_MECHANISM', `Turret-mounted equipment requires a ${quad ? 'quad' : 'shoulder'} turret in the same side torso.`, location);
+            }
+        }
     }
     if (entity instanceof MekWithArmsEntity) {
         for (const [location, side] of [['LA', 'left'], ['RA', 'right']] as const) {
