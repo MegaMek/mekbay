@@ -90,8 +90,9 @@ import type { PickerMode } from './picker.interface';
             font-weight: 600;
             line-height: 1.3;
             text-align: center;
-            white-space: nowrap;
         }
+        :host(.column) .caption { text-align: left; }
+        :host(.column.trailing) .caption { text-align: right; }
         @media (pointer: coarse) {
             .chip { min-width: 42px; min-height: 36px; font-size: 13px; }
         }

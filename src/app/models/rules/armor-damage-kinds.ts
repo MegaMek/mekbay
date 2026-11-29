@@ -7,7 +7,10 @@ import type { ArmorType } from '../entity/types';
 import { WEAPON_TYPE_DISPLAY_NAMES, type WeaponType } from '../weapon-types.model';
 import { FALL_DAMAGE, PHYSICAL_DAMAGE, resolveArmorDamage, type ArmorSpecialAmmo, type DamageSource } from './armor-damage-rules';
 
-/** A kind of damage a player can name when marking damage by hand, labelled as the record sheet's damage types. */
+/**
+ * A kind of damage a player can name when marking damage by hand, labelled as the record sheet's damage types. Kinds
+ * an armor treats alike are one kind there, with their labels and names joined.
+ */
 export interface ArmorDamageKind {
     readonly id: string;
     readonly label: string;
@@ -44,7 +47,7 @@ const PROBES: readonly (readonly [damage: number, armor: number])[] =
  * The kinds of damage this armor treats by a rule of its own (`resolveArmorDamage`): the ones a player marking damage
  * by hand has to name. A damage type that marks point for point is left out, and so is one that does what any hit
  * does. A special weapon or ammunition is offered wherever it does something other than its own damage type: there
- * the player must be able to say which of the two struck.
+ * the player must be able to say which of the two struck. Kinds the armor treats alike are offered as one.
  */
 export function specialArmorDamageKinds(
     ruleset: CBTRuleset,
@@ -57,11 +60,17 @@ export function specialArmorDamageKinds(
     }).join(' ');
     const pointForPoint = PROBES.map(([damage, armor]) => `${Math.min(damage, armor)}/${Math.max(0, damage - armor)}`).join(' ');
     const effects = new Map(DAMAGE_KINDS.map(kind => [kind.id, effect(kind.source)]));
-    return DAMAGE_KINDS.filter(kind => {
-        const own = effects.get(kind.id);
-        if (kind.base) return own !== effects.get(kind.base);
-        return own !== pointForPoint && (kind === ANY_HIT || own !== effects.get(ANY_HIT.id));
-    }).map(({ id, label, name, source }) => ({ id, label, name, source }));
+    const alike = new Map<string, ArmorDamageKind>();
+    for (const { id, label, name, source, base } of DAMAGE_KINDS) {
+        const own = effects.get(id)!;
+        const offered = base ? own !== effects.get(base)
+            : own !== pointForPoint && (id === ANY_HIT.id || own !== effects.get(ANY_HIT.id));
+        if (!offered) continue;
+        const first = alike.get(own);
+        alike.set(own, first ? { ...first, label: `${first.label}/${label}`, name: `${first.name} / ${name}` }
+            : { id, label, name, source });
+    }
+    return [...alike.values()];
 }
 
 /**
