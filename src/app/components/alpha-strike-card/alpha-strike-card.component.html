@@ -47,6 +47,7 @@
                     (abilityClick)="onAbilityClick($event)"
                     (editPilotClick)="onEditPilotClick()"
                     (rollCriticalClick)="onRollCriticalClick()"
+                    (movementClick)="onMovementClick($event)"
                 ></g>
             }
             @case ('large-vessel-1') {
@@ -76,6 +77,13 @@
         }
     }
 
+
+    @if (forceUnit(); as turnUnit) {
+        @if (currentDesign() === 'standard') {
+            <g as-turn-markers [forceUnit]="turnUnit" [interactive]="interactive()" [monochrome]="cardStyle() === 'default'"
+                (movementClick)="onMovementClick($event)" (addStatusClick)="onAddStatusClick()"></g>
+        }
+    }
 
     @if (isSelected()) {
         <rect class="screen-only" pointer-events="none" data-screen-only="true" x="8" y="8" width="1104" height="784" fill="none" stroke="var(--bt-yellow)" stroke-width="16" />

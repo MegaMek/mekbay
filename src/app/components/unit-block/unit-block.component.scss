@@ -540,6 +540,29 @@ commander-icon {
         color: var(--move-on-light);
     }
 }
+// The Alpha Strike movement token pokes out of the bottom-right corner, cut off by the block's edges.
+.as-move-token {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    overflow: hidden;
+    pointer-events: none;
+
+    svg {
+        position: absolute;
+        right: -12px;
+        bottom: -21px;
+        width: 70px;
+        transform: rotate(-8deg);
+        filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.5));
+    }
+
+    .compact-mode & svg {
+        right: -12px;
+        bottom: -18px;
+        width: 56px;
+    }
+}
 .pilot-info.vacant {
     border: 1px dashed var(--text-color-secondary);
     color: var(--text-color-secondary);

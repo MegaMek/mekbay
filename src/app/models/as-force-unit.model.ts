@@ -42,6 +42,7 @@ import {
 import type { C3Component } from './c3-network.model';
 import type { UnitConditionKey } from './unit-condition.model';
 import { uuidv7 } from '../utils/uuid.util';
+import { AS_MOVEMENT_MODE_DEFINITIONS, asUnitStatusDefinition, type ASMovementMode, type ASMovementOption, type ASUnitStatusId } from './as-turn-markers.model';
 
 /** Represents either a standard ability (by ID) or a custom ability (object) */
 export type AbilitySelection = string | ASCustomPilotAbility;
@@ -477,6 +478,32 @@ export class ASForceUnit implements ForceUnit {
         this.setModified();
     }
 
+    setMovement(mode: ASMovementMode | null): void {
+        this.state.movement.set(mode);
+        this.setModified();
+    }
+
+    setStatus(id: ASUnitStatusId, active: boolean): void {
+        this.state.setStatus(id, active);
+        this.setModified();
+    }
+
+    /** Whether ending the turn does anything for this unit. */
+    needsEndTurn = computed<boolean>(() => this.state.isDirty() || this.state.hasTurnMarkers() || this.isShutdown());
+
+    /**
+     * End Phase: a unit that began it shut down from heat restarts with no heat (Cooling Down, step 4, p. 53), pending
+     * changes take effect, the movement mode is cleared and timed statuses run down.
+     */
+    endTurn(): void {
+        if (this.isShutdown()) {
+            this.state.heat.set(0);
+            this.state.pendingHeat.set(0);
+        }
+        this.state.clearTurnMarkers();
+        this.commitPending();
+    }
+
     repairAll(): void {
         this.state.destroyed.set(false);
         this.state.setConditions([]);
@@ -494,6 +521,8 @@ export class ASForceUnit implements ForceUnit {
         this.state.exhaustedAbilities.set(new Set());
         this.state.pendingExhausted.set(new Set());
         this.state.pendingRestored.set(new Set());
+        this.state.movement.set(null);
+        this.state.statuses.set(new Map());
         this.setModified();
     }
 
@@ -618,6 +647,8 @@ export class ASForceUnit implements ForceUnit {
                     [...this.state.pendingRestored()],
                 ] as [string[], string[], string[]] }
                 : {}),
+            ...(this.state.movement() === null ? {} : { move: this.state.movement()! }),
+            ...(this.state.statuses().size === 0 ? {} : { statuses: [...this.state.statuses()] }),
         };
         const formationAbilities = this._formationAbilities();
         const hashCanary = this.getSummary().sourceHashCanary;
@@ -937,6 +968,74 @@ export class ASForceUnit implements ForceUnit {
             this.effectiveCritHits('mp', this.state.getPreviewCritHits('mp'), 'preview'),
             this.state.getPreviewCritsOrdered()
         );
+    });
+
+    /**
+     * A ground unit that is shut down or has no Move left is immobile and gets no movement this turn (p. 32).
+     * Aerospace units are left out: they get no target movement modifier in flight (p. 187).
+     */
+    private readonly immobileThisTurn = computed<boolean>(() => !this.isAerospace()
+        && (this.isImmobilized() || [...this.state.statuses().keys()].some(id => asUnitStatusDefinition(id).immobile)));
+
+    private movementOption(mode: ASMovementMode, tmm: number): ASMovementOption {
+        // Infantry always has a +0 attacker movement modifier (p. 42); sprinting still rules out attacking.
+        const infantry = this.unit.as.TP === 'CI' || this.unit.as.TP === 'BA';
+        const attack = AS_MOVEMENT_MODE_DEFINITIONS[mode].attackModifier;
+        return { mode, tmm, attack: infantry && attack !== null ? 0 : attack };
+    }
+
+    /**
+     * The movement modes the unit can choose this turn, each with the target movement and attacker movement
+     * modifiers it gives (Alpha Strike: Commander's Edition pp. 37-38 and 42-44). None for an aerospace unit or a
+     * unit that is immobile this turn.
+     */
+    movementOptions = computed<ASMovementOption[]>(() => {
+        if (this.isAerospace() || this.immobileThisTurn()) return [];
+        const option = (mode: ASMovementMode, tmm: number) => this.movementOption(mode, tmm);
+        const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
+        const movement = this.effectiveMovement();
+        const tmm = this.effectiveTmm();
+        const withStatuses = (value: number) => statuses.reduce((current, status) => status.tmm?.(current) ?? current, value);
+        const groundMode = '' in movement ? '' : Object.keys(movement).find(isGroundMovementMode);
+        const groundTmm = groundMode === undefined ? undefined : tmm[groundMode];
+        const options = [option('standstill', 0)];
+        if (groundMode !== undefined && movement[groundMode] > 0) {
+            options.push(option('ground', withStatuses(groundTmm ?? 0)));
+        }
+        if (movement['j'] > 0) {
+            // Jumping adds 1, and strong or weak jump jets add or subtract their rating (p. 42).
+            const jets = (special: string) => Number(this.unit.as.specials?.find(entry => entry.startsWith(special))?.slice(special.length) ?? 0);
+            options.push(option('jump', withStatuses((tmm['j'] ?? groundTmm ?? 0) + 1 + jets('JMPS') - jets('JMPW'))));
+        }
+        if (groundMode !== undefined && movement[groundMode] > 0) {
+            // Sprinting does not change the target movement modifier (p. 38).
+            options.push(option('sprint', withStatuses(groundTmm ?? 0)));
+        }
+        return options;
+    });
+
+    /**
+     * The unit's movement mode this turn with its current modifiers: Immobile on its own when the unit cannot move,
+     * otherwise the mode the player declared, or null when none is declared.
+     */
+    declaredMovement = computed<ASMovementOption | null>(() => {
+        if (this.immobileThisTurn()) return this.movementOption('immobile', -4);
+        const mode = this.state.movement();
+        return this.movementOptions().find(option => option.mode === mode) ?? null;
+    });
+
+    /**
+     * What the unit's own attacks take this turn from its declared movement mode and its statuses (p. 44), and what
+     * keeps it from attacking at all: being shut down (pp. 53, 90) or sprinting (p. 38).
+     */
+    attackState = computed<{ modifier: number; blockedBy: string | null }>(() => {
+        const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
+        const movement = this.declaredMovement();
+        const blockedBy = this.isShutdown() ? 'Shutdown'
+            : statuses.find(status => status.attack === null)?.label
+            ?? (movement?.attack === null ? AS_MOVEMENT_MODE_DEFINITIONS[movement.mode].label : null);
+        const modifier = (movement?.attack ?? 0) + statuses.reduce((sum, status) => sum + (status.attack ?? 0), 0);
+        return { modifier, blockedBy };
     });
 
     /**

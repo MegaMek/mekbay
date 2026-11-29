@@ -4,6 +4,13 @@ import { loopsBounds, pointSegmentDistance } from './geom.mjs';
 const LINES_PER_PITCH = 16;
 /** Rails follow a leaning limb up to this slope (sideways per unit along the limb). */
 const MAX_LEAN = 1.2;
+/** Blocks of rails: the lane between two pairs, in rail spacings, from the widest tried; and how far a block may slide. */
+const BLOCK_LANES = [2, 1.5, 1], BLOCK_SLIDES = 12;
+/**
+ * Tracks: the extra space between two blocks, in pitches, from the first tried; how many degrees either way of the
+ * limb's own direction the tracks may turn to hold more of its fives; and the raster their search reads the outline on.
+ */
+const TRACK_GAPS = [0.5, 0.375, 0.625, 0.25], TRACK_TURNS = 10, TRACK_RASTER = 0.2;
 
 /**
  * A region answers whether a pip centre keeps `margin` clear of its edge: inside the loops, and no
@@ -76,9 +83,14 @@ export function regionFromLoops(loops) {
  *                stagger: false keeps neighbouring rails level; mode: 'V' | 'H' | undefined (auto);
  *                symmetric: the location straddles the paperdoll's axis and must mirror itself;
  *                halves: such a location is two separate areas, one on each side of the axis;
- *                sequence: rails and their pips fill left to right, top to bottom
+ *                sequence: rails and their pips fill left to right, top to bottom;
+ *                blocks: rails kept are interlocked pairs set close together, not spread over lanes;
+ *                tracks: a limb, whose rails all run in the limb's one direction;
+ *                oddColumns: a location on the axis keeps an odd number of interlocked columns in each band
  */
 export function generateRails(region, options) {
+  const onTracks = options.tracks ? tracks(region, options) : null;
+  if (onTracks) return onTracks;
   const { bounds } = region;
   const width = bounds.x1 - bounds.x0, height = bounds.y1 - bounds.y0;
   const vertical = layout(region, options, false);
@@ -92,6 +104,133 @@ export function generateRails(region, options) {
   // A group of five in either direction beats shorter rails.
   if (preferred.full !== other.full) return preferred.full ? preferred : other;
   return other.capacity > preferred.capacity * 1.25 ? other : preferred;
+}
+
+/**
+ * A limb's rails on straight tracks, all in the limb's one direction. Two main tracks, interlocked, run down the limb
+ * along the line that holds the most of their fives, and fill block after block from the top. Only when those are
+ * full do the adjacent tracks beside them take the rest, each from the top. A rail on its own only ends a run. Null
+ * when the limb cannot hold its rails this way.
+ */
+function tracks(region, options) {
+  const { pitch, columnPitch, margin } = options;
+  const { bounds } = region;
+  const group = 5, wanted = options.rails;
+  // Answers on a fine raster, with the raster's own error added to the margin: the search asks about a great many
+  // points, and the outline's tests are slow.
+  const raster = new Map();
+  const valid = (x, y) => {
+    const ix = Math.round(x / TRACK_RASTER), iy = Math.round(y / TRACK_RASTER), key = ix * 1048576 + iy;
+    let hit = raster.get(key);
+    if (hit === undefined) {
+      hit = region.valid(ix * TRACK_RASTER, iy * TRACK_RASTER, margin + TRACK_RASTER * 0.75);
+      raster.set(key, hit);
+    }
+    return hit;
+  };
+  // The limb's direction: the line of best fit through the middle of each of its slices.
+  const middles = [];
+  for (let y = bounds.y0 + margin; y <= bounds.y1 - margin; y += pitch / 4) {
+    const spans = scanLine(valid, bounds.x0, bounds.x1, y, pitch / 40);
+    if (spans.length === 0) continue;
+    const [from, to] = spans.reduce((widest, span) => (span[1] - span[0] > widest[1] - widest[0] ? span : widest));
+    middles.push([(from + to) / 2, y]);
+  }
+  if (middles.length < 2) return null;
+  const mean = middles.reduce((sum, [x, y]) => [sum[0] + x / middles.length, sum[1] + y / middles.length], [0, 0]);
+  const slope = middles.reduce((sum, [x, y]) => sum + (x - mean[0]) * (y - mean[1]), 0)
+    / middles.reduce((sum, [, y]) => sum + (y - mean[1]) ** 2, 0);
+  const fitted = Math.atan(slope);
+  const corners = [[bounds.x0, bounds.y0], [bounds.x1, bounds.y0], [bounds.x1, bounds.y1], [bounds.x0, bounds.y1]];
+  const stagger = options.stagger === false ? 0 : 0.5;
+  // The unshifted main track sits on the outer side.
+  const side = options.outer === 'max' ? 1 : -1;
+  const lineStep = pitch / LINES_PER_PITCH, tStep = columnPitch / 8;
+  const shiftSteps = Math.round(stagger * LINES_PER_PITCH), half = 4;
+
+  let best = null;
+  for (let turn = -TRACK_TURNS; turn <= TRACK_TURNS; turn++) {
+    const angle = fitted + turn * Math.PI / 180;
+    const along = [Math.sin(angle), Math.cos(angle)], across = [Math.cos(angle), -Math.sin(angle)];
+    const project = (axis) => corners.map(([x, y]) => (x - mean[0]) * axis[0] + (y - mean[1]) * axis[1]);
+    const sMin = Math.min(...project(along)), tMin = Math.min(...project(across));
+    const steps = Math.floor((Math.max(...project(along)) - sMin) / lineStep) + 1;
+    const columns = Math.floor((Math.max(...project(across)) - tMin) / tStep) + 1;
+    const at = (i, j) => [mean[0] + along[0] * (sMin + i * lineStep) + across[0] * (tMin + j * tStep),
+      mean[1] + along[1] * (sMin + i * lineStep) + across[1] * (tMin + j * tStep)];
+    const grid = new Uint8Array(steps * columns);
+    for (let i = 0; i < steps; i++) for (let j = 0; j < columns; j++) grid[i * columns + j] = valid(...at(i, j)) ? 1 : 0;
+    // A rail of five starting `i` along the limb on track `j`, shifted half a pip when it interlocks.
+    const fits = (i, j, shifted) => {
+      if (j < 0 || j >= columns) return false;
+      for (let pip = 0, row = i + shifted * shiftSteps; pip < group; pip++, row += LINES_PER_PITCH) {
+        if (row >= steps || !grid[row * columns + j]) return false;
+      }
+      return true;
+    };
+    const lastStart = steps - 1 - (group - 1) * LINES_PER_PITCH - shiftSteps;
+    for (const gap of TRACK_GAPS) {
+      const period = Math.round((group + stagger + gap) * LINES_PER_PITCH);
+      for (let phase = 0; phase < period; phase++) {
+        const starts = [];
+        for (let i = phase; i <= lastStart; i += period) starts.push(i);
+        for (let j = 0; j < columns; j++) {
+          // The main tracks: the outer one, then the inner one, block by block down the limb.
+          const mains = [];
+          let whole = 0, leading = true;
+          for (const i of starts) {
+            const outer = fits(i, j + side * half, 0), inner = fits(i, j - side * half, 1);
+            if (outer) mains.push([i, j + side * half, 0]);
+            if (inner) mains.push([i, j - side * half, 1]);
+            if (outer && inner && leading) whole++;
+            else if (outer || inner) leading = false;
+          }
+          if (mains.length === 0) continue;
+          const lanes = mains.length >= wanted ? [null] : BLOCK_LANES;
+          for (const lane of lanes) {
+            // Adjacent tracks, a lane beyond the main ones: the side that holds more first.
+            const extras = [];
+            let used = 0;
+            if (lane !== null) {
+              const away = half + Math.round(lane * 8);
+              const ranked = [[j + side * away, 1], [j - side * away, 0]];
+              const capacity = ([track, shifted]) => starts.filter((i) => fits(i, track, shifted)).length;
+              ranked.sort((a, b) => capacity(b) - capacity(a));
+              const order = [...ranked, [ranked[0][0] + Math.sign(ranked[0][0] - j) * 8, 1 - ranked[0][1]],
+                [ranked[1][0] + Math.sign(ranked[1][0] - j) * 8, 1 - ranked[1][1]]];
+              for (const [track, shifted] of order) {
+                if (extras.length >= wanted - mains.length) break;
+                const rails = starts.filter((i) => fits(i, track, shifted)).map((i) => [i, track, shifted]);
+                if (rails.length === 0) continue;
+                used++;
+                extras.push(...rails.slice(0, wanted - mains.length - extras.length));
+              }
+            }
+            const enough = mains.length + extras.length >= wanted;
+            const score = [enough ? 0 : 1, -Math.min(mains.length, wanted), -Math.min(whole, Math.floor(wanted / 2)), used,
+              lane === null ? 0 : BLOCK_LANES.indexOf(lane), Math.abs(turn), TRACK_GAPS.indexOf(gap),
+              Math.round(Math.abs(tMin + j * tStep) / tStep), mains[0][0]];
+            if (!best || lexicographic(score, best.score) < 0) {
+              best = { score, enough, rails: [...mains.slice(0, wanted), ...extras], besides: extras.length, at, along };
+            }
+          }
+        }
+      }
+    }
+  }
+  if (!best || !best.enough) return null;
+  const { at, along } = best;
+  const rails = best.rails.map(([i, j, shifted]) => {
+    const pips = Array.from({ length: group }, (_, pip) => at(i + shifted * shiftSteps + pip * LINES_PER_PITCH, j));
+    const first = pips[0], last = pips[group - 1];
+    return {
+      from: [first[0] - along[0] * pitch / 2, first[1] - along[1] * pitch / 2],
+      to: [last[0] + along[0] * pitch / 2, last[1] + along[1] * pitch / 2],
+      capacity: group,
+      pips,
+    };
+  });
+  return { rails, mode: 'V', capacity: rails.length * group, full: true, onTracks: true, besides: best.besides };
 }
 
 function layout(region, options, swapped) {
@@ -203,11 +342,60 @@ function layout(region, options, swapped) {
       }
       return null;
     };
+    /**
+     * Rails in blocks: neighbours interlock in pairs, a clear lane between one pair and the next, the whole block
+     * centred on the stretch. A location on the axis keeps its rails side by side instead, mirrored about the
+     * middle. The lane narrows before a rail is given up.
+     */
+    const blocks = (from, to, wanted) => {
+      const middle = (from + to) / 2;
+      for (const lane of options.symmetric ? [1] : BLOCK_LANES) {
+        // Distances from the outer rail, the unshifted one of the first pair.
+        const across = Array.from({ length: wanted }, (_, index) =>
+          (index - Math.floor(index / 2)) * nominal + Math.floor(index / 2) * nominal * lane);
+        const width = across[wanted - 1];
+        // A lane no wider than the room the block leaves beside it: in a narrow location the pairs close up
+        // before the block reaches from border to border.
+        if (lane > 1 && width + (lane - 1) * nominal > to - from) continue;
+        const odd = (index) => (stagger ? (options.symmetric ? Math.min(index, wanted - 1 - index) : index) % 2 : 0);
+        // As near the middle as the outline lets the whole block sit; on the axis only the middle will do.
+        const slides = options.symmetric ? [0] : Array.from({ length: 2 * BLOCK_SLIDES + 1 }, (_, index) =>
+          Math.ceil(index / 2) * (index % 2 ? 1 : -1) * pitch / 8);
+        for (const slide of slides) {
+          const first = middle - width / 2 + slide;
+          // The block keeps to its own stretch: beyond it lies an obstacle, or the block of the next stretch.
+          if (first < from - 1e-6 || first + width > to + 1e-6) continue;
+          const rails = across.map((distance, index) =>
+            railAt(options.outer === 'max' ? first + width - distance : first + distance, odd(index), middle, nominal));
+          if (rails.every(Boolean)) {
+            // Filled from the outer rail inward; on the axis from the middle outward, so a part-filled count
+            // starts on the axis. The first pair (on the axis, the middle rail or two) is the block's main one;
+            // a rail on its own is an extra.
+            rails.forEach((rail, index) => {
+              rail.order = options.symmetric ? Math.abs(2 * index - (wanted - 1)) * wanted + index : index;
+              rail.main = options.symmetric ? Math.abs(2 * index - (wanted - 1)) <= 1 : wanted > 1 && index < 2;
+            });
+            return rails;
+          }
+        }
+      }
+      return null;
+    };
     const groups = [];
     regions.forEach(([from, to], slot) => {
       const wanted = keep?.get(slot);
       if (wanted === 0) return;
-      const columns = Math.floor((to - from) / tightest + 1e-6) + 1;
+      let columns = Math.floor((to - from) / tightest + 1e-6) + 1;
+      // An odd number of interlocked columns staggers every one of them and still mirrors about the axis; an even
+      // number leaves the two middle ones level.
+      if (options.oddColumns && stagger && columns % 2 === 0) columns--;
+      if (options.blocks) {
+        let interval = null;
+        for (let count = Math.min(wanted ?? columns, columns); count >= 1 && !interval; count--) interval = blocks(from, to, count);
+        (interval ?? []).forEach((item) => { item.slot = slot; });
+        groups.push(...(interval ?? []));
+        return;
+      }
       // An extra rail that only fits by closing the pip gap spreads the rails edge to edge.
       let spacing = columns > 1 ? Math.min(nominal, (to - from) / (columns - 1)) : 0;
       let first = (from + to) / 2 - (columns - 1) * spacing / 2;
@@ -378,9 +566,12 @@ function layout(region, options, swapped) {
           || outerSign * (a.u - a.centre) - outerSign * (b.u - b.centre))
         .forEach((entry, ordinal) => {
           const along = Math.round(Math.abs(item.line + (item.count - 1) * LINES_PER_PITCH / 2 - centreLine));
-          const key = swapped
-            ? [tier ? 1 : 0, Math.round(entry.u / (columnPitch / 2)), along, item.line]
-            : tier ? [1, ordinal, bandIndex, 0] : [0, bandIndex, ordinal, 0];
+          // The layout is made for the fullest location, and a lighter one fills less of it: first the main
+          // pair of every block along the limb, then the rails beside them.
+          const key = options.blocks ? [entry.main ? 0 : 1, bandIndex, entry.slot, entry.order]
+            : swapped
+              ? [tier ? 1 : 0, Math.round(entry.u / (columnPitch / 2)), along, item.line]
+              : tier ? [1, ordinal, bandIndex, 0] : [0, bandIndex, ordinal, 0];
           entries.push({ entry, key });
         });
     }

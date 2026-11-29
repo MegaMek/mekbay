@@ -26,6 +26,10 @@ import { OptionsService } from '../../services/options.service';
 import { PickerFactoryService } from '../../services/picker-factory.service';
 import type { ColorScheme } from '../../models/options.model';
 import { UnitFluffImageService } from '../../services/catalogs/unit-fluff-image.service';
+import { asUnitStatusesFor, type ASUnitStatusId } from '../../models/as-turn-markers.model';
+import { AsMovementPickerDialogComponent, type AsMovementPickerDialogData, type AsMovementPickerResult } from './turn-markers/as-movement-picker-dialog.component';
+import { AsTurnMarkersComponent } from './turn-markers/as-turn-markers.component';
+import { AsStatusPickerDialogComponent, type AsStatusPickerDialogData } from './turn-markers/as-status-picker-dialog.component';
 
 
 
@@ -36,6 +40,7 @@ import { UnitFluffImageService } from '../../services/catalogs/unit-fluff-image.
         AsLayoutStandardComponent,
         AsLayoutLargeVessel1Component,
         AsLayoutLargeVessel2Component,
+        AsTurnMarkersComponent,
     ],
     templateUrl: './alpha-strike-card.component.html',
     styleUrl: './alpha-strike-card.component.scss',
@@ -311,6 +316,37 @@ export class AlphaStrikeCardComponent {
             },
             onCancel: () => this.removePicker()
         });
+    }
+
+    /** Opens the tray of movement tokens the unit can take this turn, around the press. */
+    async onMovementClick(event: MouseEvent): Promise<void> {
+        const fu = this.forceUnit();
+        if (!fu) return;
+
+        const ref = this.dialogs.createDialog<AsMovementPickerResult | undefined, AsMovementPickerDialogComponent, AsMovementPickerDialogData>(
+            AsMovementPickerDialogComponent,
+            { data: { options: fu.movementOptions(), declared: fu.getState().movement(), x: event.clientX, y: event.clientY } },
+        );
+        const mode = await firstValueFrom(ref.closed);
+        if (mode === undefined) return;
+        fu.setMovement(mode);
+        vibrate(10);
+    }
+
+    /** Lists the statuses; picking one sets it, or removes it when the unit already has it. */
+    async onAddStatusClick(): Promise<void> {
+        const fu = this.forceUnit();
+        if (!fu) return;
+
+        const active = fu.getState().statuses();
+        const ref = this.dialogs.createDialog<ASUnitStatusId | undefined, AsStatusPickerDialogComponent, AsStatusPickerDialogData>(
+            AsStatusPickerDialogComponent,
+            { data: { unitName: fu.getDisplayName(), statuses: asUnitStatusesFor(fu.getSummary().as), active, useHex: this.useHex() } },
+        );
+        const id = await firstValueFrom(ref.closed);
+        if (id === undefined) return;
+        fu.setStatus(id, !active.has(id));
+        vibrate(10);
     }
 
     // Handle edit pilot click

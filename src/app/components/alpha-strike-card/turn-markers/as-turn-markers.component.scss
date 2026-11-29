@@ -1,0 +1,74 @@
+:host {
+    font-family: 'Roboto', sans-serif;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+text { pointer-events: none; text-anchor: middle; }
+
+/* Status tabs */
+.lip { cursor: pointer; }
+.lip-shape { stroke: rgba(0, 0, 0, 0.45); stroke-width: 1.6; transition: filter 0.12s; }
+.lip:hover .lip-shape { filter: brightness(1.18); }
+.lip.ending .lip-shape { fill-opacity: 0.6; stroke-dasharray: 6 4; }
+.lip-code {
+    font: 900 24px 'Roboto Condensed', sans-serif;
+    letter-spacing: 0.6px;
+    dominant-baseline: central;
+}
+.lip-name {
+    font: 900 28px 'Roboto Condensed', sans-serif;
+    letter-spacing: 0.6px;
+    text-anchor: start;
+}
+.lip-duration { font: 500 17px Roboto, sans-serif; text-anchor: start; opacity: 0.9; }
+.lip-remove {
+    circle { fill: rgba(0, 0, 0, 0.28); transition: fill 0.12s; }
+    path { fill: none; stroke-width: 3.4; stroke-linecap: round; }
+    &:hover circle { fill: rgba(0, 0, 0, 0.6); }
+}
+.lip.add {
+    .lip-shape { fill: rgba(255, 255, 255, 0.08); stroke: #aaa; stroke-dasharray: 5 4; }
+    .add-glyph { fill: none; stroke: #bbb; stroke-width: 4; stroke-linecap: round; }
+    &:hover .lip-shape { fill: rgba(255, 255, 255, 0.22); filter: none; }
+    :host(.monochrome) & {
+        .lip-shape { fill: rgba(0, 0, 0, 0.05); stroke: #777; }
+        .add-glyph { stroke: #666; }
+        &:hover .lip-shape { fill: rgba(0, 0, 0, 0.14); }
+    }
+}
+@media screen {
+    .lip:not(.add) { animation: lip-in 0.18s ease-out; }
+}
+@keyframes lip-in { from { opacity: 0; transform: translateY(-14px); } }
+
+/* Movement token */
+.move-token.can-pick { cursor: pointer; }
+.token-body {
+    transform-box: fill-box;
+    transform-origin: center;
+    transform: rotate(-5deg);
+    @media screen { animation: token-drop 0.28s cubic-bezier(0.2, 1.5, 0.4, 1); }
+}
+@keyframes token-drop { from { opacity: 0; transform: rotate(-16deg) scale(1.45); } }
+.move-token.can-pick:hover .token-body { filter: brightness(1.12); }
+
+.ghost {
+    opacity: 0.6;
+    transition: opacity 0.12s;
+    &:hover { opacity: 0.9; }
+}
+.ghost-face {
+    fill: rgba(255, 255, 255, 0.1);
+    stroke: #ddd;
+    stroke-width: 3;
+    stroke-dasharray: 9 7;
+    stroke-linejoin: round;
+    :host(.monochrome) & { fill: rgba(255, 255, 255, 0.7); stroke: #333; }
+}
+.ghost-label {
+    font: 900 26px 'Roboto Condensed', sans-serif;
+    letter-spacing: 3px;
+    fill: #ddd;
+    :host(.monochrome) & { fill: #333; }
+}

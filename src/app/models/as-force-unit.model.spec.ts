@@ -9,6 +9,7 @@ import { ASForce } from './as-force.model';
 import type { DataService } from '../services/data.service';
 import { ASForceUnit } from './as-force-unit.model';
 import type { UnitSummary } from './unit-summary.model';
+import { asUnitStatusesFor } from './as-turn-markers.model';
 
 describe('ASForceUnit ability effects', () => {
     let injector: Injector;
@@ -367,5 +368,114 @@ describe('ASForceUnit ability effects', () => {
         forceUnit.setFormationAbilities(['assault_operations'], false);
 
         expect(forceUnit.effectiveMovement()).toEqual({ '': 10, j: 8 });
+    });
+
+    it('offers the movement modes with their target and attacker movement modifiers', () => {
+        const unit = createForceUnit(createTestUnit({ as: { MVm: { '': 10, j: 10 }, specials: ['JMPS1'] } }));
+
+        // 10" is TMM 2; jumping adds 1 and strong jump jets their rating; sprinting keeps the ground TMM.
+        expect(unit.movementOptions()).toEqual([
+            { mode: 'standstill', tmm: 0, attack: -1 },
+            { mode: 'ground', tmm: 2, attack: 0 },
+            { mode: 'jump', tmm: 4, attack: 2 },
+            { mode: 'sprint', tmm: 2, attack: null },
+        ]);
+
+        unit.setStatus('intimidated', true);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 1, 3, 1]);
+        unit.setStatus('hull-down', true);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 0, 0]);
+        unit.setStatus('shutdown', true);
+        // A shut-down unit gets no movement: it is Immobile on its own (p. 32).
+        expect(unit.movementOptions()).toEqual([]);
+        expect(unit.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
+    });
+
+    it('gives infantry no attacker movement modifier and aerospace units no movement modes', () => {
+        const infantry = createForceUnit(createTestUnit({ as: { TP: 'BA', MVm: { j: 6 } } }));
+        expect(infantry.movementOptions().map(option => option.attack)).toEqual([0, 0, 0, null]);
+
+        const fighter = createForceUnit(createTestUnit({ as: { TP: 'AF', MVm: { a: 6 } } }));
+        expect(fighter.movementOptions()).toEqual([]);
+    });
+
+    it('ends the turn by clearing the movement mode and running timed statuses down', () => {
+        const unit = createForceUnit();
+        unit.setMovement('ground');
+        unit.setStatus('narc', true);
+        unit.setStatus('interference', true);
+        unit.setStatus('tagged', true);
+        expect(unit.needsEndTurn()).toBeTrue();
+
+        const copy = createForceUnit();
+        copy.update(unit.serialize());
+        expect(copy.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, attack: 0 });
+        expect([...copy.getState().statuses()]).toEqual([['narc', 0], ['interference', 2], ['tagged', 1]]);
+
+        unit.endTurn();
+        expect(unit.declaredMovement()).toBeNull();
+        expect([...unit.getState().statuses()]).toEqual([['narc', 0], ['interference', 1]]);
+
+        unit.endTurn();
+        expect([...unit.getState().statuses()]).toEqual([['narc', 0]]);
+        expect(unit.needsEndTurn()).toBeFalse();
+    });
+
+    it('offers only the statuses the rules let fall on the unit type', () => {
+        const ids = (overrides: Parameters<typeof createTestUnit>[0]) => asUnitStatusesFor(createTestUnit(overrides).as).map((status): string => status.id);
+
+        const mek = ids({});
+        expect(mek).not.toContain('dug-in');
+        expect(mek).toContain('shutdown');
+        expect(mek).toContain('emp');
+
+        // Conventional foot infantry digs in; Tasers, Magnetic Pulse missiles and EMP mines leave it alone.
+        const infantry = ids({ as: { TP: 'CI', MVm: { f: 2 } } });
+        expect(infantry).toContain('dug-in');
+        for (const id of ['shutdown', 'interference', 'magnetic-pulse', 'emp']) expect(infantry).not.toContain(id);
+
+        // An aerospace fighter cannot go hull down, bog down or rout, and psychological attacks do not reach it.
+        const fighter = ids({ as: { TP: 'AF', MVm: { a: 6 } } });
+        for (const id of ['hull-down', 'bogged-down', 'routed', 'intimidated', 'enraged', 'emp', 'dug-in']) expect(fighter).not.toContain(id);
+        expect(fighter).toContain('narc');
+
+        expect(ids({ as: { specials: ['LG'] } })).not.toContain('interference');
+        expect(ids({ as: { specials: ['DRO'] } })).not.toContain('routed');
+    });
+
+    it('adds the declared movement and statuses to its own attacks, and blocks them when sprinting or shut down', () => {
+        const unit = createForceUnit(createTestUnit({ as: { MVm: { '': 10, j: 10 } } }));
+        expect(unit.attackState()).toEqual({ modifier: 0, blockedBy: null });
+
+        unit.setMovement('standstill');
+        expect(unit.attackState()).toEqual({ modifier: -1, blockedBy: null });
+        unit.setMovement('jump');
+        unit.setStatus('interference', true);
+        unit.setStatus('spotting', true);
+        expect(unit.attackState()).toEqual({ modifier: 4, blockedBy: null });
+
+        unit.setMovement('sprint');
+        expect(unit.attackState().blockedBy).toBe('Sprint');
+        unit.setStatus('shutdown', true);
+        expect(unit.attackState().blockedBy).toBe('Shutdown');
+
+        unit.setStatus('shutdown', false);
+        unit.setMovement('ground');
+        unit.getState().heat.set(4);
+        expect(unit.attackState().blockedBy).toBe('Shutdown');
+    });
+
+    it('restarts a unit that begins the End Phase shut down from heat', () => {
+        const unit = createForceUnit();
+        unit.setPendingHeat(4);
+        unit.endTurn();
+        expect(unit.isShutdown()).toBeTrue();
+        expect(unit.declaredMovement()?.mode).toBe('immobile');
+        expect(unit.needsEndTurn()).toBeTrue();
+
+        unit.endTurn();
+        expect(unit.getHeat()).toBe(0);
+        expect(unit.isShutdown()).toBeFalse();
+        expect(unit.declaredMovement()).toBeNull();
     });
 });

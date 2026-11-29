@@ -1,0 +1,56 @@
+// Copyright (C) 2026 The MegaMek Team
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Author: Drake
+
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { AS_MOVEMENT_MODE_DEFINITIONS, formatASModifier, type ASMovementOption } from '../../../models/as-turn-markers.model';
+
+/** Circumradius of the token's flat-topped hexagon, in the units of the SVG it is drawn in, centered on the origin. */
+export const AS_MOVEMENT_TOKEN_RADIUS = 82;
+
+export function hexPoints(radius: number): string {
+    const half = radius / 2;
+    const rise = radius * Math.sqrt(3) / 2;
+    return `${radius},0 ${half},${rise} ${-half},${rise} ${-radius},0 ${-half},${-rise} ${half},${-rise}`;
+}
+
+/** A movement token: the mode in its color, the target movement modifier and the attacker movement modifier. */
+@Component({
+    selector: 'g[as-movement-token]',
+    changeDetection: ChangeDetectionStrategy.OnPush,
+    template: `
+        <svg:polygon class="shadow" [attr.points]="face" transform="translate(4 6)" />
+        <svg:polygon class="face" [attr.points]="face" [attr.fill]="view().color" />
+        <svg:polygon class="bevel" [attr.points]="bevel" [attr.stroke]="view().textColor" />
+        <svg:text class="label" y="-31" [attr.fill]="view().textColor">{{ view().label }}</svg:text>
+        <svg:text class="value" y="24" [attr.fill]="view().textColor">{{ view().tmm }}</svg:text>
+        <svg:text class="attack" y="50" [attr.fill]="view().textColor">{{ view().attack }}</svg:text>
+    `,
+    styles: [`
+        text { pointer-events: none; text-anchor: middle; }
+        .shadow { fill: rgba(0, 0, 0, 0.35); }
+        .face { stroke: rgba(0, 0, 0, 0.6); stroke-width: 2.4; stroke-linejoin: round; }
+        .bevel { fill: none; stroke-width: 2.4; stroke-opacity: 0.4; stroke-linejoin: round; }
+        .label { font: 900 19px 'Roboto Condensed', sans-serif; letter-spacing: 0.9px; }
+        .value { font: 900 62px Roboto, sans-serif; }
+        .attack { font: 700 14.5px 'Roboto Condensed', sans-serif; letter-spacing: 0.7px; opacity: 0.85; }
+    `],
+})
+export class AsMovementTokenComponent {
+    readonly option = input.required<ASMovementOption>();
+
+    protected readonly face = hexPoints(AS_MOVEMENT_TOKEN_RADIUS);
+    protected readonly bevel = hexPoints(AS_MOVEMENT_TOKEN_RADIUS - 10);
+
+    protected readonly view = computed(() => {
+        const { mode, tmm, attack } = this.option();
+        const definition = AS_MOVEMENT_MODE_DEFINITIONS[mode];
+        return {
+            color: definition.color,
+            textColor: definition.textColor,
+            label: definition.label.toUpperCase(),
+            tmm: formatASModifier(tmm),
+            attack: attack === null ? 'NO ATTACK' : `ATTACK ${formatASModifier(attack)}`,
+        };
+    });
+}

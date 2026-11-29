@@ -1,0 +1,45 @@
+<svg:g class="status-lips">
+    @for (lip of lips().statuses; track lip.id) {
+        <svg:g class="lip" [class.expanded]="lip.expanded" [class.ending]="lip.ending" (click)="onLipClick(lip.id, $event)">
+            <svg:title>{{ lip.status.label }} · {{ lip.duration }}</svg:title>
+            <svg:path class="lip-shape" [attr.d]="lip.path" [attr.fill]="lip.status.color" />
+            @if (lip.expanded) {
+                <svg:text class="lip-name" [attr.x]="lipEdgeX(lip.x, 56) + 9" y="56" [attr.fill]="lip.status.textColor">{{ lip.label }}</svg:text>
+                <svg:text class="lip-duration" [attr.x]="lipEdgeX(lip.x, 81) + 9" y="81" [attr.fill]="lip.status.textColor">{{ lip.duration }}</svg:text>
+                @if (interactive()) {
+                    <svg:g class="lip-remove" [attr.transform]="'translate(' + (lip.x + lip.width - 5) + ' ' + lipMiddle + ')'"
+                        (click)="onRemoveClick(lip.id, $event)">
+                        <svg:title>Remove {{ lip.status.label }}</svg:title>
+                        <svg:circle r="17" />
+                        <svg:path d="M-6 -6L6 6M6 -6L-6 6" [attr.stroke]="lip.status.textColor" />
+                    </svg:g>
+                }
+            } @else {
+                <svg:text class="lip-code" [attr.fill]="lip.status.textColor"
+                    [attr.transform]="'translate(' + lipCenterX(lip.x) + ' ' + lipMiddle + ') rotate(' + lipAngle + ')'">{{ lip.status.code }}</svg:text>
+            }
+        </svg:g>
+    }
+    @if (lips().addPath; as addPath) {
+        <svg:g class="lip add" (click)="onAddClick($event)">
+            <svg:title>Add a status</svg:title>
+            <svg:path class="lip-shape" [attr.d]="addPath" />
+            <svg:path class="add-glyph" d="M-9 0H9M0 -9V9" [attr.transform]="'translate(' + lipCenterX(lips().addX!) + ' ' + lipMiddle + ')'" />
+        </svg:g>
+    }
+</svg:g>
+
+@if (forceUnit().declaredMovement(); as declared) {
+    <svg:g class="move-token" [class.can-pick]="canDeclareMovement()" transform="translate(752 248) scale(1.3)" (click)="onMovementClick($event)">
+        <!-- One element per mode, so a newly declared mode drops in again. -->
+        @for (mode of [declared.mode]; track mode) {
+            <svg:g class="token-body" as-movement-token [option]="declared"></svg:g>
+        }
+    </svg:g>
+} @else if (canDeclareMovement()) {
+    <svg:g class="move-token ghost can-pick" transform="translate(752 248) scale(1.3)" (click)="onMovementClick($event)">
+        <svg:title>Declare movement</svg:title>
+        <svg:polygon class="ghost-face" [attr.points]="tokenFace" />
+        <svg:text class="ghost-label" y="9">MOVE</svg:text>
+    </svg:g>
+}

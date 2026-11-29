@@ -384,12 +384,12 @@ export class AlphaStrikeViewerComponent {
         return Math.max(1, Math.floor((availableWidth + CELL_GAP) / (minCellWidth + CELL_GAP)));
     }
     
-    // Wheel zoom changes the column count; scrolling stays within the card list.
+    // The card list always scrolls, whatever the wheel option; Ctrl + wheel zooms the column count.
     onWheel(event: WheelEvent): void {
         if (event.defaultPrevented) return;
         const container = this.viewerContainer()?.nativeElement;
         if (!container) return;
-        const delta = viewerWheel(event, this.optionsService.options().mouseWheelAction, {
+        const delta = viewerWheel(event, 'scroll', {
             width: container.clientWidth, height: container.clientHeight,
         });
         if (delta.zoom === 1) {

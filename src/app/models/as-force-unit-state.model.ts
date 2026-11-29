@@ -16,6 +16,7 @@ import {
 } from './force-serialization';
 import { Sanitizer } from '../utils/sanitizer.util';
 import type { UnitConditionKey } from './unit-condition.model';
+import { asUnitStatusDefinition, type ASMovementMode, type ASUnitStatusId } from './as-turn-markers.model';
 
 /*
  * 
@@ -40,6 +41,10 @@ export class ASForceUnitState {
     public consumedAbilities = signal<Record<string, number>>({});
     /** Committed exhausted abilities (ability originalText values) */
     public exhaustedAbilities = signal<Set<string>>(new Set());
+    /** The movement mode declared this turn. */
+    public movement = signal<ASMovementMode | null>(null);
+    /** Statuses in the order they were set, each with the End Phases it still lasts through (0 = until removed). */
+    public statuses = signal<ReadonlyMap<ASUnitStatusId, number>>(new Map());
 
     // Pending state (uncommitted changes) - all use delta system (0 = no change)
     public pendingHeat = signal<number>(0);
@@ -417,6 +422,27 @@ export class ASForceUnitState {
         this.modified.set(true);
     }
 
+    /** Sets a status for its own duration, or removes it. */
+    setStatus(id: ASUnitStatusId, active: boolean): void {
+        const statuses = new Map(this.statuses());
+        if (active) statuses.set(id, asUnitStatusDefinition(id).turns ?? 0);
+        else statuses.delete(id);
+        this.statuses.set(statuses);
+    }
+
+    /** Whether ending the turn would change anything besides committing pending changes. */
+    hasTurnMarkers = computed<boolean>(() => this.movement() !== null || [...this.statuses().values()].some(turns => turns > 0));
+
+    /** End Phase: the movement mode is cleared and every timed status is one End Phase closer to its end. */
+    clearTurnMarkers(): void {
+        this.movement.set(null);
+        const statuses = new Map<ASUnitStatusId, number>();
+        for (const [id, turns] of this.statuses()) {
+            if (turns !== 1) statuses.set(id, Math.max(0, turns - 1));
+        }
+        this.statuses.set(statuses);
+    }
+
     /**
      * Discard all pending changes.
      */
@@ -478,5 +504,7 @@ export class ASForceUnitState {
         }
         
         this.c3Position.set(sanitized.c3Position ?? null);
+        this.movement.set(sanitized.move ?? null);
+        this.statuses.set(new Map(sanitized.statuses ?? []));
     }
 }

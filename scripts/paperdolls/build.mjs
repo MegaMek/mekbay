@@ -80,6 +80,8 @@ const SET_STEP = 1.3;
 /** Hundreds of pips are not counted in fives: such locations stop at this size and leave the rest to the filler. */
 const LARGE_TARGET = 200, LARGE_SCALE = 0.76;
 const SILHOUETTE_CLEARANCE = 2.1;
+/** Extra room from the outline for rails in a small, jagged location. */
+const EDGE_ROOM = 0.8;
 
 function pipMetrics(file, type, pitch) {
   const footprint = 1 + STROKE_RATIO / 2;
@@ -213,8 +215,53 @@ function railGroup(file, target, legs) {
 }
 
 /**
- * A ProtoMek's two legs fill together: mirrored rails share an index and run the same way from the
- * axis, so the sheet deals their pips out in turn.
+ * A location on the axis keeps every count symmetric. Its rails come in bands across it, filled from the top; in each
+ * band its mirrored pairs, the unshifted (alternate) columns before the shifted ones and each from the middle outward,
+ * the left rail of each pair first, and then its rails on the axis.
+ * `pairRails` gives each pair one index, and the sheet fills a band it cannot fill whole from the fewest of these
+ * that hold the rest (see the rail renderer).
+ */
+function symmetricOrder(rails, axis, pitch) {
+  const middle = (rail) => (rail.from[0] + rail.to[0]) / 2;
+  const top = (rail) => Math.min(rail.from[1], rail.to[1]);
+  const bands = [];
+  // Interlocked rails start half a pitch apart; a row of a head is a band of its own.
+  for (const rail of [...rails].sort((a, b) => top(a) - top(b))) {
+    const band = bands[bands.length - 1];
+    if (band && top(rail) - top(band[0]) < pitch * 0.6) band.push(rail);
+    else bands.push([rail]);
+  }
+  const apart = (rail) => Math.round(Math.abs(middle(rail) - axis) / (pitch / 4));
+  return bands.flatMap((band, index) => {
+    const shifted = (rail) => Number(top(rail) - Math.min(...band.map(top)) >= pitch / 4);
+    return band
+      .sort((a, b) => Number(apart(a) === 0) - Number(apart(b) === 0) || shifted(a) - shifted(b) || apart(a) - apart(b)
+        || middle(a) - middle(b))
+      .map((rail) => Object.assign(rail, { band: index + 1 }));
+  });
+}
+
+/** Whether a band of these rails, as `symmetricOrder` numbered them, holds five columns or more. */
+function dense(rails) {
+  const bands = new Map();
+  for (const rail of rails) if (rail.band) bands.set(rail.band, (bands.get(rail.band) ?? 0) + 1);
+  return [...bands.values()].some((count) => count >= 5);
+}
+
+/** Every other column of each band, from its outer ones, a lane apart: fresh copies, to be numbered again. */
+function alternateRails(rails) {
+  const middle = (rail) => (rail.from[0] + rail.to[0]) / 2;
+  const kept = new Set();
+  for (const band of new Set(rails.map((rail) => rail.band))) {
+    rails.filter((rail) => rail.band === band).sort((a, b) => middle(a) - middle(b))
+      .forEach((rail, column) => { if (column % 2 === 0) kept.add(rail); });
+  }
+  return rails.filter((rail) => kept.has(rail)).map((rail) => ({ ...rail, index: undefined, band: undefined }));
+}
+
+/**
+ * Mirrored rails fill together: they share an index and run the same way from the axis, so the sheet deals their
+ * pips out in turn (a ProtoMek's two legs, the pairs of a location on the axis).
  */
 function pairRails(rails, axis, tolerance) {
   const middle = (rail) => [(rail.from[0] + rail.to[0]) / 2, (rail.from[1] + rail.to[1]) / 2];
@@ -272,17 +319,27 @@ function chooseRails(file, location, pitch, outer, symmetric = false) {
   const legs = halves && file.startsWith('protomek-');
   const axis = (location.regions[0].bounds.x0 + location.regions[0].bounds.x1) / 2;
   const group = railGroup(file, target, legs);
+  // A biped's limbs, rear armor and structure side torsos take their fives in blocks: interlocked pairs set
+  // close together along the limb, as hand-drawn sheets group them. Its head and front torsos keep their lanes.
+  const blocks = biped && !head && !(location.type === 'armor' ? ['CT', 'LT', 'RT'] : ['HD', 'CT']).includes(location.location);
+  // An arm or a leg has one direction, and all its rails run that way.
+  const limb = /^[LR][AL]$/.test(location.location);
   const cache = new Map();
-  const attempt = (level, scale) => {
-    const key = `${level}:${scale}`;
+  const attempt = (level, scale, oddColumns = false) => {
+    const key = `${level}:${scale}:${oddColumns}`;
     if (!cache.has(key)) {
       const metrics = pipMetrics(file, location.type, pitch * scale);
+      // A biped's structure side torsos are small and jagged: their rails keep further from the outline.
+      if (blocks && location.type === 'structure' && /^[LR]T$/.test(location.location)) metrics.margin += EDGE_ROOM;
       // ProtoMeks have little room: their rails fill in reading order rather than a lane apart.
       const sequence = file.startsWith('protomek-');
-      const options = { ...metrics, outer, target, symmetric, halves, sequence, stagger: !single,
+      const options = { ...metrics, outer, target, symmetric, halves, sequence, stagger: !single, blocks, tracks: blocks && limb, oddColumns,
         ...(group < 5 && { group }), rails: Math.ceil(target / group) };
-      let result = generateRails(location.regions[level], head ? { ...options, mode: 'H' } : options);
-      if (head && result.capacity < target) result = generateRails(location.regions[level], options);
+      // A head's fives lie across it; so do those of a biped's rear side torso, which is wide and short: its
+      // first pair of rows then sits in the middle of the torso instead of at one side.
+      const across = head || blocks && /^[LR]T_R$/.test(location.location);
+      let result = generateRails(location.regions[level], across ? { ...options, mode: 'H' } : options);
+      if (across && result.capacity < target) result = generateRails(location.regions[level], options);
       // Where no group of five fits, one shorter rail serves the counts it holds.
       if (!result.full) {
         result = generateRails(location.regions[level], { ...options, mode: result.mode, rails: 1 });
@@ -303,7 +360,8 @@ function chooseRails(file, location, pitch, outer, symmetric = false) {
         if (short) result = { ...result, rails: [five, short], capacity: 5 + short.capacity };
       }
       if (single && target >= 5 && result.full) trimToTarget(result, target, metrics.pitch);
-      if (legs) pairRails(result.rails, axis, metrics.pitch / 2);
+      if (symmetric && !legs) result.rails = symmetricOrder(result.rails, axis, metrics.pitch);
+      if (symmetric) pairRails(result.rails, axis, metrics.pitch / 2);
       cache.set(key, { scale, level, metrics, result });
     }
     return cache.get(key);
@@ -311,10 +369,26 @@ function chooseRails(file, location, pitch, outer, symmetric = false) {
   if (biped) {
     // Bipeds keep the spacing of the hand-made torso rails unless that leaves a location well short.
     const candidates = BIPED_SCALES.map((scale) => attempt(0, scale));
-    const chosen = (candidates[0].result.full && candidates[0].result.capacity >= target * 0.8 ? candidates[0] : null)
+    // A limb takes the spacing at which the fewest of its rails lie beside its run of pairs, the widest of those: a
+    // single run of pairs down the limb is worth a slightly tighter five.
+    const onTracks = candidates.filter((candidate) => candidate.result.onTracks && candidate.result.capacity >= target);
+    const chosen = (blocks && limb && onTracks.length
+      ? onTracks.reduce((top, candidate) => (candidate.result.besides < top.result.besides ? candidate : top)) : null)
+      ?? (candidates[0].result.full && candidates[0].result.capacity >= target * 0.8 ? candidates[0] : null)
       ?? candidates.find((candidate) => candidate.result.full && candidate.result.capacity >= target)
       ?? candidates.reduce((top, candidate) => (candidate.result.capacity > top.result.capacity ? candidate : top));
-    return { sets: [chosen], target };
+    if (!symmetric || !dense(chosen.result.rails)) return { sets: [chosen], target };
+    // A dense location on the axis (five interlocked columns or more in a band) takes an odd number of columns in
+    // each band, so every one is staggered. A lighter count shows on its alternate columns alone, a lane apart, band
+    // by band; past those it takes all its columns. Should those fall short of the most it ever holds, the even
+    // number of columns follows, for the few that need it.
+    const odd = attempt(0, chosen.scale, true);
+    const alternate = alternateRails(odd.result.rails);
+    symmetricOrder(alternate, axis, odd.metrics.pitch);
+    pairRails(alternate, axis, odd.metrics.pitch / 2);
+    const sets = [{ ...odd, result: { ...odd.result, rails: alternate, capacity: alternate.reduce((sum, rail) => sum + rail.capacity, 0) } }, odd];
+    if (chosen.result.capacity > odd.result.capacity) sets.push(chosen);
+    return { sets, target };
   }
   // Larger than the authored rows where the sheet asks for larger pips and the location has the room.
   const footprint = 1 + STROKE_RATIO / 2;
@@ -402,7 +476,7 @@ function railMarkup(location, type, rails, indent, digits, strokeWidth, set = 1)
   if (rails.length === 0) return '';
   const style = `fill: none; stroke: rgb(0, 255, 0); stroke-width: ${strokeWidth}; stroke-linecap: round; stroke-dasharray: ${round(strokeWidth * 2, 2)};`;
   const lines = rails.map((rail, index) =>
-    `${indent}  <path d="M ${round(rail.from[0], digits)} ${round(rail.from[1], digits)} L ${round(rail.to[0], digits)} ${round(rail.to[1], digits)}" style="${style}" data-rail-capacity="${rail.capacity}" data-rail-index="${rail.index ?? index + 1}"/>`);
+    `${indent}  <path d="M ${round(rail.from[0], digits)} ${round(rail.from[1], digits)} L ${round(rail.to[0], digits)} ${round(rail.to[1], digits)}" style="${style}" data-rail-capacity="${rail.capacity}" data-rail-index="${rail.index ?? index + 1}"${rail.band ? ` data-rail-band="${rail.band}"` : ''}/>`);
   return `${indent}<g data-rail="${type}" data-location="${location}"${set > 1 ? ` data-rail-set="${set}"` : ''}>\n${lines.join('\n')}\n${indent}</g>`;
 }
 
@@ -608,7 +682,9 @@ function collectLocations(file, document, mask) {
       const type = node.attribs['data-fill'];
       if (type !== 'armor' && type !== 'structure') continue;
       const location = node.attribs['data-location'];
-      const railGroup = railGroups.find((group) => group.attribs['data-rail'] === type && group.attribs['data-location'] === location);
+      // One group per rail set, written one after the other: they are replaced together.
+      const sets = railGroups.filter((group) => group.attribs['data-rail'] === type && group.attribs['data-location'] === location);
+      const railGroup = sets[0];
       if (!railGroup) throw new Error(`${file}: no rail group for ${type} ${location}`);
       let loops;
       if (node.name === 'rect') {
@@ -636,7 +712,7 @@ function collectLocations(file, document, mask) {
       locations.push({
         type, location, rowHeight: null,
         loops: loops.map((loop) => loop.map((point) => applyMatrix(toRailParent, point))),
-        replace: { start: railGroup.startIndex, end: railGroup.endIndex + 1 },
+        replace: { start: railGroup.startIndex, end: sets[sets.length - 1].endIndex + 1 },
         keepRails: file === 'biped-armor.svg' && (location === 'LT' || location === 'RT'),
         writeFill: false,
         maskKey: `${type}:${location}`,
@@ -875,6 +951,14 @@ async function processFile(file) {
       location.basePitch = pitch;
       // Biped rails may use the whole silhouette of the location; the rest keep to their authored rows.
       location.regions = location.maskKey ? [regionFromMask(mask, location.maskKey)] : location.levels.map(regionFromLoops);
+      if (location.maskKey && /^[LR][AL]$/.test(location.location)) {
+        // A limb's rails also keep to its fill area, which leaves out the hand and every drawn line; a pip may
+        // reach that area's edge.
+        const [silhouette] = location.regions, area = regionFromLoops(location.loops);
+        const clearance = SILHOUETTE_CLEARANCE * (type === 'structure' ? 0.7 : 1);
+        location.regions = [{ bounds: silhouette.bounds,
+          valid: (x, y, margin) => silhouette.valid(x, y, margin) && area.valid(x, y, Math.max(0, margin - clearance)) }];
+      }
     }
     // The diagram's axis: where its mirrored pairs meet, else the middle of its widest location.
     const pairAxes = group.flatMap((location) => group.map((other) => (other === location ? null : mirrorOf(location.loops, other.loops))))

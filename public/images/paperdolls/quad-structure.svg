@@ -44,19 +44,19 @@
           </g>
           <path data-row-height="3" data-fill="structure" data-location="CT" d="M 471.745 470.25 L 463.31 470.25 L 463.12 465.25 L 462.74 460.25 L 461.65 450.25 L 461.45 445.25 L 458.31 445.25 L 458.31 427.75 L 471.745 427.75 L 485.18 427.75 L 485.18 445.25 L 482.04 445.25 L 481.84 450.25 L 480.75 460.25 L 480.37 465.25 L 480.18 470.25 Z" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.91; stroke-dasharray: 1.82;"/>
           <g data-rail="structure" data-location="CT">
-            <path d="M 463.8 428.02 L 463.8 455.17" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 479.69 428.02 L 479.69 455.17" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 469.1 430.73 L 469.1 457.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 474.39 430.73 L 474.39 457.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="4"/>
+            <path d="M 469.1 430.73 L 469.1 457.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
+            <path d="M 474.39 430.73 L 474.39 457.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
+            <path d="M 463.8 428.02 L 463.8 455.17" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
+            <path d="M 479.69 428.02 L 479.69 455.17" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
           </g>
           <g data-rail="structure" data-location="CT" data-rail-set="2">
-            <path d="M 471.75 428.13 L 471.75 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 464.14 428.13 L 464.14 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 479.35 428.13 L 479.35 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 466.04 450.46 L 466.04 469.47" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 477.45 450.46 L 477.45 469.47" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="5"/>
-            <path d="M 467.94 430.03 L 467.94 449.04" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="6"/>
-            <path d="M 475.55 430.03 L 475.55 449.04" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="7"/>
+            <path d="M 467.94 430.03 L 467.94 449.04" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
+            <path d="M 475.55 430.03 L 475.55 449.04" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
+            <path d="M 464.14 428.13 L 464.14 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
+            <path d="M 479.35 428.13 L 479.35 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
+            <path d="M 471.75 428.13 L 471.75 447.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="3" data-rail-band="1"/>
+            <path d="M 466.04 450.46 L 466.04 469.47" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="4" data-rail-band="2"/>
+            <path d="M 477.45 450.46 L 477.45 469.47" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.91; stroke-linecap: round; stroke-dasharray: 1.82;" data-rail-capacity="5" data-rail-index="4" data-rail-band="2"/>
           </g>
           <path data-row-height="3" data-fill="structure" data-location="RT" d="M 452.8 402.85 L 453.6 403.39 L 453.95 404 L 453.95 449.2 L 452.8 450.35 L 442.6 450.35 L 441.8 449.7 L 440 449.01 L 437.2 444.45 L 435.58 442.4 L 432.58 437.8 L 432.2 436.85 L 430.18 434.2 L 427.19 429.6 L 427.25 428.4 L 428.23 426.8 L 428.25 424 L 427.9 423 L 427.13 422.2 L 426.99 421 L 429.38 418.2 L 429.63 417.2 L 429.76 414.2 L 436 407.96 L 439.6 407.85 L 440.39 406.6 L 441.8 405.96 L 445 402.96 Z" transform="matrix(-1 0 0 1 943.49 0)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.91; stroke-dasharray: 1.82;"/>
           <g data-rail="structure" data-location="RT">

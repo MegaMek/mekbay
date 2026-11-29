@@ -12,6 +12,11 @@
             <stop [attr.offset]="hasExtremeRange() ? '0.975' : '0.935'" stop-color="#5b504e" />
             <stop offset="1" stop-color="#5b504e" stop-opacity="0" />
         </linearGradient>
+        <!-- The stripes of a disabled entry (.disabled-entry), lighter so the values stay readable. -->
+        <pattern [attr.id]="svgId + '-no-attack'" patternUnits="userSpaceOnUse" width="52" height="52" patternTransform="rotate(50)">
+            <rect width="26" height="52" fill="rgba(85, 85, 85, 0.24)" />
+            <rect x="26" width="26" height="52" fill="rgba(45, 45, 45, 0.12)" />
+        </pattern>
         <clipPath [attr.id]="svgId + '-heat-clip'">
             <rect x="0" y="0" [attr.width]="heatTrackWidth()" height="50.74" rx="13.44" />
         </clipPath>
@@ -21,6 +26,10 @@
             width="408.8" [attr.height]="reducedHeightImage() ? 280 : 470"
             [attr.preserveAspectRatio]="verticallyCenterImage() ? 'xMidYMid meet' : 'xMidYMin meet'"
             [attr.href]="imageUrl()" (error)="onImageError()" />
+    }
+    @if (canDeclareMovement()) {
+        <rect class="picture-hit" x="639.968" [attr.y]="verticallyCenterImage() ? 144 : 112" width="408.8"
+            [attr.height]="reducedHeightImage() ? 280 : 470" (click)="onMovementClick($event)" />
     }
     <g class="era-icons">
         @for (item of eraAvailability(); track item.era.id) {
@@ -67,8 +76,12 @@
             <text [attr.x]="padding" [attr.y]="statsHeight() - 7.84 - bodyLine + textBaseline(bodyFont, bodyLine)"><tspan class="as-caption">ROLE:</tspan><tspan class="as-value" dx="5.04">{{ unit().role }}</tspan></text>
             <text class="pilot-skill" [class.clickable]="interactive()" [attr.x]="leftWidth - padding" [attr.y]="statsHeight() - 7.84 - bodyLine + textBaseline(bodyFont, bodyLine)" text-anchor="end" (click)="interactive() && onEditPilotClick()"><tspan class="as-caption">SKILL:</tspan><tspan class="as-value" dx="5.04">{{ vacant() ? 'VACANT' : skill() }}</tspan></text>
         </g>
-        <g class="damage-box" [attr.transform]="'translate(28 ' + damageY() + ')'">
+        <g class="damage-box" [class.no-attack]="attackBlockedBy()" [attr.transform]="'translate(28 ' + damageY() + ')'">
             <rect class="frame-background" x="1.68" y="1.68" [attr.width]="leftWidth - 3.36" [attr.height]="damageHeight() - 3.36" rx="17.92" />
+            @if (attackBlockedBy()) {
+                <rect class="no-attack-stripes" x="1.68" y="1.68" [attr.width]="leftWidth - 3.36" [attr.height]="damageHeight() - 3.36" rx="17.92"
+                    [attr.fill]="'url(#' + svgId + '-no-attack)'" />
+            }
             <text class="damage-label" [attr.transform]="'translate(28.22 ' + damageHeight() / 2 + ') rotate(-90)'" text-anchor="middle" dominant-baseline="middle">DAMAGE</text>
             @if (cardStyle() !== 'default') {
                 <rect x="79.36" y="7.84" [attr.width]="leftWidth - 79.36 - padding" height="27.56" [attr.fill]="'url(#' + svgId + '-damage)'" />
@@ -77,6 +90,12 @@
                 <text class="range-header" [attr.x]="range.center" [attr.y]="7.84 + textBaseline('700 22.4px Roboto', 27.56)" text-anchor="middle">{{ range.header }}</text>
                 <text class="range-value" [class.reduced]="weaponHits() > 0" [attr.x]="range.center" [attr.y]="damageValueY() + textBaseline('700 44.8px Roboto', 40.32)" text-anchor="middle">{{ range.value }}</text>
                 <text class="range-distance" [attr.x]="range.center" [attr.y]="damageValueY() + 40.32 + textBaseline('400 22.4px Roboto', 27.56)" text-anchor="middle">{{ range.distance }}</text>
+            }
+            @if (noAttackLabel(); as label) {
+                <g class="no-attack-label" [attr.transform]="'translate(' + label.x + ' ' + damageHeight() / 2 + ')'">
+                    <rect [attr.x]="-label.width / 2" y="-21" [attr.width]="label.width" height="42" rx="21" />
+                    <text [attr.y]="textBaseline(noAttackFont, 42) - 21" text-anchor="middle">{{ label.text }}</text>
+                </g>
             }
         </g>
         @if (asStats().usesOV) {

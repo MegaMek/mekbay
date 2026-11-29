@@ -164,6 +164,7 @@ import {
   type ConstructionRenameField,
 } from './components/construction-rename-dialog.component';
 import { ConstructionSummaryComponent } from './components/construction-summary.component';
+import { chooseConstructionUnitKind } from './components/construction-new-design-dialog.component';
 import { constructionSummary } from './domain/construction-summary';
 import { unitQuirkApplies } from '../models/entity/utils/unit-quirks';
 import { applyBmmQuirks, applyBmmWeaponQuirks } from './domain/construction-bmm-quirks';
@@ -216,7 +217,6 @@ import {
   reconcileConstructionSystemSlots,
 } from './domain/construction-system-rules';
 import {
-  CONSTRUCTION_UNIT_TYPES,
   createConstructionEntity,
   getConstructionFields,
   constructionTechLabel,
@@ -416,12 +416,6 @@ export class UnitConstructionComponent {
   private readonly quirksCatalog = inject(QuirksCatalogService);
   private readonly forceConstruction = inject(ConstructionForceService);
 
-  /** Each family with a fresh design of it, so the picker shows the icon that design starts with. */
-  readonly unitTypes = computed(() =>
-    untracked(() =>
-      CONSTRUCTION_UNIT_TYPES.map((type) => ({ ...type, design: createConstructionEntity(type.id, this.registry) })),
-    ),
-  );
   readonly entity = signal<BaseEntity>(createConstructionEntity('Biped', this.registry));
   readonly savedUuid = signal<UnitUuid | undefined>(undefined);
   readonly foreignDesign = signal(false);
@@ -514,8 +508,6 @@ export class UnitConstructionComponent {
   readonly panel = signal<'loadout' | 'systems' | 'topology' | 'fluff' | 'quirks' | 'preview'>('loadout');
   private readonly systemPanels = viewChildren<ElementRef<HTMLElement>>('systemPanel');
   private readonly ngModels = viewChildren(NgModel);
-  readonly picker = signal<'new' | null>(null);
-  readonly newType = signal<ConstructionUnitKind>('Biped');
   readonly query = signal('');
   readonly category = signal<WarehouseCategory>('all');
   readonly filterByLocation = signal(false);
@@ -3260,13 +3252,18 @@ export class UnitConstructionComponent {
     this.markClean();
     this.typing.set(false);
     this.newDesign.set(false);
-    this.picker.set(null);
     this.status.set('');
   }
-  async createNew(): Promise<void> {
+  /** NEW: asks for the unit type, then starts a design of it. */
+  async chooseNew(): Promise<void> {
+    if (this.busy()) return;
+    const kind = await chooseConstructionUnitKind(this.dialogs);
+    if (kind && !this.destroyRef.destroyed) await this.createNew(kind);
+  }
+  async createNew(kind: ConstructionUnitKind): Promise<void> {
     if (this.busy() || !(await this.allowReplace()) || this.busy()) return;
     try {
-      this.replaceDesign(createConstructionEntity(this.newType(), this.registry));
+      this.replaceDesign(createConstructionEntity(kind, this.registry));
       this.savedUuid.set(undefined);
       this.newDesign.set(true);
     } catch (error) {
@@ -3631,13 +3628,6 @@ export class UnitConstructionComponent {
       event.preventDefault();
       event.stopPropagation();
       this.closeEquipmentDrawer();
-      return;
-    }
-    if (this.picker()) {
-      if (event.key === 'Escape') {
-        event.stopPropagation();
-        this.picker.set(null);
-      }
       return;
     }
     if (this.detailsView() && event.key === 'Escape') {

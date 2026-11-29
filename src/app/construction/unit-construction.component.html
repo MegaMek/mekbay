@@ -2382,7 +2382,7 @@
     [attr.inert]="equipmentDrawerActive() || detailsOverlayOpen() ? '' : null"
   >
     <div class="file-actions">
-      <button class="bt-button" (click)="picker.set('new')" [disabled]="busy()">New</button>
+      <button class="bt-button" (click)="chooseNew()" [disabled]="busy()">New</button>
       <button class="bt-button" (click)="chooseUnit()" [disabled]="busy() || unitPickerOpen()">Open</button>
       <input #nativeFile type="file" accept=".mtf,.blk" hidden (change)="importFile($event)" /><button
         class="bt-button"
@@ -3040,37 +3040,4 @@
     </section>
   }
 
-  @if (picker()) {
-    <div class="picker-backdrop" (click)="picker.set(null)"></div>
-    <section
-      class="design-picker glass framed-borders has-shadow"
-      role="dialog"
-      aria-modal="true"
-      cdkTrapFocus
-      [cdkTrapFocusAutoCapture]="true"
-      aria-label="New design"
-    >
-      <header>
-        <div>
-          <span class="eyebrow">UNIT CONSTRUCTION</span>
-          <h2>Start a new design</h2>
-        </div>
-        <button type="button" class="close-button" (click)="picker.set(null)" aria-label="Close unit picker"></button>
-      </header>
-      <div class="new-type-grid">
-        @for (type of unitTypes(); track type.id) {
-          <button
-            class="bt-button"
-            [class.active]="newType() === type.id"
-            [attr.aria-pressed]="newType() === type.id"
-            (click)="newType.set(type.id)"
-          >
-            <unit-icon [unit]="type.design" aria-hidden="true" [width]="42" [height]="36" />
-            {{ type.label }}
-          </button>
-        }
-      </div>
-      <footer><button class="bt-button active save-button" (click)="createNew()">Create design →</button></footer>
-    </section>
-  }
 </div>

@@ -30,6 +30,8 @@ export const AS_STATE_FIELD = {
     physicalCriticals: 'q',
     consumed: 'u',
     exhausted: 'e',
+    movement: 'v',
+    statuses: 's',
 } as const;
 
 export const AS_NETWORK_FIELD = {

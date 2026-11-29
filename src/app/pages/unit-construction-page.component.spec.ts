@@ -6,10 +6,12 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationCancel, NavigationEnd, Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import { filter, firstValueFrom, Subject, take } from 'rxjs';
+import { filter, firstValueFrom, of, Subject, take } from 'rxjs';
 import { routes } from '../app.routes';
 import { UnitConstructionButtonComponent } from '../construction/unit-construction-button.component';
 import { UnitConstructionComponent } from '../construction/unit-construction.component';
+import { ConstructionNewDesignDialogComponent } from '../construction/components/construction-new-design-dialog.component';
+import type { ConstructionUnitKind } from '../construction/domain';
 import type { CBTForce } from '../models/cbt-force.model';
 import { TestBipedMekEntity } from '../models/entity/testing/test-entities';
 import { CBTForceMember } from '../models/force-member.model';
@@ -26,11 +28,12 @@ describe('MekLab routing', () => {
     let ready: ReturnType<typeof signal<boolean>>;
     let router: Router;
     let harness: RouterTestingHarness;
-    let editor: jasmine.SpyObj<Pick<UnitConstructionComponent, 'openUnit' | 'openForceMember' | 'createNew' | 'canLeave'>> & {
+    let editor: jasmine.SpyObj<Pick<UnitConstructionComponent, 'openUnit' | 'openForceMember' | 'createNew' | 'chooseNew' | 'canLeave'>> & {
         routeUuid: ReturnType<typeof signal<typeof core.uuid | undefined>>;
         busy: ReturnType<typeof signal<boolean>>;
     };
     let createDialog: jasmine.Spy;
+    let pickedType: ConstructionUnitKind | undefined;
     let closeDialog: jasmine.Spy;
     let toast: jasmine.Spy;
     let closed: Subject<void>;
@@ -43,17 +46,20 @@ describe('MekLab routing', () => {
         cloudUnit = undefined;
         openShared = jasmine.createSpy('openShared').and.resolveTo();
         closed = new Subject<void>();
-        editor = Object.assign(jasmine.createSpyObj('editor', ['openUnit', 'openForceMember', 'createNew', 'canLeave']), {
+        pickedType = 'Biped';
+        editor = Object.assign(jasmine.createSpyObj('editor', ['openUnit', 'openForceMember', 'createNew', 'chooseNew', 'canLeave']), {
             routeUuid: signal<typeof core.uuid | undefined>(undefined), busy: signal(false),
         });
         editor.openUnit.and.callFake(async unit => { editor.routeUuid.set(unit.uuid); });
         editor.openForceMember.and.callFake(async member => { editor.routeUuid.set(member.entity.uuid()); });
         editor.createNew.and.callFake(async () => { editor.routeUuid.set(undefined); });
+        editor.chooseNew.and.callFake(async () => { editor.routeUuid.set(undefined); });
         editor.canLeave.and.resolveTo(true);
         closeDialog = jasmine.createSpy('close').and.callFake(() => closed.next());
         let resolveOpened!: () => void;
         opened = new Promise(resolve => { resolveOpened = resolve; });
-        createDialog = jasmine.createSpy('createDialog').and.callFake(() => {
+        createDialog = jasmine.createSpy('createDialog').and.callFake(component => {
+            if (component === ConstructionNewDesignDialogComponent) return { closed: of(pickedType) };
             resolveOpened();
             return { componentInstance: editor, closed, close: closeDialog };
         });
@@ -90,13 +96,27 @@ describe('MekLab routing', () => {
         return member;
     }
 
-    it('opens a new design at /meklab and lets routing own dialog dismissal', async () => {
+    it('asks for the unit type before opening a new design at /meklab and lets routing own dialog dismissal', async () => {
+        pickedType = 'Quad';
         await open('/meklab');
-        expect(createDialog).toHaveBeenCalledOnceWith(UnitConstructionComponent, {
-            disableClose: true, closeOnNavigation: false,
-        });
+        expect(createDialog.calls.allArgs()).toEqual([
+            [ConstructionNewDesignDialogComponent, jasmine.anything()],
+            [UnitConstructionComponent, { disableClose: true, closeOnNavigation: false }],
+        ]);
+        expect(editor.createNew).toHaveBeenCalledOnceWith('Quad');
+        expect(editor.chooseNew).not.toHaveBeenCalled();
         expect(editor.openUnit).not.toHaveBeenCalled();
         expect(editor.openForceMember).not.toHaveBeenCalled();
+    });
+
+    it('returns home without opening the editor when the unit type picker is dismissed', async () => {
+        pickedType = undefined;
+        const home = firstValueFrom(router.events.pipe(
+            filter(event => event instanceof NavigationEnd && event.url === '/?q=hunchback'), take(1)));
+        await harness.navigateByUrl('/meklab?q=hunchback');
+        await home;
+        expect(createDialog).toHaveBeenCalledOnceWith(ConstructionNewDesignDialogComponent, jasmine.anything());
+        expect(editor.createNew).not.toHaveBeenCalled();
     });
 
     for (const unit of [core, custom]) {
@@ -230,7 +250,8 @@ describe('MekLab routing', () => {
         expect(editor.openUnit).not.toHaveBeenCalled();
         expect(editor.canLeave).not.toHaveBeenCalled();
         expect(openShared).not.toHaveBeenCalled();
-        expect(createDialog).toHaveBeenCalledTimes(1);
+        // The unit type picker, then the editor once.
+        expect(createDialog).toHaveBeenCalledTimes(2);
         expect(closeDialog).not.toHaveBeenCalled();
     });
 
@@ -258,7 +279,7 @@ describe('MekLab routing', () => {
         editor.routeUuid.set(custom.uuid);
         await harness.fixture.whenStable();
         expect(await open('/meklab')).toBe(page);
-        expect(editor.createNew).toHaveBeenCalledTimes(1);
+        expect(editor.chooseNew).toHaveBeenCalledTimes(1);
         expect(editor.routeUuid()).toBeUndefined();
         expect(createDialog).toHaveBeenCalledTimes(1);
     });

@@ -23,6 +23,7 @@ import type {
     SerializedForce,
 } from '../force-serialization';
 import { isUnitConditionKey, type UnitConditionKey } from '../unit-condition.model';
+import { isASMovementMode, isASUnitStatusId, type ASUnitStatusId } from '../as-turn-markers.model';
 import {
     isC3NetworkRole,
     isC3NetworkType,
@@ -285,6 +286,8 @@ function packASState(unit: ASSerializedUnit): Readonly<Record<string, unknown>> 
         [AS_STATE_FIELD.consumed]: state?.consumed === undefined ? undefined
             : Object.fromEntries(Object.entries(state.consumed).map(([key, pair]) => [key, [...pair]])),
         [AS_STATE_FIELD.exhausted]: state?.exhausted?.map(row => [...row]),
+        [AS_STATE_FIELD.movement]: state?.move,
+        [AS_STATE_FIELD.statuses]: state?.statuses?.map(row => [...row]),
     });
     return Object.keys(packed).length === 0 ? undefined : packed;
 }
@@ -358,6 +361,7 @@ function unpackASUnit(value: unknown, path: string, onUnreadableUnitState?: (uni
 
 function unpackASState(value: unknown, path: string): ASSerializedState {
     const state = record(value, path);
+    const movement = state[AS_STATE_FIELD.movement];
     return {
         ...(state[AS_STATE_FIELD.modified] === undefined ? {} : {
             modified: truthyOne(
@@ -409,6 +413,12 @@ function unpackASState(value: unknown, path: string): ASSerializedState {
                 state[AS_STATE_FIELD.exhausted],
                 `${path}.${AS_STATE_FIELD.exhausted}`,
             ),
+        }),
+        // A mode or status this build does not know is dropped; the rest of the unit's state stays readable.
+        ...(isASMovementMode(movement) ? { move: movement } : {}),
+        ...(state[AS_STATE_FIELD.statuses] === undefined ? {} : {
+            statuses: unpackASCriticalRows(state[AS_STATE_FIELD.statuses], `${path}.${AS_STATE_FIELD.statuses}`)
+                .filter((row): row is [ASUnitStatusId, number] => isASUnitStatusId(row[0])),
         }),
     };
 }

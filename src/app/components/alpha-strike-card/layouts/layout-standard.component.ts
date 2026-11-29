@@ -6,6 +6,7 @@ import {
     Component,
     ChangeDetectionStrategy,
     computed,
+    output,
 } from '@angular/core';
 import { UpperCasePipe } from '@angular/common';
 import { type CriticalHitsVariant, getLayoutForUnitType } from '../card-layout.config';
@@ -62,6 +63,19 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
     reducedHeightImage = computed<boolean>(() => {
         return this.criticalHitsVariant() === 'vehicle' || this.criticalHitsVariant() === 'aerofighter';
     });
+
+    /** The unit's picture was pressed, which declares its movement. */
+    readonly movementClick = output<MouseEvent>();
+
+    protected readonly canDeclareMovement = computed(() => {
+        const unit = this.forceUnit();
+        return this.interactive() && !!unit && !unit.isDestroyed() && unit.movementOptions().length > 0;
+    });
+
+    protected onMovementClick(event: MouseEvent): void {
+        event.stopPropagation();
+        this.movementClick.emit(event);
+    }
 
     // Sprint movement (x1.5 of ground movement)
     sprintMove = computed<string | null>(() => {
@@ -239,6 +253,20 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
         if (this.hasExtremeRange()) ranges.push({ key: 'extreme', header: `E (+6 | ${this.toHitExtreme()}+)`, value: this.effectiveDamageE(), distance: this.rangeExtreme() });
         const width = (this.leftWidth - 79.36 - this.padding) / ranges.length;
         return ranges.map((range, index) => ({ ...range, x: 79.36 + width * index, width, center: 79.36 + width * (index + 0.5) }));
+    });
+
+    protected readonly noAttackFont = '900 26px "Roboto Condensed"';
+    /** The badge across a damage box the unit cannot use this turn, centered over the range columns. */
+    protected noAttackLabel = computed(() => {
+        const reason = this.attackBlockedBy();
+        if (!reason) return null;
+        const text = `NO ATTACK · ${reason.toUpperCase()}`;
+        const ranges = this.damageRanges();
+        return {
+            text,
+            x: (ranges[0].x + ranges.at(-1)!.x + ranges.at(-1)!.width) / 2,
+            width: this.measureText(text, this.noAttackFont) + text.length * 1.3 + 36,
+        };
     });
 
     protected heatSegments = computed(() => {

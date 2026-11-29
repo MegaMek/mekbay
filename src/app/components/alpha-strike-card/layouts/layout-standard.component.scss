@@ -20,6 +20,7 @@
         mix-blend-mode: lighten;
     }
 }
+.picture-hit { fill: transparent; cursor: pointer; }
 .era-icons { pointer-events: none; }
 .era-icon {
     :host:not(.monochrome) & { mix-blend-mode: lighten; }
@@ -75,6 +76,13 @@
 }
 .range-value { font-size: 44.8px; font-weight: 700; fill: var(--as-red); }
 .range-distance { font-size: 22.4px; font-weight: 400; }
+.no-attack-stripes { pointer-events: none; }
+.damage-box.no-attack > :is(text, rect:not(.frame-background, .no-attack-stripes)) { opacity: 0.38; }
+.no-attack-label {
+    pointer-events: none;
+    rect { fill: #1d1d1d; opacity: 0.88; }
+    text { font: 900 26px 'Roboto Condensed', sans-serif; letter-spacing: 1.3px; fill: #fff; }
+}
 .heat-label {
     font-size: 32.032px;
     font-weight: 700;

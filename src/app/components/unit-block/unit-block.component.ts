@@ -16,6 +16,7 @@ import { EdgeBadgeComponent } from '../edge-badge/edge-badge.component';
 import { TooltipDirective } from '../../directives/tooltip.directive';
 import type { TooltipLine } from '../tooltip/tooltip.component';
 import { ASForceUnit } from '../../models/as-force-unit.model';
+import { AsMovementTokenComponent } from '../alpha-strike-card/turn-markers/as-movement-token.component';
 import { C3Capabilities, C3Network, C3NetworkType, c3NetworkTypeName, type C3Component, projectNonMekC3Components } from '../../models/c3-network.model';
 import { GameSystem } from '../../models/common.model';
 import { formatMovement, formatMovementWithAlternate } from '../../utils/as-common.util';
@@ -71,6 +72,7 @@ export interface UnitBlockPilotEditEvent {
         UnitDataBadgesComponent,
         TooltipDirective,
         UpperCasePipe,
+        AsMovementTokenComponent,
     ],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './unit-block.component.html',
@@ -270,6 +272,12 @@ export class UnitBlockComponent {
         const member = this.forceUnit();
         return mekTurnMovementIndicator(this.mekTurnSnapshot())
             ?? (isCBTForceMember(member) ? nonMekTurnMovementIndicator(member.force.getUnitSnapshot(member.id)) : null);
+    });
+
+    /** The Alpha Strike movement token, the same one its card shows. */
+    asMovementToken = computed(() => {
+        const forceUnit = this.forceUnit();
+        return forceUnit instanceof ASForceUnit && !this.destroyed() ? forceUnit.declaredMovement() : null;
     });
 
     activeConditions = computed<UnitConditionDisplay[]>(() => {

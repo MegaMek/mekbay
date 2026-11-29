@@ -5,13 +5,12 @@ import { signal } from '@angular/core';
 import { AlphaStrikeViewerComponent } from './alpha-strike-viewer.component';
 
 describe('AlphaStrikeViewerComponent wheel navigation', () => {
-    it('leaves default scrolling native and applies the preference to card zoom and Ctrl scrolling', () => {
+    it('always scrolls natively and zooms the cards with Ctrl, whatever the wheel option', () => {
         const viewer = Object.create(AlphaStrikeViewerComponent.prototype) as AlphaStrikeViewerComponent;
-        const options = signal({ mouseWheelAction: 'scroll' });
         const container = document.createElement('div');
         const scroll: jasmine.Spy = spyOn(container, 'scrollBy');
         Object.assign(viewer, {
-            optionsService: { options },
+            optionsService: { options: signal({ mouseWheelAction: 'zoom' }) },
             viewerContainer: () => ({ nativeElement: container }),
             columnCount: signal(3),
             getMaxColumns: () => 5,
@@ -26,12 +25,8 @@ describe('AlphaStrikeViewerComponent wheel navigation', () => {
         expect(viewer.columnCount()).toBe(3);
         wheel({ ctrlKey: true, deltaY: -1, deltaMode: WheelEvent.DOM_DELTA_LINE });
         expect(viewer.columnCount()).toBe(2);
-        options.set({ mouseWheelAction: 'zoom' });
-        wheel({ deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE });
+        wheel({ metaKey: true, deltaY: 1, deltaMode: WheelEvent.DOM_DELTA_LINE });
         expect(viewer.columnCount()).toBe(3);
-        expect(wheel({ ctrlKey: true, deltaY: 120 }).defaultPrevented).toBeTrue();
-        expect(viewer.columnCount()).toBe(3);
-        expect(scroll).toHaveBeenCalledWith({ left: 0, top: 120, behavior: 'instant' });
         wheel({ shiftKey: true, deltaY: 80 });
         expect(scroll).toHaveBeenCalledWith({ left: 80, top: 0, behavior: 'instant' });
         expect(wheel({ deltaX: 120 }).defaultPrevented).toBeFalse();

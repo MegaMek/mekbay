@@ -554,6 +554,36 @@ describe('MekPaperdollGenerator', () => {
         expect(await pipsPerRail(12)).toEqual([5, 5, 2]);
     });
 
+    it('fills a location on the axis band by band from the fewest mirrored units that hold the rest', async () => {
+        // A band of a mirrored pair and a rail on the axis, and a second band of one rail on the axis.
+        const source = encodeURIComponent(`
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">
+                <g id="paperdoll-art-armor">
+                    <g data-rail="armor" data-location="CT">
+                        <path data-rail-index="1" data-rail-band="1" data-rail-capacity="5" d="M 20 0 L 20 25" />
+                        <path data-rail-index="1" data-rail-band="1" data-rail-capacity="5" d="M 80 0 L 80 25" />
+                        <path data-rail-index="2" data-rail-band="1" data-rail-capacity="5" d="M 50 0 L 50 25" />
+                        <path data-rail-index="3" data-rail-band="2" data-rail-capacity="5" d="M 50 30 L 50 55" />
+                    </g>
+                </g>
+            </svg>
+        `);
+        const pipsPerRail = async (count: number) => {
+            const layer = await MekPaperdollGenerator.createArmorPaperdoll(100, 60, { CT: count }, {
+                assetUrl: `data:image/svg+xml,${source}`,
+                pipLayout: 'rail',
+            });
+            return Array.from(layer.querySelectorAll('[data-layout="rail"]'), (zone) =>
+                Array.from(zone.querySelectorAll('circle'), (pip) => Math.round(Number(pip.getAttribute('cx')))));
+        };
+        const columns = async (count: number) => (await pipsPerRail(count)).map((pips) => `${pips[0]}:${pips.length}`);
+
+        expect(await columns(3)).toEqual(['50:3']);
+        expect(await columns(7)).toEqual(['20:5', '80:2']);
+        expect(await columns(12)).toEqual(['20:5', '80:5', '50:2']);
+        expect(await columns(16)).toEqual(['20:5', '80:5', '50:5', '50:1']);
+    });
+
     it('shows generated fill rows as outlined placeholders when requested', async () => {
         const source = encodeURIComponent(`
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 60">

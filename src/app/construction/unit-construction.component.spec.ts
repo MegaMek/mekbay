@@ -11,6 +11,8 @@ import { ToastService } from '../services/toast.service';
 import { TestBed } from '@angular/core/testing';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { UnitConstructionComponent } from './unit-construction.component';
+import { ConstructionNewDesignDialogComponent } from './components/construction-new-design-dialog.component';
+import { QuadMekEntity } from '../models/entity/entities/mek/quad-mek-entity';
 import { ConstructionForceService } from './construction-force.service';
 import { createConstructionEntity, getConstructionFields } from './domain';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
@@ -637,6 +639,19 @@ describe('construction editor document lifecycle', () => {
         .map((entry) => entry.quirk.key),
     ).toEqual(['combat_computer', 'low_profile']);
   });
+  it('starts a NEW design of the type picked, and keeps the design when the picker is dismissed', async () => {
+    await editor.openUnit({ uuid: coreUuid, origin: 'megamek' } as UnitSummary);
+    const opened = editor.entity();
+    const createDialog = jasmine.createSpy('createDialog').and.returnValue({ closed: of(undefined) });
+    Object.assign(TestBed.inject(DialogsService), { createDialog });
+    await editor.chooseNew();
+    expect(createDialog).toHaveBeenCalledOnceWith(ConstructionNewDesignDialogComponent, jasmine.anything());
+    expect(editor.entity()).toBe(opened);
+    createDialog.and.returnValue({ closed: of('Quad') });
+    await editor.chooseNew();
+    expect(editor.entity()).toBeInstanceOf(QuadMekEntity);
+    expect(editor.routeUuid()).toBeUndefined();
+  });
   it('clears the previous route identity when creating or copying an unsaved design', async () => {
     expect(editor.routeUuid()).toBeUndefined();
     await editor.openUnit({ uuid: coreUuid, origin: 'megamek' } as UnitSummary);
@@ -645,10 +660,10 @@ describe('construction editor document lifecycle', () => {
       editor.fields().find((field) => field.id === 'model')!,
       'Unsaved refit',
     );
-    await editor.createNew();
+    await editor.createNew('Biped');
     expect(editor.routeUuid()).toBe(coreUuid);
     confirm.and.resolveTo(true);
-    await editor.createNew();
+    await editor.createNew('Biped');
     expect(editor.routeUuid()).toBeUndefined();
     await editor.save();
     expect(editor.routeUuid()).toBe(customUuid);

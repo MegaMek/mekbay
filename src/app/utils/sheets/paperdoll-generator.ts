@@ -112,6 +112,8 @@ interface RailDefinition {
   transform: string | null;
   capacity?: number;
   index?: number;
+  /** A location on the axis: its band, counted from the top, which it fills before the next. */
+  band?: number;
   order: number;
 }
 
@@ -633,6 +635,7 @@ export class PaperdollGenerator {
         transform: geometry.getAttribute('transform'),
         capacity: this.parsePositiveInteger(geometry.getAttribute('data-rail-capacity')) ?? context.capacity,
         index: this.parseNonNegativeInteger(geometry.getAttribute('data-rail-index')) ?? context.index,
+        band: this.parseNonNegativeInteger(geometry.getAttribute('data-rail-band')),
         order: group.rails.length,
       });
       group.elements.push(geometry);
@@ -1424,6 +1427,7 @@ export class PaperdollGenerator {
     element.removeAttribute('data-location');
     element.removeAttribute('data-rail-index');
     element.removeAttribute('data-rail-capacity');
+    element.removeAttribute('data-rail-band');
   }
 
   private static isPlaceholderGraphic(element: SVGElement): boolean {
@@ -1520,25 +1524,60 @@ export class PaperdollGenerator {
     const pipOptions = this.getPlaceholderPipOptions(group.type, options);
     const assignedRails: Array<{ rail: RailDefinition; capacity: number; count: number }> = [];
     let remaining = count;
-    // Rails that share an index (the two legs of one location) fill together, a pip each in turn.
-    for (let start = 0; start < rails.length && remaining > 0; ) {
+    // Rails that share an index are mirror images of each other.
+    type Fill = { rail: RailDefinition; capacity: number; count: number };
+    const sets: Fill[][] = [];
+    for (let start = 0; start < rails.length; ) {
       let end = start + 1;
       while (end < rails.length && rails[start].index !== undefined && rails[end].index === rails[start].index) {
         end++;
       }
-      const tied = rails
-        .slice(start, end)
-        .map((rail) => ({ rail, capacity: rail.capacity ?? defaultCapacity, count: 0 }));
-      while (remaining > 0 && tied.some((item) => item.count < item.capacity)) {
-        for (const item of tied) {
-          if (remaining > 0 && item.count < item.capacity) {
-            item.count++;
-            remaining--;
+      sets.push(rails.slice(start, end).map((rail) => ({ rail, capacity: rail.capacity ?? defaultCapacity, count: 0 })));
+      start = end;
+    }
+    const capacityOf = (units: Fill[][]) => units.reduce((total, unit) => total + unit.reduce((sum, item) => sum + item.capacity, 0), 0);
+    const fillInOrder = (items: Fill[]) => {
+      for (const item of items) {
+        item.count = Math.min(item.capacity, remaining);
+        remaining -= item.count;
+      }
+    };
+    if (rails.some((rail) => rail.band !== undefined)) {
+      // A location on the axis fills band by band. A band it fills only in part uses the fewest of its units (a
+      // mirrored pair, a rail on the axis) that hold the rest, so what shows stays symmetric: the pairs whole, one
+      // rail after the other, and a rail on the axis last, as the one in part.
+      const bands = new Map<number, Fill[][]>();
+      for (const set of sets) {
+        const band = set[0].rail.band ?? -1;
+        bands.set(band, [...(bands.get(band) ?? []), set]);
+      }
+      for (const units of bands.values()) {
+        let chosen = units;
+        if (remaining < capacityOf(units)) {
+          let best: Fill[][] | null = null;
+          for (let mask = 1; mask < 1 << units.length; mask++) {
+            const subset = units.filter((_, unit) => mask & (1 << unit));
+            const capacity = capacityOf(subset);
+            if (capacity >= remaining && (!best || capacity < capacityOf(best))) best = subset;
+          }
+          chosen = best ?? units;
+        }
+        fillInOrder([...chosen.filter((unit) => unit.length > 1), ...chosen.filter((unit) => unit.length === 1)].flat());
+        assignedRails.push(...chosen.flat().filter((item) => item.count > 0));
+      }
+    } else {
+      // Mirrored rails elsewhere (the two legs of one location) fill together, a pip each in turn.
+      for (const tied of sets) {
+        while (remaining > 0 && tied.some((item) => item.count < item.capacity)) {
+          for (const item of tied) {
+            if (remaining > 0 && item.count < item.capacity) {
+              item.count++;
+              remaining--;
+            }
           }
         }
+        assignedRails.push(...tied.filter((item) => item.count > 0));
       }
-      assignedRails.push(...tied.filter((item) => item.count > 0));
-      start = end;
     }
     if (remaining > 0) {
       return false;

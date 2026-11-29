@@ -11,6 +11,7 @@ import type { SerializedCBTForceV2 } from './runtime/persistence-v2';
 import { isUnitConditionKey, type UnitConditionKey } from './unit-condition.model';
 import type { UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 import { asSourceHashCanary, type SourceHashCanary } from './source-hash-canary';
+import { isASMovementMode, isASUnitStatusId, type ASMovementMode, type ASUnitStatusId } from './as-turn-markers.model';
 
 export const FORCE_NOTE_MAX_LENGTH = 2000;
 const FORCE_TAG_MAX_LENGTH = 48;
@@ -244,6 +245,10 @@ export interface ASSerializedState extends SerializedState {
      * [committed[], pendingExhaust[], pendingRestore[]]
      */
     exhausted?: [string[], string[], string[]];
+    /** The movement mode declared this turn. */
+    move?: ASMovementMode;
+    /** Statuses in the order they were set, each with the End Phases it still lasts through (0 = until removed). */
+    statuses?: [id: ASUnitStatusId, turns: number][];
 }
 
 /**
@@ -413,6 +418,16 @@ export const AS_SERIALIZED_STATE_SCHEMA = Sanitizer.schema<ASSerializedState>()
             return undefined;
         }
         return [committed, pendingExhaust, pendingRestore] as [string[], string[], string[]];
+    })
+    .custom('move', (value: unknown) => isASMovementMode(value) ? value : undefined)
+    .custom('statuses', (value: unknown) => {
+        if (!Array.isArray(value)) return undefined;
+        const rows = value.flatMap((entry): [ASUnitStatusId, number][] => (
+            Array.isArray(entry) && isASUnitStatusId(entry[0]) && Number.isSafeInteger(entry[1]) && entry[1] >= 0
+                ? [[entry[0], entry[1]]]
+                : []
+        ));
+        return rows.length > 0 ? rows : undefined;
     })
     .build();
 

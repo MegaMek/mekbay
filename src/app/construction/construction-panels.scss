@@ -170,68 +170,6 @@
   padding: 8px 22px;
   text-transform: uppercase;
 }
-.picker-backdrop {
-  position: absolute;
-  inset: 0;
-  background: #000b;
-  z-index: 10;
-  backdrop-filter: blur(5px);
-}
-.design-picker {
-  position: absolute;
-  /* As tall as its content, centred, and never taller than the space between the block insets. */
-  --picker-inset-block: 8%;
-  inset: var(--picker-inset-block) max(20px, calc((100% - 760px) / 2));
-  height: fit-content;
-  max-height: calc(100% - 2 * var(--picker-inset-block));
-  margin-block: auto;
-  z-index: 11;
-  display: flex;
-  flex-direction: column;
-  /* The frame has no padding; its parts carry it, so the list's scrollbar sits on the frame's edge. */
-  --picker-padding: 24px;
-}
-.design-picker header {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  padding: var(--picker-padding) var(--picker-padding) 0;
-  margin-bottom: 18px;
-}
-.design-picker header h2 {
-  font-size: 25px;
-  font-weight: 450;
-}
-.design-picker > p {
-  line-height: 1.6;
-  padding: 0 var(--picker-padding);
-}
-.design-picker footer {
-  margin-top: auto;
-  padding: 16px var(--picker-padding) var(--picker-padding);
-}
-.new-type-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  overflow-y: auto;
-  padding: 0px var(--picker-padding);
-}
-.new-type-grid button {
-  justify-content: flex-start;
-  gap: 10px;
-  /* Columns share the width evenly; a long label wraps instead of widening its column. */
-  min-width: 0;
-  padding: 8px 12px;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  font-size: 12px;
-}
-.new-type-grid unit-icon {
-  flex-shrink: 0;
-}
-
 .cdk-drag-preview {
   box-sizing: border-box;
   box-shadow: 0 6px 20px #0009;
@@ -626,19 +564,8 @@
   .system-slot .lock-symbol {
     display: none;
   }
-  .design-picker {
-    --picker-inset-block: 14px;
-    inset: 14px;
-    --picker-padding: 18px;
-  }
-  .new-type-grid,
   .system-fields {
     grid-template-columns: 1fr 1fr;
-  }
-  .new-type-grid button {
-    font-size: 10px;
-    gap: 6px;
-    padding: 10px 6px;
   }
   .validation-panel {
     max-height: 180px;

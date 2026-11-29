@@ -429,11 +429,15 @@ export abstract class AsLayoutBaseComponent {
         return result;
     });
 
-    // To-hit values (affected by crew and fire control critical hits: +2 per hit)
-    toHitShort = computed<number>(() => this.skill() + this.heatLevelToHitModifier() + (this.crewHits() * 2) + (this.fireControlHits() * 2));
-    toHitMedium = computed<number>(() => this.skill() + 2 + this.heatLevelToHitModifier() + (this.crewHits() * 2) + (this.fireControlHits() * 2));
-    toHitLong = computed<number>(() => this.skill() + 4 + this.heatLevelToHitModifier() + (this.crewHits() * 2) + (this.fireControlHits() * 2));
-    toHitExtreme = computed<number>(() => this.skill() + 6 + this.heatLevelToHitModifier() + (this.crewHits() * 2) + (this.fireControlHits() * 2));
+    // To-hit values: heat, crew and fire control critical hits (+2 per hit), and the declared movement and statuses
+    private readonly toHitBase = computed<number>(() => this.skill() + this.heatLevelToHitModifier()
+        + (this.crewHits() * 2) + (this.fireControlHits() * 2) + (this.forceUnit()?.attackState().modifier ?? 0));
+    toHitShort = computed<number>(() => this.toHitBase());
+    toHitMedium = computed<number>(() => this.toHitBase() + 2);
+    toHitLong = computed<number>(() => this.toHitBase() + 4);
+    toHitExtreme = computed<number>(() => this.toHitBase() + 6);
+    /** What keeps the unit from attacking this turn, if anything. */
+    attackBlockedBy = computed<string | null>(() => this.forceUnit()?.attackState().blockedBy ?? null);
 
     hasExtremeRange = computed<boolean>(() => {
         const tp = this.asStats().TP;

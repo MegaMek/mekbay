@@ -255,6 +255,11 @@ L25.311,132.56z M128.335,129.929l-9.917,2.643l-7.262-7.262l2.649-9.917l9.923-2.6
       {{ movement.letter }}
     </div>
   }
+  @if (asMovementToken(); as token) {
+    <div class="as-move-token" aria-hidden="true">
+      <svg viewBox="-88 -80 176 160"><g as-movement-token [option]="token"></g></svg>
+    </div>
+  }
   @if (isCommander()) {
     <div class="group-commander-indicator" aria-hidden="true">
       <commander-icon />
