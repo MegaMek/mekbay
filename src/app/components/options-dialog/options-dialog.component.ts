@@ -46,7 +46,8 @@ import { TaggingService } from '../../services/tagging.service';
 import { ToastService } from '../../services/toast.service';
 import { AccountAuthService } from '../../services/account-auth.service';
 import { OAuthProviderPickerDialogComponent, type OAuthProviderPickerDialogResult } from '../oauth-provider-picker-dialog/oauth-provider-picker-dialog.component';
-import type { AvailableAuthProvider, LinkedOAuthProvider, OAuthProvider } from '../../models/account-auth.model';
+import type { AiContentConsent, AvailableAuthProvider, LinkedOAuthProvider, OAuthProvider } from '../../models/account-auth.model';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { RangeSliderComponent } from '../range-slider/range-slider.component';
 import { naturalCompare } from '../../utils/sort.util';
 import { AppUpdateService } from '../../services/app-update.service';
@@ -204,6 +205,7 @@ export class OptionsDialogComponent {
     accountAuthService = inject(AccountAuthService);
     appUpdateService = inject(AppUpdateService);
     displayNameService = inject(DisplayNameService);
+    readonly aiContentConsent = inject(AiContentConsentService);
     destroyRef = inject(DestroyRef);
     isIOS = isIOS();
     modalClass = 'wide options-dialog-modal';
@@ -519,6 +521,11 @@ export class OptionsDialogComponent {
     onForceSyncConflictDialogChange(event: Event) {
         const value = (event.target as HTMLSelectElement).value === 'true';
         this.optionsService.setOption('enableForceSyncConflictDialog', value);
+    }
+
+    onAiContentConsentChange(event: Event) {
+        const value = (event.target as HTMLSelectElement).value as AiContentConsent;
+        void this.aiContentConsent.set(value);
     }
 
     onSwipeToNextSheetChange(event: Event) {

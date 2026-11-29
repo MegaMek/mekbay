@@ -94,6 +94,20 @@ describe('UserStateService', () => {
         expect(service.accountProtectionPromptDismissed()).toBeTrue();
     });
 
+    it('takes the account AI content choice and keeps this device choice while the account has none', async () => {
+        const service = TestBed.inject(UserStateService);
+        await service.whenReady();
+        expect(service.aiContentConsent()).toBeUndefined();
+
+        await service.setAiContentConsent('accepted');
+        await service.applyServerState({ aiContentConsent: null });
+        expect(service.aiContentConsent()).toBe('accepted');
+
+        await service.applyServerState({ aiContentConsent: 'rejected' });
+        expect(service.aiContentConsent()).toBe('rejected');
+        expect(dbService.saveUserData).toHaveBeenCalledWith(jasmine.objectContaining({ aiContentConsent: 'rejected' }));
+    });
+
     it('stores a normalized display name in the local user record', async () => {
         const service = TestBed.inject(UserStateService);
         await service.whenReady();

@@ -1,6 +1,6 @@
 <!-- Intel Tab Content -->
 <div class="tab-content">
-    <div class="fluff-content allow-select" [class.image-only]="isImageOnlyIntel()">
+    <div class="fluff-content allow-select" [class.image-only]="isImageOnlyIntel()" [attr.inert]="consentPending() ? '' : null">
         <!-- Artwork is resolved independently from native prose. -->
         @if (fluffImageUrl()) {
             <div class="fluff-image-container">
@@ -14,6 +14,10 @@
         } @else if (loadError()) {
             <div class="intel-status intel-error" role="alert">
                 Intel could not be loaded from this unit's native source.
+            </div>
+        } @else if (noIntel()) {
+            <div class="no-fluff">
+                No intel available for this unit.
             </div>
         } @else if (fluff(); as fluff) {
 
@@ -61,44 +65,58 @@
                 }
             }
 
-            @if (fluff.capabilities) {
-                <div class="fluff-section">
-                    <div class="fluff-label">Capabilities:</div>
-                    <div class="fluff-text">{{ sanitizeFluffHtml(fluff.capabilities) }}</div>
-                </div>
-            }
+            @if (showProse()) {
+                @if (fluff.capabilities) {
+                    <div class="fluff-section">
+                        <div class="fluff-label">Capabilities:</div>
+                        <div class="fluff-text">{{ sanitizeFluffHtml(fluff.capabilities) }}</div>
+                    </div>
+                }
 
-            @if (fluff.overview) {
-                <div class="fluff-section">
-                    <div class="fluff-label">Overview:</div>
-                    <div class="fluff-text">{{ sanitizeFluffHtml(fluff.overview) }}</div>
-                </div>
-            }
+                @if (fluff.overview) {
+                    <div class="fluff-section">
+                        <div class="fluff-label">Overview:</div>
+                        <div class="fluff-text">{{ sanitizeFluffHtml(fluff.overview) }}</div>
+                    </div>
+                }
 
-            @if (fluff.deployment) {
-                <div class="fluff-section">
-                    <div class="fluff-label">Deployment:</div>
-                    <div class="fluff-text">{{ sanitizeFluffHtml(fluff.deployment) }}</div>
-                </div>
-            }
+                @if (fluff.deployment) {
+                    <div class="fluff-section">
+                        <div class="fluff-label">Deployment:</div>
+                        <div class="fluff-text">{{ sanitizeFluffHtml(fluff.deployment) }}</div>
+                    </div>
+                }
 
-            @if (fluff.history) {
-                <div class="fluff-section">
-                    <div class="fluff-label">History:</div>
-                    <div class="fluff-text">{{ sanitizeFluffHtml(fluff.history) }}</div>
-                </div>
-            }
+                @if (fluff.history) {
+                    <div class="fluff-section">
+                        <div class="fluff-label">History:</div>
+                        <div class="fluff-text">{{ sanitizeFluffHtml(fluff.history) }}</div>
+                    </div>
+                }
 
-            @if (fluff.notes) {
-                <div class="fluff-section">
-                    <div class="fluff-label">Notes:</div>
-                    <div class="fluff-text">{{ sanitizeFluffHtml(fluff.notes) }}</div>
-                </div>
+                @if (fluff.notes) {
+                    <div class="fluff-section">
+                        <div class="fluff-label">Notes:</div>
+                        <div class="fluff-text">{{ sanitizeFluffHtml(fluff.notes) }}</div>
+                    </div>
+                }
             }
-        } @else if (!fluffImageUrl()) {
-            <div class="no-fluff">
-                No intel available for this unit.
-            </div>
         }
     </div>
+
+    @if (consentPending()) {
+        <div class="ai-consent">
+            <div class="ai-consent-box" role="group" aria-label="AI-generated text">
+                <p class="ai-consent-message">This Intel may contain AI-generated text.</p>
+                <p class="ai-consent-detail">
+                    Reject hides the text and keeps only the artwork and the manufacturers.
+                    You can change this later in Options, Advanced.
+                </p>
+                <div class="ai-consent-actions">
+                    <button type="button" class="bt-button" (click)="accept()">ACCEPT</button>
+                    <button type="button" class="bt-button" (click)="reject()">REJECT</button>
+                </div>
+            </div>
+        </div>
+    }
 </div>

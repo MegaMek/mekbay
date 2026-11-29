@@ -13,7 +13,7 @@ import type { SerializedSearchFilter } from './unit-search-filters.model';
 import { LoggerService } from './logger.service';
 import type { SerializedOperation } from '../models/operation.model';
 import type { SerializedOrganization } from '../models/organization.model';
-import type { LinkedOAuthProvider } from '../models/account-auth.model';
+import type { AiContentConsent, LinkedOAuthProvider } from '../models/account-auth.model';
 import type { SavedCustomUnit } from '../models/custom-unit.model';
 import { isUnitArtwork, type UnitArtwork } from '../models/unit-artwork.model';
 import { asUnitUuid, type UnitUuid } from './unit-catalog/unit-catalog.types';
@@ -220,6 +220,7 @@ export interface UserData {
     oauthProviderCount?: number;
     oauthProviders?: LinkedOAuthProvider[];
     accountProtectionPromptDismissed?: boolean;
+    aiContentConsent?: AiContentConsent;
     tabSubs?: string[];
     /** Tag subscriptions: "publicId:tagName" pairs */
     tagSubscriptions?: string[];

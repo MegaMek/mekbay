@@ -8,6 +8,7 @@ import type { UnitSummary } from '../../../models/unit-summary.model';
 import type { UnitFluff } from '../../../models/unit-fluff.model';
 import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
 import { NativeUnitFluffService } from '../../../services/catalogs/native-unit-fluff.service';
+import { AiContentConsentService } from '../../../services/ai-content-consent.service';
 
 interface ManufacturerFactoryDisplay {
     pairedText: string;
@@ -19,7 +20,8 @@ interface ManufacturerFactoryDisplay {
     selector: 'unit-details-intel-tab',
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './unit-details-intel-tab.component.html',
-    styleUrl: './unit-details-intel-tab.component.css'
+    styleUrl: './unit-details-intel-tab.component.css',
+    host: { '[class.consent-pending]': 'consentPending()' },
 })
 export class UnitDetailsIntelTabComponent {
     readonly unitNames = inject(UnitNameService);
@@ -28,11 +30,17 @@ export class UnitDetailsIntelTabComponent {
 
     private readonly fluffImages = inject(UnitFluffImageService);
     private readonly nativeFluff = inject(NativeUnitFluffService);
+    private readonly aiContentConsent = inject(AiContentConsentService);
 
     fluffImageUrl = computed(() => this.fluffImages.resolveUrl(this.unit()));
     fluff = signal<UnitFluff | undefined>(undefined);
     loading = signal(true);
     loadError = signal(false);
+
+    /** Until the user answers the AI content notice, the tab is blurred behind it. */
+    readonly consentPending = computed(() => this.aiContentConsent.consent() === undefined);
+    /** Rejected keeps the artwork and the manufacturers; descriptions and history are hidden. */
+    readonly showProse = computed(() => this.aiContentConsent.consent() !== 'rejected');
 
     constructor() {
         inject(DestroyRef).onDestroy(() => {
@@ -65,24 +73,30 @@ export class UnitDetailsIntelTabComponent {
         return !!text?.trim();
     }
 
-    isImageOnlyIntel = computed(() => {
+    private readonly hasVisibleText = computed(() => {
         const fluff = this.fluff();
-        if (this.loading() || this.loadError() || !this.fluffImageUrl()) return false;
-        if (!fluff) return true;
+        if (!fluff) return false;
 
         const hasSystems = !!(fluff.systems && fluff.systems.length > 0);
-        const hasTextContent = [
-            fluff.manufacturer,
-            fluff.primaryFactory,
-            fluff.capabilities,
-            fluff.overview,
-            fluff.deployment,
-            fluff.history,
-            fluff.notes,
-        ].some((value) => this.hasValue(value));
-
-        return !hasSystems && !hasTextContent;
+        const prose = this.showProse()
+            ? [fluff.capabilities, fluff.overview, fluff.deployment, fluff.history, fluff.notes]
+            : [];
+        return hasSystems || [fluff.manufacturer, fluff.primaryFactory, ...prose].some((value) => this.hasValue(value));
     });
+
+    private readonly loaded = computed(() => !this.loading() && !this.loadError());
+
+    isImageOnlyIntel = computed(() => this.loaded() && !!this.fluffImageUrl() && !this.hasVisibleText());
+
+    noIntel = computed(() => this.loaded() && !this.fluffImageUrl() && !this.hasVisibleText());
+
+    accept(): void {
+        void this.aiContentConsent.set('accepted');
+    }
+
+    reject(): void {
+        void this.aiContentConsent.set('rejected');
+    }
 
     sanitizeFluffHtml(text: string | undefined): string {
         if (!text) return '';

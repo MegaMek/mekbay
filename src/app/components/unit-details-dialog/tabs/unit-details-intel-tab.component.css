@@ -97,6 +97,59 @@
     color: var(--error-color, #ffb4ab);
 }
 
+/* AI content notice: the tab fits its area, so the notice centres in what is visible. */
+:host(.consent-pending) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+:host(.consent-pending) .fluff-content {
+    filter: blur(6px);
+    user-select: none;
+}
+
+.ai-consent {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    box-sizing: border-box;
+}
+
+.ai-consent-box {
+    max-width: 360px;
+    padding: 16px 20px;
+    border: 1px solid var(--border-color);
+    background-color: var(--background-color-menu);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    text-align: center;
+    color: var(--text-color);
+}
+
+.ai-consent-box p {
+    margin: 0 0 8px 0;
+}
+
+.ai-consent-message {
+    font-weight: bold;
+}
+
+.ai-consent-detail {
+    color: var(--text-color-secondary);
+    font-size: 0.9em;
+}
+
+.ai-consent-actions {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    margin-top: 12px;
+}
+
 /* Responsive */
 @container (max-width: 768px) {
     .fluff-image-container {

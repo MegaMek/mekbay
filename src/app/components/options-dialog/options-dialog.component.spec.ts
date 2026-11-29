@@ -6,6 +6,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DialogRef } from '@angular/cdk/dialog';
 import { AccountAuthService } from '../../services/account-auth.service';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { EquipmentRegistry } from '../../models/equipment-lookup';
 import { createEquipment } from '../../models/equipment.model';
 import { AppUpdateService } from '../../services/app-update.service';
@@ -58,6 +59,7 @@ describe('OptionsDialogComponent', () => {
         TestBed.configureTestingModule({
             providers: [
                 { provide: AccountAuthService, useValue: { authInFlight: signal(false) } },
+                { provide: AiContentConsentService, useValue: { consent: signal(undefined), set: jasmine.createSpy('set') } },
                 { provide: AppUpdateService, useValue: {} },
                 { provide: DataService, useValue: { getUnits: () => [], requireApplicationCatalogReady: async () => undefined, getEquipmentRegistry: () => new EquipmentRegistry({}) } },
                 { provide: DbService, useValue: { getCanvasStoreSize: () => Promise.resolve(0), listCustomUnits: async () => [] } },
@@ -343,6 +345,7 @@ describe('OptionsDialogComponent', () => {
         TestBed.configureTestingModule({
             providers: [
                 { provide: AccountAuthService, useValue: { authInFlight: signal(false) } },
+                { provide: AiContentConsentService, useValue: { consent: signal(undefined), set: jasmine.createSpy('set') } },
                 { provide: AppUpdateService, useValue: {} },
                 { provide: DataService, useValue: { getUnits: () => [], getEquipmentRegistry } },
                 { provide: DbService, useValue: { getCanvasStoreSize: () => Promise.resolve(0), listCustomUnits: async () => [] } },

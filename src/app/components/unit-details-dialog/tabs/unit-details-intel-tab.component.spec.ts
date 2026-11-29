@@ -2,25 +2,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 
+import type { AiContentConsent } from '../../../models/account-auth.model';
 import type { UnitFluff } from '../../../models/unit-fluff.model';
 import type { UnitSummary } from '../../../models/unit-summary.model';
 import { createEmptyUnit } from '../../../testing/unit-test-helpers';
 import { NativeUnitFluffService } from '../../../services/catalogs/native-unit-fluff.service';
 import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
+import { AiContentConsentService } from '../../../services/ai-content-consent.service';
 import { UnitDetailsIntelTabComponent } from './unit-details-intel-tab.component';
 
 describe('UnitDetailsIntelTabComponent', () => {
     let fluffImages: jasmine.SpyObj<Pick<UnitFluffImageService, 'resolveUrl'>>;
     let nativeFluff: jasmine.SpyObj<Pick<NativeUnitFluffService, 'load'>>;
+    let consent: ReturnType<typeof signal<AiContentConsent | undefined>>;
+    let setConsent: jasmine.Spy<(value: AiContentConsent) => Promise<void>>;
 
     beforeEach(() => {
         fluffImages = jasmine.createSpyObj('UnitFluffImageService', ['resolveUrl']);
         nativeFluff = jasmine.createSpyObj('NativeUnitFluffService', ['load']);
         fluffImages.resolveUrl.and.returnValue(null);
         nativeFluff.load.and.resolveTo(undefined);
+        consent = signal<AiContentConsent | undefined>('accepted');
+        setConsent = jasmine.createSpy('set').and.callFake(async (value: AiContentConsent) => consent.set(value));
 
         TestBed.configureTestingModule({
             imports: [UnitDetailsIntelTabComponent],
@@ -28,6 +34,7 @@ describe('UnitDetailsIntelTabComponent', () => {
                 provideZonelessChangeDetection(),
                 { provide: UnitFluffImageService, useValue: fluffImages },
                 { provide: NativeUnitFluffService, useValue: nativeFluff },
+                { provide: AiContentConsentService, useValue: { consent, set: setConsent } },
             ],
         });
     });
@@ -142,6 +149,64 @@ describe('UnitDetailsIntelTabComponent', () => {
         expect(getFluffText(element, 'Primary Factories:')).toBe('Calloway VI, Carlisle, Erdvynn');
         expect(getFluffText(element, 'Manufacturers and Primary Factories:')).toBeUndefined();
     });
+
+    it('blurs the tab behind the AI content notice until the user accepts', async () => {
+        consent.set(undefined);
+        const fixture = await createComponent({ overview: 'Generated intel' });
+        const element = fixture.nativeElement as HTMLElement;
+
+        expect(element.classList).toContain('consent-pending');
+        expect(element.querySelector('.fluff-content')?.hasAttribute('inert')).toBeTrue();
+        expect(element.querySelector('.ai-consent')?.textContent).toContain('This Intel may contain AI-generated text.');
+
+        clickButton(element, 'ACCEPT');
+        fixture.detectChanges();
+
+        expect(setConsent).toHaveBeenCalledOnceWith('accepted');
+        expect(element.classList).not.toContain('consent-pending');
+        expect(element.querySelector('.ai-consent')).toBeNull();
+        expect(element.querySelector('.fluff-content')?.hasAttribute('inert')).toBeFalse();
+        expect(getFluffText(element, 'Overview:')).toBe('Generated intel');
+    });
+
+    it('keeps only the artwork and the manufacturers once the user rejects', async () => {
+        consent.set(undefined);
+        fluffImages.resolveUrl.and.returnValue('https://fluff.example.test/images/fluff/Mek/Awesome.png');
+        const fixture = await createComponent({
+            systems: [{ label: 'Engine', manufacturer: 'Pitban', model: '240' }],
+            manufacturer: 'Bowie Industries',
+            primaryFactory: 'Carlisle',
+            overview: 'Generated overview',
+            history: 'Generated history',
+        });
+        const element = fixture.nativeElement as HTMLElement;
+
+        clickButton(element, 'REJECT');
+        fixture.detectChanges();
+
+        expect(setConsent).toHaveBeenCalledOnceWith('rejected');
+        expect(element.querySelector('.ai-consent')).toBeNull();
+        expect(element.querySelector('img')).not.toBeNull();
+        expect(getFluffText(element, 'Systems:')).toContain('Pitban');
+        expect(getFluffText(element, 'Manufacturers and Primary Factories:')).toBe('Bowie Industries (Carlisle)');
+        expect(getFluffText(element, 'Overview:')).toBeUndefined();
+        expect(getFluffText(element, 'History:')).toBeUndefined();
+    });
+
+    it('shows the empty state when rejected intel has only prose and no artwork', async () => {
+        consent.set('rejected');
+        const fixture = await createComponent({ overview: 'Generated overview' });
+        const element = fixture.nativeElement as HTMLElement;
+
+        expect(element.querySelector('.no-fluff')?.textContent).toContain('No intel available');
+        expect(getFluffText(element, 'Overview:')).toBeUndefined();
+    });
+
+    function clickButton(element: HTMLElement, label: string): void {
+        const button = Array.from(element.querySelectorAll('button')).find(candidate => candidate.textContent?.trim() === label);
+        expect(button).withContext(label).toBeDefined();
+        button!.click();
+    }
 
     function testUnit(model = 'AWS-8Q'): UnitSummary {
         return createEmptyUnit({ name: `Awesome ${model}`, chassis: 'Awesome', model });

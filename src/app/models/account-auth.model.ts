@@ -21,6 +21,9 @@ export interface LinkedOAuthProvider {
     lastLoginAt?: string;
 }
 
+/** The account's answer to the AI-generated content notice; absent until the user chooses. */
+export type AiContentConsent = 'accepted' | 'rejected';
+
 export interface UserStateSnapshot {
     publicId?: string | null;
     displayName?: string | null;
@@ -29,6 +32,7 @@ export interface UserStateSnapshot {
     oauthProviders?: LinkedOAuthProvider[];
     availableAuthProviders?: AvailableAuthProvider[];
     accountProtectionPromptDismissed?: boolean;
+    aiContentConsent?: AiContentConsent | null;
 }
 
 export interface OAuthFlowResult {
