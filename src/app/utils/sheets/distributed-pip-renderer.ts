@@ -70,7 +70,10 @@ export class DistributedPipRenderer {
 
         const requestedRadius = PipRendererShared.getRequestedPipRadius(options);
         const strokeWidthRatio = PipRendererShared.getStrokeWidthRatio(options);
-        const pipGap = PipRendererShared.getPipGap(options);
+        // The clear space between neighbours grows with the pip and its stroke. A gap the caller sets is kept as it is.
+        const ownGap = Number.isFinite(options.pipGap);
+        const pipGap = ownGap ? PipRendererShared.getPipGap(options) : 0;
+        const pipGapPerRadius = ownGap ? 0 : PipRendererShared.getPipGapPerRadius(strokeWidthRatio);
         const layout = this.getBestLayout(
             sortedRows,
             pipCount,
@@ -83,6 +86,7 @@ export class DistributedPipRenderer {
             averageWidth,
             PipRendererShared.getInset(options),
             pipGap,
+            pipGapPerRadius,
             strokeWidthRatio,
             requestedRadius,
         );
@@ -120,6 +124,7 @@ export class DistributedPipRenderer {
         averageWidth: number,
         inset: number,
         pipGap: number,
+        pipGapPerRadius: number,
         strokeWidthRatio: number,
         requestedRadius: number,
     ): DistributedPipLayout | null {
@@ -132,12 +137,15 @@ export class DistributedPipRenderer {
         const bands = this.bands(sortedRows);
         const footprint = PipRendererShared.getPipFootprintFactor(strokeWidthRatio);
         const largestPip = requestedRadius * footprint;
+        // How far apart the centres of two pips of a footprint radius sit at least.
+        const apart = (reach: number): number => 2 * reach + pipGap + pipGapPerRadius * reach / footprint;
         let bestLayout: DistributedPipLayout | null = null;
         for (let rowCount = 1; rowCount <= pipCount; rowCount++) {
             const columnCount = Math.max(1, Math.ceil(pipCount / rowCount));
             let spacing = availableHeight / rowCount;
             // Neighbouring pips sit at most a staggered diagonal apart, so more rows cannot beat the best radius.
-            if (bestLayout && (Math.SQRT2 * spacing - pipGap) / (2 * footprint) < bestLayout.maximumRadius) {
+            if (bestLayout
+                && (Math.SQRT2 * spacing - pipGap) / (2 * footprint + pipGapPerRadius) < bestLayout.maximumRadius) {
                 break;
             }
             const staggered = spacing < averageHeight;
@@ -160,7 +168,7 @@ export class DistributedPipRenderer {
                 largestPip,
             );
             const singleFile = single
-                ? this.openRows(bands, availableMinY, availableHeight, rowCount, inset, largestReach)
+                ? this.openRows(bands, availableMinY, availableHeight, rowCount, inset, largestReach, apart)
                 : null;
             const reach = singleFile?.reach ?? largestReach;
             for (let index = 0; index < rowCount; index++) {
@@ -225,6 +233,7 @@ export class DistributedPipRenderer {
                     strokeWidthRatio,
                     inset,
                     pipGap,
+                    pipGapPerRadius,
                 ),
                 singleFile ? singleFile.reach / footprint : Infinity,
             );
@@ -294,9 +303,10 @@ export class DistributedPipRenderer {
     }
 
     /**
-     * The rows of a run of one pip each, and the pip radius they have room for: at equal steps along the heights
-     * wide enough for the pip, so a stretch too narrow for it is stepped over instead of leaving its pips to pile up
-     * elsewhere. The radius gives way until the heights wide enough can hold the run. Null when none can.
+     * The rows of a run of one pip each, and the pip radius they have room for. The rows sit along the heights wide
+     * enough for the pip, so a stretch too narrow for it is stepped over instead of leaving its pips to pile up
+     * elsewhere: at equal steps with half a step free at each end or, where the pip only fits without those free
+     * ends, from the first such height to the last. The radius gives way until the run fits. Null when none does.
      */
     private static openRows(
         bands: readonly PipShapeBand[],
@@ -305,6 +315,7 @@ export class DistributedPipRenderer {
         rowCount: number,
         inset: number,
         largestReach: number,
+        apart: (reach: number) => number,
     ): { rows: number[]; reach: number } | null {
         const step = Math.min(0.25, height / (rowCount * 4));
         for (let reach = largestReach; reach > step; reach *= 0.9) {
@@ -314,9 +325,18 @@ export class DistributedPipRenderer {
                     open.push(y);
                 }
             }
-            if (open.length * step >= rowCount * 2 * reach) {
+            if (open.length * step >= rowCount * apart(reach)) {
                 return {
                     rows: Array.from({ length: rowCount }, (_, index) => open[Math.floor((index + 0.5) * open.length / rowCount)]),
+                    reach,
+                };
+            }
+            if (rowCount > 1 && (open.length - 1) * step >= (rowCount - 1) * apart(reach)) {
+                return {
+                    rows: Array.from({ length: rowCount }, (_, index) => {
+                        const place = index * (open.length - 1) / (rowCount - 1);
+                        return open[Math.floor(place)] + (place - Math.floor(place)) * step;
+                    }),
                     reach,
                 };
             }

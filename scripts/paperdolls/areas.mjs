@@ -1,4 +1,4 @@
-// Two repairs to the blue data-fill areas of the 'Mech paperdolls, for the Distributed pip layout.
+// Repairs to the blue data-fill areas of the 'Mech and ProtoMek paperdolls, for the Distributed pip layout.
 //
 // 1. Regenerates the areas of the biped front armor and internal structure from the location silhouettes sampled by
 // masks.mjs, clear of every drawn line (outlines, hands, transfer arrows): each area follows its location's
@@ -19,7 +19,9 @@
 //
 // 4. Reads the tripod's leaning structure legs in rows across the limb.
 //
-// 5. Reads every tripod, quad and ProtoMek area in fine rows.
+// 5. Gives the two leg areas of a ProtoMek, whose legs are not drawn alike, one shape that fits both.
+//
+// 6. Reads every tripod, quad and ProtoMek area in fine rows.
 //
 // The canon rectangles and every rail are left alone.
 import { fileURLToPath } from 'node:url';
@@ -288,17 +290,68 @@ for (const { file, type, pair: [left, right], rowHeight } of LEANING_PAIRS) {
   console.log(`${file}: ${left}/${right} lean ${format(angle * 180 / Math.PI)} degrees, rows across the limb`);
 }
 
-// --- 5. Finer rows ------------------------------------------------------------------------------------------------
+// --- 5. One location in two areas -------------------------------------------------------------------------------
+
+/**
+ * A location drawn as two limbs (the ProtoMek's legs) has an area in each. The limbs are not drawn alike, so both
+ * get one shape: what lies inside the left area and, mirrored, inside the right one. It stays clear of both
+ * borders, and the Distributed layout places the same pips in each limb.
+ */
+const TWIN_AREAS = [
+  { file: 'protomek-biped.svg', location: 'L' },
+  { file: 'protomek-glider.svg', location: 'L' },
+  { file: 'protomek-quad.svg', location: 'L' },
+];
+/** Finer than the other steps: these areas are a few units across. */
+const TWIN_CELL = 0.05;
+
+for (const { file, location } of TWIN_AREAS) {
+  let source = fs.readFileSync(path.join(ASSETS, file), 'utf8');
+  const report = [file];
+  for (const type of ['armor', 'structure']) {
+    const pattern = new RegExp(areaPattern(type, location).source, 'g');
+    const elements = source.match(pattern) ?? [];
+    if (elements.length !== 2) throw new Error(`${file}: ${type} ${location} is not in two areas`);
+    if (elements.some((element) => /\btransform=/.test(element))) throw new Error(`${file}: ${type} ${location} has a transform`);
+    const loops = elements.map((element) => flattenPath(/\bd="([^"]*)"/.exec(element)[1])[0]);
+    const middle = (loop) => loop.reduce((sum, [x]) => sum + x, 0) / loop.length;
+    const [left, right] = middle(loops[0]) < middle(loops[1]) ? loops : [loops[1], loops[0]];
+    const xs = (loop) => loop.map(([x]) => x), ys = left.map(([, y]) => y);
+    const axis = (Math.min(...xs(left)) + Math.max(...xs(right))) / 2;
+    const box = [
+      [Math.min(...xs(left)) - 1, Math.min(...ys) - 1], [Math.max(...xs(left)) + 1, Math.min(...ys) - 1],
+      [Math.max(...xs(left)) + 1, Math.max(...ys) + 1], [Math.min(...xs(left)) - 1, Math.max(...ys) + 1],
+    ];
+    const shared = fitToFree([box], (x, y) => insideLoops([x, y], [left]) && insideLoops([2 * axis - x, y], [right]),
+      TWIN_CELL, TWIN_CELL, TWIN_CELL / 2, 1)
+      .filter((loop) => signedArea(loop) > 0 === signedArea(box) > 0)
+      .sort((first, second) => Math.abs(signedArea(second)) - Math.abs(signedArea(first)))[0];
+    if (!shared) throw new Error(`${file}: the two ${type} ${location} areas share no shape`);
+    const d = pathData(shared, 0);
+    const leftElement = middle(loops[0]) < middle(loops[1]) ? elements[0] : elements[1];
+    source = source.replace(pattern, (element) => {
+      const drawn = element.replace(/\bd="[^"]*"/, `d="${d}"`);
+      return element === leftElement ? drawn : drawn.replace(/\s*\/>$/, ` transform="matrix(-1 0 0 1 ${format(2 * axis)} 0)"/>`);
+    });
+    const share = (loop) => Math.round(100 * Math.abs(signedArea(shared)) / Math.abs(signedArea(loop)));
+    report.push(`  ${type} ${location}: axis ${format(axis)}, ${share(left)}% of the left area, ${share(right)}% of the right`);
+  }
+  fs.writeFileSync(path.join(ASSETS, file), source);
+  console.log(report.join('\n'));
+}
+
+// --- 6. Finer rows ------------------------------------------------------------------------------------------------
 
 /**
  * These areas are read in rows finer than their sheet's own, like the biped's: such rows follow the jags and the
  * rounded ends of an outline, where coarse rows lose a whole row to each and leave pips detached or bunched.
- * ProtoMek locations are small against their pips, so their rows are finer still.
+ * ProtoMek locations are small against their pips and have slanted sides, where a row counts at its narrowest:
+ * their rows are finer still.
  */
 const FINE_ROWS = {
   'tripod-armor.svg': 3, 'tripod-armor-back.svg': 3, 'tripod-structure.svg': 3,
   'quad-armor.svg': 3, 'quad-armor-back.svg': 3, 'quad-structure.svg': 3,
-  'protomek-biped.svg': 1, 'protomek-quad.svg': 1, 'protomek-glider.svg': 1,
+  'protomek-biped.svg': 0.5, 'protomek-quad.svg': 0.5, 'protomek-glider.svg': 0.5,
 };
 
 for (const [file, rowHeight] of Object.entries(FINE_ROWS)) {

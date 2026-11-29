@@ -11,6 +11,8 @@ const DEFAULT_STROKE_WIDTH_RATIO = 0.21;
 const DEFAULT_PIP_RADIUS = 3;
 const DEFAULT_MIN_PIP_RADIUS = 1.5;
 const DEFAULT_PIP_GAP = 0.2;
+/** Share of a pip's radius that neighbours keep clear, on top of the thickness of their outline. */
+const PIP_GAP_RADIUS_SHARE = 0.1;
 const DEFAULT_INSET = 0;
 
 export class PipRendererShared {
@@ -118,12 +120,17 @@ export class PipRendererShared {
         );
     }
 
+    /**
+     * The clear space between the outlines of two neighbours is `pipGap` plus `pipGapPerRadius` times their radius:
+     * a gap that grows with the pip.
+     */
     public static getMaximumRadiusForPoints(
         points: readonly PipPoint[],
         bounds: PipBounds,
         strokeWidthRatio: number,
         inset: number,
         pipGap: number,
+        pipGapPerRadius = 0,
     ): number {
         const footprintFactor = this.getPipFootprintFactor(strokeWidthRatio);
         let maximumRadius = Infinity;
@@ -140,7 +147,7 @@ export class PipRendererShared {
         if (Number.isFinite(minimumDistanceSquared)) {
             maximumRadius = Math.min(
                 maximumRadius,
-                (Math.sqrt(minimumDistanceSquared) - pipGap) / (2 * footprintFactor),
+                (Math.sqrt(minimumDistanceSquared) - pipGap) / (2 * footprintFactor + pipGapPerRadius),
             );
         }
         return Math.max(maximumRadius, 0);
@@ -188,6 +195,15 @@ export class PipRendererShared {
         return Number.isFinite(options.pipGap)
             ? Math.max(options.pipGap ?? 0, 0)
             : DEFAULT_PIP_GAP;
+    }
+
+    /**
+     * The clear space two neighbouring pips keep between their outlines, per unit of their radius: the thickness of
+     * the outline plus a share of the radius. It grows with the pip and with its stroke, so neighbours never read as
+     * touching, whatever their size.
+     */
+    public static getPipGapPerRadius(strokeWidthRatio: number): number {
+        return strokeWidthRatio + PIP_GAP_RADIUS_SHARE;
     }
 
     public static getInset(options: PipRenderOptions): number {
