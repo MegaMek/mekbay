@@ -108,6 +108,7 @@ import {
     type ComponentToHitSubject,
     type ComponentToHitTargetingComputerFacts,
     type ComponentToHitWeaponFacts,
+    type HitModifier,
     type ToHitAdjustment,
     type ToHitModifierBreakdownEntry,
     type ToHitRequest,
@@ -956,18 +957,21 @@ export function selectedAmmoIsHotLoaded(
     return source?.hotLoaded === true;
 }
 
-/** A weapon's own to-hit modifier, and whether damage or other impairment weakened it (shown red). */
+/**
+ * A weapon's own to-hit modifier, `*` while it varies by range and no range is chosen (variable speed pulse lasers),
+ * and whether damage or other impairment weakened it (shown red).
+ */
 export function equipmentWeaponToHit(
     row: EquipmentPanelComponent,
     target: TargetingTarget | null = null,
     range: TnRangeBracket | null = null,
-): Readonly<{ modifier: number; weakened: boolean }> {
+): Readonly<{ modifier: Exclude<HitModifier, null>; weakened: boolean }> {
     if (row.weapon?.hit !== undefined) {
         const indirect = target !== null
             && activeTargetCalculator(target)?.indirectFire === true;
         const resolution = equipmentPanelHitAtRange(row.weapon.hit, range, indirect);
         return Object.freeze({
-            modifier: typeof resolution.value === 'number' ? resolution.value : 0,
+            modifier: resolution.value ?? 0,
             weakened: resolution.weakened,
         });
     }

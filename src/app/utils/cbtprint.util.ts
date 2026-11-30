@@ -11,6 +11,7 @@ import {
 import { MM_DATA_MEK_SHEET_BINDING_MANIFEST } from '../models/mek-sheet-binding';
 import { bindMekRecordSheet } from '../components/page-viewer/mek-record-sheet-binder';
 import { bindNonMekRecordSheet } from '../components/page-viewer/non-mek-record-sheet-binder';
+import type { RecordSheetInventorySource } from '../components/page-viewer/record-sheet-inventory';
 import { RecordSheetSvgGenerator } from './sheets/record-sheet-svg-generator';
 import {
     planRecordSheetPages,
@@ -118,12 +119,16 @@ export class CBTPrintUtil {
         const sheets = await recordSheetSource.load(entity, generatorOptions);
         const compact = profile.compact;
 
+        // The panel gives each weapon its hit modifier; a printed sheet shows no selections.
+        const panel = member.force.getEquipmentPanelSnapshot(member.id, clean);
+        const inventory: RecordSheetInventorySource | null = panel && { panel, attack: null, printed: true };
+
         if (isCBTMekForceMember(member)) {
             const snapshot = member.force.getMekRecordSheetSnapshot(member.id, clean);
             if (!snapshot) throw new Error(`CBT Mek ${member.id} is no longer admitted`);
             return sheets.svgs.map(svg => {
                 const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, snapshot);
-                binding.render(snapshot);
+                binding.render(snapshot, inventory);
                 binding.destroy();
                 recordSheetSource.applyUnitName(svg, entity);
                 return Object.freeze({
@@ -145,7 +150,7 @@ export class CBTPrintUtil {
         if (!snapshot) throw new Error(`CBT Entity ${member.id} is no longer admitted`);
         return sheets.svgs.map(svg => {
             const binding = bindNonMekRecordSheet(svg, snapshot);
-            binding.render(snapshot);
+            binding.render(snapshot, inventory);
             binding.destroy();
             recordSheetSource.applyUnitName(svg, entity);
             return Object.freeze({

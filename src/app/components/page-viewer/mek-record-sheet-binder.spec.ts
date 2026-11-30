@@ -1708,6 +1708,40 @@ describe('Mek record-sheet binder', () => {
         binding.destroy();
     });
 
+    it('prints the hit modifier, * while it varies by range, and none of the turn\'s selections', () => {
+        const svg = sheet();
+        svg.querySelector('.inventoryEntry')?.insertAdjacentHTML('beforeend', `
+            <rect class="hitMod-rect" display="none"></rect><text class="hitMod-text" display="none"></text>
+            <rect class="targetTn-rect" display="none"></rect><text class="targetTn-text" display="none"></text>
+        `);
+        // A variable speed pulse laser: -3/-2/-1 by range.
+        const atRange = (value: number) => ({ ...equipmentHit(value).default, profile: [-3, -2, -1] });
+        const byRange = { short: atRange(-3), medium: atRange(-2), long: atRange(-1), extreme: atRange(-1) };
+        const variable = { default: { ...atRange(0), value: '*', modifierBreakdown: [] }, byRange, indirectByRange: byRange };
+        const base = snapshot();
+        const withHit = (hit: unknown) => ({
+            ...base,
+            targets: [{ targetId: 'target-a', letter: 'A', name: 'Enemy', color: '#d64545', readOnly: false, local: { distance: 4 } }],
+            equipment: base.equipment.map((component, index) => index === 0
+                ? { ...component, weapon: { ...component.weapon!, selection: { kind: 'target', targetId: 'target-a' }, hit } }
+                : component),
+        } as unknown as MekRecordSheetSnapshot);
+        const printed = (sheetSnapshot: MekRecordSheetSnapshot): RecordSheetInventorySource =>
+            ({ ...inventoryFrom(sheetSnapshot), attack: null, printed: true });
+
+        const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, withHit(variable));
+        binding.render(withHit(variable), printed(withHit(variable)));
+        const row = svg.querySelector('.inventoryEntry') as SVGElement;
+        expect(row.querySelector('.hitMod-text')?.textContent).toBe('*');
+        expect(row.querySelector('.hitMod-rect')?.getAttribute('display')).toBe('block');
+        expect(row.querySelector('.targetTn-rect')?.getAttribute('display')).toBe('none');
+        expect(row.classList.contains('selected')).toBeFalse();
+
+        binding.render(withHit(equipmentHit(-2)), printed(withHit(equipmentHit(-2))));
+        expect(row.querySelector('.hitMod-text')?.textContent).toBe('-2');
+        binding.destroy();
+    });
+
     it('adds the attacker movement to the target number and takes the hit modifier at the selected range', () => {
         const svg = sheet();
         svg.querySelector('.inventoryEntry')?.insertAdjacentHTML('beforeend', `

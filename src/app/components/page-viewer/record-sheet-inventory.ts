@@ -16,6 +16,7 @@ import {
 } from '../../models/runtime/equipment-panel';
 import type { UnitEditContext } from '../../models/runtime/unit-edit-context';
 import type { HeatDissipationBoost } from '../../models/entity/base-entity';
+import { formatInventoryTargetSignedModifier } from '../../utils/inventory-target-number.util';
 import {
     HEAT_PROFILE_BOOSTS_ATTRIBUTE,
     HEAT_PROFILE_MAXIMUM_ATTRIBUTE,
@@ -41,6 +42,8 @@ const INVENTORY_RANGE_BUTTONS = Object.freeze([
 export interface RecordSheetInventorySource {
     readonly panel: EquipmentPanelSnapshot;
     readonly attack: WeaponAttackContext | null;
+    /** A printed sheet: its weapons show their own hit modifiers and states, never the turn's selections. */
+    readonly printed?: true;
     /** The unit may declare aimed shots now (`AttackResolutionService.declaresAimedShots`). */
     readonly aiming?: boolean;
     /** The name of the infantry swarming the unit, when its force is open here (`SwarmService.swarmerName`). */
@@ -148,9 +151,14 @@ export interface RecordSheetInventorySelection {
 
 export const NO_INVENTORY_SELECTION: RecordSheetInventorySelection = Object.freeze({ selected: false });
 
+/** Whether a sheet shows the turn's selections: a live one does, a printed one never. */
+function inPlay(source: RecordSheetInventorySource | null): source is RecordSheetInventorySource {
+    return source !== null && source.printed !== true;
+}
+
 /**
  * A row's weapon selection the way the equipment dialog computes it: target color, range band, out-of-range, the target
- * number, and the hit modifier at that target and range. Without a source (printing) nothing is selected.
+ * number, and the hit modifier at that target and range. A printed sheet selects nothing and shows the bare hit modifier.
  */
 export function projectRecordSheetWeaponSelection(
     weapons: readonly RecordSheetPanelWeapon[],
@@ -161,7 +169,7 @@ export function projectRecordSheetWeaponSelection(
     const selections = weapons.map(weapon => weapon.weapon.selection);
     const selection = selections[0];
     const uniform = selections.every(candidate => sameAttackerSelection(candidate, selection));
-    const selected = source !== null && !unavailable && selections.some(candidate => candidate !== undefined);
+    const selected = inPlay(source) && !unavailable && selections.some(candidate => candidate !== undefined);
     const target = selected && uniform && selection?.kind === 'target'
         ? source.panel.targets.find(candidate => candidate.targetId === selection.targetId)
         : undefined;
@@ -179,10 +187,12 @@ export function projectRecordSheetWeaponSelection(
         ...(target === undefined ? {} : { targetColor: target.color }),
         ...(presentation?.targetNumberText ? { targetNumberText: presentation.targetNumberText } : {}),
         ...(unavailable || hit.modifier === 0 ? {} : {
-            hitModifierText: `${hit.modifier > 0 ? '+' : ''}${hit.modifier}`,
+            hitModifierText: typeof hit.modifier === 'number'
+                ? formatInventoryTargetSignedModifier(hit.modifier)
+                : hit.modifier,
             ...(hit.weakened ? { hitModifierWeakened: true } : {}),
         }),
-        ...(source !== null && weapons.every(weapon => weapon.weapon.firedThisTurn) ? { fired: true as const } : {}),
+        ...(inPlay(source) && weapons.every(weapon => weapon.weapon.firedThisTurn) ? { fired: true as const } : {}),
         ...inventoryAim(weapons, presentation, source),
     });
 }
@@ -216,7 +226,7 @@ export function recordSheetInventoryStateKey(
     shows: unknown,
 ): string {
     const targeted = weapon?.weapon.selection;
-    const target = targeted?.kind === 'target' && source !== null
+    const target = targeted?.kind === 'target' && inPlay(source)
         ? source.panel.targets.findIndex(candidate => candidate.targetId === targeted.targetId)
         : -1;
     const order = status === 'destroyed' || status === 'missing' ? DESTROYED_WEAPON_STATE_ORDER
@@ -294,7 +304,7 @@ export function renderRecordSheetHeatProfile(
     const maximum = profile?.getAttribute(HEAT_PROFILE_MAXIMUM_ATTRIBUTE) ?? null;
     if (!profile || maximum === null) return;
     const boosts = JSON.parse(profile.getAttribute(HEAT_PROFILE_BOOSTS_ATTRIBUTE) ?? '[]') as HeatDissipationBoost[];
-    const selected = inventory === null ? null : selectedWeaponHeat(inventory.panel);
+    const selected = inPlay(inventory) ? selectedWeaponHeat(inventory.panel) : null;
     if (selected?.hasSelection) {
         const value = svgElement('tspan');
         value.setAttribute('font-weight', '700');

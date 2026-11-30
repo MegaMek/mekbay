@@ -63,6 +63,10 @@ describe('bound Mek record-sheet information', () => {
             binding.render(projected, { panel: selectedPanel, attack: null });
             expect(svg.querySelector('#heatProfile')!.textContent).toBe('Selected Heat (Dissipation): 10 (5)');
             expect(svg.querySelector('#heatProfile > tspan')?.getAttribute('font-weight')).toBe('700');
+            // A printed sheet shows no selections.
+            binding.render(projected, { panel: selectedPanel, attack: null, printed: true });
+            expect(svg.querySelector('#heatProfile')!.textContent)
+                .toBe(`Maximum Heat (Dissipation): ${entity.heatGeneration()} (5)`);
             binding.render(projected, null);
             expect(svg.querySelector('#heatProfile')!.textContent)
                 .toBe(`Maximum Heat (Dissipation): ${entity.heatGeneration()} (5)`);

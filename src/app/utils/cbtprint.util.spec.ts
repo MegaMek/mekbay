@@ -187,6 +187,58 @@ describe('bulk record sheet pagination and printing', () => {
             .toEqual([['2', false], ['1', true]]);
     });
 
+    it('prints each weapon\'s hit modifier, * for a variable speed pulse laser, and a clean sheet\'s from its pristine state', async () => {
+        const pulse = new WeaponEquipment({ id: 'ISMediumPulseLaser', name: 'Medium Pulse Laser', type: 'weapon',
+            stats: { toHitModifier: -2 }, weapon: { heat: 4, damage: 6, ranges: [2, 4, 6] } });
+        const variable = new WeaponEquipment({ id: 'ISMediumVSPLaser', name: 'Medium VSP Laser', type: 'weapon',
+            stats: { toHitModifier: [-3, -2, -1] }, weapon: { heat: 7, damage: 9, ranges: [2, 5, 9] } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [pulse.id]: pulse, [variable.id]: variable }));
+        entity.uuid.set(asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1'));
+        entity.setTonnage(50);
+        const pulseId = componentIdForMount(addTestEquipment(entity, pulse, { location: entity.locationOrder[0] }));
+        addTestEquipment(entity, variable, { location: entity.locationOrder[0] });
+        const runtime = createNonMekRuntimeForTest('hit-print-unit', {
+            entity: entity.uuid(), ruleset: CORE_2026_RULESET,
+            initialStateProfile: { profileId: 'pristine-non-mek' },
+        }, entity, CORE_2026_RULESET);
+        // The production sheet and panel projections over a real bound runtime.
+        const force: CBTForce = Object.assign(Object.create(CBTForce.prototype), {
+            unitStore: { mekUnit: () => null, nonMekUnit: () => runtime },
+            getUnitSnapshot: () => ({
+                entity, ruleset: CORE_2026_RULESET, index: runtime.getIndex(), state: runtime.snapshot(),
+                query: runtime.query(), editContext: { owner: runtime, state: runtime.snapshot() },
+            }),
+            currentEndTurnCalculatesHeat: () => false,
+            currentTurnTracked: () => false,
+            optionalRules: () => ({}),
+            queryInventoryControlTargetRegistry: () => ({ revision: 0, targets: [] }),
+            getUnitAdjustedBattleValue: () => 100,
+            getUnitPristineBattleValue: () => 100,
+            getUnitPristineAdjustedBattleValue: () => 100,
+        });
+        const source = jasmine.createSpyObj<RecordSheetSourceService>('recordSheets', ['load', 'applyUnitName']);
+        source.load.and.callFake(async (loadedEntity, options) => ({
+            svgs: await RecordSheetSvgGenerator.generatePages(loadedEntity, { ...options, ruleset: CORE_2026_RULESET }),
+        }));
+        const hitModifiers = async (clean: boolean) => {
+            const sheets = await (CBTPrintUtil as unknown as {
+                createPrintSheets: (member: CBTForceMember, clean: boolean, paper: 'letter', source: RecordSheetSourceService)
+                    => Promise<readonly { svg: SVGSVGElement }[]>;
+            }).createPrintSheets(new CBTForceMember('hit-print-unit', force, entity), clean, 'letter', source);
+            return Object.fromEntries([...sheets[0].svg.querySelectorAll('.inventoryEntry')].map(row => [
+                row.querySelector(':scope > .name')?.textContent,
+                row.querySelector(':scope > .hitMod-rect')?.getAttribute('display') === 'block'
+                    ? row.querySelector(':scope > .hitMod-text')?.textContent : null,
+            ]));
+        };
+
+        expect(await hitModifiers(false)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': '-2', 'Medium VSP Laser': '*' }));
+        expect(runtime.dispatch({ type: 'set-component-status', componentId: pulseId, status: 'destroyed', target: 'committed' })
+            .accepted).toBeTrue();
+        expect(await hitModifiers(false)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': null, 'Medium VSP Laser': '*' }));
+        expect(await hitModifiers(true)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': '-2', 'Medium VSP Laser': '*' }));
+    });
+
     for (const format of ['letter', 'a4'] as const) {
         for (const Factory of [TestAeroSpaceFighterEntity, TestTankEntity]) {
             it(`generates and prints ${Factory.name} using ${format} for both SVG geometry and @page`, async () => {

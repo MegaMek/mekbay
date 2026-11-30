@@ -96,7 +96,7 @@ import type { EquipmentInteractionQueryContext } from './runtime/equipment-inter
 import { calculateCBTForceBattleValues,type CBTForceBattleValueBreakdown } from './cbt-force-battle-value';
 import { publishC3EmergencyMasterNotices } from './cbt-force-c3';
 import { authorizeCBTForceTargetRegistryCommand } from './cbt-force-target-registry';
-import { hasMekRuntime,hasNonMekRuntime,type CBTUnitSnapshot } from './cbt-unit-snapshot';
+import { hasMekRuntime,hasNonMekRuntime,type CBTMekUnitSnapshot,type CBTNonMekUnitSnapshot,type CBTUnitSnapshot } from './cbt-unit-snapshot';
 import { CBTUnitStore,type CBTUnitStoreSnapshot } from './cbt-unit-store';
 import { CBTForceMemberRegistry } from './runtime/cbt-force-member-registry';
 import {
@@ -1228,8 +1228,9 @@ export class CBTForce extends Force<never> {
     public getMekRecordSheetSnapshot(instanceId: string, pristine = false): MekRecordSheetSnapshot | null {
         const unit = this.getUnitSnapshot(instanceId);
         if (!unit || !hasMekRuntime(unit)) return null;
-        const owned = this.unitStore.mekUnit(instanceId);
-        if (!owned) return null;
+        const runtime = this.mekRuntime(unit, pristine);
+        if (!runtime) return null;
+        const { state, query } = runtime;
         const registry = this.queryInventoryControlTargetRegistry();
         const adjustedBattleValue = pristine
             ? this.getUnitPristineAdjustedBattleValue(instanceId)
@@ -1242,13 +1243,6 @@ export class CBTForce extends Force<never> {
                 : member?.currentBaseBattleValue() ?? this.getUnitCurrentBaseBattleValue(instanceId),
             adjusted: adjustedBattleValue,
         });
-        // Reproject intact mechanics; resetting sheet fields leaves damage-derived values behind.
-        const state = pristine ? freezeRuntimeState({
-            ...createPristineMekState(),
-            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
-            equipmentRowOrder: unit.state.equipmentRowOrder,
-        }) : unit.state;
-        const query = pristine ? queryMekRuntime(owned.mechanics(), state) : unit.query;
         return Object.freeze({ ...projectMekRecordSheet(
             unit.entity,
             unit.index,
@@ -1274,8 +1268,9 @@ export class CBTForce extends Force<never> {
     public getNonMekRecordSheetSnapshot(instanceId: string, pristine = false): NonMekRecordSheetSnapshot | null {
         const unit = this.getUnitSnapshot(instanceId);
         if (!unit || !hasNonMekRuntime(unit)) return null;
-        const owned = this.unitStore.nonMekUnit(instanceId);
-        if (!owned) return null;
+        const runtime = this.nonMekRuntime(unit, pristine);
+        if (!runtime) return null;
+        const { state, query } = runtime;
         const adjustedBattleValue = pristine
             ? this.getUnitPristineAdjustedBattleValue(instanceId)
             : this.getUnitAdjustedBattleValue(instanceId);
@@ -1283,17 +1278,12 @@ export class CBTForce extends Force<never> {
         if (adjustedBattleValue === null || pristineBattleValue === null) {
             throw new Error(`Non-Mek runtime ${instanceId} has no battle-value projection`);
         }
-        const state = pristine ? freezeNonMekUnitState({
-            ...createPristineNonMekUnitState(unit.entity),
-            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
-            equipmentRowOrder: unit.state.equipmentRowOrder,
-        }) : unit.state;
         return Object.freeze({ ...projectNonMekRecordSheet(
             unit.entity,
             unit.index,
             state,
             unit.ruleset,
-            pristine ? queryNonMekRuntime(owned.mechanics(), state) : owned.query(),
+            query,
             adjustedBattleValue,
             pristineBattleValue,
             this.currentEndTurnCalculatesHeat(),
@@ -1301,35 +1291,68 @@ export class CBTForce extends Force<never> {
         ), editContext: pristine ? Object.freeze({ ...unit.editContext, state }) : unit.editContext });
     }
 
-    /** Entity + runtime equipment projection; no summary, SVG, mount, or runtime owner escapes. */
+    /**
+     * Entity + runtime equipment projection; no summary, SVG, mount, or runtime owner escapes. `pristine` projects the
+     * unit as a clean record sheet shows it.
+     */
     public getEquipmentPanelSnapshot(
         instanceId: string,
+        pristine = false,
     ): EquipmentPanelSnapshot | null {
         const registry = this.queryInventoryControlTargetRegistry();
         const unit = this.getUnitSnapshot(instanceId);
         if (!unit) return null;
         if (hasMekRuntime(unit)) {
-            return projectMekEquipmentPanel(
+            const runtime = this.mekRuntime(unit, pristine);
+            return runtime && projectMekEquipmentPanel(
                 unit.entity,
                 unit.index,
                 unit.ruleset,
-                unit.query,
+                runtime.query,
                 registry,
                 this.optionalRules(),
             );
         }
         if (!hasNonMekRuntime(unit)) return null;
-        const owned = this.unitStore.nonMekUnit(instanceId);
-        if (!owned) return null;
-        return projectNonMekEquipmentPanel(
+        const runtime = this.nonMekRuntime(unit, pristine);
+        return runtime && projectNonMekEquipmentPanel(
             unit.entity,
             unit.index,
             unit.ruleset,
-            unit.state,
-            owned.query(),
+            runtime.state,
+            runtime.query,
             registry,
             this.optionalRules(),
         );
+    }
+
+    /**
+     * A Mek's state and query; `pristine` gives the Mek as built, for clean sheets and their equipment panel: intact
+     * mechanics reprojected (resetting sheet fields leaves damage-derived values behind), full ammo bins, rows in order.
+     */
+    private mekRuntime(unit: CBTMekUnitSnapshot, pristine: boolean) {
+        const owned = this.unitStore.mekUnit(unit.instanceId);
+        if (!owned) return null;
+        if (!pristine) return { state: unit.state, query: unit.query };
+        const state = freezeRuntimeState({
+            ...createPristineMekState(),
+            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
+            equipmentRowOrder: unit.state.equipmentRowOrder,
+        });
+        return { state, query: queryMekRuntime(owned.mechanics(), state) };
+    }
+
+    /** A non-Mek's state and query; `pristine` gives it as built, as `mekRuntime` does a Mek. */
+    private nonMekRuntime(unit: CBTNonMekUnitSnapshot, pristine: boolean) {
+        const owned = this.unitStore.nonMekUnit(unit.instanceId);
+        if (!owned) return null;
+        if (!pristine) return { state: unit.state, query: owned.query() };
+        const state = freezeNonMekUnitState({
+            ...createPristineNonMekUnitState(unit.entity),
+            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
+            equipmentRowOrder: unit.state.equipmentRowOrder,
+        });
+        return { state, query: queryNonMekRuntime(owned.mechanics(), state) };
     }
 
     /** Entity + runtime turn projection; the legacy TurnState and sheet DOM are not inputs. */
