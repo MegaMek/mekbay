@@ -19,7 +19,7 @@ import {
     resolveTnTargetWaterState,
     stealthDisallowsSecondaryTarget,
 } from '../target-number-calculator.model';
-import { gameRulesFor, type TargetAttackTraits } from '../rules/game-rules';
+import { gameRulesFor, isTorpedoAttack, type TargetAttackTraits } from '../rules/game-rules';
 import type { WeaponType } from '../weapon-types.model';
 import {
     freezeAttackerTargetingState,
@@ -33,6 +33,9 @@ import type { EncounterTargetId, TargetRegistrySnapshot } from './encounter-runt
 export const TARGET_INDIRECT_WEAPON_REASON = 'Requires an indirect-fire weapon';
 export const TARGET_INDIRECT_AMMO_REASON = 'Selected ammunition cannot fire indirectly at this target';
 export const TARGET_WATER_LAYER_REASON = 'Weapon and target are in different water layers';
+export const TARGET_UNDERWATER_WEAPON_REASON = 'This weapon cannot fire underwater';
+export const TARGET_TORPEDO_LAUNCHER_REASON = 'Torpedo launcher is not in water';
+export const TARGET_TORPEDO_TARGET_REASON = 'Torpedoes only hit targets in water';
 export const TARGET_TAG_INFANTRY_REASON = 'TAG cannot designate infantry';
 export const TARGET_NARC_INFANTRY_REASON = 'NARC beacons cannot target infantry';
 export const TARGET_NARC_BUILDING_REASON = 'NARC beacons cannot be fired into buildings';
@@ -52,6 +55,10 @@ export interface WeaponTargetSubject {
     readonly selectedAmmo: AmmoEquipment | null;
     /** The weapon fires from below the water surface; false for a unit without a water layer. */
     readonly underwater: boolean;
+    /** The attacker stands in, or floats on, a water hex of Depth 1 or deeper. */
+    readonly attackerInWater: boolean;
+    /** A SCUBA platoon's weapons, modified to fire underwater (TO:AUE p. 153). */
+    readonly firesUnderwater?: boolean;
 }
 
 /** One family's subject for a weapon and its ammunition selection; null when the component is no weapon. */
@@ -107,6 +114,11 @@ export function weaponTargetDisabledReason(
 ): string | null {
     const { weapon, selectedAmmo, underwater } = subject;
     const rules = gameRulesFor(ruleset);
+    const torpedo = isTorpedoAttack(weapon, selectedAmmo);
+    if (underwater && !torpedo && !subject.firesUnderwater && !rules.canFireUnderwater(weapon)) {
+        return TARGET_UNDERWATER_WEAPON_REASON;
+    }
+    if (torpedo && !rules.canLaunchTorpedo(underwater, subject.attackerInWater)) return TARGET_TORPEDO_LAUNCHER_REASON;
     const merged: TnTargetNumberCalculatorState = { ...target.calculator, ...target.local?.calculator };
     const facts = Object.keys(merged).length === 0 ? undefined : merged;
     if (ruleset === 'total-warfare' && facts?.buildingCover) {
@@ -154,8 +166,12 @@ export function weaponTargetDisabledReason(
         return TARGET_INDIRECT_WEAPON_REASON;
     }
     const targetWater = resolveTnTargetWaterState({ ...calculator, unitType: target.unitType });
-    if ((targetWater.submerged && !underwater)
-        || (underwater && !targetWater.partiallyUnderwater && !targetWater.submerged)) {
+    const targetInWater = targetWater.partiallyUnderwater || targetWater.submerged || calculator.surfaceVessel === true;
+    // A torpedo travels through water to a target at least partially in it (Core p. 187, TW p. 138), across the
+    // surface where TW allows its launch above it
+    if (torpedo) {
+        if (!targetInWater) return TARGET_TORPEDO_TARGET_REASON;
+    } else if ((targetWater.submerged && !underwater) || (underwater && !targetInWater)) {
         return TARGET_WATER_LAYER_REASON;
     }
     if (calculator.indirectFire && !rules.canFireIndirectly(weapon, selectedAmmo, {

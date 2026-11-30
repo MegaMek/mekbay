@@ -1020,6 +1020,28 @@ export interface MekPhysicalAttackRow {
     /** A hit also rolls on the Determining Critical Hits Table: a leg attack, and battle armor's swarm damage. */
     readonly critical?: true;
     readonly selection?: AttackerSelection;
+    /** Why the attack may not be declared at each target, by target id, as weapons give theirs. */
+    readonly disabledTargetReasons?: Readonly<Record<string, string>>;
+}
+
+const PHYSICAL_TARGET_ISSUE_REASONS = Object.freeze({
+    'out-of-range': 'Out of reach',
+    invalid: 'Invalid target for this attack',
+});
+
+/** Gives each physical attack its disabled target reasons from `physicalRowTargetIssue`. */
+export function withPhysicalTargetReasons(
+    rows: readonly MekPhysicalAttackRow[],
+    targets: readonly EquipmentPanelTarget[],
+    ruleset: CBTRuleset,
+): readonly MekPhysicalAttackRow[] {
+    return Object.freeze(rows.map(row => Object.freeze({
+        ...row,
+        disabledTargetReasons: Object.freeze(Object.fromEntries(targets.flatMap(target => {
+            const issue = physicalRowTargetIssue(row, projectTargetingTarget(target, ruleset));
+            return issue === null ? [] : [[target.targetId, PHYSICAL_TARGET_ISSUE_REASONS[issue]]];
+        }))),
+    })));
 }
 
 /** Whether the row may be declared at the target: its reach, and the one target a swarming unit attacks. */
@@ -1405,7 +1427,7 @@ export function projectMekEquipmentPanel(
     );
     const physicalAttacks = physicalProjection.kind === 'unsupported'
         ? Object.freeze([])
-        : physicalProjection.attacks;
+        : withPhysicalTargetReasons(physicalProjection.attacks, targets, ruleset);
     const heat = query.heatState();
     const firstCrew = query.crewAssignment().positions
         .slice()
@@ -1679,7 +1701,7 @@ function projectMekEquipmentComponents(
                     ...(artemisVToHit === null
                         ? {}
                         : { artemisVModifier: artemisVToHit.modifier }),
-                    ranges: Object.freeze([...(ammoProfile?.ranges ?? equipment.ranges)]),
+                    ranges: Object.freeze([...(ammoProfile?.ranges ?? rules.weaponRanges(equipment, selectedAmmo, underwater))]),
                     minimumRange: selectedAmmoIsHotLoaded(ammoSources, selected?.ammo)
                         ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,
                     ...(selected?.selection === undefined ? {} : { selection: selected.selection }),

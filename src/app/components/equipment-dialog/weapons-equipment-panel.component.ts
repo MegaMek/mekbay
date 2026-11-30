@@ -251,7 +251,9 @@ export class WeaponsEquipmentPanelComponent {
         if (!this.tactical() || !this.isSelectable(row) || this.readOnly()) return;
         const target = event.target as HTMLElement;
         if (target.closest('button, input, select, multiline-dropdown, [data-tooltip-host]')) return;
-        if (this.hasTargets()) this.onRowTargetSelectorClick(event, row);
+        // The target menu opens beside the row's selector, wherever the row is clicked
+        const selector = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.select-cell .target-selector');
+        if (this.hasTargets() && selector) this.onRowTargetSelectorClick(event, row, selector);
         else this.toggleSelected(row);
     }
 
@@ -480,13 +482,22 @@ export class WeaponsEquipmentPanelComponent {
         void this.runtime().aimWeapon(row.component, target);
     }
 
-    onRowTargetSelectorClick(event: MouseEvent, row: EquipmentPanelRow): void {
+    onRowTargetSelectorClick(
+        event: MouseEvent,
+        row: EquipmentPanelRow,
+        anchor = event.currentTarget as HTMLElement,
+    ): void {
         event.stopPropagation();
         if (this.readOnly()) return;
         if (!row.component?.weapon && !row.physical) return;
         const selectedTargetId = this.selectedTargetId(row);
+        // A row selected without a target, to fire without one, clears like its checkbox
+        if (selectedTargetId === null && this.isSelected(row)) {
+            this.toggleSelected(row);
+            return;
+        }
         this.openTargetChoiceOverlay(
-            event.currentTarget as HTMLElement,
+            anchor,
             selectedTargetId,
             targetId => {
                 const target = targetId ? this.targets().find(candidate => candidate.id === targetId) : null;
@@ -792,7 +803,9 @@ export class WeaponsEquipmentPanelComponent {
         row: EquipmentPanelRow,
         target: TargetingTarget,
     ): string | null {
-        return row.component?.weapon?.disabledTargetReasons[target.id] ?? null;
+        return row.component?.weapon?.disabledTargetReasons[target.id]
+            ?? row.physical?.disabledTargetReasons?.[target.id]
+            ?? null;
     }
 
     targetState(row: EquipmentPanelRow): TargetRowState {

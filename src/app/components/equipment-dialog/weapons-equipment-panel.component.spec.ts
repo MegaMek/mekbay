@@ -315,6 +315,39 @@ describe('WeaponsEquipmentPanelComponent', () => {
         expect(harness.selectTarget).toHaveBeenCalledOnceWith([harness.weaponRow], 'range:short');
     });
 
+    it('opens the target menu beside the selector from the row, and clears a selection made without a target', () => {
+        const harness = createRuntime();
+        const target = { targetId: asEncounterTargetId('target:a'), letter: 'A', name: 'Target A', color: '#123456',
+            readOnly: false, unitType: 'mek-biped' as const };
+        const weaponRow = { ...harness.weaponRow, weapon: { ...harness.weaponRow.weapon, disabledTargetReasons: {} } };
+        let snapshot = { ...harness.runtime.snapshot(), components: [weaponRow, harness.ammoRow], targets: [target] };
+        const runtime = {
+            ...harness.runtime,
+            snapshot: () => snapshot,
+            weapons: () => snapshot.components.slice(0, 1),
+        } as unknown as EquipmentDialogRuntimeController;
+        const { fixture, component } = createComponent(runtime);
+        fixture.componentRef.setInput('tactical', true);
+        fixture.detectChanges();
+        const open = spyOn(component as never, 'openTargetChoiceOverlay' as never);
+        const row = () => fixture.nativeElement.querySelector('.weapon-equipment-row') as HTMLElement;
+
+        (row().querySelector('.equipment-name') as HTMLElement).click();
+        expect(open.calls.mostRecent().args[0] as unknown).toBe(row().querySelector('.select-cell .target-selector'));
+
+        // Selected to fire without a target before the target existed: the selector shows it and clears it
+        open.calls.reset();
+        snapshot = { ...snapshot, components: [{ ...weaponRow, weapon: { ...weaponRow.weapon, selection: { kind: 'selected' } } },
+            harness.ammoRow] };
+        fixture.componentRef.setInput('runtime', { ...runtime } as EquipmentDialogRuntimeController);
+        fixture.detectChanges();
+        const selector = row().querySelector('.select-cell .target-selector') as HTMLButtonElement;
+        expect(selector.textContent?.trim()).toBe('✓');
+        selector.click();
+        expect(open).not.toHaveBeenCalled();
+        expect(harness.selectTarget).toHaveBeenCalledOnceWith([jasmine.objectContaining({ componentId: weaponRow.componentId })], '');
+    });
+
     it('selects every usable ranged weapon from the group checkbox in one runtime call', () => {
         const harness = createRuntime();
         const secondRow = { ...harness.weaponRow, componentId: asComponentId('component:laser-2') };

@@ -146,6 +146,8 @@ export function entityTargetRosterRow(
             ...(isUnitBuildingLevel(cover) ? { buildingCover: cover } : {}),
             targetHeight: 1,
             ...(entity.unitType() === 'VTOL' ? { vtol: true } : {}),
+            ...(!isUnitWaterDepth(cover) && ['Naval', 'Hydrofoil', 'Submarine'].includes(entity.motiveType())
+                ? { surfaceVessel: true } : {}),
             largeTarget,
             narcAboveWater: !isUnitWaterDepth(cover) && hasNarc,
             narcUnderwater: isUnitWaterDepth(cover) && hasNarc,

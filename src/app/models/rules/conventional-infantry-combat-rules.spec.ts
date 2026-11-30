@@ -78,6 +78,16 @@ describe('conventional infantry combat reference', () => {
         expect(projectConventionalInfantryCombat(entity).rangeModifiers[4]).toBeNull();
     });
 
+    it('fires a SCUBA platoon underwater at half its range (TO:AUE p. 153)', () => {
+        const entity = infantry(7, 4);
+        entity.setPlatoonWeapon('primary', weapon(0.2, 4));
+        entity.motiveType.set('UMU');
+        const reach = (underwater: boolean) => platoonAttack(entity, 28, underwater).rangeModifiers
+            .reduce<number>((last, modifier, hex) => modifier === null ? last : hex, 0);
+        expect(reach(false)).toBe(12);
+        expect(reach(true)).toBe(6);
+    });
+
     it('projects underwater range zero without promoting it to one hex', () => {
         const entity = infantry(7, 4);
         entity.setPlatoonWeapon('primary', weapon(0.2, 1));

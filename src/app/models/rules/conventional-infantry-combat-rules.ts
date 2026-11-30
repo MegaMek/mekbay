@@ -70,7 +70,7 @@ export function projectConventionalInfantryCombat(
         Math.round(damagePerTrooper * strength));
     const rangeWeapon = conventionalInfantryRangeWeapon(entity);
     const otherWeapon = secondaryCount === 1 ? secondary : null;
-    const underwater = entity.motiveType() === 'UMU' || entity.motiveType() === 'Submarine';
+    const underwater = scubaPlatoon(entity);
     return Object.freeze({
         maximumStrength,
         damagePerTrooper,
@@ -103,8 +103,16 @@ export interface PlatoonAttackFacts {
     readonly heatOrDamageWeapon: InfantryWeaponEquipment | null;
 }
 
-/** The platoon's standard weapon attack with its current troopers. */
-export function platoonAttack(entity: InfantryEntity, troopers: number): PlatoonAttackFacts {
+/**
+ * SCUBA troops carry weapons modified to fire underwater, their primary and secondary weapons at half their standard
+ * range (TO:AUE p. 153).
+ */
+export function scubaPlatoon(entity: InfantryEntity): boolean {
+    return entity.motiveType() === 'UMU' || entity.motiveType() === 'Submarine';
+}
+
+/** The platoon's standard weapon attack with its current troopers, from underwater when it is submerged. */
+export function platoonAttack(entity: InfantryEntity, troopers: number, underwater = false): PlatoonAttackFacts {
     const profile = projectConventionalInfantryCombat(entity);
     const firing = Math.max(0, Math.min(troopers, profile.maximumStrength));
     const burstDice = platoonHeavyBurstDice(entity);
@@ -114,7 +122,7 @@ export function platoonAttack(entity: InfantryEntity, troopers: number): Platoon
         damageByTroopers: Object.freeze(profile.damageByStrength.slice(0, firing + 1)),
         ...(burstDice ? { burstDice } : {}),
         ...(mountBurstDice ? { mountBurstDice } : {}),
-        rangeModifiers: profile.rangeModifiers,
+        rangeModifiers: underwater ? profile.underwaterRangeModifiers ?? profile.rangeModifiers : profile.rangeModifiers,
         inferno: entity.firesInfernoSrms(),
         heatOrDamageWeapon: platoonHeatOrDamageWeapon(entity),
     });

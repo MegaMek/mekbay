@@ -751,8 +751,10 @@ export class PageViewerOverlayService {
             return;
         }
         if (weapons.every(row => !row.weapon.selectable) || panel.targets.length > 1) return;
-        const desired: AttackerSelection = panel.targets.length === 1
-            ? { kind: 'target', targetId: panel.targets[0].targetId }
+        const lone = panel.targets.length === 1 ? panel.targets[0].targetId : null;
+        // A lone target these weapons may not attack leaves them to fire without one
+        const desired: AttackerSelection = lone !== null && weapons.every(row => !row.weapon.disabledTargetReasons[lone])
+            ? { kind: 'target', targetId: lone }
             : interaction.range !== undefined
                 ? { kind: 'manual-range', range: interaction.range }
                 : { kind: 'selected' };
@@ -798,6 +800,7 @@ export class PageViewerOverlayService {
         targetNumberTexts: Readonly<Record<string, string>>,
         select: (targetId: EncounterTargetId | null, quantity: number) => void,
         quantityMax = 0,
+        disabledTargetReasons: Readonly<Record<string, string>> = {},
     ): void {
         const anchor = event.currentTarget;
         if (!(anchor instanceof Element)) return;
@@ -828,6 +831,7 @@ export class PageViewerOverlayService {
         componentRef.setInput('targetNumberTexts', targetNumberTexts);
         componentRef.setInput('quantityMax', quantityMax);
         componentRef.setInput('quantity', quantityMax);
+        componentRef.setInput('disabledTargetReasons', disabledTargetReasons);
         componentRef.changeDetectorRef.detectChanges();
         outputToObservable(componentRef.instance.selected).pipe(takeUntil(closed)).subscribe(targetId => {
             select(targetId === null
@@ -877,7 +881,8 @@ export class PageViewerOverlayService {
             ]));
         this.openTargetMenu(member, panel, event, selectedTargetId, targetNumberTexts, (targetId, quantity) =>
             void this.targetWeapons(member, counted ? componentIds.slice(0, quantity) : componentIds, targetId,
-                interaction, registryRevision), counted ? componentIds.length : 0);
+                interaction, registryRevision), counted ? componentIds.length : 0,
+            Object.assign({}, ...equipmentPanelWeapons(panel, componentIds).map(row => row.weapon.disabledTargetReasons)));
     }
 
     /** Switches these weapons to the interaction's mode and gives them the target, or none. */

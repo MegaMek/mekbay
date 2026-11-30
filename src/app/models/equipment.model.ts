@@ -436,6 +436,11 @@ const WIRE_TECH_DEFAULTS: WireEquipmentTechData = {
 // Utility Functions
 // ============================================================================
 
+/** A torpedo launcher's or torpedo ammunition's type; torpedoes are both (Core p. 187). */
+export function isTorpedoAmmoType(type: AmmoType | undefined): boolean {
+    return type === 'LRM_TORPEDO' || type === 'SRM_TORPEDO' || type === 'NLRM_TORPEDO';
+}
+
 /** Pads/truncates array to fixed length, filling with zeros */
 function normalizeArray(arr: number[] | undefined, length: number): number[] {
     if (!arr) return new Array(length).fill(0);
@@ -584,7 +589,9 @@ export class WeaponEquipment extends Equipment {
         const w = data.weapon;
         this.weapon = {
             ...merge(WEAPON_DEFAULTS, w),
-            ranges: normalizeArray(w?.ranges, 4),
+            // A torpedo launcher has its SRM or LRM launcher's ranges (TW p. 138, Core p. 187); MegaMek exports
+            // them only as underwater ranges
+            ranges: normalizeArray(isTorpedoAmmoType(w?.ammoType) ? w?.wRanges : w?.ranges, 4),
             wRanges: normalizeArray(w?.wRanges, 4),
             av: normalizeArray(w?.av, 4)
         };

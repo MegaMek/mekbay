@@ -79,6 +79,7 @@ equipmentPanelAttachments,
 projectEquipmentPanelHit,
 projectEquipmentPanelWeaponDamage,
 projectEquipmentTargets,
+withPhysicalTargetReasons,
 selectedAmmoIsHotLoaded,
 type EquipmentPanelTarget,
 type MekPhysicalAttackRow,
@@ -144,7 +145,7 @@ export function projectNonMekEquipmentPanel(
         || mobileHpgBlocksWeaponAttacks(nonMekMobileHpgFacts(index, state, projection));
     // A platoon fires its weapons as one attack: the primary weapon's row carries it, and a disposable weapon has its
     // own row. The secondary weapon has no attack of its own.
-    const platoon = platoonAttackRows(entity, index, query);
+    const platoon = platoonAttackRows(entity, index, query, isUnitWaterDepth(state.turn.cover));
     const projectedComponents = Object.freeze([...index.components.values()]
         .filter(component => component.mount.platoonWeapon !== 'secondary')
         .map(component => {
@@ -193,11 +194,11 @@ export function projectNonMekEquipmentPanel(
             piloting: effectiveEntityPilotingSkill(entity, skills.piloting),
         }),
         components,
-        physicalAttacks: vehicleRules !== null && isVehicleEntity(entity) && vehicleHasChargeAttack(entity)
-            ? Object.freeze([projectVehicleCharge(entity, state, vehicleRules, ruleset)])
+        physicalAttacks: withPhysicalTargetReasons(vehicleRules !== null && isVehicleEntity(entity) && vehicleHasChargeAttack(entity)
+            ? [projectVehicleCharge(entity, state, vehicleRules, ruleset)]
             : protoMekRules !== null
-                ? Object.freeze([projectProtoMekFrenzy(entity, state, protoMekRules, ruleset)])
-                : projectAntiMekAttacks(entity, index, state, query, swarming, skills.gunnery),
+                ? [projectProtoMekFrenzy(entity, state, protoMekRules, ruleset)]
+                : projectAntiMekAttacks(entity, index, state, query, swarming, skills.gunnery), targets, ruleset),
         ...(state.equipmentRowOrder === undefined
             ? {}
             : { equipmentRowOrder: state.equipmentRowOrder }),
@@ -333,6 +334,7 @@ function platoonAttackRows(
     entity: BaseEntity,
     index: NonMekRuntimeIndex,
     query: NonMekUnitQueryPort,
+    underwater: boolean,
 ): ReadonlyMap<ComponentId, Readonly<{ facts: PlatoonAttackFacts; label: string }>> {
     const rows = new Map<ComponentId, Readonly<{ facts: PlatoonAttackFacts; label: string }>>();
     if (!isInfantryFamilyEntity(entity)) return rows;
@@ -342,7 +344,7 @@ function platoonAttackRows(
         const equipment = mount.equipment;
         if (isInfantryEntity(entity) && mount.platoonWeapon === 'primary' && entity.primaryWeapon() !== null) {
             rows.set(component.id, Object.freeze({
-                facts: platoonAttack(entity, troopers), label: platoonAttackLabel(entity),
+                facts: platoonAttack(entity, troopers, underwater), label: platoonAttackLabel(entity),
             }));
         } else if (!(equipment instanceof WeaponEquipment) || !equipment.isInfantryWeapon()) {
             continue;
@@ -587,7 +589,8 @@ function projectComponent(
             ...(artemis === null ? {} : { artemis }),
             ...(artemisVToHit === null ? {} : { artemisVModifier: artemisVToHit.modifier }),
             ...(targetSubject?.maximumRange === undefined ? {} : { mediumRangeLimit: true as const }),
-            ranges: Object.freeze([...(ammoProfile?.ranges ?? equipment.ranges)]),
+            ranges: Object.freeze([...(ammoProfile?.ranges
+                ?? gameRulesFor(ruleset).weaponRanges(equipment, selectedAmmo, targetSubject!.underwater))]),
             minimumRange: selectedAmmoIsHotLoaded(ammoSources, targeting?.ammo)
                 ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,
             ...(aerospace === undefined ? {} : { aerospace }),
@@ -931,6 +934,8 @@ function projectVehicleCharge(
         meetsWaterCover: physicalAttackMeetsWaterCover(ruleset, 'charge', 'standard', NOT_IN_WATER),
         meetsBuildingCover: physicalAttackMeetsBuildingCover(ruleset, 'charge', 'standard'),
         kind: 'charge',
+        // Gives the charge the reach the target checks read (`physicalTargetIssue`)
+        ruleset,
         effect: Object.freeze({
             kind: 'damage' as const,
             ...rules.chargeDamage,

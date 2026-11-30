@@ -34,6 +34,7 @@ export function mekWeaponTargetSubject(
         weapon,
         selectedAmmo: resolveMekTargetingAmmo(entity, index, ruleset, query, weaponId, selection),
         underwater: isMekWeaponUnderwater(entity, index, query, weaponId),
+        attackerInWater: isUnitWaterDepth(query.turnState().cover),
     });
 }
 

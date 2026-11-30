@@ -108,9 +108,9 @@
                                                     [class.target-selected]="!!rowTarget.target"
                                                     [style.background]="rowTarget.target?.color ?? null"
                                                     [disabled]="readOnly()"
-                                                    [attr.aria-label]="rowTarget.target ? 'Selected target ' + rowTarget.target.letter : 'No selected target'"
+                                                    [attr.aria-label]="rowTarget.target ? 'Selected target ' + rowTarget.target.letter : isSelected(row) ? 'Selected without a target' : 'No selected target'"
                                                     (click)="onRowTargetSelectorClick($event, row)">
-                                                    {{ rowTarget.target?.letter ?? '' }}
+                                                    {{ rowTarget.target?.letter ?? (isSelected(row) ? '✓' : '') }}
                                                 </button>
                                             } @else {
                                                 <input type="checkbox" class="bt-checkbox" [attr.aria-label]="'Select ' + row.display.name + ' in ' + row.display.location" [checked]="isSelected(row)" [disabled]="readOnly() || (!isSelected(row) && (row.disabled || row.destroyed))" (change)="toggleSelected(row)">

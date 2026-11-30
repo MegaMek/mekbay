@@ -217,6 +217,11 @@ export interface TnTargetNumberCalculatorState {
     targetLevelDifference?: number;
     /** Identifies a rotorcraft when the target selection combines VTOL and WiGE. */
     vtol?: boolean;
+    /**
+     * A naval vessel on the water surface: its hull is in the water, so underwater attackers and torpedoes reach it
+     * (TW p. 109 Underwater Line of Sight Table, TW p. 138).
+     */
+    surfaceVessel?: boolean;
     indirectFire?: boolean;
     secondaryTarget?: boolean;
     secondaryTargetSideBack?: boolean;

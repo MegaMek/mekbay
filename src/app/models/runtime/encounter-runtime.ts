@@ -51,6 +51,7 @@ export type EncounterTargetCalculatorState = Pick<TnTargetNumberCalculatorState,
     | 'buildingCover'
     | 'targetHeight'
     | 'vtol'
+    | 'surfaceVessel'
     | 'largeTarget'
     | 'narcAboveWater'
     | 'narcUnderwater'
@@ -526,6 +527,7 @@ function sharedTargetCalculatorsEqual(
         && left.waterDepth === right.waterDepth
         && left.buildingCover === right.buildingCover
         && left.vtol === right.vtol
+        && left.surfaceVessel === right.surfaceVessel
         && left.largeTarget === right.largeTarget
         && left.narcAboveWater === right.narcAboveWater
         && left.narcUnderwater === right.narcUnderwater
@@ -638,13 +640,13 @@ function validTargetUnitType(value: unknown): value is TnTargetUnitType {
 function validSharedTargetCalculator(value: unknown): value is EncounterTargetCalculatorState {
     if (!isPlainRecord(value) || !hasExactKeys(value, [
         'isAirborne', 'targetMovementBracket', 'targetMovementDistance', 'skidding', 'prone', 'immobile',
-        'targetHexCover', 'waterDepth', 'buildingCover', 'targetHeight', 'largeTarget', 'vtol',
+        'targetHexCover', 'waterDepth', 'buildingCover', 'targetHeight', 'largeTarget', 'vtol', 'surfaceVessel',
         'narcAboveWater', 'narcUnderwater', 'tagged', 'ecmShielded', 'swarmed', 'swarming', 'magneticClaws',
         'stealth', 'stealthSystem',
     ])) return false;
     const calculator = value as EncounterTargetCalculatorState;
     for (const property of [
-        'isAirborne', 'skidding', 'prone', 'immobile', 'largeTarget', 'vtol',
+        'isAirborne', 'skidding', 'prone', 'immobile', 'largeTarget', 'vtol', 'surfaceVessel',
         'narcAboveWater', 'narcUnderwater', 'tagged', 'ecmShielded', 'swarmed', 'swarming', 'magneticClaws',
     ] as const) {
         if (calculator[property] !== undefined && typeof calculator[property] !== 'boolean') return false;

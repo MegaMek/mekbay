@@ -852,8 +852,10 @@ export class PageViewerMekInteractionService {
             this.openActionTargetMenu(member, interaction.target, panel, event, interaction.context);
             return;
         }
-        const desired: AttackerActionSelection = panel.targets.length === 1
-            ? { kind: 'target', targetId: panel.targets[0].targetId }
+        const lone = panel.targets.length === 1 ? panel.targets[0].targetId : null;
+        // A lone target out of the attack's reach leaves it selected without one
+        const desired: AttackerActionSelection = lone !== null && !attack.disabledTargetReasons?.[lone]
+            ? { kind: 'target', targetId: lone }
             : { kind: 'selected' };
         await this.setActionSelection(
             member,
@@ -874,6 +876,8 @@ export class PageViewerMekInteractionService {
         const targeting = member.force.getAttackerTargeting(member.id);
         if (!targeting) return;
         const selection = attackerActionSelection(targeting.state, target);
+        const attack = panel.physicalAttacks.find(candidate =>
+            attackerActionTargetKey(candidate.target) === attackerActionTargetKey(target));
         this.overlays.openTargetMenu(
             member,
             panel,
@@ -887,6 +891,8 @@ export class PageViewerMekInteractionService {
                 context,
                 registryRevision,
             ),
+            0,
+            attack?.disabledTargetReasons,
         );
     }
 

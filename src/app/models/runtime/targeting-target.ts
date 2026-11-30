@@ -56,6 +56,7 @@ const ENCOUNTER_TARGET_CALCULATOR_KEYS = [
     'buildingCover',
     'targetHeight',
     'vtol',
+    'surfaceVessel',
     'largeTarget',
     'narcAboveWater',
     'narcUnderwater',

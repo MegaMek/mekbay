@@ -79,4 +79,24 @@ describe('CBT force target roster', () => {
         }));
         expect(row.tnCalculator.waterDepth).toBeUndefined();
     });
+
+    it('marks a naval vessel on the surface, and not once it dives', () => {
+        const entity = new TestTankEntity();
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5f2');
+        entity.uuid.set(uuid);
+        entity.setTonnage(40);
+        entity.motiveType.set('Submarine');
+        const unit = createNonMekUnit(entity, {
+            instanceId: 'unit:target-roster-submarine',
+            uuid,
+            deployment: { id: 'default' },
+            scenario: { id: 'megamek', ruleset: 'total-warfare' },
+            initialStateProfileId: 'pristine-non-mek',
+        });
+        expect(entityTargetRosterRow('force:target-roster', unit).tnCalculator.surfaceVessel).toBeTrue();
+        expect(unit.dispatch({ type: 'set-cover', cover: 'underwater-depth-2' }).accepted).toBeTrue();
+        const dived = entityTargetRosterRow('force:target-roster', unit).tnCalculator;
+        expect(dived.surfaceVessel).toBeUndefined();
+        expect(dived.waterDepth).toBe('underwater-depth-2');
+    });
 });

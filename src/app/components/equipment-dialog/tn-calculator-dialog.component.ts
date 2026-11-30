@@ -375,6 +375,10 @@ export interface TnCalculatorDialogResult {
                             <label><input type="checkbox" [disabled]="targetStateReadOnly" [checked]="vtol()"
                                 (change)="vtol.set(!vtol())" /> VTOL rotorcraft</label>
                         }
+                        @if (unitType() === 'vehicle' && !waterDepth()) {
+                            <label><input type="checkbox" [disabled]="targetStateReadOnly" [checked]="surfaceVessel()"
+                                (change)="surfaceVessel.set(!surfaceVessel())" /> Naval vessel on the surface</label>
+                        }
                         @if (gameRules().id === 'total-warfare' && buildingCover() && unitType() !== 'building') {
                             <label><input type="checkbox" [checked]="insideTargetBuilding()"
                                 (change)="insideTargetBuilding.set(!insideTargetBuilding())" /> Attacker inside the same building</label>
@@ -1320,6 +1324,7 @@ export class TnCalculatorDialogComponent {
     readonly attackDirection = signal<TnAttackDirection>(this.initialCalculator?.attackDirection ?? 'front');
     readonly targetLevelDifference = signal(this.initialCalculator?.targetLevelDifference ?? 0);
     readonly vtol = signal(this.initialCalculator?.vtol === true);
+    readonly surfaceVessel = signal(this.initialCalculator?.surfaceVessel === true);
     setTargetLevelDifference(value: number): void {
         if (Number.isSafeInteger(value)) this.targetLevelDifference.set(value);
     }
@@ -1751,6 +1756,7 @@ export class TnCalculatorDialogComponent {
             attackDirection: this.attackDirection(),
             ...(this.targetLevelDifference() ? { targetLevelDifference: this.targetLevelDifference() } : {}),
             ...(this.unitType() === 'vtol-wige' && this.vtol() ? { vtol: true } : {}),
+            ...(this.unitType() === 'vehicle' && !this.waterDepth() && this.surfaceVessel() ? { surfaceVessel: true } : {}),
             indirectFire: this.indirectFire(),
             secondaryTarget: this.secondaryTarget(),
             secondaryTargetSideBack: this.secondaryTargetSideBack(),

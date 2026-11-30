@@ -46,4 +46,13 @@ describe('equipment model', () => {
         });
         expect(lightAc.getWeaponTypes()).toContain('S');
     });
+
+    it('gives a torpedo launcher its SRM launcher ranges, which MegaMek exports only underwater (TW p. 138)', () => {
+        const srt = new WeaponEquipment({
+            id: 'CLSRT2', name: 'SRT 2', type: 'weapon',
+            weapon: { damage: 'cluster', ammoType: 'SRM_TORPEDO', rackSize: 2, wRanges: [3, 6, 9, 12] },
+        });
+        expect(srt.ranges).toEqual([3, 6, 9, 12]);
+        expect(srt.hasNoRange()).toBeFalse();
+    });
 });

@@ -10,6 +10,9 @@ import {
     TARGET_NARC_INFANTRY_REASON,
     TARGET_TAG_INFANTRY_REASON,
     TARGET_THUNDER_TERRAIN_REASON,
+    TARGET_TORPEDO_LAUNCHER_REASON,
+    TARGET_TORPEDO_TARGET_REASON,
+    TARGET_UNDERWATER_WEAPON_REASON,
     TARGET_WATER_LAYER_REASON,
     weaponTargetDisabledReason,
     type WeaponTargetSubject,
@@ -20,6 +23,8 @@ function weapon(
     ammoType: AmmoType = 'NA',
     selectedAmmo: AmmoEquipment | null = null,
     underwater = false,
+    wRanges: number[] = [],
+    attackerInWater = underwater,
 ): WeaponTargetSubject {
     return {
         weapon: new WeaponEquipment({
@@ -27,19 +32,20 @@ function weapon(
             name: 'Weapon',
             type: 'weapon',
             flags,
-            weapon: { ammoType, rackSize: ammoType === 'NA' ? 0 : 10, ranges: [7, 14, 21, 28] },
+            weapon: { ammoType, rackSize: ammoType === 'NA' ? 0 : 10, ranges: [7, 14, 21, 28], wRanges },
         }),
         selectedAmmo,
         underwater,
+        attackerInWater,
     };
 }
 
-function ammo(munitionType: AmmoMunitionFlag[] = []): AmmoEquipment {
+function ammo(munitionType: AmmoMunitionFlag[] = [], type: AmmoType = 'LRM'): AmmoEquipment {
     return new AmmoEquipment({
-        id: `ammo-${munitionType.join('-')}`,
+        id: `ammo-${type}-${munitionType.join('-')}`,
         name: 'Ammo',
         type: 'ammo',
-        ammo: { type: 'LRM', rackSize: 10, shots: 12, munitionType },
+        ammo: { type, rackSize: 10, shots: 12, munitionType },
     });
 }
 
@@ -110,8 +116,67 @@ describe('weapon target policy', () => {
             { unitType: 'mek-biped', calculator: { waterDepth: 'underwater-depth-2' } },
         )).toBe(TARGET_WATER_LAYER_REASON);
         expect(weaponTargetDisabledReason(
-            weapon(['F_DIRECT_FIRE'], 'NA', null, true), 'core-2026',
+            weapon(['F_DIRECT_FIRE', 'F_ENERGY'], 'NA', null, true), 'core-2026',
             { unitType: 'mek-biped', local: { calculator: { partialCover: true } } },
         )).toBe(TARGET_WATER_LAYER_REASON);
+    });
+
+    it('fires only energy weapons (Core p. 127) or Underwater Range Table weapons (TW p. 107) from underwater', () => {
+        const submerged = { unitType: 'mek-biped' as const, calculator: { waterDepth: 'underwater-depth-2' as const } };
+        const autocannon = weapon(['F_DIRECT_FIRE'], 'AC', null, true);
+        const flamer = weapon(['F_DIRECT_FIRE', 'F_ENERGY'], 'NA', null, true);
+        const laser = weapon(['F_DIRECT_FIRE', 'F_ENERGY'], 'NA', null, true, [3, 6, 9, 12]);
+        expect(weaponTargetDisabledReason(autocannon, 'core-2026', submerged)).toBe(TARGET_UNDERWATER_WEAPON_REASON);
+        expect(weaponTargetDisabledReason(flamer, 'core-2026', submerged)).toBeNull();
+        expect(weaponTargetDisabledReason(flamer, 'total-warfare', submerged)).toBe(TARGET_UNDERWATER_WEAPON_REASON);
+        expect(weaponTargetDisabledReason(laser, 'total-warfare', submerged)).toBeNull();
+        // The limit follows the attacker below the surface, whatever the target facts
+        expect(weaponTargetDisabledReason(autocannon, 'core-2026', { unitType: 'mek-biped' })).toBe(TARGET_UNDERWATER_WEAPON_REASON);
+    });
+
+    it('fires torpedoes from water into water: a submerged launcher (Core p. 187) or any in a water hex (TW p. 138)', () => {
+        const lrt = (underwater: boolean, attackerInWater: boolean) =>
+            weapon([], 'LRM_TORPEDO', null, underwater, [7, 14, 21, 28], attackerInWater);
+        const submerged = { unitType: 'mek-biped' as const, calculator: { waterDepth: 'underwater-depth-2' as const } };
+        const wading = { unitType: 'mek-biped' as const, calculator: { waterDepth: 'underwater-depth-1' as const } };
+        const dry = { unitType: 'mek-biped' as const, calculator: { targetHexCover: 'none' as const } };
+        for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+            expect(weaponTargetDisabledReason(lrt(true, true), ruleset, submerged)).toBeNull();
+            expect(weaponTargetDisabledReason(lrt(true, true), ruleset, wading)).toBeNull();
+            expect(weaponTargetDisabledReason(lrt(true, true), ruleset, dry)).toBe(TARGET_TORPEDO_TARGET_REASON);
+            expect(weaponTargetDisabledReason(lrt(false, false), ruleset, submerged)).toBe(TARGET_TORPEDO_LAUNCHER_REASON);
+        }
+        // An arm launcher on a 'Mech standing in Depth 1 water is above the surface but in a water hex
+        expect(weaponTargetDisabledReason(lrt(false, true), 'core-2026', submerged)).toBe(TARGET_TORPEDO_LAUNCHER_REASON);
+        expect(weaponTargetDisabledReason(lrt(false, true), 'total-warfare', submerged)).toBeNull();
+        expect(weaponTargetDisabledReason(lrt(false, true), 'total-warfare', dry)).toBe(TARGET_TORPEDO_TARGET_REASON);
+    });
+
+    it('lets SCUBA platoon weapons fire underwater (TO:AUE p. 153)', () => {
+        const submerged = { unitType: 'mek-biped' as const, calculator: { waterDepth: 'underwater-depth-2' as const } };
+        const rifle = weapon(['F_INFANTRY'], 'NA', null, true);
+        for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+            expect(weaponTargetDisabledReason(rifle, ruleset, submerged)).toBe(TARGET_UNDERWATER_WEAPON_REASON);
+            expect(weaponTargetDisabledReason({ ...rifle, firesUnderwater: true }, ruleset, submerged)).toBeNull();
+        }
+    });
+
+    it('reaches a naval vessel on the surface from underwater and with torpedoes (TW pp. 109, 138)', () => {
+        const ship = { unitType: 'vehicle' as const, calculator: { surfaceVessel: true } };
+        const dryVehicle = { unitType: 'vehicle' as const, calculator: { targetHexCover: 'none' as const } };
+        const laser = weapon(['F_DIRECT_FIRE', 'F_ENERGY'], 'NA', null, true, [3, 6, 9, 12]);
+        const lrt = weapon([], 'LRM_TORPEDO', null, true, [7, 14, 21, 28]);
+        expect(weaponTargetDisabledReason(laser, 'total-warfare', ship)).toBeNull();
+        expect(weaponTargetDisabledReason(laser, 'total-warfare', dryVehicle)).toBe(TARGET_WATER_LAYER_REASON);
+        expect(weaponTargetDisabledReason(lrt, 'total-warfare', ship)).toBeNull();
+        expect(weaponTargetDisabledReason(lrt, 'total-warfare', dryVehicle)).toBe(TARGET_TORPEDO_TARGET_REASON);
+    });
+
+    it('treats torpedo munitions in a standard launcher as torpedoes (Core p. 187, TW p. 230)', () => {
+        const submerged = { unitType: 'mek-biped' as const, calculator: { waterDepth: 'underwater-depth-2' as const } };
+        const lrm = (selected: AmmoEquipment) => weapon(['F_INDIRECT_FIRE'], 'LRM', selected, true);
+        expect(weaponTargetDisabledReason(lrm(ammo(['M_TORPEDO'])), 'core-2026', submerged)).toBeNull();
+        expect(weaponTargetDisabledReason(lrm(ammo()), 'core-2026', submerged)).toBe(TARGET_UNDERWATER_WEAPON_REASON);
+        expect(weaponTargetDisabledReason(lrm(ammo([], 'LRM_TORPEDO')), 'total-warfare', submerged)).toBeNull();
     });
 });

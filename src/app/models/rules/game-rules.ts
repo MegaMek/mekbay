@@ -3,7 +3,7 @@
 // Author: Drake
 
 import type { CBTRuleset } from '../cbt-ruleset.model';
-import { AmmoEquipment, Equipment, WeaponEquipment, type RangeBrackets } from '../equipment.model';
+import { AmmoEquipment, Equipment, isTorpedoAmmoType, WeaponEquipment, type RangeBrackets } from '../equipment.model';
 import type { EquipmentRegistry } from '../equipment-lookup';
 import type { EquipmentStatus } from '../equipment-status.model';
 import type { ComponentId } from '../entity/entity-identifiers';
@@ -295,6 +295,10 @@ export abstract class CBTGameRules {
     abstract resolveC3TargetingModifier(degradationSource: C3DegradationSource, rangeBracketImprovement: number): ToHitModifierBreakdownEntry | null;
     abstract getSemiGuidedAdjustment(modifierValue: number, source: SemiGuidedAdjustmentSource): number;
     abstract getNarcBeaconAttackRestriction(context: NarcBeaconAttackContext): NarcBeaconAttackRestriction | null;
+    /** Whether a weapon other than a torpedo may fire from a location below the water surface. */
+    abstract canFireUnderwater(weapon: WeaponEquipment): boolean;
+    /** Whether a torpedo may launch, given whether its launcher is below the surface and its unit in a water hex. */
+    abstract canLaunchTorpedo(launcherUnderwater: boolean, attackerInWater: boolean): boolean;
     abstract allowsTagDesignation(targetType: TnTargetUnitType | undefined): boolean;
     abstract attackBenefitsFromImmobile(traits: TargetAttackTraits): boolean;
     abstract getExplosiveWeaponDamage(weapon: WeaponEquipment, mountedCriticalSlots: number): number;
@@ -306,6 +310,15 @@ export abstract class CBTGameRules {
 
     get escalatingFailureLabels(): readonly string[] {
         return this.escalatingFailureTargets.map(formatEscalatingFailureTarget);
+    }
+
+    /**
+     * The ranges a weapon attacks at. Below the surface TW reads them from the Underwater Range Table (TW p. 107),
+     * which torpedoes don't use; Core shifts an energy weapon's range bracket instead (Core p. 127).
+     */
+    weaponRanges(weapon: WeaponEquipment, selectedAmmo: AmmoEquipment | null, underwater: boolean): readonly number[] {
+        return underwater && !this.energyWeaponsShiftRangeUnderwater && !isTorpedoAttack(weapon, selectedAmmo)
+            ? weapon.weapon.wRanges : weapon.ranges;
     }
 
     canFireIndirectly(
@@ -566,6 +579,16 @@ export class GameRules extends CBTGameRules {
         return null;
     }
 
+    /** Only energy weapons fire from a submerged location (Core p. 127). */
+    override canFireUnderwater(weapon: WeaponEquipment): boolean {
+        return weapon.hasFlag('F_ENERGY');
+    }
+
+    /** Torpedoes fire only from launchers submerged in water of Depth 1 or deeper (Core p. 187). */
+    override canLaunchTorpedo(launcherUnderwater: boolean, _attackerInWater: boolean): boolean {
+        return launcherUnderwater;
+    }
+
     override allowsTagDesignation(_targetType: TnTargetUnitType | undefined): boolean {
         return true;
     }
@@ -707,6 +730,16 @@ export class TWGameRules extends CBTGameRules {
         return null;
     }
 
+    /** A weapon fires underwater only if the Underwater Range Table lists it (TW p. 107), as its underwater ranges do. */
+    override canFireUnderwater(weapon: WeaponEquipment): boolean {
+        return weapon.weapon.wRanges.some(range => range > 0);
+    }
+
+    /** Torpedoes fire from a water hex of Depth 1 or deeper, above or below the surface (TW p. 138). */
+    override canLaunchTorpedo(_launcherUnderwater: boolean, attackerInWater: boolean): boolean {
+        return attackerInWater;
+    }
+
     override allowsTagDesignation(targetType: TnTargetUnitType | undefined): boolean {
         return targetType !== 'infantry' && targetType !== 'battle-armor';
     }
@@ -809,13 +842,13 @@ export function formatEscalatingFailureTarget(target: number): string {
     return `${target}+`;
 }
 
+/** Torpedoes are both a launcher type and a munition type (Core p. 187, TW p. 230). */
+export function isTorpedoAttack(weapon: WeaponEquipment, ammo: AmmoEquipment | null): boolean {
+    return isTorpedoAmmoType(weapon.ammoType) || isTorpedoAmmo(ammo);
+}
+
 function isTorpedoAmmo(ammo: AmmoEquipment | null): boolean {
-    return ammo !== null && (
-        ammo.ammoType === 'LRM_TORPEDO'
-        || ammo.ammoType === 'SRM_TORPEDO'
-        || ammo.ammoType === 'NLRM_TORPEDO'
-        || ammo.munitionType.has('M_TORPEDO')
-    );
+    return ammo !== null && (isTorpedoAmmoType(ammo.ammoType) || ammo.munitionType.has('M_TORPEDO'));
 }
 
 function normalizeToHitProfile(value: number | readonly number[]): number[] {

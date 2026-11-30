@@ -42,7 +42,7 @@ import { BV_MOVEMENT_CALCULATION,STANDARD_MOVEMENT_CALCULATION,type MovementCalc
 import { isAeroEntity,isBattleArmorEntity,isInfantryEntity,isInfantryFamilyEntity,isProtoMekEntity,isVehicleEntity } from '../entity/utils/entity-type-guards';
 import { resolveAmmoWeaponProfile } from '../ammo-weapon-profile.model';
 import { heatOrDamageComponentModes } from '../flamer-mode.model';
-import { conventionalInfantryRangeWeapon, isDisposableWeaponMount, platoonHeatOrDamageWeapon } from '../rules/conventional-infantry-combat-rules';
+import { conventionalInfantryRangeWeapon, isDisposableWeaponMount, platoonHeatOrDamageWeapon, scubaPlatoon } from '../rules/conventional-infantry-combat-rules';
 import type { EquipmentStatus } from '../equipment-status.model';
 import { AmmoEquipment,WeaponEquipment,type Equipment } from '../equipment.model';
 import { locksOnTarget } from '../rules/weapon-attack-resolution';
@@ -1124,7 +1124,7 @@ export function nonMekAmmoSourceLoads(
  * Target-policy inputs for one non-Mek weapon, shared by the equipment panel
  * and the reducers. The selected munition applies, else the first compatible
  * source's current load. A non-Mek in water of any depth is submerged (one level
- * tall), so its weapons fire from underwater.
+ * tall), so its weapons fire from underwater; a naval vessel on the surface is in water too.
  */
 export function nonMekWeaponTargetSubject(
     entity: BaseEntity,
@@ -1156,8 +1156,12 @@ export function nonMekWeaponTargetSubject(
     const infantryWeapon = platoon ? conventionalInfantryRangeWeapon(platoon) : weapon;
     const antiAircraft = platoon ? [platoon.primaryWeapon(), platoon.secondaryWeapon()].some(w => w?.hasFlag('F_INF_AA'))
         : weapon.hasFlag('F_INF_AA');
-    return Object.freeze({ weapon, selectedAmmo, underwater: isUnitWaterDepth(state.turn.cover),
-        ...(headDestroyed ? { maximumRange: (resolveAmmoWeaponProfile(selectedAmmo)?.ranges ?? weapon.ranges)[1] ?? 0 } : {}),
+    const underwater = isUnitWaterDepth(state.turn.cover);
+    return Object.freeze({ weapon, selectedAmmo, underwater,
+        attackerInWater: underwater || ['Naval', 'Hydrofoil', 'Submarine'].includes(entity.motiveType()),
+        ...(platoon !== null && scubaPlatoon(platoon) ? { firesUnderwater: true } : {}),
+        ...(headDestroyed ? { maximumRange: (resolveAmmoWeaponProfile(selectedAmmo)?.ranges
+            ?? gameRulesFor(ruleset).weaponRanges(weapon, selectedAmmo, underwater))[1] ?? 0 } : {}),
         infantryOnly: infantryWeapon?.hasFlag('F_INF_NONPENETRATING'),
         groundToAirBlocked: isInfantryEntity(entity) && mount.location !== 'Field Guns' && !antiAircraft,
     });

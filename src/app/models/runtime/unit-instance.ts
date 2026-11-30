@@ -38,7 +38,7 @@ import { activeStealthHeatComponents,getActiveStealthTnModifiers,hasFunctionalEc
 import type { TnStealthModifiers } from '../target-number-calculator.model';
 import { conditionsCarriedIntoNextTurn,isUnitConditionKey,type UnitConditionKey } from '../unit-condition.model';
 import { VIBROBLADE_ON_MODE } from '../vibroblade-mode.model';
-import { createPristineAttackerTargetingState,expireSpotterTagDesignations,reconcileAttackerTargetingState,reduceAttackerTargetingCommand,type AttackerTargetingValidationContext } from './attacker-targeting-state';
+import { attackerActionSelection,createPristineAttackerTargetingState,expireSpotterTagDesignations,reconcileAttackerTargetingState,reduceAttackerTargetingCommand,type AttackerTargetingValidationContext } from './attacker-targeting-state';
 import { BOMBAST_LASER_CHARGED_STATE,BOMBAST_LASER_CHARGING_STATE,isCoreBombastLaserComponent } from './component-bombast-laser';
 import { BOOBY_TRAP_ARMED_MODE,BOOBY_TRAP_DETONATED_MODE,isBoobyTrapDetonated } from './component-booby-trap';
 import { isC3EmergencyMasterComponent } from './component-c3-emergency-master';
@@ -57,7 +57,7 @@ import type { TargetRegistrySnapshot } from './encounter-runtime';
 import { RuntimeEquipmentStatusKernel,type RuntimeEquipmentCommittedState,type RuntimeEquipmentStatusTopology } from './equipment-status-kernel';
 import { buildEquipmentStatusTopology } from './equipment-status-topology';
 import { canPerformMekAction, fireConflictsWithPhysicalDeclaration, mekPhysicalAttackGeometry, proneMekCanFire } from './mek-action-availability';
-import { physicalTargetIssue } from '../rules/physical-attack-rules';
+import { physicalRowTargetIssue } from './equipment-panel';
 import { ammoSourceFeedsWeapon,mekAmmoCapacity,mekAmmoDefaultMunitionKey,mekAmmoLoadout,mekAmmoLoadouts,weaponAcceptsAmmo,type AmmoLoadout } from './mek-ammo';
 import { mekComponentModes } from './mek-component-rules';
 import { GAUSS_POWERED_UP,isSparseMekGaussPowerState,nextGaussPowerState,settledGaussPowerState,type MekGaussPowerState } from './mek-gauss-power';
@@ -818,13 +818,16 @@ function reduceAttackerTargeting(
         const local = state.attackerTargeting.targets.get(targetId);
         const { kind, hitTable, reach } = mekPhysicalAttackGeometry(index, edit.target, runtime.hasCondition('prone'), runtime.hasCondition('swarmed'));
         const movement = runtime.mekMovementPsr();
-        if (!defender || physicalTargetIssue(kind, reach, {
-            unitType: defender.unitType, distance: local?.distance ?? 1,
-            tnCalculator: { ...defender.tnCalculator, ...local?.calculator },
-        }, unit.ruleset, hitTable, {
+        // The same facts the panel's physical row carries, so the menu disables exactly what this rejects
+        if (!defender || physicalRowTargetIssue({
+            kind, hitTable, ...(reach === undefined ? {} : { reach }), ruleset: unit.ruleset,
             jumpMp: movement.kind === 'supported' ? movement.jumpMp : undefined,
-            partiallyUnderwater: resolveMekUnitWaterState(unit.entity, state.turn.cover, runtime.hasCondition('prone')).partiallyUnderwater,
+            attackerWater: resolveMekUnitWaterState(unit.entity, state.turn.cover, runtime.hasCondition('prone')),
             insideBuilding: isUnitBuildingLevel(state.turn.cover),
+            selection: attackerActionSelection(state.attackerTargeting, edit.target),
+        }, {
+            id: targetId, unitType: defender.unitType, distance: local?.distance ?? 1,
+            tnCalculator: { ...defender.tnCalculator, ...local?.calculator },
         }) !== null) return unchanged(state);
     }
     if (selectingComponents && runtime.crewAssignment().positions.length === 0

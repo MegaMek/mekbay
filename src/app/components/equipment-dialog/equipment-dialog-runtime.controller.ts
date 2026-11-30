@@ -291,7 +291,8 @@ export class EquipmentDialogRuntimeController {
 
     public async selectPhysicalTarget(row: MekPhysicalAttackRow, value: string): Promise<void> {
         if (this.attacks?.allowsAttackDeclaration?.(this.member, isAntiMekAttack(row.kind) ? 'weapons' : 'physical') === false) return;
-        if (!row.available || !row.selectable || this.busy()) return;
+        // An attack that became unavailable while selected can still be cleared
+        if ((value !== '' && (!row.available || !row.selectable)) || this.busy()) return;
         const selection = value === ''
             ? null
             : value === 'selected'

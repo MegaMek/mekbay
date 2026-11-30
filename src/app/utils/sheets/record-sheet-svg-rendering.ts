@@ -410,7 +410,7 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
       ranges:
         ammoModes.length > 0
           ? Object.freeze(['', '', ''])
-          : recordSheetRangeTexts(recordSheetWeaponRanges(mount.equipment).slice(0, 3)),
+          : recordSheetRangeTexts(mount.equipment.ranges.slice(0, 3)),
       componentIds: Object.freeze([mount.mountId]),
       mountKey: recordSheetWeaponMountKey(mount),
       linkedEquipment,
@@ -542,11 +542,6 @@ function recordSheetSortRanges(weapon: WeaponEquipment): readonly number[] {
         (best, profile) => (profile.ranges[2] > (best[2] ?? 0) ? profile.ranges : best),
         weapon.ranges,
       );
-}
-
-/** Matches MegaMekLab's StandardInventoryEntry range choice for torpedo launchers. */
-function recordSheetWeaponRanges(weapon: WeaponEquipment): readonly number[] {
-  return weapon.ammoType.includes('TORPEDO') ? weapon.weapon.wRanges : weapon.ranges;
 }
 
 function recordSheetAlternativeModes(

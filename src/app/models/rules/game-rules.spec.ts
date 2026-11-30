@@ -18,6 +18,20 @@ import {
 } from './game-rules';
 
 describe('CBT game rules', () => {
+    it('ranges a weapon fired underwater by the TW Underwater Range Table; Core shifts its bracket instead', () => {
+        const laser = new WeaponEquipment({ id: 'laser', name: 'Medium Laser', type: 'weapon', flags: ['F_ENERGY'],
+            weapon: { ranges: [3, 6, 9, 12], wRanges: [2, 4, 6, 8] } });
+        const lrm = new WeaponEquipment({ id: 'lrm', name: 'LRM 10', type: 'weapon',
+            weapon: { ammoType: 'LRM', rackSize: 10, ranges: [7, 14, 21, 28] } });
+        const torpedoes = new AmmoEquipment({ id: 'lrm-torpedo', name: 'LRM 10 Torpedo Ammo', type: 'ammo',
+            ammo: { type: 'LRM', rackSize: 10, shots: 12, munitionType: ['M_TORPEDO'] } });
+        expect(TW_GAME_RULES.weaponRanges(laser, null, true)).toEqual([2, 4, 6, 8]);
+        expect(TW_GAME_RULES.weaponRanges(laser, null, false)).toEqual([3, 6, 9, 12]);
+        expect(CORE_2026_GAME_RULES.weaponRanges(laser, null, true)).toEqual([3, 6, 9, 12]);
+        // Torpedo munitions keep their launcher's ranges (TW p. 230)
+        expect(TW_GAME_RULES.weaponRanges(lrm, torpedoes, true)).toEqual([7, 14, 21, 28]);
+    });
+
     describe('escalating failure targets', () => {
         it('owns the numeric Core sequences', () => {
             const standard = [3, 5, 7, 10, 11] as const;
