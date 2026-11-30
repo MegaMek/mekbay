@@ -48,7 +48,8 @@ export function calculateBuildingHexWeight(entity: StaticEmplacementEntity, hex:
   const elevators = entity.elevators().filter(lift => lift.hex.q === hex.q && lift.hex.r === hex.r).reduce((sum, lift) => sum + buildingElevatorWeight(lift), 0);
   const carryingSpace = entity.transporters().reduce((sum, transporter) => sum + (transporter.kind === 'troop-space'
     ? transporter.totalSpace / entity.coordinates().length : transporter.kind === 'bay'
-      ? entity.baySpaces(transporter).filter(space => space.position.hex.q === hex.q && space.position.hex.r === hex.r).reduce((total, space) => total + space.tons, 0) : 0), 0);
+      ? entity.chargedBayShare(transporter) * entity.baySpaces(transporter).filter(space => space.position.hex.q === hex.q
+        && space.position.hex.r === hex.r).reduce((total, space) => total + space.tons, 0) : 0), 0);
   const systems = entity.mobileSystems();
   const powerSystem = entity.isMobile() ? systems.powerPerHex : 0;
   const motiveSystem = entity.isMobile() ? systems.motivePerHex : 0;

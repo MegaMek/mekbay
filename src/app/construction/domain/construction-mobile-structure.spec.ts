@@ -46,6 +46,18 @@ describe('Mobile Structure construction (TO:AUE pp. 76–84)', () => {
     expect(codes(loaded)).toEqual([]);
   });
 
+  it('houses its own personnel in free quarters while passenger quarters weigh as usual (p. 84)', () => {
+    const entity = create();
+    const loads = () => entity.hexLoads().reduce((sum, hex) => sum + hex.exact, 0);
+    const baseline = loads();
+    const quarters = (id: string, type: 'crew-quarters' | 'steerage-quarters', capacity: number, bayNumber: number) =>
+      ({ id, kind: 'bay' as const, configuration: { type }, capacity, doors: 0, bayNumber, omni: false });
+    entity.transporters.set([quarters('crew', 'crew-quarters', entity.crew(), 1)]);
+    expect(loads()).toBeCloseTo(baseline, 6);
+    entity.transporters.set([...entity.transporters(), quarters('steerage', 'steerage-quarters', 5, 2)]);
+    expect(loads()).toBeCloseTo(baseline + 25, 6);
+  });
+
   it('matches the printed 20-hex super-freighter example, including concentrated fuel and rounded per-hex systems', () => {
     const entity = create();
     entity.buildingClass.set(1); entity.buildingType.set(4); entity.constructionFactor.set(75);

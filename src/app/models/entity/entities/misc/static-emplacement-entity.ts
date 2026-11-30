@@ -22,7 +22,8 @@ import { BaseEntity } from '../../base-entity';
 import { AmmoEquipment, Equipment, MiscEquipment, WeaponEquipment } from '../../../equipment.model';
 import { powerGeneratorDefinition } from '../../../support-equipment.model';
 import { calculateBuildingHexWeight } from '../../utils/weight/building-weight';
-import { getBayConstructionWeight } from '../../bays/bay-definitions';
+import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
+import { calculateTransportBayPersonnel } from '../../utils/crew-requirements';
 import type { EntityTransportBay, EntityMountedEquipment } from '../../types';
 import type {
   BuildingDoor,
@@ -303,6 +304,23 @@ export class StaticEmplacementEntity extends BaseEntity {
           !!position && (!this.buildingOptions().openSpace || position.floor === 0),
       );
     return locations.map((position) => ({ position, tons: getBayConstructionWeight(bay) / locations.length }));
+  }
+
+  /**
+   * Mirrors MegaMek BuildingConstruction.chargedShare: the share of a bay's tons that counts against capacity. A
+   * mobile structure receives the quarters its own crew and bay personnel need free (TO:AUE p. 84); quarters beyond
+   * them, in transporter order, house passengers and weigh as usual.
+   */
+  chargedBayShare(bay: EntityTransportBay): number {
+    if (!this.isMobile() || !isQuartersBay(bay) || bay.capacity <= 0) return 1;
+    let unhoused = this.crew() + calculateTransportBayPersonnel(this);
+    for (const quarters of this.transporters()) {
+      if (quarters.kind !== 'bay' || !isQuartersBay(quarters)) continue;
+      const housed = Math.min(unhoused, quarters.capacity);
+      if (quarters.id === bay.id) return 1 - housed / quarters.capacity;
+      unhoused -= housed;
+    }
+    return 1;
   }
 
   protected override computeTonnage(): number {

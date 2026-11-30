@@ -47,8 +47,8 @@ export function mobileSystemWeights(entity: StaticEmplacementEntity) {
   const motiveTons = wholeTons(count * height * (index < 0 ? 0 : (clan ? [3.5, 4, 1.8, 3.5] : [4, 5, 2, 3.5])[index])
     * (entity.buildingClass() === 1 ? .3 : entity.buildingClass() === 0 ? .5 : 1));
   // p. 79 rounds each distributed system separately, after computing its total.
-  const powerPerHex = count ? Math.ceil(powerTons / count * 2) / 2 : 0;
-  const motivePerHex = count ? Math.ceil(motiveTons / count * 2) / 2 : 0;
+  const powerPerHex = count ? wholeTons(powerTons / count * 2) / 2 : 0;
+  const motivePerHex = count ? wholeTons(motiveTons / count * 2) / 2 : 0;
   const fuel = wholeTons(entity.operatingRange() / 100 * power.fuel * powerTons);
   // Submersible motive systems already include sealing (p. 81).
   const sealingPerHex = entity.motiveType() !== 'Submarine' && entity.hasEnvironmentalSealing()
