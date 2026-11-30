@@ -1,10 +1,10 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryCellLines, inventoryRangeButtons, inventoryRangeColumns, inventoryRangeHeadings, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryCellLines, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, inventoryExtremeColumnShift, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
 import {
     groupRecordSheetEquipmentRows,
     isRecordSheetInventorySupport,
-    recordSheetElectronicWarfareRange,
+    recordSheetEquipmentRanges,
     recordSheetEquipmentDamage,
     recordSheetInventoryMountName,
 } from '../record-sheet-inventory-equipment';
@@ -173,7 +173,8 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
 
     // The small battle armor inventory always counts identical rows, as MegaMekLab prints it
     drawRecordSheetInventory(group, true, (parent, stateKey) =>
-        drawCompactBattleArmorInventory(parent, entity, { x, y, font }, stateKey, request.showQuirks));
+        drawCompactBattleArmorInventory(parent, entity, { x, y, font }, stateKey, request.showQuirks,
+            request.extremeRange === true));
     drawCompactBattleArmorTroopers(svg, group, entity, { x, y, font }, frameBox);
 
     const flags: readonly [string, boolean, number, number][] = [
@@ -418,6 +419,7 @@ function drawCompactBattleArmorInventory(
     },
     stateKey: InventoryWeaponStateKey | null,
     showQuirks: boolean | undefined,
+    extremeRange: boolean,
 ): void {
     const { x, y, font } = scale;
     const rawWeapons = recordSheetInventoryWeapons(entity);
@@ -441,11 +443,10 @@ function drawCompactBattleArmorInventory(
             || mount.isAPM
             || isRecordSheetInventorySupport(equipment)
             || isBattleArmorStructuralEquipment(equipment)) return;
-        const range = equipment ? recordSheetElectronicWarfareRange(equipment) : undefined;
         miscRows.push({
             name: recordSheetInventoryMountName(entity, mount),
             damage: recordSheetEquipmentDamage(mount),
-            ranges: Object.freeze(['—', '—', range === undefined ? '—' : String(range)]),
+            ranges: recordSheetEquipmentRanges(equipment),
             componentIds: [mount.mountId],
         });
     });
@@ -466,7 +467,11 @@ function drawCompactBattleArmorInventory(
     // The quantity column appears only when weapons or equipment are grouped; names otherwise start where the Mek and vehicle names do.
     const showQuantity = stateKey !== null || rows.some(row => (row.quantity ?? 1) > 1);
     const nameX = showQuantity ? 12.1 : 8.41;
-    const nameWidth = BA_NAME_RIGHT - nameX;
+    const columns = inventoryRangeColumns(3.966, 186.54, extremeRange);
+    // An Ext column takes its room from the names: damage moves left by it and keeps its width.
+    const shift = inventoryExtremeColumnShift(columns);
+    const damageX = 94 - shift;
+    const nameWidth = BA_NAME_RIGHT - shift - nameX;
     const ammo = recordSheetAmmoProfile(entity);
     // MegaMekLab's notes, then quirks, follow the ammo line
     const footer = [
@@ -474,8 +479,9 @@ function drawCompactBattleArmorInventory(
         { text: recordSheetQuirksText(entity, showQuirks), italic: true },
     ].filter(line => line.text.length > 0);
     const footerLines = (size: number) => footer.map(line => inventoryCellLines(line.text, x(178), font(size)));
+    const damageWidth = 31;
     const rowLines = (row: { name: string; damage: string; minimumRange: string; ranges: readonly string[] }, size: number) =>
-        inventoryRowLineCount([[row.name, x(nameWidth)], [row.damage, x(31)], [row.minimumRange, x(INVENTORY_RANGE_VALUE_WIDTH)],
+        inventoryRowLineCount([[row.name, x(nameWidth)], [row.damage, x(damageWidth)], [row.minimumRange, x(INVENTORY_RANGE_VALUE_WIDTH)],
             ...row.ranges.map(value => [value, x(INVENTORY_RANGE_VALUE_WIDTH)] as const)], font(size));
     const firstBaseline = 66.666;
     const ammoProfile = { width: x(178), fontSize: font(RECORD_SHEET_FONT.inventory) };
@@ -495,9 +501,7 @@ function drawCompactBattleArmorInventory(
         addText(group, '#', x(7.55), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor: 'middle' });
     }
     addText(group, 'Type', x(nameX), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    addText(group, 'Dmg', x(94), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    const columns = inventoryRangeColumns(3.966, 186.54);
-    const rangePositions = columns.ranges;
+    addText(group, 'Dmg', x(damageX), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
     inventoryRangeHeadings(columns).forEach(([label, position]) => addText(group, label, x(position), y(56.766), {
         size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor: 'middle',
     }));
@@ -529,15 +533,14 @@ function drawCompactBattleArmorInventory(
         });
         const damage = svgElement('g');
         damage.setAttribute('class', 'damage');
-        damageLines.forEach((value, damageIndex) => addCell(damage, value, x(94),
+        damageLines.forEach((value, damageIndex) => addCell(damage, value, x(damageX),
             y(baselineValue + damageIndex * lineStep), {
-            size: font(rowFont), maxWidth: x(31),
+            size: font(rowFont), maxWidth: x(damageWidth),
         }));
         entry.appendChild(damage);
-        const rangeValues = [row.minimumRange, ...row.ranges.slice(0, 3)];
-        const rangeTextClasses = ['range_min', 'range_short', 'range_medium', 'range_long'];
-        rangeValues.forEach((value, rangeIndex) => addCell(entry, value, x(rangePositions[rangeIndex]), baseline, {
-            class: rangeTextClasses[rangeIndex], size: font(rowFont), anchor: 'middle', maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
+        const rangeValues = [row.minimumRange, ...row.ranges];
+        columns.ranges.forEach((position, rangeIndex) => addCell(entry, rangeValues[rangeIndex] ?? '', x(position), baseline, {
+            class: INVENTORY_RANGE_CLASSES[rangeIndex], size: font(rowFont), anchor: 'middle', maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
         }));
 
         let modeLine = displayLine + inventoryRowSpan(lineCount, lineStep, metrics.badgeHeight);
@@ -551,13 +554,14 @@ function drawCompactBattleArmorInventory(
             appendInventoryRowButtons(alternative, y(modeBaselineValue), badgeScale, y(lineStep), modeLineCount,
                 buttons.band, buttons.ranges, 'alternativeModeButton');
             addCell(alternative, mode.name, x(12.1), y(modeBaselineValue), {
-                class: 'name', size: font(rowFont), maxWidth: x(79),
+                class: 'name', size: font(rowFont), maxWidth: x(79 - shift),
             });
-            modeDamageLines.forEach((value, damageIndex) => addCell(alternative, value, x(94),
-                y(modeBaselineValue + damageIndex * lineStep), { size: font(rowFont), maxWidth: x(31) }));
-            [mode.minimumRange, ...mode.ranges].forEach((value, rangeIndex) => addCell(alternative, value,
-                x(rangePositions[rangeIndex]), y(modeBaselineValue), {
-                    class: rangeTextClasses[rangeIndex], size: font(rowFont), anchor: 'middle',
+            modeDamageLines.forEach((value, damageIndex) => addCell(alternative, value, x(damageX),
+                y(modeBaselineValue + damageIndex * lineStep), { size: font(rowFont), maxWidth: x(damageWidth) }));
+            const modeValues = [mode.minimumRange, ...mode.ranges];
+            columns.ranges.forEach((position, rangeIndex) => addCell(alternative, modeValues[rangeIndex] ?? '',
+                x(position), y(modeBaselineValue), {
+                    class: INVENTORY_RANGE_CLASSES[rangeIndex], size: font(rowFont), anchor: 'middle',
                     maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
                 }));
             entry.appendChild(alternative);

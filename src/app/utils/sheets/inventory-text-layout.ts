@@ -1,8 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { formatInventoryTargetSignedModifier, inventoryTargetRangeModifier } from '../inventory-target-number.util';
 import { measureSvgTextCanvas } from '../svg-text.util';
-import { addText, formatNumber, setAttributes, svgElement, transparentRect } from './record-sheet-svg-rendering';
+import { addText, formatNumber, setAttributes, svgElement, transparentRect, valueXAfterCaptions } from './record-sheet-svg-rendering';
 import { INVENTORY_BADGE, RECORD_SHEET_FONT } from './record-sheet-typography';
 
 export const MIN_INVENTORY_FONT = 4.5;
@@ -117,48 +118,88 @@ export function addInventoryText(parent: SVGElement, value: string, x: number, y
 
 const RANGE_BOX_WIDTH = 12.4;
 const RANGE_BOX_GAP = 1.4;
+const RANGE_PITCH = RANGE_BOX_WIDTH + RANGE_BOX_GAP;
+/**
+ * Five range columns close up to leave the damage column room: a 'Mek's or vehicle's missile damage ("1/Msl [M,C,S]")
+ * stays on one line on A4 and Letter, and the bold Med and Lng headings stay apart.
+ */
+const EXTREME_RANGE_PITCH = 13.4;
 /** The widest value a range column prints before it wraps. */
 export const INVENTORY_RANGE_VALUE_WIDTH = 12;
+const RANGE_HEADINGS = ['Min', 'Sht', 'Med', 'Lng', 'Ext'] as const;
+/** The range columns' cell classes, in column order; play bindings write live values into them. */
+export const INVENTORY_RANGE_CLASSES = ['range_min', 'range_short', 'range_medium', 'range_long', 'range_extreme'] as const;
 
-/** An inventory's row band and Min/Sht/Med/Lng columns, in its template units. */
+/** An inventory's row band and range columns, in its template units. */
 export interface InventoryRangeColumns {
     readonly bandLeft: number;
     readonly bandRight: number;
-    /** Centres of the Min, Sht, Med and Lng columns. */
+    readonly boxWidth: number;
+    /** Centres of the Min, Sht, Med and Lng columns, then Ext under the extreme range rule. */
     readonly ranges: readonly number[];
 }
 
 /**
- * Min/Sht/Med/Lng columns whose Lng box ends at `lngRight`: equal range boxes a constant gap apart, and the row band
- * from `bandLeft` to that gap before Min, so every inventory spaces its ranges alike.
+ * Min/Sht/Med/Lng columns, then Ext when `extreme` (TO:AR p. 83), whose last box ends at `right`: equal range boxes a
+ * constant gap apart, and the row band from `bandLeft` to that gap before Min, so every inventory spaces its ranges alike.
  */
-export function inventoryRangeColumns(bandLeft: number, lngRight: number): InventoryRangeColumns {
-    const pitch = RANGE_BOX_WIDTH + RANGE_BOX_GAP;
-    const ranges = [3, 2, 1, 0].map(step => lngRight - RANGE_BOX_WIDTH / 2 - step * pitch);
+export function inventoryRangeColumns(bandLeft: number, right: number, extreme = false): InventoryRangeColumns {
+    const count = extreme ? 5 : 4;
+    const pitch = extreme ? EXTREME_RANGE_PITCH : RANGE_PITCH;
+    const boxWidth = pitch - RANGE_BOX_GAP;
+    const ranges = Array.from({ length: count }, (_, index) => right - boxWidth / 2 - (count - 1 - index) * pitch);
     return Object.freeze({
         bandLeft,
-        bandRight: ranges[0] - RANGE_BOX_WIDTH / 2 - RANGE_BOX_GAP,
+        bandRight: ranges[0] - boxWidth / 2 - RANGE_BOX_GAP,
+        boxWidth,
         ranges: Object.freeze(ranges),
     });
 }
 
-/** The full-width ('Mek and vehicle) inventory, its Lng box close to the frame. */
-export const STANDARD_INVENTORY_COLUMNS = inventoryRangeColumns(6, 221.6);
-
-/** Min/Sht/Med/Lng headings centred on their columns. */
-export function inventoryRangeHeadings(columns: InventoryRangeColumns): readonly (readonly [string, number, 'middle'])[] {
-    return (['Min', 'Sht', 'Med', 'Lng'] as const).map((label, index) => [label, columns.ranges[index], 'middle'] as const);
+/** The full-width ('Mek and vehicle) inventory, its last range box close to the frame. */
+export function standardInventoryColumns(extreme: boolean): InventoryRangeColumns {
+    return inventoryRangeColumns(6, 221.6, extreme);
 }
 
-/** The row band and Sht/Med/Lng boxes through a layout's template-to-sheet x scale. */
+/** The room an Ext column takes: how much further left the band ends than beside Min/Sht/Med/Lng at the same edge. */
+export function inventoryExtremeColumnShift(columns: InventoryRangeColumns): number {
+    const right = columns.ranges[columns.ranges.length - 1] + columns.boxWidth / 2;
+    return inventoryRangeColumns(columns.bandLeft, right).bandRight - columns.bandRight;
+}
+
+/** Range headings centred on their columns. */
+export function inventoryRangeHeadings(columns: InventoryRangeColumns): readonly (readonly [string, number, 'middle'])[] {
+    return columns.ranges.map((position, index) => [RANGE_HEADINGS[index], position, 'middle'] as const);
+}
+
+/** The short, medium, long and extreme range to-hit modifiers, as printed over their range columns. */
+const RANGE_MODIFIER_LABELS = Object.freeze((['short', 'medium', 'long', 'extreme'] as const)
+    .map(range => formatInventoryTargetSignedModifier(inventoryTargetRangeModifier(range))));
+
+/**
+ * Range to-hit modifiers centred over range columns at `xs` (sheet units), short range first, on the row of an
+ * inventory's start-anchored `title`: only where the first clears the title by a space.
+ */
+export function appendRangeModifiers(title: SVGTextElement, xs: readonly number[], size: number): void {
+    const probe = svgElement('text');
+    probe.setAttribute('font-size', String(size));
+    probe.setAttribute('font-family', 'Roboto, Arial, sans-serif');
+    if (xs[0] - measureSvgTextCanvas(probe, RANGE_MODIFIER_LABELS[0]) / 2 < valueXAfterCaptions([title])) return;
+    const baseline = Number(title.getAttribute('y'));
+    xs.forEach((x, index) => addText(title.parentNode as SVGElement, RANGE_MODIFIER_LABELS[index], x, baseline,
+        { size, anchor: 'middle' }));
+}
+
+/** The row band and the Sht/Med/Lng (and Ext) boxes through a layout's template-to-sheet x scale. */
 export function inventoryRangeButtons(columns: InventoryRangeColumns, x: (value: number) => number): Readonly<{
     band: readonly [x: number, width: number];
     ranges: readonly (readonly [className: string, x: number, width: number])[];
 }> {
+    const classes = ['shrButton', 'medButton', 'lngButton', 'extButton'] as const;
     return Object.freeze({
         band: [x(columns.bandLeft), x(columns.bandRight - columns.bandLeft)] as const,
-        ranges: (['shrButton', 'medButton', 'lngButton'] as const).map((className, index) =>
-            [className, x(columns.ranges[index + 1] - RANGE_BOX_WIDTH / 2), x(RANGE_BOX_WIDTH)] as const),
+        ranges: columns.ranges.slice(1).map((position, index) =>
+            [classes[index], x(position - columns.boxWidth / 2), x(columns.boxWidth)] as const),
     });
 }
 

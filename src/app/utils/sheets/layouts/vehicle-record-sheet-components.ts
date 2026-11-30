@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, inventoryRangeHeadings, STANDARD_INVENTORY_COLUMNS, fitInventoryText, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeHeadings, inventoryExtremeColumnShift, standardInventoryColumns, type InventoryRangeColumns, fitInventoryText, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { systemDamageControls,systemDamageLocationControls,systemDamagePresentation } from '../../../models/runtime/system-damage-presentation';
 
@@ -28,7 +28,8 @@ import { recordSheetQuirksText } from '../record-sheet-quirks';
 import { createBattleTechLogo,createCatalystGameLabsLogo } from '../record-sheet-brand';
 import {
     isRecordSheetInventorySupport,
-    recordSheetElectronicWarfareRange,
+    recordSheetEquipmentRanges,
+    RECORD_SHEET_NO_RANGES,
     recordSheetEquipmentDamage,
     recordSheetInventoryMountName,
 } from '../record-sheet-inventory-equipment';
@@ -82,6 +83,8 @@ export interface CompactVehicleInventoryPresentation {
     readonly showQuirks?: boolean;
     /** Count identical weapons on one inventory row instead of printing a row each. */
     readonly groupWeapons?: boolean;
+    /** Print an Ext range column: the extreme range optional rule (TO:AR p. 83). */
+    readonly extremeRange?: boolean;
     readonly includePhysicalAttacks: boolean;
     readonly lastDetailBaseline: number;
     /** MML's full-height naval template compresses unit-data content vertically. */
@@ -186,20 +189,21 @@ export function drawCompactVehicleDataPanel(
         jump.setAttribute('data-mekbay-field', 'jump');
     }
     addLine(content, x(3), y(71.462), box.width - x(3), y(71.462), '#111', 0.8 * fontScale);
-    addText(content, 'Weapons & Equipment Inventory', x(3), y(80.462), { size: font(RECORD_SHEET_FONT.section), weight: 700 });
-    addText(content, '(hexes)', x(171.132), y(80.462), { size: font(RECORD_SHEET_FONT.inventory) });
+    const title = addText(content, 'Weapons & Equipment Inventory', x(3), y(80.462), { size: font(RECORD_SHEET_FONT.section), weight: 700 });
+    const columns = standardInventoryColumns(presentation.extremeRange === true);
+    appendRangeModifiers(title, columns.ranges.slice(1).map(x), font(RECORD_SHEET_FONT.inventory));
     const groupWeapons = presentation.groupWeapons === true;
     const headings: readonly (readonly [string, number, 'start' | 'middle'])[] = [
         ...(groupWeapons ? [['#', VEHICLE_INVENTORY_QUANTITY_X, 'middle'] as const] : []),
         ['Type', vehicleInventoryNameX(groupWeapons), 'start'], ['Loc', 100.38, 'middle'], ['Dmg', 111.2, 'start'],
-        ...inventoryRangeHeadings(STANDARD_INVENTORY_COLUMNS),
+        ...inventoryRangeHeadings(columns),
     ];
     // Headings keep their natural width; a fitted width would stretch the short ones.
     headings.forEach(([label, position, anchor]) => addText(content, label, x(position), y(91.262), {
         size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor,
     }));
     drawRecordSheetInventory(content, groupWeapons, (parent, stateKey) =>
-        appendCompactVehicleInventory(parent, entity, { x, y, font }, box, presentation, stateKey));
+        appendCompactVehicleInventory(parent, entity, { x, y, font }, box, presentation, columns, stateKey));
     appendDataPanelFooter(svg, content, { battleValue: entity.battleValue(presentation.ruleset), year: entity.year() },
         { height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
     return group;
@@ -222,9 +226,11 @@ function appendCompactVehicleInventory(
     },
     box: Box,
     presentation: CompactVehicleInventoryPresentation,
+    columns: InventoryRangeColumns,
     stateKey: InventoryWeaponStateKey | null,
 ): void {
     const { x, y, font } = scale;
+    const damageWidth = 54 - inventoryExtremeColumnShift(columns);
     const nameX = vehicleInventoryNameX(stateKey !== null);
     // Enhancement and ammo-profile lines are indented under their weapon.
     const subrowX = nameX + 12.738 - 8.41;
@@ -238,7 +244,7 @@ function appendCompactVehicleInventory(
             ? `${formatNumber(entity.tonnage() / 5)}×(TMM+1)`
             : intrinsicActionBaseDamageText(attack),
         minimumRange: '—',
-        ranges: ['—', '—', '—'] as const,
+        ranges: RECORD_SHEET_NO_RANGES,
         componentIds: [] as readonly string[],
     }));
     const ammo = recordSheetAmmoProfile(entity);
@@ -278,7 +284,7 @@ function appendCompactVehicleInventory(
     });
     const rowLines = (row: { name: string; location?: string; damage: string; minimumRange: string; ranges: readonly string[] }, size: number, left = nameX) =>
         inventoryRowLineCount([[row.name, x(100.38 - 9 - 3 - left)], [row.location ?? '', x(18)],
-            [row.damage, x(54)], [row.minimumRange, x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
+            [row.damage, x(damageWidth)], [row.minimumRange, x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
     // Like the Mek footer, half a row separates the physical attacks from the ammo profile under them.
     const ammoGap = ammo.length > 0 && physical.length > 0 ? 0.5 : 0;
     const metrics = fitInventoryText(y(firstDetailBaseline - (detailRows.length ? 13.689 : 0) - 101.162)
@@ -311,7 +317,7 @@ function appendCompactVehicleInventory(
         entry.setAttribute('id', `generated-vehicle-inventory-row@${index}`);
         setInventoryComponentIds(entry, row.componentIds);
         const badgeScale = box.width / 220.4;
-        const buttons = inventoryRangeButtons(STANDARD_INVENTORY_COLUMNS, x);
+        const buttons = inventoryRangeButtons(columns, x);
         appendInventoryRowButtons(entry, baseline, badgeScale, weaponStep, rowSpans[index][0], buttons.band, buttons.ranges);
         appendInventoryBadges(entry, baseline, badgeScale, weaponStep);
         if (row.quantity !== undefined) {
@@ -319,7 +325,7 @@ function appendCompactVehicleInventory(
                 class: 'quantity', size: inventoryFont(RECORD_SHEET_FONT.inventory), anchor: 'middle', lineHeight: weaponStep,
             });
         }
-        drawCompactVehicleInventoryFields(entry, row, baseline, x, inventoryFont, nameX, weaponStep);
+        drawCompactVehicleInventoryFields(entry, row, baseline, x, inventoryFont, nameX, weaponStep, columns);
         row.linkedEquipment.forEach((attachment, attachmentIndex) => {
             const linked = svgElement('g');
             setAttributes(linked, { class: 'inventoryEntry linked', id: `generated-vehicle-linked-row@${index}-${attachmentIndex}` });
@@ -327,7 +333,7 @@ function appendCompactVehicleInventory(
             const linkedBaseline = baseline + rowSpans[index].slice(0, attachmentIndex + 1).reduce((a, b) => a + b, 0) * weaponStep;
             appendInventoryRowButtons(linked, linkedBaseline, badgeScale, weaponStep, rowSpans[index][attachmentIndex + 1], buttons.band);
             drawCompactVehicleInventoryFields(linked, vehicleLinkedEquipmentFields(attachment), linkedBaseline,
-                x, inventoryFont, subrowX, weaponStep);
+                x, inventoryFont, subrowX, weaponStep, columns);
             entry.appendChild(linked);
         });
         row.alternativeModes.forEach((mode, modeIndex) => {
@@ -344,7 +350,7 @@ function appendCompactVehicleInventory(
                 damage: mode.damage,
                 minimumRange: mode.minimumRange,
                 ranges: mode.ranges,
-            }, modeBaseline, x, inventoryFont, subrowX, weaponStep);
+            }, modeBaseline, x, inventoryFont, subrowX, weaponStep, columns);
             entry.appendChild(alternative);
         });
         inventory.appendChild(entry);
@@ -372,8 +378,8 @@ function appendCompactVehicleInventory(
         entry.setAttribute('id', `generated-vehicle-physical-row@${index}`);
         setInventoryComponentIds(entry, row.componentIds);
         appendInventoryRowButtons(entry, baseline, box.width / 220.4, weaponStep, metrics.content.physicalRows[index],
-            inventoryRangeButtons(STANDARD_INVENTORY_COLUMNS, x).band);
-        drawCompactVehicleInventoryFields(entry, row, baseline, x, inventoryFont, nameX, weaponStep);
+            inventoryRangeButtons(columns, x).band);
+        drawCompactVehicleInventoryFields(entry, row, baseline, x, inventoryFont, nameX, weaponStep, columns);
         physicalRows.appendChild(entry);
     });
     let detailLine = 0;
@@ -410,6 +416,7 @@ function drawCompactVehicleInventoryFields(
     font: (value: number) => number,
     nameX: number,
     lineHeight: number,
+    columns: InventoryRangeColumns,
 ): void {
     const addCell = (parent: SVGElement, value: string, x: number, y: number, options: Parameters<typeof addText>[4] = {}) =>
         addInventoryText(parent, value, x, y, { ...options, lineHeight });
@@ -421,12 +428,13 @@ function drawCompactVehicleInventoryFields(
     });
     const damage = svgElement('g');
     damage.setAttribute('class', 'damage');
-    addCell(damage, row.damage, x(111.2), baseline, { size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(54) });
+    addCell(damage, row.damage, x(111.2), baseline, {
+        size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(54 - inventoryExtremeColumnShift(columns)),
+    });
     group.appendChild(damage);
     const values = [row.minimumRange, ...row.ranges];
-    const classes = ['range_min', 'range_short', 'range_medium', 'range_long'];
-    values.forEach((value, rangeIndex) => addCell(group, value, x(STANDARD_INVENTORY_COLUMNS.ranges[rangeIndex]), baseline, {
-        class: classes[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
+    columns.ranges.forEach((position, rangeIndex) => addCell(group, values[rangeIndex] ?? '', x(position), baseline, {
+        class: INVENTORY_RANGE_CLASSES[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
         maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
     }));
 }
@@ -450,14 +458,13 @@ function compactVehicleInventoryRows(entity: BaseEntity, stateKey: InventoryWeap
                 || isHeatSinkEquipment(equipment)
                 || isJumpJetEquipment(equipment)
                 || isUmuEquipment(equipment)) return [];
-            const range = recordSheetElectronicWarfareRange(equipment);
             return Object.freeze({
                 name: compactVehicleWeaponName(recordSheetInventoryMountName(entity, mount)),
                 location: compactVehicleLocation(mount.getOccupiedLocations().join('/')),
                 heat: '—',
                 damage: recordSheetEquipmentDamage(mount),
                 minimumRange: '—',
-                ranges: Object.freeze(['—', '—', range === undefined ? '—' : String(range)]),
+                ranges: recordSheetEquipmentRanges(equipment),
                 componentIds: Object.freeze([mount.mountId]),
                 ...(mount.isPhysicalWeapon() ? { mountKey: recordSheetWeaponMountKey(mount) } : {}),
                 alternativeModes: Object.freeze([]),

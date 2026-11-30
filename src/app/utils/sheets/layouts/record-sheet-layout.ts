@@ -32,6 +32,8 @@ export interface RecordSheetLayoutRequest {
     readonly showQuirks?: boolean;
     /** Count identical weapons on one inventory row instead of printing a row each. */
     readonly groupWeapons?: boolean;
+    /** Print an Ext range column: the extreme range optional rule (TO:AR p. 83). */
+    readonly extremeRange?: boolean;
     readonly format: RecordSheetSvgFormat;
     readonly page: RecordSheetPageProfile;
     readonly profile: RecordSheetLayoutProfile;

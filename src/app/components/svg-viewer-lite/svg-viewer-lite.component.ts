@@ -29,6 +29,7 @@ export class SvgViewerLiteComponent {
     private optionsService = inject(OptionsService);
     private readonly pipLayout = computed(() => this.optionsService.options().recordSheetPipLayout);
     private readonly showQuirks = computed(() => this.optionsService.options().CBTOptionalRules?.quirks !== false);
+    private readonly extremeRange = computed(() => this.optionsService.options().CBTOptionalRules?.extremeRange === true);
     private readonly groupWeapons = computed(() => {
         const grouping = this.optionsService.options().recordSheetGroupWeapons;
         return grouping === 'enabled' || (grouping === 'previews' && this.previewGrouping());
@@ -96,6 +97,8 @@ export class SvgViewerLiteComponent {
             const showQuirks = this.showQuirks();
             const groupWeapons = this.groupWeapons();
             const paperSize = this.sheetPaperSize();
+            // The source prints the Ext column from the options; the sheet regenerates when it changes.
+            this.extremeRange();
             this.fluffImages.revision();
             const fluffImageUrl = this.fluffImageUrl();
             this.svgs.set([]);

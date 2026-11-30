@@ -21,7 +21,7 @@ import { PageViewerSheetSourceService } from './page-viewer-sheet-source.service
 describe('PageViewerSheetSourceService', () => {
     let source: jasmine.SpyObj<Pick<RecordSheetSourceService, 'load'>>;
     let service: PageViewerSheetSourceService;
-    const options = signal<{ recordSheetPipLayout: RecordSheetPipLayout; recordSheetGroupWeapons: RecordSheetGroupWeapons; printAllOptions: { paperSize: 'a4' | 'letter' }; CBTRules: CBTRuleset }>({ recordSheetPipLayout: 'classic', recordSheetGroupWeapons: 'disabled', printAllOptions: { paperSize: 'letter' }, CBTRules: 'total-warfare' });
+    const options = signal<{ recordSheetPipLayout: RecordSheetPipLayout; recordSheetGroupWeapons: RecordSheetGroupWeapons; printAllOptions: { paperSize: 'a4' | 'letter' }; CBTRules: CBTRuleset; CBTOptionalRules?: { extremeRange?: boolean } }>({ recordSheetPipLayout: 'classic', recordSheetGroupWeapons: 'disabled', printAllOptions: { paperSize: 'letter' }, CBTRules: 'total-warfare' });
 
     beforeEach(() => {
         options.set({ recordSheetPipLayout: 'classic', recordSheetGroupWeapons: 'disabled', printAllOptions: { paperSize: 'letter' }, CBTRules: 'total-warfare' });
@@ -183,6 +183,23 @@ describe('PageViewerSheetSourceService', () => {
         await service.load(member);
         expect(member.recordSheet()).not.toBe(grouped);
         expect(member.recordSheet()?.querySelector('[data-mekbay-inventory-block]')).toBeNull();
+    });
+
+    it('regenerates cached pages when the extreme range rule is switched', async () => {
+        const member = createMember('Tank', new TestTankEntity());
+        await service.load(member);
+        const standard = member.recordSheet();
+        await service.load(member);
+        expect(member.recordSheet()).toBe(standard);
+
+        options.update(value => ({ ...value, CBTOptionalRules: { extremeRange: true } }));
+        await service.load(member);
+        const extreme = member.recordSheet();
+        expect(extreme).not.toBe(standard);
+
+        options.update(value => ({ ...value, CBTOptionalRules: { extremeRange: false } }));
+        await service.load(member);
+        expect(member.recordSheet()).not.toBe(extreme);
     });
 
     it('allows the member to retry after generation fails', async () => {

@@ -45,6 +45,7 @@ export class RecordSheetSourceService {
             ruleset: generatorOptions.ruleset ?? currentOptions.CBTRules,
             pipLayout: generatorOptions.pipLayout ?? currentOptions.recordSheetPipLayout,
             showQuirks: currentOptions.CBTOptionalRules?.quirks !== false,
+            extremeRange: currentOptions.CBTOptionalRules?.extremeRange === true,
             groupWeapons: generatorOptions.groupWeapons ?? currentOptions.recordSheetGroupWeapons === 'enabled',
             fluffImageUrl: generatorOptions.fluffImageUrl === undefined
                 ? await this.fluffImages.loadEntityUrl(entity, context.design) : generatorOptions.fluffImageUrl,

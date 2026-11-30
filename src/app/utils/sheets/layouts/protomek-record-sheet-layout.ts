@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, inventoryRangeColumns, inventoryRangeHeadings, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
-import { groupRecordSheetEquipmentRows, recordSheetEquipmentDamage } from '../record-sheet-inventory-equipment';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, inventoryExtremeColumnShift, type InventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
+import { groupRecordSheetEquipmentRows, RECORD_SHEET_NO_RANGES, recordSheetEquipmentDamage } from '../record-sheet-inventory-equipment';
 import { drawRecordSheetInventory, groupRecordSheetWeaponRows, type InventoryWeaponStateKey } from '../record-sheet-weapon-grouping';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 
@@ -185,7 +185,8 @@ export class ProtoMekRecordSheetLayout extends CompactRecordSheetLayout {
 
     // Inner panels keep a 3-point gutter from the block border and from each other. The
     // pilot tab tucks under the inventory, whose cut corner runs parallel to the tab's slope.
-    drawCompactProtoMekInventory(svg, entity, at({ x: 97.667, y: 12.6, width: 190.86, height: PROTOMEK_INVENTORY_HEIGHT }));
+    drawCompactProtoMekInventory(svg, entity, at({ x: 97.667, y: 12.6, width: 190.86, height: PROTOMEK_INVENTORY_HEIGHT }),
+        request.extremeRange === true);
     drawCompactProtoMekCriticals(svg, entity, at({ x: 291.53, y: 12.6, width: 182, height: PROTOMEK_CRITICALS_HEIGHT }));
     await drawCompactProtoMekDiagram(svg, entity,
         at({ x: 476.53, y: 12.6, width: PROTOMEK_DIAGRAM_WIDTH, height: PROTOMEK_CRITICALS_HEIGHT }), request.pipLayout);
@@ -229,8 +230,6 @@ const PROTOMEK_INVENTORY_HEIGHT = 82.4;
 const PROTOMEK_CRITICALS_HEIGHT = 113.4;
 const PROTOMEK_DIAGRAM_WIDTH = 94;
 const PROTOMEK_HEADINGS_BASELINE = 22.65;
-/** The inventory's Lng box ends half its former gutter from the frame, as on the full-width sheets. */
-const PROTOMEK_INVENTORY_COLUMNS = inventoryRangeColumns(3, 193.2);
 const PROTOMEK_NAME_RIGHT = 75.45;
 
 /** Every panel inside the ProtoMek block shares one compact title tab, 11 high with the frame's padding. */
@@ -240,6 +239,7 @@ function drawCompactProtoMekInventory(
     svg: SVGSVGElement,
     entity: ProtoMekEntity,
     box: Box,
+    extremeRange: boolean,
 ): void {
     // Panels inside the unit block are nested: a thin border without its own shadow.
     const group = addFrame(svg, 'WEAPONS INVENTORY', box, {
@@ -249,14 +249,17 @@ function drawCompactProtoMekInventory(
         cornerAngleDegrees: { topLeft: 45, topRight: 45, bottomLeft: 45, bottomRight: 45 },
     });
     // The small ProtoMek inventory always counts identical weapons, as MegaMekLab does; states still split them
+    // The last range box ends half its former gutter from the frame, as on the full-width sheets.
+    const columns = inventoryRangeColumns(3, 193.2, extremeRange);
     drawRecordSheetInventory(group, true, (parent, stateKey) =>
-        drawCompactProtoMekInventoryRows(parent, entity, box, stateKey));
+        drawCompactProtoMekInventoryRows(parent, entity, box, columns, stateKey));
 }
 
 function drawCompactProtoMekInventoryRows(
     group: SVGGElement,
     entity: ProtoMekEntity,
     box: Box,
+    columns: InventoryRangeColumns,
     stateKey: InventoryWeaponStateKey | null,
 ): void {
     // Keep the authored columns inside the frame's right border and padding.
@@ -293,7 +296,7 @@ function drawCompactProtoMekInventoryRows(
             quantity: stateKey !== null && row.quantity === 1 ? undefined : row.quantity,
             heat: '—',
             minimumRange: '—',
-            ranges: Object.freeze(['—', '—', '—']),
+            ranges: RECORD_SHEET_NO_RANGES,
             linkedEquipment: Object.freeze([]),
             alternativeModes: Object.freeze([]),
         })),
@@ -301,19 +304,21 @@ function drawCompactProtoMekInventoryRows(
     // The quantity column appears only when weapons or equipment are grouped; names otherwise start where the Mek and vehicle names do.
     const showQuantity = stateKey !== null || regularRows.some(row => (row.quantity ?? 1) > 1);
     const nameX = showQuantity ? 11.45 : 8.41;
-    const nameWidth = PROTOMEK_NAME_RIGHT - nameX;
+    // An Ext column takes its room from the names: location and damage move left by it, damage keeps its width.
+    const shift = inventoryExtremeColumnShift(columns);
+    const locationX = 87.05 - shift;
+    const damageX = 96.5 - shift;
+    const nameWidth = PROTOMEK_NAME_RIGHT - shift - nameX;
     const headings: readonly (readonly [string, number, 'start' | 'middle'])[] = [
         ...(showQuantity ? [['#', 6.725, 'middle'] as const] : []),
-        ['Type', nameX, 'start'], ['Loc', 87.05, 'middle'], ['Dmg', 96.5, 'start'],
-        ...inventoryRangeHeadings(PROTOMEK_INVENTORY_COLUMNS),
+        ['Type', nameX, 'start'], ['Loc', locationX, 'middle'], ['Dmg', damageX, 'start'],
+        ...inventoryRangeHeadings(columns),
     ];
     // Headings keep their natural width; a fitted width would stretch the short ones.
     headings.forEach(([label, position, anchor]) => addText(group, label, x(position), y(PROTOMEK_HEADINGS_BASELINE), {
         size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor,
     }));
-    const rangePositions = PROTOMEK_INVENTORY_COLUMNS.ranges;
-    const rangeClasses = ['range_min', 'range_short', 'range_medium', 'range_long'] as const;
-    const damageWidth = PROTOMEK_INVENTORY_COLUMNS.bandRight - 96.5;
+    const damageWidth = columns.bandRight - damageX;
     // A row's lines, its name measured at the width it is drawn in
     const rowLines = (row: { name: string; location: string; damage: string; minimumRange: string; ranges: readonly string[] },
         size: number, width: number) =>
@@ -385,7 +390,7 @@ function drawCompactProtoMekInventoryRows(
         const baseline = y(baselineValue);
         // Compact blocks compress vertically; badges take the smaller scale so they fit their rows.
         const badgeScale = Math.min(fontScale, sy);
-        const buttons = inventoryRangeButtons(PROTOMEK_INVENTORY_COLUMNS, x);
+        const buttons = inventoryRangeButtons(columns, x);
         appendInventoryRowButtons(entry, baseline, badgeScale, y(lineStep), lineCount, buttons.band, buttons.ranges);
         appendInventoryBadges(entry, baseline, badgeScale, y(lineStep));
         if (showQuantity && data.quantity !== undefined) {
@@ -394,16 +399,16 @@ function drawCompactProtoMekInventoryRows(
             });
         }
         addCell(entry, data.name, x(nameX), baseline, { class: 'name', maxWidth: x(nameWidth) });
-        addCell(entry, data.location, x(87.05), baseline, {
+        addCell(entry, data.location, x(locationX), baseline, {
             class: 'location', size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle', maxWidth: x(16),
         });
         const damage = svgElement('g');
         damage.setAttribute('class', 'damage');
-        addCell(damage, data.damage, x(96.5), baseline, { size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(damageWidth) });
+        addCell(damage, data.damage, x(damageX), baseline, { size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(damageWidth) });
         entry.appendChild(damage);
         const values = [data.minimumRange, ...data.ranges];
-        values.forEach((value, rangeIndex) => addCell(entry, value, x(rangePositions[rangeIndex]), baseline, {
-            class: rangeClasses[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
+        columns.ranges.forEach((position, rangeIndex) => addCell(entry, values[rangeIndex] ?? '', x(position), baseline, {
+            class: INVENTORY_RANGE_CLASSES[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
             maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
         }));
         let span = inventoryRowSpan(lineCount, lineStep, metrics.badgeHeight);
@@ -424,11 +429,12 @@ function drawCompactProtoMekInventoryRows(
             addCell(line, sub.name, x(subRowX), subBaseline, { class: 'name', maxWidth: x(subNameWidth) });
             const subDamage = svgElement('g');
             subDamage.setAttribute('class', 'damage');
-            addCell(subDamage, sub.damage, x(96.5), subBaseline, { size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(damageWidth) });
+            addCell(subDamage, sub.damage, x(damageX), subBaseline, { size: font(RECORD_SHEET_FONT.inventory), maxWidth: x(damageWidth) });
             line.appendChild(subDamage);
-            [sub.minimumRange, ...sub.ranges].forEach((value, rangeIndex) => addCell(line, value,
-                x(rangePositions[rangeIndex]), subBaseline, {
-                    class: rangeClasses[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
+            const subValues = [sub.minimumRange, ...sub.ranges];
+            columns.ranges.forEach((position, rangeIndex) => addCell(line, subValues[rangeIndex] ?? '',
+                x(position), subBaseline, {
+                    class: INVENTORY_RANGE_CLASSES[rangeIndex], size: font(RECORD_SHEET_FONT.inventory), anchor: 'middle',
                     maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
                 }));
             entry.appendChild(line);
@@ -447,7 +453,7 @@ function drawCompactProtoMekInventoryRows(
         location: '—',
         damage: intrinsicActionBaseDamageText(attack),
         minimumRange: '—',
-        ranges: Object.freeze(['—', '—', '—']),
+        ranges: RECORD_SHEET_NO_RANGES,
         componentIds: Object.freeze([]),
     }, physicalBaseline - (physical.length - index - 1) * lineStep, `physical-${index}`, physicalRows));
     appendRecordSheetAmmoProfile(group, ammo, {

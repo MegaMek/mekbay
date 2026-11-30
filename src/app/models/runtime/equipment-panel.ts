@@ -116,6 +116,7 @@ import {
 } from '../rules/game-rules';
 import {
     inventoryTargetNumberState,
+    inventoryTargetRangeModifier,
     inventoryTargetRangeSelection,
     resolveTargetGuidance,
     type InventoryTargetRangeSelection,
@@ -526,8 +527,7 @@ export function projectWeaponTargetPresentation(
         ? 0
         : selectedAmmo?.category === 'Artillery' && rules.artilleryFlatRangeModifier !== null
             ? rules.artilleryFlatRangeModifier
-            : rangeSelection.rangeModifier
-                ?? ({ short: 0, medium: 2, long: 4, extreme: 6 } as const)[rangeSelection.range];
+            : rangeSelection.rangeModifier ?? inventoryTargetRangeModifier(rangeSelection.range);
     const weaponToHitModifier = typeof hitResolution.value === 'number' ? hitResolution.value : 0;
     const adjacentBuilding = ruleset === 'total-warfare' && target?.unitType === 'building'
         && target.distance <= 1 && !rangeSelection?.outOfRange && targetNumber.breakdown !== null;

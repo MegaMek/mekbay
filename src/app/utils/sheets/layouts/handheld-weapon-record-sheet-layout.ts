@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, inventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, type InventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
 import { INVENTORY_BADGE, RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { drawRecordSheetInventory, groupRecordSheetWeaponRows, type InventoryWeaponStateKey } from '../record-sheet-weapon-grouping';
 import { SvgFrameUtil } from '../svg-frame.util';
@@ -112,8 +112,9 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
         const weight = svgElement('tspan');
         weight.textContent = ` (${formatNumber(entity.tonnage())} ${entity.tonnage() === 1 ? 'ton' : 'tons'})`;
         title.replaceChildren(name, weight);
-        addText(group, 'Weapons & Equipment Inventory', 11.54, 22.668, { size: 10.6667, weight: 700, maxWidth: 159 });
-        addText(group, '(hexes)', 176.938, 23.087, { size: 8.2, weight: 700 });
+        const inventoryTitle = addText(group, 'Weapons & Equipment Inventory', 11.54, 22.668, { size: 10.6667, weight: 700, maxWidth: 159 });
+        const columns = inventoryRangeColumns(11.529, 222.468, request.extremeRange === true);
+        appendRangeModifiers(inventoryTitle, columns.ranges.slice(1), RECORD_SHEET_FONT.inventory);
         addText(group, 'Armor:', 251.537, 21.208, { size: 8.2, weight: 700, anchor: 'middle' });
         addText(group, formatProtectionCounter(entity.getArmorValue('Gun')), 251.3, 30.51, { size: 8.2, anchor: 'middle' }).id = 'textArmor_GUN';
         addText(group, entity.uniformArmor()?.armor.shortName ?? 'Standard', 251.3, 38.968,
@@ -133,7 +134,7 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
             group.appendChild(armor);
         }
         drawRecordSheetInventory(group, request.groupWeapons, (parent, stateKey) =>
-            drawHandheldInventory(parent, entity, extra, stateKey));
+            drawHandheldInventory(parent, entity, extra, columns, stateKey));
         drawHandheldAmmo(group, handheldAmmoGroups(entity), extra);
     }
 }
@@ -160,16 +161,15 @@ function isLargeHandheldLayout(entity: BaseEntity): boolean {
         || ammo.length > 2 || rounds > 200 || ammo.length > 1 && rounds > 125;
 }
 
-function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: number,
+function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: number, columns: InventoryRangeColumns,
     stateKey: InventoryWeaponStateKey | null): void {
-    const columns = inventoryRangeColumns(11.529, 222.468);
     // A grouped inventory counts its weapons in a "#" column where the names otherwise start.
     const quantityX = 16.811;
     const nameX = stateKey === null ? quantityX : quantityX + 5.41;
     const nameWidth = 77 - (nameX - quantityX);
     const xs = [nameX, 117.168, ...columns.ranges];
     const damageWidth = columns.bandRight - xs[1];
-    ['Type', 'Dmg', 'Min', 'Sht', 'Med', 'Lng'].forEach((label, index) => {
+    ['Type', 'Dmg', ...inventoryRangeHeadings(columns).map(([label]) => label)].forEach((label, index) => {
         addText(group, label, xs[index], 33.489, { size: RECORD_SHEET_FONT.inventory, weight: 700,
             anchor: index > 1 ? 'middle' : 'start' });
     });
@@ -210,8 +210,9 @@ function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: nu
             addCell(host, entity.componentLocationLabel(row.location), 106.604, y,
                 { class: 'location', size: RECORD_SHEET_FONT.inventory, anchor: 'middle', maxWidth: 19 });
             addCell(host, damage, xs[1], y, { class: 'damage', size: RECORD_SHEET_FONT.inventory, maxWidth: damageWidth });
-            [min, ...ranges].forEach((value, column) => {
-                addCell(host, value, xs[column + 2], y, { class: ['range_min', 'range_short', 'range_medium', 'range_long'][column],
+            const values = [min, ...ranges];
+            columns.ranges.forEach((position, column) => {
+                addCell(host, values[column] ?? '', position, y, { class: INVENTORY_RANGE_CLASSES[column],
                     size: RECORD_SHEET_FONT.inventory, anchor: 'middle', maxWidth: INVENTORY_RANGE_VALUE_WIDTH });
             });
         };

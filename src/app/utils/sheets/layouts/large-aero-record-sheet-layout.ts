@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { appendInventoryBadges, appendInventoryRowButtons, fitInventoryText, inventoryRowSpan } from '../inventory-text-layout';
+import { appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, fitInventoryText, inventoryRowSpan } from '../inventory-text-layout';
 import { aeroValueColumns, fitAeroValueColumns } from './aero-inventory-columns';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { measureSvgTextCanvas } from '../../svg-text.util';
@@ -423,12 +423,15 @@ function drawCapitalAeroDataPanel(
     const inventoryOffset = stationary ? -7.339 : 0;
     const inventoryY = (value: number): number => y(value + inventoryOffset);
     addLine(group, x(3), inventoryY(69), x(219.4), inventoryY(69), '#000', 1.932 * Math.min(sx, sy));
-    addText(group, 'Weapons & Equipment Inventory', x(3), inventoryY(79), {
+    const title = addText(group, 'Weapons & Equipment Inventory', x(3), inventoryY(79), {
         size: font(RECORD_SHEET_FONT.section), weight: 700,
     });
     // Sized at the largest inventory font, in column units, so the values also fit at any smaller fitted font.
     const columns = fittedInventoryColumns(FRONT_INVENTORY_COLUMNS, content, content.plan.front,
         RECORD_SHEET_FONT.inventory * font(1) / x(1));
+    if (hasRangeColumns(content.plan.front)) {
+        appendRangeModifiers(title, columns.rangeX.map(x), font(RECORD_SHEET_FONT.inventory));
+    }
     // Text is measured at the font it is drawn with against the column widths it is drawn in, so no cell wraps unseen
     const drawnFont = (fontSize: number) => fontSize * font(1) / x(1);
     const metrics = fitInventoryText(282, fontSize => ({
@@ -521,6 +524,11 @@ interface LargeAeroInventoryGeometry {
     readonly headingOffset: number;
     readonly firstRowOffset: number;
     readonly columns: LargeAeroInventoryColumns;
+}
+
+/** Whether a page's blocks print range columns: its weapon tables and the AR10 munitions. */
+function hasRangeColumns(blocks: ReadonlySet<LargeAeroRecordSheetBlock>): boolean {
+    return blocks.has('capital-weapons') || blocks.has('standard-weapons') || blocks.has('ar10-munitions');
 }
 
 function drawLargeAeroBlocks(
@@ -775,11 +783,14 @@ function drawLargeAeroReverseDataPanel(
     fluffName.id = 'fluffName';
     addLine(group, name, y(39), x(126.913), y(39), '#000', 0.72 * Math.min(sx, sy));
     addLine(group, x(3), y(43), x(274), y(43), '#000', 1.932 * Math.min(sx, sy));
-    addText(group, 'Weapons & Equipment Inventory', x(3), y(53), {
+    const title = addText(group, 'Weapons & Equipment Inventory', x(3), y(53), {
         size: font(RECORD_SHEET_FONT.section), weight: 700,
     });
     const columns = fittedInventoryColumns(REVERSE_INVENTORY_COLUMNS, content, content.plan.reverse,
         RECORD_SHEET_FONT.inventory * font(1) / x(1));
+    if (hasRangeColumns(content.plan.reverse)) {
+        appendRangeModifiers(title, columns.rangeX.map(x), font(RECORD_SHEET_FONT.inventory));
+    }
     const drawnFont = (fontSize: number) => fontSize * font(1) / x(1);
     const metrics = fitInventoryText(570, fontSize => ({
         lineCount: largeAeroBlockLineCount(content, content.plan.reverse, drawnFont(fontSize), columns),

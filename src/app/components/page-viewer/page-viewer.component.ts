@@ -129,6 +129,7 @@ export class PageViewerComponent implements AfterViewInit {
     private readonly pipLayout = computed(() => this.optionsService.options().recordSheetPipLayout);
     private readonly showQuirks = computed(() => this.optionsService.options().CBTOptionalRules?.quirks !== false);
     private readonly groupWeapons = computed(() => this.optionsService.options().recordSheetGroupWeapons === 'enabled');
+    private readonly extremeRange = computed(() => this.optionsService.options().CBTOptionalRules?.extremeRange === true);
     protected readonly pageFormat = computed(() => this.optionsService.options().printAllOptions.paperSize);
     private dbService = inject(DbService);
     private pageViewerState = inject(PageViewerStateService);
@@ -341,6 +342,7 @@ export class PageViewerComponent implements AfterViewInit {
         let previousPageFormat = this.pageFormat();
         let previousShowQuirks = this.showQuirks();
         let previousGroupWeapons = this.groupWeapons();
+        let previousExtremeRange = this.extremeRange();
         let previousArtworkRevision = this.fluffImages.revision();
         let previousRuleset: CBTRuleset | null = null;
         let unitEffectRunId = 0;
@@ -358,6 +360,7 @@ export class PageViewerComponent implements AfterViewInit {
             const pageFormat = this.pageFormat();
             const showQuirks = this.showQuirks();
             const groupWeapons = this.groupWeapons();
+            const extremeRange = this.extremeRange();
             const artworkRevision = this.fluffImages.revision();
             // A rules switch rebinds the unit; its printed rule tables are regenerated.
             const ruleset = currentUnit?.ruleset() ?? null;
@@ -399,10 +402,12 @@ export class PageViewerComponent implements AfterViewInit {
                     this.initialRenderComplete = false;
                     this.displayUnit({ fromSwipe: true });
                 } else if (pipLayout !== previousPipLayout || showQuirks !== previousShowQuirks
-                    || groupWeapons !== previousGroupWeapons || artworkRevision !== previousArtworkRevision
+                    || groupWeapons !== previousGroupWeapons || extremeRange !== previousExtremeRange
+                    || artworkRevision !== previousArtworkRevision
                     || (currentUnit === previousUnit && ruleset !== previousRuleset)) this.displayUnit({ fromSwipe: true });
                 else this.applySelectionChange(previousUnit, currentUnit);
                 previousRuleset = ruleset;
+                previousExtremeRange = extremeRange;
                 previousPipLayout = pipLayout;
                 previousPageFormat = pageFormat;
                 previousShowQuirks = showQuirks;

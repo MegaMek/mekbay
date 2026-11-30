@@ -409,8 +409,8 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
         ammoModes.length > 0 ? '' : mount.equipment.minimumRange > 0 ? String(mount.equipment.minimumRange) : '—',
       ranges:
         ammoModes.length > 0
-          ? Object.freeze(['', '', ''])
-          : recordSheetRangeTexts(mount.equipment.ranges.slice(0, 3)),
+          ? Object.freeze(['', '', '', ''])
+          : recordSheetRangeTexts(mount.equipment.ranges),
       componentIds: Object.freeze([mount.mountId]),
       mountKey: recordSheetWeaponMountKey(mount),
       linkedEquipment,
@@ -463,7 +463,8 @@ export interface RecordSheetInventoryAlternativeMode {
   readonly heat?: string;
   readonly damage: string;
   readonly minimumRange: string;
-  readonly ranges: readonly [string, string, string];
+  /** Short, medium, long and extreme. */
+  readonly ranges: readonly string[];
   readonly aerospace: AerospaceAttackValues;
 }
 
@@ -555,11 +556,7 @@ function recordSheetAlternativeModes(
         aerospace: aerospaceAttackValues(weapon, profile, artemis(profile)),
         damage: recordSheetModeDamage(profile),
         minimumRange: profile.minimumRange > 0 ? String(profile.minimumRange) : '—',
-        ranges: Object.freeze(profile.ranges.slice(0, 3).map((range) => String(range))) as readonly [
-          string,
-          string,
-          string,
-        ],
+        ranges: Object.freeze(profile.ranges.map((range) => String(range))),
       }),
     ),
   );

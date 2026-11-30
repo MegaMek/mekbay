@@ -187,6 +187,26 @@ describe('Mek printed equipment and movement alternatives', () => {
         expect(svg.querySelector('.diagram-material-name[data-loc="RA"]')).toBeNull();
     });
 
+    it('prints an Ext column, its +6 and selectable cell only under the extreme range rule', async () => {
+        const entity = new TestBipedMekEntity();
+        entity.setTonnage(50);
+        addTestEquipment(entity, new WeaponEquipment({
+            id: 'ISMediumLaser', name: 'Medium Laser', type: 'weapon', flags: ['F_LASER'],
+            weapon: { heat: 3, damage: 5, ranges: [3, 6, 9, 12] },
+        }), { location: 'Left Arm' });
+        for (const extremeRange of [false, true]) {
+            const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', extremeRange });
+            const texts = [...svg.querySelectorAll('text')].map(text => text.textContent);
+            const row = svg.querySelector('.inventoryEntry:not(.linked)')!;
+            expect(texts.includes('Ext')).withContext(String(extremeRange)).toBe(extremeRange);
+            expect(texts.includes('+6')).withContext(String(extremeRange)).toBe(extremeRange);
+            expect(row.querySelector(':scope > .range_long')?.textContent).toBe('9');
+            expect(row.querySelector(':scope > .range_extreme')?.textContent).withContext(String(extremeRange))
+                .toBe(extremeRange ? '12' : undefined);
+            expect(row.querySelector(':scope > .extButton') !== null).withContext(String(extremeRange)).toBe(extremeRange);
+        }
+    });
+
     it('prints a linked capacitor profile while retaining the uncharged PPC row and its ranges', async () => {
         const entity = new TestBipedMekEntity();
         entity.setTonnage(70);

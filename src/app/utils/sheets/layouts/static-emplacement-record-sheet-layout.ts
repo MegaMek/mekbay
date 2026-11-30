@@ -48,7 +48,7 @@ export class StaticEmplacementRecordSheetLayout implements RecordSheetLayout {
         }
         const page = request.page;
         const data = scalePageBox(page, { x: 18, y: 94, width: 224, height: 347 });
-        const inventory = buildingInventoryPages(entity, data.width, buildingInventoryHeight(data));
+        const inventory = buildingInventoryPages(entity, data.width, buildingInventoryHeight(data), request.extremeRange === true);
         const protections = entity.coordinates().reduce((sum, hex) => sum + entity.segmentsInHex(hex), 0);
         const count = Math.max(1, Math.ceil(entity.mapLevels().length / 6), inventory.length, Math.ceil(protections / 36));
         const sheets = Array.from({ length: count }, (_, index) => {
@@ -72,7 +72,8 @@ function drawBuildingSheet(svg: SVGSVGElement, entity: StaticEmplacementEntity, 
         [buildingLocationName(cell.hex, floor), entity.displayLocation(buildingLocationName(cell.hex, floor), true)] as const)));
     drawPageChrome(svg, 'STRUCTURE RECORD SHEET', page, false);
     addPageIssuesNote(svg, entity, page);
-    drawBuildingData(svg, entity, at({ x: 18, y: 94, width: 224, height: 347 }), inventoryPage, request.ruleset);
+    drawBuildingData(svg, entity, at({ x: 18, y: 94, width: 224, height: 347 }), inventoryPage, request.ruleset,
+        request.extremeRange === true);
     drawBuildingProtection(svg, entity, at({ x: 18, y: 449, width: 224, height: 266 }), locations, pageIndex);
     const crew = addFrame(svg, 'CREW DATA', at({ x: 18, y: 723, width: 224, height: 33 }), {
         cornerAngleDegrees: { topRight: 45, bottomLeft: 0, bottomRight: 0 },
@@ -94,7 +95,7 @@ function buildingInventoryHeight(box: Box): number {
 }
 
 function drawBuildingData(svg: SVGSVGElement, entity: StaticEmplacementEntity, box: Box,
-    inventoryPage: BuildingInventoryPage | undefined, ruleset: CBTRuleset): void {
+    inventoryPage: BuildingInventoryPage | undefined, ruleset: CBTRuleset, extremeRange: boolean): void {
     const group = addFrame(svg, 'STRUCTURE DATA', box, { headerWidth: 112, headerHeight: 12, headerFontSize: 10,
         bottomLeftNotchWidth: box.width * .45, cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 45 } });
     const right = box.width * .66;
@@ -127,7 +128,7 @@ function drawBuildingData(svg: SVGSVGElement, entity: StaticEmplacementEntity, b
     const inventory = svgElement('g');
     inventory.setAttribute('transform', `translate(0 ${BUILDING_INVENTORY_TOP})`);
     group.appendChild(inventory);
-    drawBuildingInventory(inventory, entity, box.width, buildingInventoryHeight(box), inventoryPage);
+    drawBuildingInventory(inventory, entity, box.width, buildingInventoryHeight(box), inventoryPage, extremeRange);
     addLine(group, 7, box.height - 24, box.width - 9, box.height - 24, '#000', 1.3);
     addText(group, 'Cost:', 10, box.height - 12, { size: 7, weight: 700 });
     let cost = '—';

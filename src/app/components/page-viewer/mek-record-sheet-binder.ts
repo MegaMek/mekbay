@@ -33,7 +33,7 @@ resolveCenterPanelCursorElements,
 import { formatRecordSheetWeaponDamageText } from '../../utils/record-sheet-weapon-info.util';
 import { INVENTORY_TEXT_WIDTH_ATTRIBUTE } from '../../utils/sheets/inventory-text-layout';
 import { RecordSheetDamageHighlights } from '../../utils/sheets/record-sheet-damage-highlights';
-import { isPrintableMekInventoryEquipment } from '../../utils/sheets/record-sheet-inventory-equipment';
+import { isPrintableMekInventoryEquipment, RECORD_SHEET_NO_RANGES } from '../../utils/sheets/record-sheet-inventory-equipment';
 import { regroupRecordSheetInventory, type InventoryWeaponStateKey } from '../../utils/sheets/record-sheet-weapon-grouping';
 import {
 formatMovementWithMaximum,
@@ -1071,7 +1071,7 @@ function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly Re
                 heat: '—',
                 damage,
                 minimumRange: '—',
-                ranges: Object.freeze(['—', '—', '—']),
+                ranges: RECORD_SHEET_NO_RANGES,
                 modes: Object.freeze([]),
                 selection: Object.freeze({
                     selected: selection !== undefined,

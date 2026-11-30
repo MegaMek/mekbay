@@ -479,7 +479,8 @@ function inventoryTargetMinimumRangeModifier(minimumRangeText: string, distance:
     return (min - distance) + 1;
 }
 
-function inventoryTargetRangeModifier(range: TnRangeBracket): number {
+/** A range bracket's to-hit modifier (TW pp. 109, 235-236). */
+export function inventoryTargetRangeModifier(range: TnRangeBracket): number {
     switch (range) {
         case 'medium': return 2;
         case 'long': return 4;

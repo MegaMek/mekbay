@@ -91,8 +91,17 @@ export function recordSheetEquipmentDamage(mount: EntityMountedEquipment): strin
     return physicalDamage === undefined ? '[E]' : String(physicalDamage.value);
 }
 
+/** The Sht, Med, Lng and Ext columns of a row without range brackets: a dash in each. */
+export const RECORD_SHEET_NO_RANGES: readonly string[] = Object.freeze(['—', '—', '—', '—']);
+
+/** An equipment row's Sht, Med, Lng and Ext columns: dashes, with an electronic warfare radius under Lng. */
+export function recordSheetEquipmentRanges(equipment: Equipment | undefined): readonly string[] {
+    const range = equipment === undefined ? undefined : recordSheetElectronicWarfareRange(equipment);
+    return range === undefined ? RECORD_SHEET_NO_RANGES : Object.freeze(['—', '—', String(range), '—']);
+}
+
 /** The long-range column MegaMekLab prints for electronic warfare equipment: its effect radius in hexes. */
-export function recordSheetElectronicWarfareRange(equipment: Equipment): number | undefined {
+function recordSheetElectronicWarfareRange(equipment: Equipment): number | undefined {
     const sensorKind = sensorEquipmentKind(equipment);
     if (!isEcmEquipment(equipment) && !isBapEquipment(equipment)) return undefined;
     if (isAngelEcmEquipment(equipment) && isEquipmentForPlatform(equipment, 'battle-armor')) return 2;

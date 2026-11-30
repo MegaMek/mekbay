@@ -23,6 +23,8 @@ export class PageViewerSheetSourceService {
         const pageFormat = this.options.options().printAllOptions.paperSize;
         const showQuirks = this.options.options().CBTOptionalRules?.quirks !== false;
         const groupWeapons = this.options.options().recordSheetGroupWeapons === 'enabled';
+        // The source prints the Ext column from the options; the cached sheets are keyed by it.
+        const extremeRange = this.options.options().CBTOptionalRules?.extremeRange === true;
         const unit = member.force.getUnitSnapshot(member.id);
         if (!unit) throw new Error('The selected CBT unit is no longer admitted');
         const pages = await member.loadRecordSheets(async () => {
@@ -36,7 +38,7 @@ export class PageViewerSheetSourceService {
                 return svg;
             });
             return svgs;
-        }, pipLayout, pageFormat, showQuirks, fluffImageUrl, unit.ruleset, groupWeapons);
+        }, pipLayout, pageFormat, showQuirks, fluffImageUrl, unit.ruleset, groupWeapons, extremeRange);
         addRecordSheetPageFlipControls(pages);
     }
 }

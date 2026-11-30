@@ -9,7 +9,8 @@ import { buildingDoorGroups, buildingLinkedDoorGeometry } from '../../../models/
 import { getBayRecordSheetName, getBayRecordSheetCapacity } from '../../../models/entity/bays/bay-definitions';
 import { appendRecordSheetAmmoProfile, measureRecordSheetAmmoProfile } from '../record-sheet-ammo-rendering';
 import { recordSheetInventoryMountName } from '../record-sheet-inventory-equipment';
-import { appendInventoryRowButtons, inventoryCellLines, inventoryRangeButtons, inventoryRangeColumns, fitInventoryText, MIN_INVENTORY_FONT, MIN_INVENTORY_LINE_RATIO } from '../inventory-text-layout';
+import { appendInventoryRowButtons, appendRangeModifiers, inventoryCellLines, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns,
+    inventoryRangeHeadings, inventoryExtremeColumnShift, type InventoryRangeColumns, fitInventoryText, MIN_INVENTORY_FONT, MIN_INVENTORY_LINE_RATIO } from '../inventory-text-layout';
 import { addText, formatNumber, recordSheetAmmoProfile, recordSheetInventoryWeapons, setAttributes,
     setInventoryComponentIds, svgElement } from '../record-sheet-svg-rendering';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
@@ -34,6 +35,11 @@ const DAMAGE_WIDTH = 47;
 const NAME_WIDTH = LOCATION_X - LOCATION_WIDTH / 2 - 2 - NAME_X;
 /** Notes run under the whole row, to the range boxes' right edge. */
 const NOTE_WIDTH = 211 - NAME_X;
+
+/** The range boxes of the 224-wide panel, with an Ext box under the extreme range rule. */
+function buildingInventoryColumns(extremeRange: boolean): InventoryRangeColumns {
+    return inventoryRangeColumns(7, 220, extremeRange);
+}
 
 export interface BuildingInventoryPage {
     readonly rows: readonly InventoryRow[];
@@ -146,20 +152,23 @@ function inventoryRows(entity: StaticEmplacementEntity): InventoryRow[] {
     return rows;
 }
 
-function wrapRows(rows: readonly InventoryRow[], fontSize: number, width: number): InventoryRow[] {
+/** Names wrap at `nameWidth`: an Ext column takes its room from them. */
+function wrapRows(rows: readonly InventoryRow[], fontSize: number, width: number, nameWidth: number): InventoryRow[] {
     return rows.flatMap(row => {
         const cells = row.cells.map((value, column) => inventoryCellLines(value,
-            (column === 1 ? row.note ? NOTE_WIDTH : NAME_WIDTH : column === 2 ? LOCATION_WIDTH : column === 3 ? DAMAGE_WIDTH : 12) * width / 224,
+            (column === 1 ? row.note ? NOTE_WIDTH : nameWidth : column === 2 ? LOCATION_WIDTH : column === 3 ? DAMAGE_WIDTH : 12) * width / 224,
             fontSize));
         return Array.from({ length: Math.max(1, ...cells.map(lines => lines.length)) }, (_, index) => ({
             ...row, cells: cells.map(lines => lines[index] ?? '') }));
     });
 }
 
-export function buildingInventoryPages(entity: StaticEmplacementEntity, width: number, height: number): BuildingInventoryPage[] {
+export function buildingInventoryPages(entity: StaticEmplacementEntity, width: number, height: number,
+    extremeRange: boolean): BuildingInventoryPage[] {
     const ammo = recordSheetAmmoProfile(entity);
+    const nameWidth = NAME_WIDTH - inventoryExtremeColumnShift(buildingInventoryColumns(extremeRange));
     const measure = (rows: readonly InventoryRow[], fontSize: number) => {
-        const content = wrapRows(rows, fontSize, width);
+        const content = wrapRows(rows, fontSize, width, nameWidth);
         const ammoLines = measureRecordSheetAmmoProfile(ammo, { width: width - 20, fontSize }).lines.length;
         return { lineCount: content.length + (ammoLines ? ammoLines + 1 : 0), content: { rows: content, ammoLines } };
     };
@@ -174,14 +183,14 @@ export function buildingInventoryPages(entity: StaticEmplacementEntity, width: n
             let count = measure([], MIN_INVENTORY_FONT).lineCount;
             used = 0;
             for (const row of remaining) {
-                const lines = wrapRows([row], MIN_INVENTORY_FONT, width).length;
+                const lines = wrapRows([row], MIN_INVENTORY_FONT, width, nameWidth).length;
                 if (count + lines > capacity) break;
                 count += lines;
                 used++;
             }
             if (!used) {
                 // An unusually long single annotation can itself span pages without dropping text.
-                remaining = [...wrapRows(remaining.slice(0, 1), MIN_INVENTORY_FONT, width), ...remaining.slice(1)];
+                remaining = [...wrapRows(remaining.slice(0, 1), MIN_INVENTORY_FONT, width, nameWidth), ...remaining.slice(1)];
                 used = Math.max(1, capacity - count);
             }
             fit = fitInventoryText(available, font => measure(remaining.slice(0, used), font));
@@ -193,16 +202,18 @@ export function buildingInventoryPages(entity: StaticEmplacementEntity, width: n
 }
 
 export function drawBuildingInventory(group: SVGGElement, entity: StaticEmplacementEntity, width: number, height: number,
-    page: BuildingInventoryPage | undefined): void {
+    page: BuildingInventoryPage | undefined, extremeRange: boolean): void {
     const scale = width / 224;
-    const columns = inventoryRangeColumns(7, 220);
+    const columns = buildingInventoryColumns(extremeRange);
     const buttons = inventoryRangeButtons(columns, x => x * scale);
-    const xs = [COUNT_X, NAME_X, LOCATION_X, DAMAGE_X, ...columns.ranges].map(x => x * scale);
+    // An Ext column takes its room from the names: location and damage move left by it.
+    const shift = inventoryExtremeColumnShift(columns);
+    const xs = [COUNT_X, NAME_X, LOCATION_X - shift, DAMAGE_X - shift, ...columns.ranges].map(x => x * scale);
     // Name and damage start at their column; the rest centre on theirs.
     const anchor = (column: number) => column === 1 || column === 3 ? 'start' : 'middle';
-    addText(group, 'Weapons & Equipment Inventory', 9, 14, { size: RECORD_SHEET_FONT.section, weight: 700, maxWidth: width - 42 });
-    addText(group, '(hexes)', width - 9, 14, { size: RECORD_SHEET_FONT.inventory, anchor: 'end' });
-    ['#', 'Type', 'Hex/Loc', 'Dmg', 'Min', 'Sht', 'Med', 'Lng'].forEach((label, index) =>
+    const title = addText(group, 'Weapons & Equipment Inventory', 9, 14, { size: RECORD_SHEET_FONT.section, weight: 700, maxWidth: width - 42 });
+    appendRangeModifiers(title, xs.slice(5), RECORD_SHEET_FONT.inventory);
+    ['#', 'Type', 'Hex/Loc', 'Dmg', ...inventoryRangeHeadings(columns).map(([label]) => label)].forEach((label, index) =>
         addText(group, label, xs[index], 27, { size: RECORD_SHEET_FONT.inventory, weight: 700, anchor: anchor(index) }));
     if (!page) return;
     const { fontSize, lineStep } = page;
@@ -230,9 +241,10 @@ export function drawBuildingInventory(group: SVGGElement, entity: StaticEmplacem
             appendInventoryRowButtons(parent, y, fontSize / RECORD_SHEET_FONT.inventory, lineStep, 1, buttons.band,
                 buttons.ranges.filter((_, index) => row.cells[index + 5]));
         }
-        row.cells.forEach((value, column) => {
+        // A row carries its Ext value too; it prints only under the extreme range rule.
+        row.cells.slice(0, xs.length).forEach((value, column) => {
             if (!value) return;
-            const classes = ['qty', 'name', 'location', 'damage', 'range_min', 'range_short', 'range_medium', 'range_long'];
+            const classes = ['qty', 'name', 'location', 'damage', ...INVENTORY_RANGE_CLASSES];
             addText(parent, value, xs[column], y, { class: classes[column], size: fontSize, anchor: anchor(column) });
         });
     });

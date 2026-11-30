@@ -131,6 +131,7 @@ export class NavalRecordSheetLayout extends CompactRecordSheetLayout {
       ruleset: request.ruleset,
       showQuirks: request.showQuirks,
       groupWeapons: request.groupWeapons,
+      extremeRange: request.extremeRange,
       lastDetailBaseline: 254.58,
       verticalContentScale: 0.992,
     });

@@ -4,7 +4,7 @@
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../../models/rules/physical-attack-rules';
 import { mekMovesOnTracks } from '../../../models/chassis-equipment.model';
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, inventoryRangeHeadings, STANDARD_INVENTORY_COLUMNS, fitInventoryText, inventoryHeadingLift, inventoryCellLines, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeHeadings, inventoryExtremeColumnShift, standardInventoryColumns, type InventoryRangeColumns, fitInventoryText, inventoryHeadingLift, inventoryCellLines, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
 import { INVENTORY_BADGE, RECORD_SHEET_FONT } from '../record-sheet-typography';
 
 import type { BaseEntity } from '../../../models/entity/base-entity';
@@ -48,7 +48,8 @@ import { appendDataPanelFooter } from '../record-sheet-embedded-art';
 import { recordSheetQuirksText } from '../record-sheet-quirks';
 import {
     isPrintableMekInventoryEquipment,
-    recordSheetElectronicWarfareRange,
+    recordSheetEquipmentRanges,
+    RECORD_SHEET_NO_RANGES,
     recordSheetEquipmentDamage,
     recordSheetInventoryMountName,
 } from '../record-sheet-inventory-equipment';
@@ -149,7 +150,7 @@ export class MekRecordSheetLayout implements RecordSheetLayout {
         addPageIssuesNote(svg, entity, page);
 
         drawMekDataPanel(svg, entity, { x: 18.966, y: 87.857, width: 220.4 + widthDelta, height: 301.5 }, request.ruleset, request.showQuirks,
-            request.groupWeapons);
+            request.groupWeapons, request.extremeRange);
         const crewCount = Math.max(1, entity.crewSlotCount());
         const lamLayout = entity.chassisConfig === 'LAM';
         const crewHeight = lamLayout ? 107 : 31 + crewCount * MEK_CREW_STATION_HEIGHT;
@@ -321,6 +322,7 @@ export function drawMekDataPanel(
     ruleset: CBTRuleset,
     showQuirks = true,
     groupWeapons = false,
+    extremeRange = false,
 ): void {
     const frameOptions = { bottomLeftNotchWidth: box.width * 0.48, cornerAngleDegrees: { topRight: 45, bottomLeft: 45 } };
     const group = addFrame(svg, "'MECH DATA", box, frameOptions);
@@ -368,14 +370,15 @@ export function drawMekDataPanel(
     const inventoryTitleY = lamLayout ? 105.5 : quadVeeLayout ? 87.5 : 80.462;
     const inventoryHeadingY = lamLayout ? 116.3 : quadVeeLayout ? 98.3 : 91.262;
     addLine(group, x(3), y(inventoryTitleY - 10.5), box.width - x(3), y(inventoryTitleY - 10.5), '#111', 0.8 * fontScale);
-    addText(group, 'Weapons & Equipment Inventory', x(3), y(inventoryTitleY), {
+    const title = addText(group, 'Weapons & Equipment Inventory', x(3), y(inventoryTitleY), {
         size: font(RECORD_SHEET_FONT.section), weight: 700,
     });
-    addText(group, '(hexes)', x(171.132), y(inventoryTitleY), { size: font(RECORD_SHEET_FONT.inventory) });
+    const columns = standardInventoryColumns(extremeRange);
+    appendRangeModifiers(title, columns.ranges.slice(1).map(x), font(RECORD_SHEET_FONT.inventory));
     const headings: readonly (readonly [string, number, 'start' | 'middle'])[] = [
         ...(groupWeapons ? [['#', MEK_INVENTORY_QUANTITY_X, 'middle'] as const] : []),
         ['Type', mekInventoryNameX(groupWeapons), 'start'], ['Loc', 89.56, 'middle'], ['Ht', 103.626, 'middle'],
-        ['Dmg', 111.2, 'start'], ...inventoryRangeHeadings(STANDARD_INVENTORY_COLUMNS),
+        ['Dmg', 111.2, 'start'], ...inventoryRangeHeadings(columns),
     ];
     // Headings keep their natural width; a fitted width would stretch the short ones.
     headings.forEach(([label, position, anchor]) => addText(group, label, x(position), y(inventoryHeadingY), {
@@ -384,6 +387,7 @@ export function drawMekDataPanel(
     drawRecordSheetInventory(group, groupWeapons, (parent, stateKey) => appendMekInventoryRows(parent, entity, box,
         { sx, sy, fontScale }, {
             showQuirks,
+            columns,
             firstBaselineReference: lamLayout ? 126.2 : quadVeeLayout ? 108.2 : 101.162,
             heatProfileReference: quadVeeLayout ? 167.519 : undefined,
         }, stateKey));
@@ -543,6 +547,7 @@ const MEK_INVENTORY_SUBROW_RIGHT = 12.738 + 66;
 
 interface MekInventoryGeometry {
     readonly showQuirks?: boolean;
+    readonly columns: InventoryRangeColumns;
     readonly firstBaselineReference: number;
     readonly heatProfileReference?: number;
 }
@@ -563,13 +568,15 @@ function appendMekInventoryRows(
     const nameWidth = MEK_INVENTORY_NAME_RIGHT - nameX;
     const subrowX = nameX + MEK_INVENTORY_SUBROW_INDENT;
     const subrowWidth = MEK_INVENTORY_SUBROW_RIGHT - subrowX;
+    const { columns } = geometry;
+    const damageWidth = 54 - inventoryExtremeColumnShift(columns);
     const equipmentRows = mekRecordSheetInventoryRows(entity, stateKey);
     const physicalAttacks = mekPhysicalInventoryRows(entity);
     const ammo = recordSheetAmmoProfile(entity);
     const quirks = recordSheetQuirksText(entity, geometry.showQuirks);
     const rowLines = (row: { name: string; location?: string; heat?: string; damage: string; minimumRange?: string; ranges: readonly string[] }, size: number, width = nameWidth) =>
         inventoryRowLineCount([[row.name, x(width)], [row.location ?? '', x(18)], [row.heat ?? '', x(8)],
-            [row.damage, x(54)], [row.minimumRange ?? '', x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
+            [row.damage, x(damageWidth)], [row.minimumRange ?? '', x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
     const metrics = fitInventoryText(273.143 - geometry.firstBaselineReference, fontSize => {
         const equipment = equipmentRows.map(row => [rowLines(row, fontSize),
             ...row.linkedEquipment.map(linked => rowLines({ ...linked, ranges: [] }, fontSize, subrowWidth)),
@@ -636,7 +643,7 @@ function appendMekInventoryRows(
         }
 
         const localBaseline = rowStep - y(1.4);
-        const buttons = inventoryRangeButtons(STANDARD_INVENTORY_COLUMNS, x);
+        const buttons = inventoryRangeButtons(columns, x);
         if (!slotless) {
             appendInventoryRowButtons(row, localBaseline, fontScale, rowStep,
                 isEquipment ? equipmentSpans[index][0] : physicalSpans[index - equipmentRows.length],
@@ -663,14 +670,14 @@ function appendMekInventoryRows(
         const damage = svgElement('g');
         damage.setAttribute('class', 'damage');
         addCell(damage, rowData?.damage ?? '', x(111.2), localBaseline, {
-            size: rowFont, maxWidth: x(54),
+            size: rowFont, maxWidth: x(damageWidth),
         });
         row.appendChild(damage);
         const ranges = rowData?.ranges ?? [];
         const addRangeValues = (parent: SVGElement, values: readonly (string | number | undefined)[], baseline: number) =>
-            STANDARD_INVENTORY_COLUMNS.ranges.forEach((position, rangeIndex) => addCell(parent,
+            columns.ranges.forEach((position, rangeIndex) => addCell(parent,
                 String(values[rangeIndex] ?? ''), x(position), baseline, {
-                    class: ['range_min', 'range_short', 'range_medium', 'range_long'][rangeIndex], size: rowFont,
+                    class: INVENTORY_RANGE_CLASSES[rangeIndex], size: rowFont,
                     anchor: 'middle', maxWidth: x(INVENTORY_RANGE_VALUE_WIDTH),
                 }));
         addRangeValues(row, [rowData?.minimumRange, ...ranges], localBaseline);
@@ -687,7 +694,7 @@ function appendMekInventoryRows(
                 });
                 const linkedDamage = svgElement('g');
                 linkedDamage.setAttribute('class', 'damage');
-                addCell(linkedDamage, linked.damage, x(111.2), linkedBaseline, { size: rowFont, maxWidth: x(54) });
+                addCell(linkedDamage, linked.damage, x(111.2), linkedBaseline, { size: rowFont, maxWidth: x(damageWidth) });
                 entry.appendChild(linkedDamage);
                 row.appendChild(entry);
             });
@@ -716,7 +723,7 @@ function appendMekInventoryRows(
                 const modeDamage = svgElement('g');
                 modeDamage.setAttribute('class', 'damage');
                 addCell(modeDamage, mode.damage, x(111.2), modeBaseline, {
-                    size: rowFont, maxWidth: x(54),
+                    size: rowFont, maxWidth: x(damageWidth),
                 });
                 alternative.appendChild(modeDamage);
                 addRangeValues(alternative, [mode.minimumRange, ...mode.ranges], modeBaseline);
@@ -772,14 +779,13 @@ function mekRecordSheetInventoryRows(
         .filter(mount => !rangedMounts.has(mount)
             && isPrintableMekInventoryEquipment(mount.equipment, [mount.location], entity.chassisConfig === 'QuadVee'))
         .map(mount => {
-            const range = recordSheetElectronicWarfareRange(mount.equipment!);
             return Object.freeze({
                 name: recordSheetInventoryMountName(entity, mount),
                 location: recordSheetMountLocationCodes(mount),
                 heat: '—',
                 damage: recordSheetEquipmentDamage(mount),
                 minimumRange: '—',
-                ranges: Object.freeze(['—', '—', range === undefined ? '—' : String(range)]),
+                ranges: recordSheetEquipmentRanges(mount.equipment),
                 componentIds: Object.freeze([String(mount.mountId)]),
                 ...(mount.isPhysicalWeapon() ? { mountKey: recordSheetWeaponMountKey(mount) } : {}),
                 linkedEquipment: [],
@@ -801,7 +807,7 @@ function mekSlotlessInventoryRows(entity: MekEntity): readonly MekRecordSheetInv
         heat: '—',
         damage: '[E]',
         minimumRange: '—',
-        ranges: Object.freeze(['—', '—', '—']),
+        ranges: RECORD_SHEET_NO_RANGES,
         componentIds: Object.freeze([]),
         linkedEquipment: [],
         alternativeModes: Object.freeze([]),
@@ -830,7 +836,7 @@ function mekPhysicalInventoryRows(entity: MekEntity): readonly {
         heat: '—',
         damage: mekPhysicalDamageText(attack),
         minimumRange: '—',
-        ranges: Object.freeze(['—', '—', '—']),
+        ranges: RECORD_SHEET_NO_RANGES,
         componentIds: Object.freeze([]),
     })));
 }

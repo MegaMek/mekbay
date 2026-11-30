@@ -6,7 +6,7 @@ import { measureSvgTextCanvas, wrapWords } from '../../svg-text.util';
 import { VELOCITY_RECORD_FIELDS, VELOCITY_RECORD_LABELS } from '../../../models/aerospace-velocity-record.model';
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
 import { formatRecordSheetWeaponDamageText } from '../../record-sheet-weapon-info.util';
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, fitInventoryText, inventoryHeadingLift, inventoryRowSpan, inventoryCellLines, inventoryRowLineCount } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, fitInventoryText, inventoryHeadingLift, inventoryRowSpan, inventoryCellLines, inventoryRowLineCount } from '../inventory-text-layout';
 import { appendRecordSheetAmmoProfile, markAmmoBefore, measureRecordSheetAmmoProfile } from '../record-sheet-ammo-rendering';
 import { aeroValueColumns, type AeroValueColumns, fitAeroValueColumns } from './aero-inventory-columns';
 import { recordSheetQuirksText } from '../record-sheet-quirks';
@@ -354,7 +354,7 @@ export function drawAeroDataPanel(
     // Small craft have no engine row, so their whole inventory block sits higher.
     const inventoryY = (value: number): number => y(value + (content.identity === 'small-craft' ? -7.339 : 0));
     addLine(group, x(3), inventoryY(69), x(219.4), inventoryY(69), '#000', 1.932 * fontScale);
-    addText(group, 'Weapons & Equipment Inventory', x(3), inventoryY(79), {
+    const title = addText(group, 'Weapons & Equipment Inventory', x(3), inventoryY(79), {
         size: font(RECORD_SHEET_FONT.section), weight: 700,
     });
     addText(group, 'Standard Scale', x(7.328), inventoryY(89.8), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
@@ -374,6 +374,7 @@ export function drawAeroDataPanel(
             damage: valueRows.flatMap(aeroRowRangeValues),
         }, RECORD_SHEET_FONT.inventory * font(1) / x(1)),
     };
+    appendRangeModifiers(title, columns.rangeX.map(x), font(RECORD_SHEET_FONT.inventory));
     ['(1-6)', '(7-12)', '(13-20)', '(21-25)'].forEach((label, index) => addText(group, label,
         x(columns.rangeX[index]), inventoryY(89.8), { size: font(5.8), anchor: 'middle', maxWidth: x(columns.rangeMaxWidth) }));
     const headings: readonly (readonly [string, number, 'start' | 'middle'])[] = [
