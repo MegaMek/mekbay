@@ -71,9 +71,10 @@ function inventoryRows(entity: StaticEmplacementEntity): InventoryRow[] {
             cells: ['', mode.name, location, mode.damage, mode.minimumRange, ...mode.ranges] });
         const facings = new Map<string, number>();
         for (const item of mounts) {
-            if (!weapons.has(item.mountId)) continue;
-            const facing = buildingCapitalWeapon(item.equipment) ? 'Upward (capital)' : item.turretType === 'sponson' ? 'Roof turret (T)'
-                : item.facing !== undefined && item.facing >= 0 ? BUILDING_SIDE_LABELS[item.facing] + (item.turretType === 'pintle' ? ' (P)' : ' fixed') : '';
+            const options = entity.mountOptions(item.equipment);
+            const facing = buildingCapitalWeapon(item.equipment) ? 'Upward (capital)' : options.nose ? 'N fixed'
+                : options.roof && item.turretType === 'sponson' ? 'Roof turret (T)'
+                : options.facing && item.facing !== undefined && item.facing >= 0 ? BUILDING_SIDE_LABELS[item.facing] + (item.turretType === 'pintle' ? ' (P)' : ' fixed') : '';
             const description = facing + (entity.equipmentDesign().get(item.mountId)?.automated ? '; auto, Gunnery 5' : '');
             if (description) facings.set(description, (facings.get(description) ?? 0) + 1);
         }

@@ -3,6 +3,7 @@
 
 import {
   BUILDING_ORIGIN,
+  BUILDING_DIRECTIONS,
   DEFAULT_BUILDING_OPTIONS,
   buildingBridgeSpan,
   buildingBridgeLevels,
@@ -18,7 +19,7 @@ import {
 } from '../../types/building';
 import { computed, signal, type Signal } from '@angular/core';
 import { BaseEntity } from '../../base-entity';
-import { AmmoEquipment, WeaponEquipment } from '../../../equipment.model';
+import { AmmoEquipment, Equipment, MiscEquipment, WeaponEquipment } from '../../../equipment.model';
 import { powerGeneratorDefinition } from '../../../support-equipment.model';
 import { calculateBuildingHexWeight } from '../../utils/weight/building-weight';
 import { getBayConstructionWeight } from '../../bays/bay-definitions';
@@ -61,6 +62,36 @@ export class StaticEmplacementEntity extends BaseEntity {
     const occupied = new Set(this.coordinates().map(buildingHexKey));
     return buildingNeighbors(hex).flatMap((neighbor, side) => occupied.has(buildingHexKey(neighbor)) ? [] : [side]);
   }
+  /** Mirrors MegaMek BuildingConstruction.mountOptions (TO:AR 55/129, TO:AUE 82–85/148–150, TM 237/249). */
+  mountOptions(equipment: Equipment | undefined):
+    { facing?: boolean; roof?: boolean; pintle?: boolean; nose?: boolean; linked?: boolean; unavailable?: boolean } {
+    if (equipment instanceof WeaponEquipment) {
+      return buildingCapitalWeapon(equipment) ? {} : { facing: true, roof: true, pintle: equipment.isInfantryWeapon() };
+    }
+    if (!(equipment instanceof MiscEquipment)) return {};
+    // Artemis and Apollo fire control, PPC capacitors, laser insulators, RISC pulse modules: with their weapon.
+    if (equipment.hasFlag('F_WEAPON_ENHANCEMENT')) return { roof: true, linked: true };
+    if (equipment.hasFlag('F_SEARCHLIGHT')) return { facing: true, roof: equipment.id !== 'HHSearchlight' };
+    if (equipment.hasFlag('F_RECON_CAMERA')) return { facing: true, roof: true };
+    if (equipment.hasAnyFlag(['F_HIRES_IMAGER', 'F_HYPERSPECTRAL_IMAGER', 'F_INFRARED_IMAGER', 'F_LOOKDOWN_RADAR'])) {
+      if (!this.isMobile() || this.motiveType() !== 'VTOL') return { unavailable: true };
+      return equipment.hasFlag('F_LOOKDOWN_RADAR') ? { facing: true, nose: true } : { facing: true, roof: true };
+    }
+    if (equipment.hasAnyFlag(['F_SPRAYER', 'F_LIGHT_FLUID_SUCTION_SYSTEM'])) {
+      return this.isMobile() ? { facing: true, roof: true } : { unavailable: true };
+    }
+    return {};
+  }
+
+  isExteriorEquipmentFacing(hex: BuildingHex, facing: number): boolean {
+    const direction = BUILDING_DIRECTIONS[facing];
+    return !!direction && !this.coordinates().some(other => {
+      const q = other.q - hex.q, r = other.r - hex.r;
+      const distance = Math.max(Math.abs(q), Math.abs(r), Math.abs(q + r));
+      return distance > 0 && q === direction.q * distance && r === direction.r * distance;
+    });
+  }
+
   constructionLimits(type: number, classification: number) {
     return this.isMobile() ? mobileStructureLimits(type, classification) : buildingLimits(type, classification);
   }
@@ -448,6 +479,27 @@ export class StaticEmplacementEntity extends BaseEntity {
       else if (eq?.hasFlag('F_HEAT_SINK')) cooling++;
       if (eq instanceof AmmoEquipment && (mount.getAmmoShots()! < 0 || mount.getAmmoShots()! > eq.shots))
         add('BUILDING_AMMO_CAPACITY', `${eq.name} permits 0–${eq.shots} shots per bin.`, 'equipment', mount.location);
+      const placement = this.mountOptions(eq);
+      const position = parseBuildingLocation(mount.location)!;
+      const roof = mount.turretType === 'sponson', pintle = mount.turretType === 'pintle';
+      const facing = mount.facing ?? -1;
+      if (placement.unavailable)
+        add('BUILDING_MOUNT_UNAVAILABLE', 'This equipment is unavailable on this structure.', 'equipment', mount.location);
+      if ((roof && !placement.roof && !buildingCapitalWeapon(eq)) || mount.turretType === 'standard' || mount.turretMounted)
+        add('BUILDING_TURRET_PAYLOAD', 'This equipment cannot use this turret mount.', 'equipment', mount.location);
+      if (pintle && !placement.pintle)
+        add('BUILDING_PINTLE', 'Pintles can mount only infantry weapons.', 'equipment', mount.location);
+      if (roof && position.floor !== this.hexHeight(position.hex) - 1)
+        add('BUILDING_ROOF_TURRET', 'Roof turret equipment must be on the highest level.', 'equipment', mount.location);
+      if (placement.linked) {
+        // It goes where its weapon goes, whatever mount or facing the file gives it (MegaMek MiscType#turretMount).
+        if (this.getLinkedMount(mount)?.location !== mount.location)
+          add('BUILDING_LINKED_TURRET', `${mount.displayName()} must share its linked weapon's location.`, 'equipment', mount.location);
+      } else if (facing !== -1 && (!placement.facing || !Number.isInteger(facing) || facing < 0 || facing > 5))
+        add('BUILDING_FACING', 'Invalid equipment facing.', 'equipment', mount.location);
+      else if (!roof && placement.facing && (facing !== -1 || !eq?.hasFlag('F_SEARCHLIGHT'))
+        && ((placement.nose && facing > 0) || !this.isExteriorEquipmentFacing(position.hex, placement.nose ? 0 : facing)))
+        add('BUILDING_FACING', 'Choose a facing toward an exterior hexside.', 'equipment', mount.location);
       if (!(eq instanceof WeaponEquipment)) continue;
       if (eq.isInfantryWeapon()) infantryCounts.set(mount.location, (infantryCounts.get(mount.location) ?? 0) + 1);
       else if (eq.hasFlag('F_ENERGY')) energyHeat += eq.heat;
@@ -474,10 +526,6 @@ export class StaticEmplacementEntity extends BaseEntity {
             mount.location,
           );
       }
-      if (mount.turretType === 'pintle' && !eq.isInfantryWeapon())
-        add('BUILDING_PINTLE', 'Pintles can mount only infantry weapons.', 'equipment', mount.location);
-      if (mount.turretType === 'sponson' && parseBuildingLocation(mount.location)?.floor !== this.hexHeight(parseBuildingLocation(mount.location)!.hex) - 1)
-        add('BUILDING_ROOF_TURRET', 'Roof turret weapons must be on the highest level.', 'equipment', mount.location);
     }
     for (const [location, count] of infantryCounts)
       if (count > (infantryAllowed ? 6 * this.segmentsInHex(parseBuildingLocation(location)!.hex) : 0))

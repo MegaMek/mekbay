@@ -2706,22 +2706,20 @@
                 /><span>Turret mounted</span></label
               >
             }
-            @if ((building() && weapon(eq)) || eq.hasFlag('F_VGL') || mount.facing !== undefined) {
+            @let placement = buildingMountEditor(mount);
+            @if (building() ? placement?.facing && mount.turretType !== 'sponson' : eq.hasFlag('F_VGL') || mount.facing !== undefined) {
               <label
                 >Facing<select
                   class="bt-select"
-                  [ngModel]="mount.facing ?? (building() ? -1 : 2)"
+                  [ngModel]="placement?.nose ? 0 : mount.facing ?? (building() ? -1 : 2)"
                   (ngModelChange)="updateMount(mount, { facing: $event })"
-                  [disabled]="!canEditMount(mount)"
+                  [disabled]="!canEditMount(mount) || !!placement?.nose"
                 >
                   @if (building()) {
-                    <option [ngValue]="-1">Unspecified</option>
-                    <option [ngValue]="0">Forward</option>
-                    <option [ngValue]="1">Front right</option>
-                    <option [ngValue]="2">Rear right</option>
-                    <option [ngValue]="3">Rear</option>
-                    <option [ngValue]="4">Rear left</option>
-                    <option [ngValue]="5">Front left</option>
+                    @if (eq.hasFlag('F_SEARCHLIGHT')) { <option [ngValue]="-1">Unspecified</option> }
+                    @for (side of placement?.sides; track side.facing) {
+                      <option [ngValue]="side.facing">{{ side.label }}</option>
+                    }
                   } @else {
                     <option [ngValue]="0">Front left</option>
                     <option [ngValue]="1">Front right</option>
@@ -2733,7 +2731,7 @@
                 </select></label
               >
             }
-            @if ((isVehicle() || building()) && weapon(eq) && !mount.location.includes('Turret')) {
+            @if (building() ? placement?.roof && !placement?.linked : isVehicle() && weapon(eq) && !mount.location.includes('Turret')) {
               <label
                 >Weapon mount<select
                   class="bt-select"
@@ -2742,8 +2740,10 @@
                   [disabled]="!canEditMount(mount)"
                 >
                   <option value="">Fixed</option>
-                  <option value="sponson">{{ building() ? 'Roof turret' : 'Sponson turret' }}</option>
-                  <option value="pintle">Pintle mount</option>
+                  @if (!building() || placement?.roofLevel) {
+                    <option value="sponson">{{ building() ? 'Roof turret' : 'Sponson turret' }}</option>
+                  }
+                  @if (!building() || placement?.pintle) { <option value="pintle">Pintle mount</option> }
                 </select></label
               >
             }

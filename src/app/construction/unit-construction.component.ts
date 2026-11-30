@@ -1,7 +1,7 @@
 import { ConstructionTopologyComponent } from './components/construction-topology.component';
 import { ConstructionBuildingStructureComponent } from './components/construction-building-structure.component';
 import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-emplacement-entity';
-import { parseBuildingLocation } from '../models/entity/types/building';
+import { BUILDING_SIDE_LABELS, parseBuildingLocation } from '../models/entity/types/building';
 import { SourcebookPickerComponent } from '../components/sourcebook-picker/sourcebook-picker.component';
 import type { SourcebookReference } from '../models/sourcebook.model';
 // Copyright (C) 2026 The MegaMek Team
@@ -2113,6 +2113,19 @@ export class UnitConstructionComponent {
   materialLabel(eq: Equipment, location?: string): string {
     return `${constructionTechLabel(eq)}${this.materialInvalid(eq, location) ? ' (incompatible)' : ''}`;
   }
+  buildingMountEditor(mount: EntityMountedEquipment) {
+    const building = this.building();
+    const position = parseBuildingLocation(mount.location);
+    if (!building || !position) return null;
+    const options = building.mountOptions(mount.equipment);
+    return {
+      ...options,
+      roofLevel: position.floor === building.hexHeight(position.hex) - 1,
+      sides: BUILDING_SIDE_LABELS.flatMap((label, facing) =>
+        building.isExteriorEquipmentFacing(position.hex, facing) ? [{ label, facing }] : []),
+    };
+  }
+
   weapon(eq: Equipment): WeaponEquipment | null {
     return eq instanceof WeaponEquipment ? eq : null;
   }
