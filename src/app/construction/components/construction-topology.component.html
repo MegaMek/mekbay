@@ -20,7 +20,7 @@
             class="bt-checkbox"
             aria-label="Absolute coordinates"
             [ngModel]="absoluteCoordinates()"
-            (ngModelChange)="setAbsoluteCoordinates($event)"
+            (ngModelChange)="absoluteCoordinates.set($event)"
           />
           Absolute coordinates
         </label>

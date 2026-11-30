@@ -177,8 +177,10 @@ export class EntityMountedEquipment implements EntityMountedEquipmentInit {
     const modifiers: string[] = [];
     if (this.rearMounted) modifiers.push('R');
 
+    // A structure's roof turret, kept as a sponson, is noted (T) on its record sheet (TO:AR p. 132).
+    const structure = this.owner?.entityType === 'BuildingEntity' || this.owner?.entityType === 'MobileStructure';
     const turret = this.turretType === 'sponson'
-      ? 'S'
+      ? structure ? 'T' : 'S'
       : this.turretType === 'pintle'
         ? 'P'
         : this.turretMounted || this.turretType === 'standard'

@@ -1166,6 +1166,9 @@ export function installConstructionEquipment(
     ...(equipment instanceof AmmoEquipment && constructionSupportsAmmoQuantity(entity)
       ? { shotsCount: equipment.shots }
       : {}),
+    ...(entity instanceof StaticEmplacementEntity && allocation.kind === 'location'
+      ? entity.placedMount(equipment, allocation.location)
+      : {}),
   });
 }
 
@@ -1323,6 +1326,12 @@ export function moveConstructionEquipment(
             position,
           ],
         }),
+      );
+    // Off the roof, a roof turret turns fixed; a facing that is no longer exterior turns to one that is.
+    const placed = entity.placedMount(moved.equipment, primary, moved);
+    if (placed.turretType !== moved.turretType || placed.facing !== moved.facing)
+      entity.updateEquipment((mounts) =>
+        mounts.map((item) => (item.mountId === moved.mountId ? item.clone(placed) : item)),
       );
   }
   if (entity instanceof MekEntity) {

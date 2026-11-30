@@ -119,6 +119,13 @@
       margin: 0;
     }
 
+    // A row to itself, one column wide (the label too, so the empty half takes no clicks): a building's location
+    // over its mount and facing.
+    .full-row {
+      grid-column: 1 / -1;
+      width: calc(50% - 3px);
+    }
+
     label {
       display: grid;
       grid-template-rows: subgrid;

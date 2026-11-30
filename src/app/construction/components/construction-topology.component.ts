@@ -28,7 +28,6 @@ import {
   buildingMapHexLabel,
   buildingMapLocationLabel,
 } from '../../utils/building-map-presentation';
-import { SessionPersistenceService } from '../../services/session-persistence.service';
 import { DialogsService } from '../../services/dialogs.service';
 import { ConfirmDialogComponent } from '../../components/confirm-dialog/confirm-dialog.component';
 import { firstValueFrom } from 'rxjs';
@@ -58,7 +57,6 @@ import { moveConstructionEquipment } from '../domain/construction-rules';
 
 const HEX_SIZE = 42;
 const PANCAKE_MIN_WIDTH = 250;
-const ABSOLUTE_COORDINATES_KEY = 'construction.building.absoluteCoordinates';
 const hexCenter = (hex: BuildingHex) => ({
   x: HEX_SIZE * 1.5 * hex.q,
   y: HEX_SIZE * Math.sqrt(3) * (hex.r + hex.q / 2),
@@ -73,9 +71,9 @@ const hexCenter = (hex: BuildingHex) => ({
 })
 export class ConstructionTopologyComponent {
   readonly optionsService = inject(OptionsService);
-  private readonly session = inject(SessionPersistenceService);
   private readonly dialogs = inject(DialogsService);
-  readonly absoluteCoordinates = signal(this.session.getItem(ABSOLUTE_COORDINATES_KEY) === 'true');
+  /** Absolute q,r coordinates rather than sheet hex names; the construction page keeps the choice. */
+  readonly absoluteCoordinates = model(false);
   readonly entity = input.required<StaticEmplacementEntity>();
   readonly disabled = input(false);
   readonly dropLocation = input<string | null>(null);
@@ -306,10 +304,6 @@ export class ConstructionTopologyComponent {
   }
   coordinateWidth(text: string, glyphs: number): number | null {
     return this.absoluteCoordinates() && text.length + glyphs * 2 > 10 ? 64 : null;
-  }
-  setAbsoluteCoordinates(absolute: boolean): void {
-    this.absoluteCoordinates.set(absolute);
-    this.session.setItem(ABSOLUTE_COORDINATES_KEY, String(absolute));
   }
   isOrigin(hex: BuildingHex): boolean {
     return hex.q === 0 && hex.r === 0;

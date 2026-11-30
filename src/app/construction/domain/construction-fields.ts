@@ -1123,16 +1123,30 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
         number('mobile-range', 'Operating range (km)', entity.operatingRange, entity.operatingRange.set, 'Systems', 0);
     }
     number('building-crew', 'Crew', entity.crew, entity.crewCount.set, 'Systems', 0);
-    const crewField = fields.find((field) => field.id === 'building-crew')!;
-    fields[fields.indexOf(crewField)] = { ...crewField, disabled: entity.crewCount() === null };
     fields.push({
       id: 'building-auto-crew',
       label: 'Use minimum crew',
       group: 'Systems',
       kind: 'boolean',
       get: () => entity.crewCount() === null,
-      set: (value) => entity.crewCount.set(value === true || value === 'true' ? null : entity.crew()),
+      set: (value) => {
+        const minimum = value === true || value === 'true';
+        entity.crewCount.set(minimum ? null : entity.crew());
+        if (minimum) {
+          entity.officerCount.set(null);
+          entity.gunnerCount.set(null);
+        }
+      },
     });
+    // A stated crew may state its officers and gunners too, as a DropShip's; the minimum crew takes the table's.
+    number('building-officers', 'Of them officers', () => entity.crewBreakdown().officers, entity.officerCount.set, 'Systems', 0);
+    number('building-gunners', 'Of them gunners', () => entity.crewBreakdown().gunners, entity.gunnerCount.set, 'Systems', 0);
+    for (const id of ['building-crew', 'building-officers', 'building-gunners']) {
+      const field = fields.find((item) => item.id === id)!;
+      fields[fields.indexOf(field)] = { ...field, disabled: entity.crewCount() === null };
+    }
+    number('building-marines', 'Marines', entity.marines, entity.marines.set, 'Systems', 0);
+    number('building-battle-armor', 'Battle armor troopers', entity.battleArmor, entity.battleArmor.set, 'Systems', 0);
     number(
       'constructionFactor',
       entity.isCastleBrian()

@@ -818,12 +818,32 @@ describe('construction equipment warehouse', () => {
       });
     }
 
+    it('labels the inspector by hex name, or by absolute coordinates while the map shows them', async () => {
+      const { root } = await createTopology();
+      const location = editor.selectedLocation();
+      editor.install(buildingLaser, location);
+      fixture.detectChanges();
+      root.querySelector<HTMLButtonElement>('.floor-equipment .mounted-name')!.click();
+      fixture.detectChanges();
+      const subtitle = () => root.querySelector('.installed-inspector .inspector-subtitle')!.textContent!;
+      expect(subtitle()).toContain('Installed · ' + editor.building()!.displayLocation(location));
+      root.querySelector<HTMLInputElement>('input[aria-label="Absolute coordinates"]')!.click();
+      fixture.detectChanges();
+      try {
+        expect(editor.absoluteCoordinates()).toBeTrue();
+        expect(subtitle()).toContain('Installed · 0,0/');
+      } finally {
+        editor.setAbsoluteCoordinates(false);
+      }
+    });
+
     it('shares uninstall, inspection and the temporary tray across topology and loadout', async () => {
       const { root } = await createTopology();
       const location = editor.selectedLocation();
       editor.install(buildingLaser, location);
       const mount = editor.selectedMount()!;
-      editor.updateMount(mount, { facing: 5, turretType: 'pintle' });
+      // NE is exterior in both hexes; a side facing the other hex would turn on the move (TestBuilding).
+      editor.updateMount(mount, { facing: 1, turretType: 'pintle' });
       fixture.detectChanges();
       const block = root.querySelector<HTMLElement>('.floor-equipment .installed-equipment')!;
       expect(block.querySelector('.critical-ticks')).not.toBeNull();
@@ -847,7 +867,7 @@ describe('construction equipment warehouse', () => {
       fixture.detectChanges();
       expect(editor.unallocated()).toEqual([]);
       expect(editor.entity().equipment()[0].mountId).toBe(mount.mountId);
-      expect(editor.entity().equipment()[0].facing).toBe(5);
+      expect(editor.entity().equipment()[0].facing).toBe(1);
       expect(editor.entity().equipment()[0].turretType).toBe('pintle');
       expect(editor.entity().equipment()[0].location).toBe(destination);
       editor.panel.set('topology');

@@ -33,10 +33,14 @@ export function parseBlkStaticEmplacement(
 ): StaticEmplacementEntity {
   const entity = new StaticEmplacementEntity(ctx.equipmentRegistry, bb.getFirstString('UnitType') === 'MobileStructure' ? 'MobileStructure' : 'BuildingEntity');
   parseBaseBlk(bb, entity, ctx);
-  if (bb.exists('crew')) {
-    const crew = Number(bb.getFirstString('crew'));
-    if (Number.isSafeInteger(crew) && crew >= 0 && crew <= 2147483647) entity.crewCount.set(crew);
-    else ctx.error('crew', 'Building crew must be a non-negative whole number.');
+  // The crew total and, as a DropShip's, its officers and gunners, then the marines and battle armor aboard.
+  const people = [['crew', entity.crewCount.set], ['officers', entity.officerCount.set], ['gunners', entity.gunnerCount.set],
+    ['marines', entity.marines.set], ['battlearmor', entity.battleArmor.set]] as const;
+  for (const [block, set] of people) {
+    if (!bb.exists(block)) continue;
+    const count = Number(bb.getFirstString(block));
+    if (Number.isSafeInteger(count) && count >= 0 && count <= 2147483647) set(count);
+    else ctx.error(block, `Building ${block} must be a non-negative whole number.`);
   }
 
   const equipmentTags = equipmentLocations(bb);
@@ -105,6 +109,10 @@ export function parseBlkStaticEmplacement(
       entity.removeEquipment(mount);
     }
   }
+  // A searchlight the file leaves unfaced, off the roof, takes its first exterior side (no older files to keep).
+  entity.updateEquipment(mounts => mounts.map(mount =>
+    mount.equipment?.hasFlag('F_SEARCHLIGHT') && (mount.facing ?? -1) === -1 && mount.turretType !== 'sponson'
+      ? mount.clone({ facing: entity.placedMount(mount.equipment, mount.location, mount).facing }) : mount));
   readBuildingDesign(bb, entity, ctx);
   return entity;
 }

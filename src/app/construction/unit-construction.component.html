@@ -1333,7 +1333,7 @@
                   (ngModelChange)="selectedLocation.set($event)"
                 >
                   @for (location of locations(); track location.id) {
-                    <option [value]="location.id">{{ location.label }}</option>
+                    <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                   }
                 </select>
               </div>
@@ -1549,6 +1549,8 @@
           <construction-topology
             [entity]="buildingEntity"
             [(location)]="selectedLocation"
+            [absoluteCoordinates]="absoluteCoordinates()"
+            (absoluteCoordinatesChange)="setAbsoluteCoordinates($event)"
             [disabled]="!designEditing()"
             [dropLocation]="dragTarget()?.location ?? null"
             [dropIssue]="dropPlans().get(dragTarget()?.location ?? '')?.issue ?? ''"
@@ -2498,7 +2500,7 @@
                 }
               </h3>
               <p class="inspector-subtitle muted">
-                {{ isMountUnallocated(mount) ? 'Unallocated' : 'Installed · ' + selectedMountLocations().join('/') }}
+                {{ isMountUnallocated(mount) ? 'Unallocated' : 'Installed · ' + selectedMountLocationLabels() }}
                 @if (mountedMass(mount)) {
                   · {{ mountedMass(mount) }}
                 }
@@ -2627,7 +2629,7 @@
               </div>
             }
             @if (!spread) {
-              <label
+              <label [class.full-row]="building()"
                 >{{ isMountUnallocated(mount) ? 'Install in' : 'Location'
                 }}<select
                   class="bt-select"
@@ -2637,7 +2639,7 @@
                   [disabled]="!canEditMount(mount) || mount.allocation.kind === 'engine'"
                 >
                   @for (location of locations(); track location.id) {
-                    <option [value]="location.id">{{ location.label }}</option>
+                    <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                   }
                 </select></label
               >
@@ -2707,30 +2709,6 @@
               >
             }
             @let placement = buildingMountEditor(mount);
-            @if (building() ? placement?.facing && mount.turretType !== 'sponson' : eq.hasFlag('F_VGL') || mount.facing !== undefined) {
-              <label
-                >Facing<select
-                  class="bt-select"
-                  [ngModel]="placement?.nose ? 0 : mount.facing ?? (building() ? -1 : 2)"
-                  (ngModelChange)="updateMount(mount, { facing: $event })"
-                  [disabled]="!canEditMount(mount) || !!placement?.nose"
-                >
-                  @if (building()) {
-                    @if (eq.hasFlag('F_SEARCHLIGHT')) { <option [ngValue]="-1">Unspecified</option> }
-                    @for (side of placement?.sides; track side.facing) {
-                      <option [ngValue]="side.facing">{{ side.label }}</option>
-                    }
-                  } @else {
-                    <option [ngValue]="0">Front left</option>
-                    <option [ngValue]="1">Front right</option>
-                    <option [ngValue]="2">Forward</option>
-                    <option [ngValue]="3">Rear</option>
-                    <option [ngValue]="4">Rear left</option>
-                    <option [ngValue]="5">Rear right</option>
-                  }
-                </select></label
-              >
-            }
             @if (building() ? placement?.roof && !placement?.linked : isVehicle() && weapon(eq) && !mount.location.includes('Turret')) {
               <label
                 >Weapon mount<select
@@ -2744,6 +2722,29 @@
                     <option value="sponson">{{ building() ? 'Roof turret' : 'Sponson turret' }}</option>
                   }
                   @if (!building() || placement?.pintle) { <option value="pintle">Pintle mount</option> }
+                </select></label
+              >
+            }
+            @if (building() ? placement?.facing && mount.turretType !== 'sponson' : eq.hasFlag('F_VGL') || mount.facing !== undefined) {
+              <label
+                >Facing<select
+                  class="bt-select"
+                  [ngModel]="placement?.nose ? 0 : mount.facing ?? (building() ? -1 : 2)"
+                  (ngModelChange)="updateMount(mount, { facing: $event })"
+                  [disabled]="!canEditMount(mount) || !!placement?.nose"
+                >
+                  @if (building()) {
+                    @for (side of placement?.sides; track side.facing) {
+                      <option [ngValue]="side.facing">{{ side.label }}</option>
+                    }
+                  } @else {
+                    <option [ngValue]="0">Front left</option>
+                    <option [ngValue]="1">Front right</option>
+                    <option [ngValue]="2">Forward</option>
+                    <option [ngValue]="3">Rear</option>
+                    <option [ngValue]="4">Rear left</option>
+                    <option [ngValue]="5">Rear right</option>
+                  }
                 </select></label
               >
             }
@@ -2860,7 +2861,7 @@
                   [disabled]="!canEditMount(mount)"
                 >
                   @for (location of splitChoices(); track location.id) {
-                    <option [value]="location.id">{{ location.label }}</option>
+                    <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                   }
                 </select></label
               >
@@ -2882,7 +2883,7 @@
                   [disabled]="!canEditMount(mount)"
                 >
                   @for (location of splitSecondChoices(); track location.id) {
-                    <option [value]="location.id">{{ location.label }}</option>
+                    <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                   }
                 </select></label
               >
@@ -3011,7 +3012,7 @@
                 (ngModelChange)="selectedLocation.set($event)"
               >
                 @for (location of locations(); track location.id) {
-                  <option [value]="location.id">{{ location.label }}</option>
+                  <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                 }
               </select>
             </label>

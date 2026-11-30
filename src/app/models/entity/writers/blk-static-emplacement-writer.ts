@@ -51,6 +51,11 @@ export function writeBlkStaticEmplacement(entity: StaticEmplacementEntity): stri
   writer.addBlock('height', entity.height() ?? 0);
   writer.addBlock('cf', entity.constructionFactor() ?? 0);
   if (entity.crewCount() !== null) writer.addBlock('crew', entity.crewCount()!);
+  // As MegaMek BLKFile: officers and gunners only when stated, marines and battle armor only when aboard.
+  if (entity.officerCount() !== null) writer.addBlock('officers', entity.officerCount()!);
+  if (entity.gunnerCount() !== null) writer.addBlock('gunners', entity.gunnerCount()!);
+  if (entity.marines() > 0) writer.addBlock('marines', entity.marines());
+  if (entity.battleArmor() > 0) writer.addBlock('battlearmor', entity.battleArmor());
   writer.addBlock('coords', ...entity.coordinates().map(buildingCubeText));
   writeBuildingDesign(writer, entity);
 

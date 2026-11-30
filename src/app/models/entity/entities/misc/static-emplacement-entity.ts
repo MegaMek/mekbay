@@ -93,6 +93,35 @@ export class StaticEmplacementEntity extends BaseEntity {
     });
   }
 
+  /** How `equipment` may mount at building `location`: its options, whether that is its hex's roof level, its exterior sides. */
+  mountPlacement(equipment: Equipment | undefined, location: string) {
+    const position = parseBuildingLocation(location);
+    if (!position) return null;
+    return {
+      ...this.mountOptions(equipment),
+      roofLevel: position.floor === this.hexHeight(position.hex) - 1,
+      sides: [0, 1, 2, 3, 4, 5].filter(facing => this.isExteriorEquipmentFacing(position.hex, facing)),
+    };
+  }
+
+  /**
+   * The turret and facing equipment takes at `location`. Newly installed (no `current`), a roof turret where the roof
+   * accepts one. Otherwise, or once a move or mount change leaves it off the roof, fixed: toward its facing while that
+   * is still exterior, else its first exterior side. Linked and nose-mounted items keep theirs.
+   */
+  placedMount(equipment: Equipment | undefined, location: string,
+              current?: Pick<EntityMountedEquipment, 'turretType' | 'facing'>): Pick<EntityMountedEquipment, 'turretType' | 'facing'> {
+    const placement = this.mountPlacement(equipment, location);
+    const kept = { turretType: current?.turretType, facing: current?.facing };
+    if (!placement || placement.linked || placement.unavailable || placement.nose) return kept;
+    const roof = !!placement.roof && placement.roofLevel;
+    if (!current && roof) return { turretType: 'sponson', facing: undefined };
+    const turretType = kept.turretType === 'sponson' && !roof ? undefined : kept.turretType;
+    if (turretType === 'sponson' || !placement.facing) return { turretType, facing: kept.facing };
+    const exterior = kept.facing !== undefined && placement.sides.includes(kept.facing);
+    return { turretType, facing: exterior ? kept.facing : placement.sides[0] };
+  }
+
   constructionLimits(type: number, classification: number) {
     return this.isMobile() ? mobileStructureLimits(type, classification) : buildingLimits(type, classification);
   }
@@ -119,7 +148,22 @@ export class StaticEmplacementEntity extends BaseEntity {
   readonly elevators = signal<readonly BuildingElevator[]>([]);
   readonly equipmentDesign = signal<ReadonlyMap<string, BuildingEquipmentPlacement>>(new Map());
   readonly crewCount = signal<number | null>(null);
+  /** The crew's officers and gunners as the file states them, as a DropShip's (null: the Minimum Crew Table's share). */
+  readonly officerCount = signal<number | null>(null);
+  readonly gunnerCount = signal<number | null>(null);
+  /** Marines and battle armor troopers aboard, apart from the crew. */
+  readonly marines = signal(0);
+  readonly battleArmor = signal(0);
   readonly crew = computed(() => this.crewCount() ?? this.buildingCrew().total);
+  /**
+   * The crew as built: its officers and gunners as stated, else the table's, the rest other crew (negative when the
+   * stated ones outnumber it). Mirrors MegaMek AbstractBuildingEntity#getCrewBreakdown.
+   */
+  readonly crewBreakdown = computed(() => {
+    const table = this.buildingCrew();
+    const officers = this.officerCount() ?? table.officers, gunners = this.gunnerCount() ?? table.gunners;
+    return { crew: this.crew() - officers - gunners, gunners, officers, total: this.crew() };
+  });
   readonly buildingCrew = computed(() => {
     let crew = this.isMobile() ? mobileBaseCrew(this) : 0,
       gunners = 0;
@@ -394,6 +438,7 @@ export class StaticEmplacementEntity extends BaseEntity {
     ) => messages.push({ severity: 'error', code, message, category, location });
     if (this.crewCount() !== null && (!Number.isSafeInteger(this.crewCount()) || this.crew() < this.buildingCrew().total))
       add('BUILDING_CREW', `Crew must be a whole number of at least ${this.buildingCrew().total}.`);
+    if (this.crewBreakdown().crew < 0) add('BUILDING_CREW_SPLIT', 'The specified officers and gunners outnumber the crew.');
     const limits = this.limits(),
       cf = this.constructionFactor() ?? 0,
       height = this.height() ?? 1;
@@ -515,7 +560,7 @@ export class StaticEmplacementEntity extends BaseEntity {
           add('BUILDING_LINKED_TURRET', `${mount.displayName()} must share its linked weapon's location.`, 'equipment', mount.location);
       } else if (facing !== -1 && (!placement.facing || !Number.isInteger(facing) || facing < 0 || facing > 5))
         add('BUILDING_FACING', 'Invalid equipment facing.', 'equipment', mount.location);
-      else if (!roof && placement.facing && (facing !== -1 || !eq?.hasFlag('F_SEARCHLIGHT'))
+      else if (!roof && placement.facing
         && ((placement.nose && facing > 0) || !this.isExteriorEquipmentFacing(position.hex, placement.nose ? 0 : facing)))
         add('BUILDING_FACING', 'Choose a facing toward an exterior hexside.', 'equipment', mount.location);
       if (!(eq instanceof WeaponEquipment)) continue;

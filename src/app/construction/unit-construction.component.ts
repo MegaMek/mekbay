@@ -88,6 +88,8 @@ import { DialogsService } from '../services/dialogs.service';
 import { UnitNameService } from '../services/unit-name.service';
 import { LayoutService } from '../services/layout.service';
 import { OptionsService } from '../services/options.service';
+import { SessionPersistenceService } from '../services/session-persistence.service';
+import { buildingMapLocationLabel } from '../utils/building-map-presentation';
 import { TechBaseBadgeComponent } from '../components/tech-base-badge/tech-base-badge.component';
 import {
   equipmentHeat,
@@ -279,6 +281,7 @@ function equipmentWeaponTypes(eq: Equipment): readonly WeaponType[] {
   return eq instanceof WeaponEquipment || eq instanceof AmmoEquipment ? eq.getWeaponTypes() : [];
 }
 type EquipmentSortColumn = 'name' | 'slots' | 'tons' | 'damage' | 'range' | 'bv';
+const ABSOLUTE_COORDINATES_KEY = 'construction.building.absoluteCoordinates';
 
 /** Text fields commit on blur (`updateOn: 'blur'`); search boxes, checkboxes and file inputs act at once. */
 function isBlurCommittedField(target: EventTarget | null): target is HTMLInputElement | HTMLTextAreaElement {
@@ -403,6 +406,9 @@ export class UnitConstructionComponent {
   readonly unitNames = inject(UnitNameService);
   private readonly layout = inject(LayoutService);
   private readonly optionsService = inject(OptionsService);
+  private readonly session = inject(SessionPersistenceService);
+  /** Building locations as absolute q,r coordinates rather than sheet hex names, in the map and the inspector. */
+  readonly absoluteCoordinates = signal(this.session.getItem(ABSOLUTE_COORDINATES_KEY) === 'true');
   /** A force member keeps the rules its force plays; a standalone design follows the options. */
   private readonly ruleset = computed(() => this.forceMember()?.ruleset() ?? this.optionsService.options().CBTRules);
   private readonly gameRules = computed(() => gameRulesFor(this.ruleset()));
@@ -1782,6 +1788,11 @@ export class UnitConstructionComponent {
     const mount = this.selectedMount();
     return mount ? [...new Set([mount.location, ...mount.getOccupiedLocations()])] : [];
   });
+  /** A building's locations by hex name or coordinates (their ids are cube coordinates); other units' as ids. */
+  readonly selectedMountLocationLabels = computed(() => {
+    const locations = this.selectedMountLocations();
+    return this.building() ? locations.map((id) => this.locationLabel(id)).join(', ') : locations.join('/');
+  });
   readonly selectedIssues = computed(() => {
     const eq = this.selectedEquipment();
     return eq ? equipmentPlacementIssues(this.entity(), eq, this.selectedLocation()) : [];
@@ -2114,16 +2125,10 @@ export class UnitConstructionComponent {
     return `${constructionTechLabel(eq)}${this.materialInvalid(eq, location) ? ' (incompatible)' : ''}`;
   }
   buildingMountEditor(mount: EntityMountedEquipment) {
-    const building = this.building();
-    const position = parseBuildingLocation(mount.location);
-    if (!building || !position) return null;
-    const options = building.mountOptions(mount.equipment);
-    return {
-      ...options,
-      roofLevel: position.floor === building.hexHeight(position.hex) - 1,
-      sides: BUILDING_SIDE_LABELS.flatMap((label, facing) =>
-        building.isExteriorEquipmentFacing(position.hex, facing) ? [{ label, facing }] : []),
-    };
+    const placement = this.building()?.mountPlacement(mount.equipment, mount.location);
+    return placement
+      ? { ...placement, sides: placement.sides.map((facing) => ({ label: BUILDING_SIDE_LABELS[facing], facing })) }
+      : null;
   }
 
   weapon(eq: Equipment): WeaponEquipment | null {
@@ -2133,7 +2138,13 @@ export class UnitConstructionComponent {
     return eq instanceof AmmoEquipment ? eq : null;
   }
   locationLabel(id: string): string {
+    const building = this.building();
+    if (building && parseBuildingLocation(id)) return buildingMapLocationLabel(building, id, this.absoluteCoordinates());
     return this.locations().find((location) => location.id === id)?.label ?? id;
+  }
+  setAbsoluteCoordinates(absolute: boolean): void {
+    this.absoluteCoordinates.set(absolute);
+    this.session.setItem(ABSOLUTE_COORDINATES_KEY, String(absolute));
   }
   structureAt(id: string): string {
     return this.entity().structureByLocation().get(id)?.structure.id ?? '';
@@ -3135,10 +3146,22 @@ export class UnitConstructionComponent {
       values.shotsCount > mount.equipment.shots
     )
       return;
+    const building = this.building();
+    // A mount turned fixed or pintle faces an exterior side (MegaMek TestBuilding); the mount chosen stays.
+    const update =
+      building && 'turretType' in values
+        ? {
+            ...values,
+            facing: building.placedMount(mount.equipment, mount.location, {
+              turretType: values.turretType,
+              facing: 'facing' in values ? values.facing : mount.facing,
+            }).facing,
+          }
+        : values;
     this.change(
       () =>
         this.entity().updateEquipment((mounts) =>
-          mounts.map((item) => (item.mountId === mount.mountId ? item.clone(values) : item)),
+          mounts.map((item) => (item.mountId === mount.mountId ? item.clone(update) : item)),
         ),
       this.canEditMount(mount),
     );
