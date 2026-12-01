@@ -22,7 +22,7 @@ describe('record sheet quirk visibility', () => {
             addTestEquipment(entity, arrow, { location });
             for (const [ruleset, showQuirks, note] of [
                 ['total-warfare', true, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).'],
-                ['core-2026', false, '‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).'],
+                ['core-2026', false, '‡ distance in mapsheets. See Core p. 182 (Artillery) and p. 63 (To-hit).'],
             ] as const) {
                 const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset, showQuirks });
                 const notes = sheet.querySelectorAll('.mapsheetRangeFootnote');
@@ -52,7 +52,7 @@ describe('record sheet quirk visibility', () => {
             document.body.appendChild(sheet);
             try {
                 const notes = [...sheet.querySelectorAll('.mapsheetRangeFootnote')];
-                expect(notes.map(note => note.textContent).join(' ')).toBe('‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).');
+                expect(notes.map(note => note.textContent).join(' ')).toBe('‡ distance in mapsheets. See Core p. 182 (Artillery) and p. 63 (To-hit).');
                 const note = notes[0].getBoundingClientRect();
                 const quirk = [...sheet.querySelectorAll('text')].find(text => text.textContent.includes('Easy to Maintain'))!.getBoundingClientRect();
                 expect(entity instanceof TestProtoMekEntity ? note.left > quirk.right : note.top > quirk.top).toBeTrue();
