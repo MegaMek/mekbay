@@ -28,6 +28,7 @@ import type { CBTUnitQueryPort } from '../models/runtime/cbt-unit-runtime';
 import { ammoLoadoutDisplay } from '../models/runtime/mek-ammo';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 import { formatWeaponDamage } from './weapon-damage.util';
+import { recordSheetInventoryMountName } from './sheets/record-sheet-inventory-equipment';
 import { isSingleHexEcmEquipment } from '../models/ecm-mode.model';
 import {
   isBackhoeEquipment,
@@ -294,6 +295,14 @@ function withMaterialSuffix(name: string, suffix: 'Armor' | 'Structure'): string
   return name.endsWith(suffix) ? name : `${name} ${suffix}`;
 }
 
+function countInventoryMount(entry: ExportComponent, name: string, quantity = 1): void {
+  if (entry.inventoryNames || name !== entry.n) {
+    const names = entry.inventoryNames ??= entry.q ? { [entry.n]: entry.q } : {};
+    names[name] = (names[name] ?? 0) + quantity;
+  }
+  entry.q += quantity;
+}
+
 function addWeapon(
   components: Map<string, ExportComponent>, entity: BaseEntity,
   mount: EntityMountedEquipment, equipment: WeaponEquipment,
@@ -302,15 +311,14 @@ function addWeapon(
     ? { id: 10, name: 'SSW' }
     : componentLocation(entity, mount);
   const key = `${equipment.id}_${location.name}${mount.rearMounted ? '_rear' : ''}`;
-  const existing = components.get(key);
-  if (existing) { existing.q++; return; }
-
-  components.set(key, weaponComponent(
-    entity, mount as EntityMountedWeapon, 1, location.id, location.name,
+  const entry = components.get(key) ?? weaponComponent(
+    entity, mount as EntityMountedWeapon, 0, location.id, location.name,
     criticals(equipment, entity, mount),
-  ));
-  if (entity instanceof InfantryEntity && mount.location === 'Field Guns') {
-    components.get(key)!.cw = Math.max(2, Math.ceil(mount.getTonnage(entity) ?? 0));
+  );
+  countInventoryMount(entry, recordSheetInventoryMountName(entity, mount));
+  components.set(key, entry);
+  if (entry.q === 1 && entity instanceof InfantryEntity && mount.location === 'Field Guns') {
+    entry.cw = Math.max(2, Math.ceil(mount.getTonnage(entity) ?? 0));
   }
 }
 
@@ -377,15 +385,15 @@ function addAmmo(
   const location = componentLocation(entity, mount);
   const key = `${equipment.id}_${location.name}_${display.custom}`;
   const shots = runtime ? runtime.remainingAmmo(componentId) : mount.getAmmoShots() ?? 0;
-  const existing = components.get(key);
-  if (existing) {
-    existing.q++;
-    existing.q2 = (existing.q2 ?? 0) + shots;
-    return;
-  }
-  const entry = baseComponent(equipment, 1, location.id, location.name, 'X', criticals(equipment, entity, mount));
+  const entry = components.get(key) ?? baseComponent(
+    equipment, 0, location.id, location.name, 'X', criticals(equipment, entity, mount),
+  );
   entry.n = display.name;
-  entry.q2 = shots;
+  const inventoryName = display.custom
+    ? mount.withMountModifiers(display.name, false)
+    : recordSheetInventoryMountName(entity, mount);
+  countInventoryMount(entry, inventoryName);
+  entry.q2 = (entry.q2 ?? 0) + shots;
   if (runtime) entry.eq = equipment;
   if (display.custom) entry.customAmmo = true;
   components.set(key, entry);
@@ -442,15 +450,14 @@ function addPhysicalEquipmentAtLocation(
 ): void {
   const displayLocation = locationAbbreviation(entity, location);
   const key = `${equipment.id}_${displayLocation}_P`;
-  const existing = components.get(key);
-  if (existing) { existing.q += quantity; return; }
-
-  components.set(key, {
+  const entry = components.get(key) ?? {
     ...baseComponent(
-      equipment, quantity, position, displayLocation, 'P', criticals(equipment, entity, mount),
+      equipment, 0, position, displayLocation, 'P', criticals(equipment, entity, mount),
     ),
     ...(isShieldEquipment(equipment) ? {} : physicalDamage(entity, mount, equipment)),
-  });
+  };
+  countInventoryMount(entry, recordSheetInventoryMountName(entity, mount), quantity);
+  components.set(key, entry);
 }
 
 function addMiscAtLocation(
@@ -460,12 +467,10 @@ function addMiscAtLocation(
 ): void {
   const displayLocation = locationAbbreviation(entity, location);
   const key = `${equipment.id}_${displayLocation}_${type}`;
-  const existing = components.get(key);
-  if (existing) { existing.q += quantity; return; }
-
-  const entry = baseComponent(
-    equipment, quantity, position, displayLocation, type, criticals(equipment, entity, mount),
+  const entry = components.get(key) ?? baseComponent(
+    equipment, 0, position, displayLocation, type, criticals(equipment, entity, mount),
   );
+  countInventoryMount(entry, recordSheetInventoryMountName(entity, mount), quantity);
   components.set(key, entry);
 }
 
@@ -488,11 +493,12 @@ function addWeaponBays(
     const bayEquipment = entity.getEquipmentRegistry().findForTechBase(bayId, entity.techBase());
     const location = componentLocation(entity, first);
     const bay = baseComponent(
-      bayEquipment ?? first.equipment, 1, location.id, location.name,
+      bayEquipment ?? first.equipment, 0, location.id, location.name,
       bayEquipment instanceof WeaponEquipment ? weaponCategory(bayEquipment) : bayCategory(bayId), '',
     );
     bay.id = bayId;
     bay.n = bayEquipment?.shortName ?? bayId;
+    countInventoryMount(bay, first.withMountModifiers(bay.n));
     delete bay.c;
     bay.bay = [];
     const nested = new Map<string, ExportComponent>();

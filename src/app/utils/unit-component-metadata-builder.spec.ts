@@ -59,6 +59,23 @@ describe('buildUnitComponentMetadata', () => {
       .toEqual(['0101/G', '0101/1']);
   });
 
+  it('retains inventory names and counts when different mounts share one catalog component', () => {
+    const entity = new TankEntity();
+    const laser = weapon('Laser', { damage: 5, ranges: [3, 6, 9, 12], flags: ['F_ENERGY'] });
+    const fixed = mount(laser, 'Front');
+    entity.setEquipment([
+      fixed, fixed.clone({ mountId: 'sponson', turretType: 'sponson' }),
+      fixed.clone({ mountId: 'second-fixed' }), fixed.clone({ mountId: 'second-sponson', turretType: 'sponson' }),
+      fixed.clone({ mountId: 'pintle', turretType: 'pintle' }),
+      fixed.clone({ mountId: 'rear-turret', rearMounted: true, turretMounted: true }),
+    ]);
+    const lasers = buildUnitComponentMetadata(entity).filter(component => component.id === laser.id);
+    expect(lasers.map(({ q, inventoryNames }) => [q, inventoryNames])).toEqual([
+      [5, { Laser: 2, 'Laser (S)': 2, 'Laser (P)': 1 }],
+      [1, { 'Laser (R, T)': 1 }],
+    ]);
+  });
+
   it('groups current ammunition by type and custom status without changing the catalog loadout', () => {
     const entity = new TankEntity();
     const standard = new AmmoEquipment({ id: 'standard', name: 'AC/20 Ammo', type: 'ammo', ammo: { shots: 5 } });

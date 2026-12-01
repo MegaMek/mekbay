@@ -174,6 +174,10 @@ export class EntityMountedEquipment implements EntityMountedEquipmentInit {
     const name = this.equipment
       ? formatEquipmentName(this.equipment, includeAmmoShots ? this.getAmmoShots() : undefined)
       : this.equipmentId;
+    return this.withMountModifiers(name, includeBodyMount);
+  }
+
+  withMountModifiers(name: string, includeBodyMount = true): string {
     const modifiers: string[] = [];
     if (this.rearMounted) modifiers.push('R');
 

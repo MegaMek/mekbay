@@ -6,6 +6,7 @@
 
 import type { DisplayUnitNameFormat } from '../models/options.model';
 import { formatUnitChassis } from './unit-display-name.util';
+import { recordSheetInventoryMountName } from './sheets/record-sheet-inventory-equipment';
 import type { UnitSummary, AlphaStrikeArcStats } from '../models/unit-summary.model';
 import type { ForceUnit } from '../models/force-unit.model';
 import type { ASForceUnit } from '../models/as-force-unit.model';
@@ -132,7 +133,16 @@ function unitToCBTRow(unit: UnitSummary): Record<string, unknown> {
         firepower: unit._mdSumNoPhysical,
         'firepower (no oneshots)': unit._mdSumNoPhysicalNoOneshots,
         maxRange: unit._maxRange,
-        components: unit.comp?.map(c => `${c.q}x${c.n}:${c.l}`).join(', ') ?? '',
+        components: unit.comp?.flatMap(component => {
+            const location = component.l ? `:${component.l}` : '';
+            if (component.inventoryNames) {
+                return Object.entries(component.inventoryNames)
+                    .map(([name, quantity]) => `${quantity}x${name}${location}`);
+            }
+            // An offline catalog can still carry just the rear flag.
+            const rear = component.rear || component.bay?.[0]?.rear;
+            return `${component.q}x${component.n}${rear ? ' (R)' : ''}${location}`;
+        }).join(', ') ?? '',
         quirks: unit.assignedQuirks.join(', '),
         cargo: unit.cargo?.map(c => `${c.type}(${c.capacity})(${c.doors})`).join(', ') ?? '',
         dropshipCapacity: unit.capital?.dropshipCapacity ?? '',
@@ -200,7 +210,7 @@ function entityToCBTRow(unit: BaseEntity, ruleset: CBTRuleset | undefined): Reco
         'firepower (no oneshots)': firepower,
         maxRange,
         components: unit.equipment()
-            .map(mount => `${mount.displayName()}:${mount.location}`)
+            .map(mount => `${recordSheetInventoryMountName(unit, mount)}:${mount.location}`)
             .join(', '),
         quirks: unit.quirks()
             .map(({ quirk, value }) => value ? `${quirk.name}=${value}` : quirk.name)

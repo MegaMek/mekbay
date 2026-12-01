@@ -811,7 +811,9 @@ function processUnit(
 
   try {
     const summaryStartedAt = profileNow();
-    const metadata = builder.build(entity, CORE_2026_RULESET, oracle.unitFile) as unknown as Record<string, unknown>;
+    const { comp, ...fields } = builder.build(entity, CORE_2026_RULESET, oracle.unitFile);
+    // The native export groups catalog components without record-sheet inventory names.
+    const metadata = { ...fields, comp: comp.map(({ inventoryNames, ...component }) => component) };
     recordProfileStage('summary', summaryStartedAt);
 
     // Compare fields
