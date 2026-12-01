@@ -319,13 +319,16 @@ export class AlphaStrikeCardComponent {
     }
 
     /** Opens the tray of movement tokens the unit can take this turn, around the press. */
-    async onMovementClick(event: MouseEvent): Promise<void> {
+    async onMovementClick(event: Event): Promise<void> {
         const fu = this.forceUnit();
         if (!fu) return;
 
+        const anchor = (event.currentTarget as Element).getBoundingClientRect();
+        const x = event instanceof MouseEvent ? event.clientX : anchor.left + anchor.width / 2;
+        const y = event instanceof MouseEvent ? event.clientY : anchor.top + anchor.height / 2;
         const ref = this.dialogs.createDialog<AsMovementPickerResult | undefined, AsMovementPickerDialogComponent, AsMovementPickerDialogData>(
             AsMovementPickerDialogComponent,
-            { data: { options: fu.movementOptions(), declared: fu.getState().movement(), x: event.clientX, y: event.clientY } },
+            { data: { options: fu.movementOptions(), declared: fu.declaredMovement()?.mode ?? null, x, y } },
         );
         const mode = await firstValueFrom(ref.closed);
         if (mode === undefined) return;

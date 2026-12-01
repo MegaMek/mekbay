@@ -3,7 +3,7 @@
 // Author: Drake
 
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { AS_MOVEMENT_MODE_DEFINITIONS, formatASModifier, type ASMovementOption } from '../../../models/as-turn-markers.model';
+import { AS_MOVEMENT_MODE_DEFINITIONS, formatASModifier, formatASTargetModifier, isASFlightToken, type ASMovementOption } from '../../../models/as-turn-markers.model';
 
 /** Circumradius of the token's flat-topped hexagon, in the units of the SVG it is drawn in, centered on the origin. */
 export const AS_MOVEMENT_TOKEN_RADIUS = 82;
@@ -23,8 +23,11 @@ export function hexPoints(radius: number): string {
         <svg:polygon class="face" [attr.points]="face" [attr.fill]="view().color" />
         <svg:polygon class="bevel" [attr.points]="bevel" [attr.stroke]="view().textColor" />
         <svg:text class="label" y="-31" [attr.fill]="view().textColor">{{ view().label }}</svg:text>
-        <svg:text class="value" y="24" [attr.fill]="view().textColor">{{ view().tmm }}</svg:text>
-        <svg:text class="attack" y="50" [attr.fill]="view().textColor">{{ view().attack }}</svg:text>
+        <svg:text class="value" [class.with-breakdown]="view().breakdown" [attr.y]="view().breakdown ? 10 : 24" [attr.fill]="view().textColor">{{ view().target }}</svg:text>
+        @if (view().breakdown; as breakdown) {
+            <svg:text class="breakdown" y="30" [attr.fill]="view().textColor">{{ breakdown }}</svg:text>
+        }
+        <svg:text class="attack" y="50" [attr.fill]="view().textColor">{{ view().caption }}</svg:text>
     `,
     styles: [`
         text { pointer-events: none; text-anchor: middle; }
@@ -33,6 +36,8 @@ export function hexPoints(radius: number): string {
         .bevel { fill: none; stroke-width: 2.4; stroke-opacity: 0.4; stroke-linejoin: round; }
         .label { font: 900 19px 'Roboto Condensed', sans-serif; letter-spacing: 0.9px; }
         .value { font: 900 62px Roboto, sans-serif; }
+        .value.with-breakdown { font-size: 47px; }
+        .breakdown { font: 700 14px 'Roboto Condensed', sans-serif; }
         .attack { font: 700 14.5px 'Roboto Condensed', sans-serif; letter-spacing: 0.7px; opacity: 0.85; }
     `],
 })
@@ -43,14 +48,15 @@ export class AsMovementTokenComponent {
     protected readonly bevel = hexPoints(AS_MOVEMENT_TOKEN_RADIUS - 10);
 
     protected readonly view = computed(() => {
-        const { mode, tmm, attack } = this.option();
+        const { mode, tmm, airborneModifier, attack } = this.option();
         const definition = AS_MOVEMENT_MODE_DEFINITIONS[mode];
         return {
             color: definition.color,
             textColor: definition.textColor,
             label: definition.label.toUpperCase(),
-            tmm: formatASModifier(tmm),
-            attack: attack === null ? 'NO ATTACK' : `ATTACK ${formatASModifier(attack)}`,
+            target: formatASTargetModifier(this.option()),
+            breakdown: tmm !== null && airborneModifier ? `TMM ${tmm} ${formatASModifier(airborneModifier)} AIR` : null,
+            caption: isASFlightToken(mode) ? 'TO BE HIT' : attack === null ? 'NO ATTACK' : `ATTACK ${formatASModifier(attack)}`,
         };
     });
 }

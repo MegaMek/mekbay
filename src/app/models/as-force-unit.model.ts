@@ -42,7 +42,10 @@ import {
 import type { C3Component } from './c3-network.model';
 import type { UnitConditionKey } from './unit-condition.model';
 import { uuidv7 } from '../utils/uuid.util';
-import { AS_MOVEMENT_MODE_DEFINITIONS, asUnitStatusDefinition, type ASMovementMode, type ASMovementOption, type ASUnitStatusId } from './as-turn-markers.model';
+import {
+    AS_MOVEMENT_MODE_DEFINITIONS, asAirMovementType, asUnitStatusDefinition, canEndMovementAirborne, isASFlightToken,
+    type ASMovementOption, type ASMovementTokenMode, type ASUnitStatusId,
+} from './as-turn-markers.model';
 
 /** Represents either a standard ability (by ID) or a custom ability (object) */
 export type AbilitySelection = string | ASCustomPilotAbility;
@@ -96,6 +99,7 @@ export class ASForceUnit implements ForceUnit {
         this.unit = unit;
         this.force = force;
         this.state = new ASForceUnitState(this);
+        this.resetStatuses();
         this.abilityLookup = injector.get(AsAbilityLookupService);
     }
 
@@ -478,14 +482,35 @@ export class ASForceUnit implements ForceUnit {
         this.setModified();
     }
 
-    setMovement(mode: ASMovementMode | null): void {
-        this.state.movement.set(mode);
+    setMovement(mode: ASMovementTokenMode | null): void {
+        if (isASFlightToken(mode)) {
+            this.state.setStatus('airborne', mode === 'airborne');
+            this.state.movement.set('activated');
+        } else {
+            const airType = asAirMovementType(this.unit.as);
+            if (mode && airType && this.state.statuses().has('airborne') && !canEndMovementAirborne(airType, mode)) {
+                this.state.setStatus('airborne', false);
+            }
+            this.state.movement.set(mode);
+        }
         this.setModified();
     }
 
     setStatus(id: ASUnitStatusId, active: boolean): void {
+        if (id === 'airborne' && active) {
+            const airType = asAirMovementType(this.unit.as);
+            const mode = this.state.movement();
+            if (airType && mode && mode !== 'activated' && !canEndMovementAirborne(airType, mode)) this.state.movement.set(null);
+        }
         this.state.setStatus(id, active);
         this.setModified();
+    }
+
+    /** Atmospheric aerospace units and units whose primary movement is VTOL or WiGE start airborne. */
+    private resetStatuses(): void {
+        const airType = asAirMovementType(this.unit.as);
+        this.state.statuses.set(new Map());
+        if (airType && (this.isAerospace() || airType === this.unit.as.MVp)) this.state.setStatus('airborne', true);
     }
 
     /** Whether ending the turn does anything for this unit. */
@@ -522,7 +547,7 @@ export class ASForceUnit implements ForceUnit {
         this.state.pendingExhausted.set(new Set());
         this.state.pendingRestored.set(new Set());
         this.state.movement.set(null);
-        this.state.statuses.set(new Map());
+        this.resetStatuses();
         this.setModified();
     }
 
@@ -977,7 +1002,7 @@ export class ASForceUnit implements ForceUnit {
     private readonly immobileThisTurn = computed<boolean>(() => !this.isAerospace()
         && (this.isImmobilized() || [...this.state.statuses().keys()].some(id => asUnitStatusDefinition(id).immobile)));
 
-    private movementOption(mode: ASMovementMode, tmm: number): ASMovementOption {
+    private movementOption(mode: ASMovementTokenMode, tmm: number | null): ASMovementOption {
         // Infantry always has a +0 attacker movement modifier (p. 42); sprinting still rules out attacking.
         const infantry = this.unit.as.TP === 'CI' || this.unit.as.TP === 'BA';
         const attack = AS_MOVEMENT_MODE_DEFINITIONS[mode].attackModifier;
@@ -986,18 +1011,32 @@ export class ASForceUnit implements ForceUnit {
 
     /**
      * The movement modes the unit can choose this turn, each with the target movement and attacker movement
-     * modifiers it gives (Alpha Strike: Commander's Edition pp. 37-38 and 42-44). None for an aerospace unit or a
-     * unit that is immobile this turn.
+     * modifiers it gives (Alpha Strike: Commander's Edition pp. 37-38 and 42-44). Fighters choose their flight
+     * status instead (p. 187).
      */
     movementOptions = computed<ASMovementOption[]>(() => {
+        const airMovement = asAirMovementType(this.unit.as);
+        if (airMovement === 'a' || airMovement === 'p') {
+            // Spheroid DropShip (pp. 44, 187): +2 airborne and −2 DropShip cancel. On the ground it is
+            // immobile, and its own attacks receive both the immobile and grounded DropShip modifiers.
+            const spheroidDropShip = airMovement === 'p';
+            return [
+                { ...this.movementOption('airborne', null), airborneModifier: spheroidDropShip ? 0 : 2 },
+                spheroidDropShip ? { mode: 'grounded', tmm: -4, attack: -2 } : this.movementOption('grounded', 0),
+            ];
+        }
         if (this.isAerospace() || this.immobileThisTurn()) return [];
-        const option = (mode: ASMovementMode, tmm: number) => this.movementOption(mode, tmm);
+        const airType = this.state.statuses().has('airborne') ? airMovement : undefined;
+        const option = (mode: ASMovementTokenMode, tmm: number) => {
+            const movement = this.movementOption(mode, tmm);
+            return airType && canEndMovementAirborne(airType, mode) ? { ...movement, airborneModifier: 1 } : movement;
+        };
         const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
         const movement = this.effectiveMovement();
         const tmm = this.effectiveTmm();
         const withStatuses = (value: number) => statuses.reduce((current, status) => status.tmm?.(current) ?? current, value);
-        const groundMode = '' in movement ? '' : Object.keys(movement).find(isGroundMovementMode);
-        const groundTmm = groundMode === undefined ? undefined : tmm[groundMode];
+        const groundMode = airType ?? ('' in movement ? '' : Object.keys(movement).find(isGroundMovementMode));
+        const groundTmm = groundMode === undefined ? undefined : tmm[groundMode] ?? tmm[''];
         const options = [option('standstill', 0)];
         if (groundMode !== undefined && movement[groundMode] > 0) {
             options.push(option('ground', withStatuses(groundTmm ?? 0)));
@@ -1005,7 +1044,7 @@ export class ASForceUnit implements ForceUnit {
         if (movement['j'] > 0) {
             // Jumping adds 1, and strong or weak jump jets add or subtract their rating (p. 42).
             const jets = (special: string) => Number(this.unit.as.specials?.find(entry => entry.startsWith(special))?.slice(special.length) ?? 0);
-            options.push(option('jump', withStatuses((tmm['j'] ?? groundTmm ?? 0) + 1 + jets('JMPS') - jets('JMPW'))));
+            options.push(option('jump', withStatuses((tmm['j'] ?? tmm[''] ?? groundTmm ?? 0) + 1 + jets('JMPS') - jets('JMPW'))));
         }
         if (groundMode !== undefined && movement[groundMode] > 0) {
             // Sprinting does not change the target movement modifier (p. 38).
@@ -1014,14 +1053,22 @@ export class ASForceUnit implements ForceUnit {
         return options;
     });
 
+    /** Flight status applies before activation and carries over to the next turn. */
+    readonly flightMovement = computed(() => {
+        const mode = this.state.statuses().has('airborne') ? 'airborne' : 'grounded';
+        return this.movementOptions().find(option => option.mode === mode);
+    });
+
     /**
      * The unit's movement mode this turn with its current modifiers: Immobile on its own when the unit cannot move,
      * otherwise the mode the player declared, or null when none is declared.
      */
     declaredMovement = computed<ASMovementOption | null>(() => {
         if (this.immobileThisTurn()) return this.movementOption('immobile', -4);
-        const mode = this.state.movement();
-        return this.movementOptions().find(option => option.mode === mode) ?? null;
+        const declaration = this.state.movement();
+        if (declaration === null) return null;
+        if (declaration === 'activated') return this.flightMovement() ?? null;
+        return this.movementOptions().find(option => option.mode === declaration) ?? null;
     });
 
     /**
@@ -1030,7 +1077,7 @@ export class ASForceUnit implements ForceUnit {
      */
     attackState = computed<{ modifier: number; blockedBy: string | null }>(() => {
         const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
-        const movement = this.declaredMovement();
+        const movement = this.declaredMovement() ?? this.flightMovement();
         const blockedBy = this.isShutdown() ? 'Shutdown'
             : statuses.find(status => status.attack === null)?.label
             ?? (movement?.attack === null ? AS_MOVEMENT_MODE_DEFINITIONS[movement.mode].label : null);

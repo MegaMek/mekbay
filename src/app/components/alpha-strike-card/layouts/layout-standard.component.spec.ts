@@ -1,16 +1,22 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { provideZonelessChangeDetection } from '@angular/core';
+import { Injector, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { of } from 'rxjs';
 import type { Era } from '../../../models/eras.model';
 import type { UnitSummary } from '../../../models/unit-summary.model';
-import { AsAbilityLookupService } from '../../../services/as-ability-lookup.service';
+import { ASForce } from '../../../models/as-force.model';
 import { DataService } from '../../../services/data.service';
+import { DialogsService } from '../../../services/dialogs.service';
+import { OptionsService } from '../../../services/options.service';
+import { PickerFactoryService } from '../../../services/picker-factory.service';
+import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
 import { UnitNameService } from '../../../services/unit-name.service';
 import { createEmptyUnit, type TestUnitOverrides } from '../../../testing/unit-test-helpers';
 import { MulAvailabilityIndex } from '../../../utils/mul-availability-index';
 import type { CardAbility } from './layout-base.component';
+import { AlphaStrikeCardComponent } from '../alpha-strike-card.component';
 import { AsLayoutLargeVessel1Component } from './layout-large-vessel-1.component';
 import { AsLayoutStandardComponent } from './layout-standard.component';
 import { AsVesselHeaderComponent } from './vessel-header.component';
@@ -30,7 +36,6 @@ describe('Alpha Strike standard SVG layout', () => {
                     getEras: () => [era],
                     getMulAvailabilityIndex: () => new MulAvailabilityIndex([], [era], []),
                 } },
-                { provide: AsAbilityLookupService, useValue: {} },
                 { provide: UnitNameService, useValue: { chassis: (unit: UnitSummary) => unit.chassis } },
             ],
         });
@@ -46,6 +51,81 @@ describe('Alpha Strike standard SVG layout', () => {
         await fixture.whenStable();
         return { fixture, unit, svg: fixture.nativeElement.querySelector('svg.standard-layout-svg') as SVGSVGElement };
     }
+
+    it('opens movement from a fighter picture and shows thrust in both inches and hex display settings', async () => {
+        const { fixture, unit, svg } = await createFixture({ as: { TP: 'AF', MVp: 'a', MVm: { a: 5 } } });
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        fixture.componentRef.setInput('forceUnit', force.addUnit(unit));
+        fixture.componentRef.setInput('interactive', true);
+        const clicked = jasmine.createSpy('movementClick');
+        fixture.componentInstance.movementClick.subscribe(clicked);
+        for (const useHex of [false, true]) {
+            fixture.componentRef.setInput('useHex', useHex);
+            fixture.detectChanges();
+            expect(svg.querySelector('.stats-box')?.textContent).toContain('5a');
+            expect(svg.querySelector('.stats-box')?.textContent).not.toContain('Sprint');
+        }
+        svg.querySelector('.picture-hit')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(clicked).toHaveBeenCalledTimes(1);
+    });
+
+    it('places the spheroid movement hex over the front artwork and clears it at end of turn', async () => {
+        const openPicker = jasmine.createSpy('createDialog').and.returnValue({ closed: of('grounded') });
+        TestBed.overrideProvider(DialogsService, { useValue: { createDialog: openPicker } });
+        TestBed.overrideProvider(OptionsService, { useValue: { options: () => ({}) } });
+        TestBed.overrideProvider(PickerFactoryService, { useValue: {} });
+        TestBed.overrideProvider(UnitFluffImageService, { useValue: {} });
+        const fixture = TestBed.createComponent(AlphaStrikeCardComponent);
+        const unit = createEmptyUnit({ chassis: 'Arondight Pocket Warship', model: '(SCC)',
+            as: { TP: 'DS', MVp: 'p', MVm: { p: 5 }, Arm: 43, Str: 10, Th: 4 } });
+        fixture.componentRef.setInput('fluffImageUrl', '/images/random-black.svg');
+        fixture.componentRef.setInput('unit', unit);
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.move-token')).toBeNull();
+
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        const ship = force.addUnit(unit);
+        fixture.componentRef.setInput('forceUnit', ship);
+        fixture.componentRef.setInput('interactive', true);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const svg = fixture.nativeElement.querySelector('svg') as SVGSVGElement;
+        const marker = svg.querySelector<SVGGElement>('.move-token.ghost')!;
+        expect(marker.querySelector('.ghost-label')?.textContent).toBe('MOVE');
+        expect(svg.querySelector('.lip-code')?.textContent).toBe('AIR');
+        for (const width of ['386px', '662px']) {
+            svg.style.width = width;
+            const artwork = svg.querySelector('.fluff-image')!.getBoundingClientRect();
+            const hex = marker.getBoundingClientRect();
+            expect(hex.left).toBeGreaterThan(artwork.left);
+            expect(hex.left - artwork.left).toBeLessThan(artwork.width * 0.025);
+            expect(hex.top).toBeGreaterThan(artwork.top);
+            expect(hex.right).toBeLessThan(artwork.left + artwork.width / 2);
+            expect(hex.bottom).toBeLessThan(artwork.bottom);
+        }
+        marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        await fixture.whenStable();
+        expect(openPicker).toHaveBeenCalledTimes(1);
+        expect(marker.querySelector('.token-body .label')?.textContent).toBe('GROUNDED');
+        expect(marker.querySelector('.token-body .value')?.textContent).toBe('−4');
+        marker.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        await fixture.whenStable();
+        expect(openPicker).toHaveBeenCalledTimes(2);
+        ship.endTurn();
+        fixture.detectChanges();
+        expect(marker.classList.contains('ghost')).toBeTrue();
+        expect(marker.getAttribute('aria-label')).toContain('Grounded');
+        fixture.componentRef.setInput('interactive', false);
+        fixture.detectChanges();
+        expect(svg.querySelector('.move-token')).toBeNull();
+        ship.setMovement('airborne');
+        fixture.detectChanges();
+        expect(svg.querySelector('.move-token')?.hasAttribute('tabindex')).toBeFalse();
+        fixture.componentRef.setInput('cardIndex', 1);
+        fixture.detectChanges();
+        expect(svg.querySelector('.arc-label')).not.toBeNull();
+        expect(svg.querySelector('.move-token')).toBeNull();
+    });
 
     function frameBounds(svg: SVGSVGElement, selector: string) {
         const group = svg.querySelector<SVGGElement>(selector)!;

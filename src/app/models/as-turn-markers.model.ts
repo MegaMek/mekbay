@@ -10,9 +10,14 @@ import { isAerospace } from '../utils/as-common.util';
  * statuses that outlast an attack. Page numbers refer to Alpha Strike: Commander's Edition.
  */
 
-/** How a unit moved this turn (pp. 37-38). `immobile` stands for a unit that cannot move at all. */
-export const AS_MOVEMENT_MODES = ['standstill', 'ground', 'jump', 'sprint', 'immobile'] as const;
+/** This turn's declaration. Aerospace units record activation here and flight status separately. */
+export const AS_MOVEMENT_MODES = ['standstill', 'ground', 'jump', 'sprint', 'immobile', 'activated'] as const;
 export type ASMovementMode = typeof AS_MOVEMENT_MODES[number];
+export type ASMovementTokenMode = Exclude<ASMovementMode, 'activated'> | 'airborne' | 'grounded';
+
+export function isASFlightToken(mode: ASMovementTokenMode | null): mode is 'airborne' | 'grounded' {
+    return mode === 'airborne' || mode === 'grounded';
+}
 
 export function isASMovementMode(value: unknown): value is ASMovementMode {
     return AS_MOVEMENT_MODES.includes(value as ASMovementMode);
@@ -34,18 +39,27 @@ export interface ASMovementModeDefinition {
 
 /** A movement mode a unit can declare, with the target movement and attacker movement modifiers it gives that unit. */
 export interface ASMovementOption {
-    readonly mode: ASMovementMode;
-    readonly tmm: number;
+    readonly mode: ASMovementTokenMode;
+    /** Fighters in flight have no TMM (p. 187). */
+    readonly tmm: number | null;
+    /** Additional modifier to hit an airborne target (pp. 44, 187). */
+    readonly airborneModifier?: number;
     /** Null when the unit cannot attack. */
     readonly attack: number | null;
 }
 
-export const AS_MOVEMENT_MODE_DEFINITIONS: Readonly<Record<ASMovementMode, ASMovementModeDefinition>> = Object.freeze({
+export function formatASTargetModifier(option: ASMovementOption): string {
+    return formatASModifier((option.tmm ?? 0) + (option.airborneModifier ?? 0));
+}
+
+export const AS_MOVEMENT_MODE_DEFINITIONS: Readonly<Record<ASMovementTokenMode, ASMovementModeDefinition>> = Object.freeze({
     standstill: { label: 'Standstill', attackModifier: -1, color: '#1d1d1d', textColor: '#fff' },
     ground: { label: 'Ground', attackModifier: 0, color: '#ecece8', textColor: '#1d1d1d' },
     jump: { label: 'Jump', attackModifier: 2, color: '#c62828', textColor: '#fff' },
     sprint: { label: 'Sprint', attackModifier: null, color: '#f5a81c', textColor: '#1d1d1d' },
     immobile: { label: 'Immobile', attackModifier: -1, color: '#455a64', textColor: '#fff' },
+    airborne: { label: 'Airborne', attackModifier: 0, color: '#176486', textColor: '#fff' },
+    grounded: { label: 'Grounded', attackModifier: 0, color: '#455a64', textColor: '#fff' },
 });
 
 interface ASUnitStatusDefinition {
@@ -72,12 +86,34 @@ interface ASUnitStatusDefinition {
 
 const aerospace = (unit: AlphaStrikeUnitStats): boolean => isAerospace(unit.TP, unit.MVm);
 const ground = (unit: AlphaStrikeUnitStats): boolean => !aerospace(unit);
+
+export function asAirMovementType(unit: AlphaStrikeUnitStats): 'v' | 'g' | 'a' | 'p' | undefined {
+    if (unit.TP === 'AF' || unit.TP === 'CF' || (unit.TP === 'SV' && 'a' in unit.MVm)) return 'a';
+    if (unit.TP === 'DS') return 'p';
+    if (ground(unit)) {
+        if (unit.MVm['v'] > 0) return 'v';
+        if (unit.MVm['g'] > 0) return 'g';
+    }
+    return undefined;
+}
+
+/** A VTOL can hover at a standstill. A WiGE must keep moving to stay aloft (p. 36). */
+export function canEndMovementAirborne(type: 'a' | 'p' | 'v' | 'g', mode: ASMovementTokenMode): boolean {
+    if (type === 'a' || type === 'p') return mode === 'airborne';
+    return mode === 'ground' || mode === 'sprint' || (type === 'v' && mode === 'standstill');
+}
+
 const hasSpecial = (unit: AlphaStrikeUnitStats, ...specials: string[]): boolean => (unit.specials ?? []).some(special => specials.includes(special));
 const large = (unit: AlphaStrikeUnitStats): boolean => hasSpecial(unit, 'LG', 'VLG', 'SLG');
 /** A Taser or TSEMP affects anything but conventional infantry, DropShips and large units (p. 90). */
 const taserTarget = (unit: AlphaStrikeUnitStats): boolean => unit.TP !== 'CI' && unit.TP !== 'DS' && unit.TP !== 'DA' && !large(unit);
 
 const STATUS_ROWS = [
+    {
+        id: 'airborne', label: 'Airborne', code: 'AIR', color: '#176486', textColor: '#fff', page: 'pp. 44, 187',
+        summary: 'The token includes the airborne modifier to attacks against this unit. Remove on landing.',
+        appliesTo: unit => asAirMovementType(unit) !== undefined,
+    },
     {
         id: 'hull-down', label: 'Hull Down', code: 'HULL', color: '#6d4c41', textColor: '#fff', page: 'p. 38',
         summary: 'Target movement modifier +0, and +1 to hit it except from the rear. It cannot move until it spends [[4]] to leave the position.',

@@ -19,7 +19,7 @@ import { ASForceUnit } from '../../models/as-force-unit.model';
 import { AsMovementTokenComponent } from '../alpha-strike-card/turn-markers/as-movement-token.component';
 import { C3Capabilities, C3Network, C3NetworkType, c3NetworkTypeName, type C3Component, projectNonMekC3Components } from '../../models/c3-network.model';
 import { GameSystem } from '../../models/common.model';
-import { formatMovement, formatMovementWithAlternate } from '../../utils/as-common.util';
+import { formatMovement } from '../../utils/as-common.util';
 import { forceMemberConditionDisplays, type UnitConditionDisplay } from '../../utils/force-member-conditions.util';
 import { formatBvPv } from '../../utils/force-viewer-bv-pv-display.util';
 import {
@@ -425,11 +425,7 @@ export class UnitBlockComponent {
     private formatASMovementEntry(forceUnit: ASForceUnit, mode: string, inches: number): string {
         const useHex = this.optionsService.options().ASUseHex;
         const display = forceUnit.movementDisplayValue(mode, inches);
-        const formatted = display.adjustedInches !== undefined
-            ? formatMovementWithAlternate(display.baseInches, display.adjustedInches, mode, useHex)
-            : formatMovement(display.baseInches, mode, useHex);
-
-        return formatted;
+        return formatMovement(display.baseInches, mode, useHex, display.adjustedInches);
     }
 
     showTMM = computed<boolean>(() => {

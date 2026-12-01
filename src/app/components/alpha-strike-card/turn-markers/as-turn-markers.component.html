@@ -29,17 +29,20 @@
     }
 </svg:g>
 
-@if (forceUnit().declaredMovement(); as declared) {
-    <svg:g class="move-token" [class.can-pick]="canDeclareMovement()" transform="translate(752 248) scale(1.3)" (click)="onMovementClick($event)">
-        <!-- One element per mode, so a newly declared mode drops in again. -->
-        @for (mode of [declared.mode]; track mode) {
-            <svg:g class="token-body" as-movement-token [option]="declared"></svg:g>
+@let declared = forceUnit().declaredMovement();
+@let canPick = canDeclareMovement();
+@if (declared || canPick) {
+    <svg:g class="move-token" [class.ghost]="!declared" [class.can-pick]="canPick"
+        [attr.role]="canPick ? 'button' : 'img'" [attr.tabindex]="canPick ? 0 : null" [attr.aria-label]="movementLabel()"
+        (click)="onMovementClick($event)" (keydown.enter)="onMovementClick($event)" (keydown.space)="onMovementClick($event)">
+        <svg:title>{{ movementLabel() }}</svg:title>
+        @if (declared) {
+            @for (mode of [declared.mode]; track mode) {
+                <svg:g class="token-body" as-movement-token [option]="declared"></svg:g>
+            }
+        } @else {
+            <svg:polygon class="ghost-face" [attr.points]="tokenFace" />
+            <svg:text class="ghost-label" y="9">MOVE</svg:text>
         }
-    </svg:g>
-} @else if (canDeclareMovement()) {
-    <svg:g class="move-token ghost can-pick" transform="translate(752 248) scale(1.3)" (click)="onMovementClick($event)">
-        <svg:title>Declare movement</svg:title>
-        <svg:polygon class="ghost-face" [attr.points]="tokenFace" />
-        <svg:text class="ghost-label" y="9">MOVE</svg:text>
     </svg:g>
 }

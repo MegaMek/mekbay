@@ -7,7 +7,7 @@ import { formatUnitName } from './unit-display-name.util';
 import type { ASForceUnit } from '../models/as-force-unit.model';
 import type { ASForce } from '../models/as-force.model';
 import type { AsAbilityLookupService } from '../services/as-ability-lookup.service';
-import { formatMovement, formatMovementWithAlternate } from './as-common.util';
+import { formatMovement } from './as-common.util';
 import { createASPrintRulesReferencePage, getASPrintRulesReferenceStyles } from './as-print-reference.util';
 import { printInOverlay } from './print-overlay.util';
 import {
@@ -163,9 +163,7 @@ export class ASSummaryPrintUtil {
         useHex: boolean,
     ): string {
         const display = forceUnit.movementDisplayValue(mode, inches);
-        return display.adjustedInches !== undefined
-            ? formatMovementWithAlternate(display.baseInches, display.adjustedInches, mode, useHex)
-            : formatMovement(display.baseInches, mode, useHex);
+        return formatMovement(display.baseInches, mode, useHex, display.adjustedInches);
     }
 
     private static createRosterCell(cell: RosterCell): HTMLTableCellElement {

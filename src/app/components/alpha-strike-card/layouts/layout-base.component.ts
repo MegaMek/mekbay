@@ -14,7 +14,7 @@ import { COMMAND_ABILITIES } from '../../../models/command-abilities.model';
 import { PILOT_ABILITIES, type PilotAbility, type ASCustomPilotAbility } from '../../../models/pilot-abilities.model';
 import { type CriticalHitsVariant, getLayoutForUnitType } from '../card-layout.config';
 import { adjustPointValueForSkill } from '../../../utils/pv-skill-adjustment.util';
-import { formatMovement, formatMovementWithAlternate } from '../../../utils/as-common.util';
+import { formatMovement } from '../../../utils/as-common.util';
 import { FormationAbilityAssignmentUtil, type FormationWideAbilityDescriptor } from '../../../utils/formation/formation-ability-assignment.util';
 import type { SpecialAbilityState } from '../../../models/as-special-ability-state.model';
 import { DEFAULT_GUNNERY_SKILL } from '../../../models/crew-member.model';
@@ -184,6 +184,19 @@ export abstract class AsLayoutBaseComponent {
     abilityClick = output<CardAbility>();
     editPilotClick = output<void>();
     rollCriticalClick = output<void>();
+    readonly movementClick = output<Event>();
+
+    protected readonly canDeclareMovement = computed(() => {
+        const unit = this.forceUnit();
+        return this.interactive() && !!unit && !unit.isDestroyed() && unit.movementOptions().length > 0;
+    });
+
+    protected onMovementClick(event: Event): void {
+        if (!this.canDeclareMovement()) return;
+        event.preventDefault();
+        event.stopPropagation();
+        this.movementClick.emit(event);
+    }
 
     // Derived from unit
     asStats = computed<AlphaStrikeUnitStats>(() => this.unit().as);
@@ -557,11 +570,7 @@ export abstract class AsLayoutBaseComponent {
         }
 
         const display = fu.movementDisplayValue(mode, inches);
-        const formatted = display.adjustedInches !== undefined
-            ? formatMovementWithAlternate(display.baseInches, display.adjustedInches, mode, this.useHex())
-            : formatMovement(display.baseInches, mode, this.useHex());
-
-        return formatted;
+        return formatMovement(display.baseInches, mode, this.useHex(), display.adjustedInches);
     }
 
     protected formatSprintMovementDisplay(mode: string, inches: number): string {
@@ -571,11 +580,7 @@ export abstract class AsLayoutBaseComponent {
         }
 
         const display = fu.movementDisplayValue(mode, inches, 'sprint');
-        const formatted = display.adjustedInches !== undefined
-            ? formatMovementWithAlternate(display.baseInches, display.adjustedInches, mode, this.useHex())
-            : formatMovement(display.baseInches, mode, this.useHex());
-
-        return formatted;
+        return formatMovement(display.baseInches, mode, this.useHex(), display.adjustedInches);
     }
 
     formatAbility(ability: CardAbility): string {

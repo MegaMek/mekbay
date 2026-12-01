@@ -4,20 +4,20 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject, signal } from '@angular/core';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
-import type { ASMovementMode, ASMovementOption } from '../../../models/as-turn-markers.model';
+import type { ASMovementTokenMode, ASMovementOption } from '../../../models/as-turn-markers.model';
 import { AS_MOVEMENT_TOKEN_RADIUS, AsMovementTokenComponent, hexPoints } from './as-movement-token.component';
 
 export interface AsMovementPickerDialogData {
     options: readonly ASMovementOption[];
     /** The mode already declared, which the middle of the tray offers to clear. */
-    declared: ASMovementMode | null;
+    declared: ASMovementTokenMode | null;
     /** Where the press landed, in viewport pixels; the tray opens around it. */
     x: number;
     y: number;
 }
 
 /** The picked mode, or null to clear the declared one. */
-export type AsMovementPickerResult = ASMovementMode | null;
+export type AsMovementPickerResult = ASMovementTokenMode | null;
 
 // Screen pixels: the size a token is drawn at, and the gap between neighbours.
 const TOKEN_WIDTH = 94;
@@ -71,7 +71,7 @@ function clamp(value: number, half: number, size: number): number {
                 </svg>
             </button>
         }
-        @if (data.declared !== null) {
+        @if (canClear) {
             <button type="button" class="slot clear" aria-label="Clear movement" (click)="pick(null, $event)">
                 <svg [attr.viewBox]="viewBox" aria-hidden="true">
                     <polygon class="clear-face" [attr.points]="face" />
@@ -120,6 +120,7 @@ function clamp(value: number, half: number, size: number): number {
 export class AsMovementPickerDialogComponent {
     private readonly dialogRef = inject<DialogRef<AsMovementPickerResult>>(DialogRef);
     protected readonly data = inject<AsMovementPickerDialogData>(DIALOG_DATA);
+    protected readonly canClear = this.data.declared !== null;
 
     private readonly box = AS_MOVEMENT_TOKEN_RADIUS + 12;
     protected readonly viewBox = `${-this.box} ${-this.box} ${this.box * 2} ${this.box * 2}`;
@@ -143,9 +144,9 @@ export class AsMovementPickerDialogComponent {
     protected readonly slots = this.data.options.map((option, index) => {
         const count = this.data.options.length;
         const angle = RING_ANGLES[count - 1][index] * Math.PI / 180;
-        const [dx, dy] = this.data.declared === null
-            ? PACKED_OFFSETS[count - 1][index]
-            : [SPACING * Math.cos(angle), SPACING * Math.sin(angle)];
+        const [dx, dy] = this.canClear
+            ? [SPACING * Math.cos(angle), SPACING * Math.sin(angle)]
+            : PACKED_OFFSETS[count - 1][index];
         return { option, current: option.mode === this.data.declared, dx: Math.round(dx), dy: Math.round(dy) };
     });
 

@@ -4,7 +4,7 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import type { ASForceUnit } from '../../../models/as-force-unit.model';
-import { asStatusDurationLabel, asUnitStatusDefinition, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
+import { AS_MOVEMENT_MODE_DEFINITIONS, asStatusDurationLabel, asUnitStatusDefinition, formatASTargetModifier, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
 import { AS_MOVEMENT_TOKEN_RADIUS, AsMovementTokenComponent, hexPoints } from './as-movement-token.component';
 
 // Card units (1120 × 800). The tabs hang from the inner edge of the card's frame down to the bottom of the PV box
@@ -49,7 +49,7 @@ export class AsTurnMarkersComponent {
     readonly monochrome = input(true);
 
     /** The token (or its placeholder) was pressed. */
-    readonly movementClick = output<MouseEvent>();
+    readonly movementClick = output<Event>();
     readonly addStatusClick = output<void>();
 
     protected readonly tokenFace = hexPoints(AS_MOVEMENT_TOKEN_RADIUS);
@@ -61,6 +61,14 @@ export class AsTurnMarkersComponent {
     protected readonly canDeclareMovement = computed(() => {
         const unit = this.forceUnit();
         return this.interactive() && !unit.isDestroyed() && unit.movementOptions().length > 0;
+    });
+
+    protected readonly movementLabel = computed(() => {
+        const unit = this.forceUnit();
+        const declared = unit.declaredMovement();
+        if (declared) return `${AS_MOVEMENT_MODE_DEFINITIONS[declared.mode].label}, ${formatASTargetModifier(declared)} to be hit`;
+        const flight = unit.flightMovement();
+        return flight ? `Declare movement (${AS_MOVEMENT_MODE_DEFINITIONS[flight.mode].label})` : 'Declare movement';
     });
 
     /** The tabs from the PV box leftwards, in the order the statuses were set, then the "+" tab. */
@@ -113,7 +121,8 @@ export class AsTurnMarkersComponent {
         return x + LIP_SLANT * (y - LIP_TOP) / LIP_HEIGHT;
     }
 
-    protected onMovementClick(event: MouseEvent): void {
+    protected onMovementClick(event: Event): void {
+        event.preventDefault();
         event.stopPropagation();
         if (this.canDeclareMovement()) this.movementClick.emit(event);
     }

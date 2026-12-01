@@ -6,7 +6,6 @@ import {
     Component,
     ChangeDetectionStrategy,
     computed,
-    output,
 } from '@angular/core';
 import { UpperCasePipe } from '@angular/common';
 import { type CriticalHitsVariant, getLayoutForUnitType } from '../card-layout.config';
@@ -64,23 +63,10 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
         return this.criticalHitsVariant() === 'vehicle' || this.criticalHitsVariant() === 'aerofighter';
     });
 
-    /** The unit's picture was pressed, which declares its movement. */
-    readonly movementClick = output<MouseEvent>();
-
-    protected readonly canDeclareMovement = computed(() => {
-        const unit = this.forceUnit();
-        return this.interactive() && !!unit && !unit.isDestroyed() && unit.movementOptions().length > 0;
-    });
-
-    protected onMovementClick(event: MouseEvent): void {
-        event.stopPropagation();
-        this.movementClick.emit(event);
-    }
-
     // Sprint movement (x1.5 of ground movement)
     sprintMove = computed<string | null>(() => {
         const fu = this.forceUnit();
-        if (!fu) return null;
+        if (!fu || this.isAerospace()) return null;
 
         const effectiveMv = fu.effectiveMovement();
         const entries = this.getMovementEntries(effectiveMv);

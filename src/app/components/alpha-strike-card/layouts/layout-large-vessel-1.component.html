@@ -39,7 +39,7 @@
     }
 }
 @if (imageUrl() && !imageLoadFailed()) {
-    <image class="fluff-image" [attr.href]="imageUrl()" x="562.8" y="230.86" width="529.2" [attr.height]="imageHeight()" preserveAspectRatio="xMidYMid meet" (error)="onImageError()" />
+    <image class="fluff-image" [class.clickable]="canDeclareMovement()" [attr.href]="imageUrl()" x="562.8" y="230.86" width="529.2" [attr.height]="imageHeight()" preserveAspectRatio="xMidYMid meet" (click)="onMovementClick($event)" (error)="onImageError()" />
 }
 @for (run of pilotRuns(); track $index) {
     <text [attr.x]="run.x" [attr.y]="specialsY() - 10 - (pilotRuns().at(-1)!.y - run.y)" class="pilot-ability" (click)="onAbilityClick(run.item)">{{ run.text }}</text>
