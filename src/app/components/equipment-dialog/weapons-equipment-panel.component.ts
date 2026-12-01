@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../models/rules/artillery-range';
 // Author: Drake
 
 import { getMekLocationAbbreviation } from '../../models/entity/types/mek';
@@ -208,7 +209,6 @@ interface EquipmentPanelRow {
         readonly total: number;
         readonly options: readonly EquipmentPanelAmmoOption[];
     };
-    readonly extremeRange: number | null;
 }
 
 interface EquipmentPanelGroup {
@@ -276,6 +276,9 @@ export class WeaponsEquipmentPanelComponent {
         value: this.runtime().snapshot().crew.piloting.toString(),
     }));
     readonly groups = computed<EquipmentPanelGroup[]>(() => this.buildGroups(this.runtime()));
+    readonly rangeFootnote = computed(() => this.groups().some(group =>
+        group.rows.some(row => isMapsheetRange(row.rangePresentation.values.long)))
+        ? mapsheetRangeFootnote(this.runtime().snapshot().ruleset) : '');
 
     sectionSkill(group: EquipmentPanelGroup): SectionSkillDisplay | null {
         if (group.id === 'ranged') return this.gunnerySkillDisplay();
@@ -349,7 +352,7 @@ export class WeaponsEquipmentPanelComponent {
             : typeof toHit === 'number' ? formatInventoryTargetSignedModifier(toHit) : '';
         const ammoOptions = this.ammoOptions(weapon?.ammoSources ?? []);
         const aerospace = weapon?.aerospace;
-        const rangeValues = aerospace?.attackValues.map((value, index) =>
+        const rangeValues = weapon?.artilleryRange?.rangeTexts ?? aerospace?.attackValues.map((value, index) =>
             index <= ['short', 'medium', 'long', 'extreme'].indexOf(aerospace.maximumBracket)
                 ? value.toString()
                 : '—') as readonly string[] | undefined;
@@ -368,7 +371,7 @@ export class WeaponsEquipmentPanelComponent {
                 heat: weapon === undefined ? '' : `${weapon.heat}${weapon.heatSuffix ?? ''}`,
                 damage: weapon?.damageText ?? '—',
                 hit,
-                min: aerospace ? '—' : weapon?.minimumRange.toString() ?? '—',
+                min: aerospace ? '—' : weapon?.artilleryRange?.minimumText ?? weapon?.minimumRange.toString() ?? '—',
                 short: aerospace?.rangeLimits[0].toString() ?? ranges[0]?.toString() ?? '—',
                 medium: aerospace?.rangeLimits[1].toString() ?? ranges[1]?.toString() ?? '—',
                 long: aerospace?.rangeLimits[2].toString() ?? ranges[2]?.toString() ?? '—',
@@ -397,9 +400,6 @@ export class WeaponsEquipmentPanelComponent {
                 total: ammoOptions.reduce((total, option) => total + option.total, 0),
                 options: ammoOptions,
             },
-            extremeRange: aerospace
-                ? aerospace.rangeLimits[['short', 'medium', 'long', 'extreme'].indexOf(aerospace.maximumBracket)]
-                : ranges[3] ?? null,
         };
     }
 
@@ -472,7 +472,6 @@ export class WeaponsEquipmentPanelComponent {
             modifiers: [],
             selectedMode: null,
             ammo: { tracksAmmo: false, remaining: 0, total: 0, options: [] },
-            extremeRange: null,
         };
     }
 
@@ -770,9 +769,6 @@ export class WeaponsEquipmentPanelComponent {
     }
 
     rangeValue(row: EquipmentPanelRow, range: InventoryRangeDisplayKey): string {
-        if (range === 'extreme' && !this.usesAerospaceWeaponValues()) {
-            return row.extremeRange?.toString() ?? '—';
-        }
         return row.rangePresentation.values[range];
     }
 

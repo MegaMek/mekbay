@@ -25,6 +25,7 @@ import { createDirectMachineGunArrayRuntimeFixture, createDirectMekRuntimeFixtur
 import { MGA_UNLINKING_MODE } from '../models/runtime/component-machine-gun-array';
 import { AttackResolutionService } from './attack-resolution.service';
 import { DialogsService } from './dialogs.service';
+import { buildEquipmentRegistry } from './catalogs/equipment-catalog-builder';
 import { ForceWorkspaceStateService } from './force-workspace-state.service';
 import { GameEventsService, type ReceivedGameEvent } from './game-events.service';
 import { ForceWorkspaceCommandsService } from './force-workspace-commands.service';
@@ -61,6 +62,41 @@ describe('AttackResolutionService hit locations', () => {
         expect(service.allowsAttackDeclaration(member, 'weapons')).toBeFalse();
         expect(await service.rollAttacks(member, {} as EquipmentPanelSnapshot, null)).toBe('dismissed');
         expect(dialog).not.toHaveBeenCalled();
+    });
+
+    it('resolves an Arrow IV against the entered hex distance through the last mapsheet', async () => {
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const entity = new TestTankEntity(catalog);
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
+        entity.uuid.set(uuid);
+        const weaponId = componentIdForMount(addTestEquipment(entity, catalog.equipment['ISArrowIV'], { location: 'Front' }));
+        addTestEquipment(entity, catalog.equipment['ISArrowIVAmmo'], { location: 'Body', shotsCount: 5 });
+        const targetId = asEncounterTargetId('artillery-target');
+        const registry = { revision: 0, targets: [{ id: targetId, letter: 'A', color: '#abc', name: 'Target hex',
+            unitType: 'terrain' }] } as const;
+        for (const ruleset of ['total-warfare', 'core-2026'] as const) {
+            const unit = createNonMekUnit(entity, { instanceId: 'artillery', uuid, deployment: { id: 'default' },
+                scenario: { id: 'megamek', ruleset }, initialStateProfileId: 'pristine' });
+            const member = { entity, id: unit.instanceId, force: {
+                getUnitSnapshot: () => ({ state: unit.snapshot(), query: unit.query() }),
+            } } as unknown as CBTForceMember;
+            for (const distance of [6, 7, 17, 18, 136, 137]) {
+                unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting',
+                    edit: { kind: 'set-target-facts', targetId, facts: { distance, c3Distance: 1, useC3: true } } }, registry, false);
+                unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting',
+                    edit: { kind: 'set-component-selection', componentId: weaponId, selection: { kind: 'target', targetId } } },
+                    registry, false);
+                const panel = projectNonMekEquipmentPanel(entity, unit.getIndex(), ruleset, unit.snapshot(), unit.query(), registry, {});
+                const weapon = panel.components.find(row => row.componentId === weaponId)!.weapon!;
+                const inRange = distance >= 7 && distance <= 136;
+                expect(weapon.selection?.kind === 'target').withContext(`${ruleset} at ${distance}`).toBe(inRange);
+                const targets = TestBed.inject(AttackResolutionService)['attackTargets'](member, panel, {
+                    gunnery: 4, pilotingSkill: 5, movementMode: 'stationary', allowExtremeRange: true, missingMovementModifier: false,
+                    attackModifierBreakdown: [], c3Available: true, c3DegradationSource: 'unit' });
+                expect(targets.flatMap(target => target.profiles.map(profile => profile.targetNumber)))
+                    .withContext(`${ruleset} at ${distance}`).toEqual(inRange ? [ruleset === 'total-warfare' && distance > 17 ? 11 : 8] : []);
+            }
+        }
     });
 
     it('shows and spends maximum Ultra and Rotary bursts for an airborne fighter', () => {

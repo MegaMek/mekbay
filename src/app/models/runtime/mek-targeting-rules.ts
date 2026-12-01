@@ -30,9 +30,11 @@ export function mekWeaponTargetSubject(
 ): WeaponTargetSubject | null {
     const weapon = equipmentForComponent(index, weaponId);
     if (!(weapon instanceof WeaponEquipment)) return null;
+    const selectedAmmo = resolveMekTargetingAmmo(entity, index, ruleset, query, weaponId, selection);
     return Object.freeze({
         weapon,
-        selectedAmmo: resolveMekTargetingAmmo(entity, index, ruleset, query, weaponId, selection),
+        selectedAmmo,
+        artilleryRange: weapon.artilleryRangeFor(selectedAmmo),
         underwater: isMekWeaponUnderwater(entity, index, query, weaponId),
         attackerInWater: isUnitWaterDepth(query.turnState().cover),
     });

@@ -3,6 +3,7 @@
 
 import { formatInventoryTargetSignedModifier, inventoryTargetRangeModifier } from '../inventory-target-number.util';
 import { measureSvgTextCanvas } from '../svg-text.util';
+import { isMapsheetRange } from '../../models/rules/artillery-range';
 import { addText, formatNumber, setAttributes, svgElement, transparentRect, valueXAfterCaptions } from './record-sheet-svg-rendering';
 import { INVENTORY_BADGE, RECORD_SHEET_FONT } from './record-sheet-typography';
 
@@ -19,6 +20,10 @@ export function inventoryHeadingLift(lineStep: number, fontSize: number): number
 }
 /** The wrap width addInventoryText laid a cell out at. */
 export const INVENTORY_TEXT_WIDTH_ATTRIBUTE = 'data-mekbay-max-width';
+
+export function sheetHasMapsheetRange(sheet: SVGSVGElement): boolean {
+    return [...sheet.querySelectorAll('.range_long, #field_gun_long')].some(cell => isMapsheetRange(cell.textContent));
+}
 
 /**
  * Match MegaMekLab: tighten line spacing, then reduce type, preserving a readable minimum. At that minimum a row

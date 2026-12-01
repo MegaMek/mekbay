@@ -17,6 +17,7 @@ import {
 import type { UnitEditContext } from '../../models/runtime/unit-edit-context';
 import type { HeatDissipationBoost } from '../../models/entity/base-entity';
 import { formatInventoryTargetSignedModifier } from '../../utils/inventory-target-number.util';
+import { sheetHasMapsheetRange } from '../../utils/sheets/inventory-text-layout';
 import {
     HEAT_PROFILE_BOOSTS_ATTRIBUTE,
     HEAT_PROFILE_MAXIMUM_ATTRIBUTE,
@@ -27,6 +28,15 @@ import { DESTROYED_WEAPON_STATE_ORDER, isRegroupingInventoryRow } from '../../ut
 import type { RecordSheetBind } from './record-sheet-dom';
 
 const COMPONENT_IDS_ATTRIBUTE = 'data-mekbay-component-ids';
+
+/** The selected ammunition can change a printed mapsheet range to hexes. */
+export function refreshMapsheetRangeFootnote(svg: SVGSVGElement): void {
+    const notes = svg.querySelectorAll<SVGElement>('.mapsheetRangeFootnote');
+    if (notes.length) {
+        const display = sheetHasMapsheetRange(svg) ? '' : 'none';
+        notes.forEach(note => note.style.display = display);
+    }
+}
 
 const INVENTORY_RANGE_BUTTONS = Object.freeze([
     Object.freeze({ selector: '.shrButton', range: 'short' as const }),

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, inventoryExtremeColumnShift, type InventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
+import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, inventoryExtremeColumnShift, type InventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan, sheetHasMapsheetRange } from '../inventory-text-layout';
+import { mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
+import { measureSvgTextCanvas } from '../../svg-text.util';
 import { groupRecordSheetEquipmentRows, RECORD_SHEET_NO_RANGES, recordSheetEquipmentDamage } from '../record-sheet-inventory-equipment';
 import { drawRecordSheetInventory, groupRecordSheetWeaponRows, type InventoryWeaponStateKey } from '../record-sheet-weapon-grouping';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
@@ -202,21 +204,30 @@ export class ProtoMekRecordSheetLayout extends CompactRecordSheetLayout {
         size: 6.2 * footerScale,
     });
     addText(svg, 'Armor:', at({ x: 146, y: 0, width: 1, height: 1 }).x, footerY, { size: 6.2 * footerScale, weight: 700 });
-    addText(svg, compactArmorDisplayName(entity.uniformArmor()?.armor.name, 'Standard'), at({ x: 167.804, y: 0, width: 1, height: 1 }).x, footerY, {
+    const armor = addText(svg, compactArmorDisplayName(entity.uniformArmor()?.armor.name, 'Standard'), at({ x: 167.804, y: 0, width: 1, height: 1 }).x, footerY, {
         size: 6.2 * footerScale,
         maxWidth: 108 * footerScale,
     });
     // The footer's right end, clear of the frame's cut corner; quirks stop short of the note.
     const issuesNote = addIssuesNote(svg, entity, at({ x: 562, y: 0, width: 1, height: 1 }).x, footerY, 5.7 * footerScale);
     const quirks = recordSheetQuirksText(entity, request.showQuirks);
+    const rangeNote = sheetHasMapsheetRange(svg) ? mapsheetRangeFootnote(request.ruleset) : '';
+    const footerRight = at({ x: issuesNote ? 520 : 569, y: 0, width: 1, height: 1 }).x;
+    const quirksX = rangeNote ? valueXAfterCaptions([armor], 6 * footerScale) : at({ x: 295, y: 0, width: 1, height: 1 }).x;
+    let quirkText: SVGTextElement | undefined;
     if (quirks) {
         const group = svgElement('g');
         group.classList.add('unitQuirks');
         // The compact footer has one line, so quirks condense to it; italic like MegaMekLab's quirk block.
-        addText(group, quirks, at({ x: 295, y: 0, width: 1, height: 1 }).x, footerY, {
-            size: 6.084 * footerScale, maxWidth: (issuesNote ? 225 : 274) * footerScale,
-        }).setAttribute('font-style', 'italic');
+        quirkText = addText(group, quirks, quirksX, footerY, { size: 6.084 * footerScale, maxWidth: footerRight - quirksX });
+        quirkText.setAttribute('font-style', 'italic');
         svg.appendChild(group);
+    }
+    if (rangeNote) {
+        const note = addText(svg, rangeNote, footerRight, footerY, {
+            size: 6.084 * footerScale, anchor: 'end', class: 'mapsheetRangeFootnote',
+        });
+        if (quirkText) fitRecordSheetTextLine(quirkText, quirks, footerRight - quirksX - measureSvgTextCanvas(note, rangeNote) - 3 * footerScale);
     }
         await appendRecordSheetEraIcon(svg, outer, entity.year(), at(eraBlock));
         const elevation = at({ x: 64.5, y: 59, width: 26, height: 18 });

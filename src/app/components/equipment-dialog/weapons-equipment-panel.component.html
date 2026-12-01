@@ -184,7 +184,7 @@
                                     }
                                     <span class="centered-cell damage-cell meta-cell" data-label="Dmg">{{ rowTarget.damageText }}</span>
                                 </span>
-                                <span class="grouped-cells group-ranges">
+                                <span class="grouped-cells group-ranges" [attr.title]="row.component?.weapon?.artilleryRange?.description">
                                     @if (row.rangePresentation.showMinimum) {
                                         <span class="centered-cell min-cell meta-cell" data-label="Min" [class.minimum-range-active]="!!rowTarget.targetNumberText && (rowTarget.rangeSelection?.minimumRangeModifier ?? 0) > 0">
                                             <span class="min-value">{{ row.display.min }}</span>
@@ -307,6 +307,9 @@
                         }
                     </div>
                 </section>
+            }
+            @if (rangeFootnote(); as note) {
+                <small class="range-footnote">{{ note }}</small>
             }
     </div>
 </div>

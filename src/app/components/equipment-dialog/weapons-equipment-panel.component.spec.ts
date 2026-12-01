@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { ArtilleryRange } from '../../models/rules/artillery-range';
+
 import { TestBed } from '@angular/core/testing';
 
 import { asComponentId, asLocationId } from '../../models/entity/entity-identifiers';
@@ -286,6 +288,26 @@ function createComponent(runtime: EquipmentDialogRuntimeController) {
 }
 
 describe('WeaponsEquipmentPanelComponent', () => {
+    it('shows the mapsheet legend only while a displayed weapon range carries the double dagger', () => {
+        const { runtime, weaponRow } = createRuntime();
+        const { fixture } = createComponent(runtime);
+        const panel = fixture.nativeElement as HTMLElement;
+        expect(panel.querySelector('.range-footnote')).toBeNull();
+        const artillery = ArtilleryRange.fromWeapon('ARROW_IV', 8)!;
+        for (const [ruleset, range, note] of [
+            ['core-2026', artillery, '‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).'],
+            ['total-warfare', artillery, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).'],
+            ['total-warfare', ArtilleryRange.airDefense, undefined],
+        ] as const) {
+            const arrow = { ...weaponRow, weapon: { ...weaponRow.weapon!, artilleryRange: range } };
+            fixture.componentRef.setInput('runtime', { ...runtime, weapons: () => [arrow],
+                snapshot: () => ({ ...runtime.snapshot(), ruleset }) });
+            fixture.detectChanges();
+            expect(panel.querySelector('.range-long')?.textContent?.trim()).toBe(range.rangeTexts[2]);
+            expect(panel.querySelector('.range-footnote')?.textContent?.trim()).toBe(note);
+        }
+    });
+
     it('selects a tactical weapon from its name while leaving secondary controls independent', () => {
         const harness = createRuntime();
         const { fixture, component } = createComponent(harness.runtime);

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { AmmoEquipment } from '../models/equipment.model';
+import { AmmoEquipment, WeaponEquipment } from '../models/equipment.model';
 import { asComponentId } from '../models/entity/entity-identifiers';
 import { asEncounterTargetId } from '../models/runtime/encounter-runtime';
 import { CORE_2026_GAME_RULES, TW_GAME_RULES, type CBTGameRules, type HitModifier, type ToHitModifierBreakdownEntry, type ToHitResolution } from '../models/rules/game-rules';
@@ -34,17 +34,10 @@ function toHitResolution(
     };
 }
 
-function artilleryInput(distance: number, gameRules: CBTGameRules = CORE_2026_GAME_RULES): InventoryTargetNumberInput {
-    const selectedAmmo = new AmmoEquipment({
-        id: 'ArrowIVAmmo',
-        name: 'Arrow IV Ammo',
-        type: 'ammo',
-        ammo: { type: 'ARROW_IV', shots: 5 },
-    });
+function weaponInput(distance: number, gameRules: CBTGameRules = CORE_2026_GAME_RULES): InventoryTargetNumberInput {
     return {
-        targetNumberFacts: targetNumberFacts('arrow'),
+        targetNumberFacts: targetNumberFacts('weapon'),
         display: { min: '—', short: '10', medium: '20', long: '30' },
-        selectedAmmo,
         target: { id: asEncounterTargetId('A'), letter: 'A', name: 'Target', color: '#000', distance, tnModifier: 0 },
         gunnerySkill: 4,
         pilotingSkill: 5,
@@ -52,6 +45,13 @@ function artilleryInput(distance: number, gameRules: CBTGameRules = CORE_2026_GA
         hitResolution: toHitResolution(),
         gameRules,
     };
+}
+
+function artilleryInput(distance: number, gameRules: CBTGameRules = CORE_2026_GAME_RULES): InventoryTargetNumberInput {
+    const weapon = new WeaponEquipment({ id: 'ISArrowIV', name: 'Arrow IV', type: 'weapon',
+        weapon: { ammoType: 'ARROW_IV', ranges: [1, 2, 8, 8] } });
+    const input = weaponInput(distance, gameRules);
+    return { ...input, targetNumberFacts: { ...input.targetNumberFacts, artilleryRange: weapon.artilleryRange } };
 }
 
 function aeroInput(
@@ -348,23 +348,40 @@ describe('inventory target number rules profiles', () => {
             .toContain(jasmine.objectContaining({ label: 'ECM', value: '+2' }));
     });
 
-    it('marks core2026 artillery targets at seven hexes or less out of range', () => {
-        expect(inventoryTargetNumberState(artilleryInput(7)).text).toBe('X');
-        expect(inventoryTargetNumberState(artilleryInput(8)).text).toBe('8');
+    it('allows an ordinary Core artillery attack from seven hexes through its last mapsheet', () => {
+        expect([6, 7, 17, 18, 136, 137].map(distance => inventoryTargetNumberState(artilleryInput(distance)).text))
+            .toEqual(['X', '8', '8', '8', '8', 'X']);
     });
 
     it('uses a flat +4 artillery modifier at every valid range', () => {
         const short = inventoryTargetNumberState(artilleryInput(8));
-        const medium = inventoryTargetNumberState(artilleryInput(15));
+        const medium = inventoryTargetNumberState(artilleryInput(135));
 
         expect(short.breakdown?.total).toBe(8);
         expect(medium.breakdown?.total).toBe(8);
-        expect(medium.breakdown?.lines).toContain(jasmine.objectContaining({ label: 'Artillery', value: '+4' }));
+        expect(medium.breakdown?.lines).toContain(jasmine.objectContaining({ label: 'Artillery (distant)', value: '+4' }));
     });
 
-    it('keeps normal range rules for TW artillery', () => {
-        expect(inventoryTargetNumberState(artilleryInput(7, TW_GAME_RULES)).text).toBe('X');
-        expect(inventoryTargetNumberState(artilleryInput(15, TW_GAME_RULES)).text).toBe('6');
+    it('uses the direct or indirect TW artillery modifier at the actual distance', () => {
+        expect([6, 7, 17, 18, 136, 137].map(distance => {
+            const input = artilleryInput(distance, TW_GAME_RULES);
+            input.target = { ...input.target!, useC3: true, c3Distance: 1 };
+            input.allowExtremeRange = true;
+            return inventoryTargetNumberState(input).text;
+        })).toEqual(['X', '8', '8', '11', '11', 'X']);
+        const closeIndirect = artilleryInput(6, TW_GAME_RULES);
+        closeIndirect.target = { ...closeIndirect.target!, tnCalculator: { indirectFire: true } };
+        expect(inventoryTargetNumberState(closeIndirect).text).toBe('11');
+    });
+
+    it('uses normal brackets and minimum-range penalties for a Thumper Cannon with artillery-category ammo', () => {
+        const input = weaponInput(3);
+        input.selectedAmmo = new AmmoEquipment({ id: 'tc-ammo', name: 'Thumper Cannon Ammo', type: 'ammo',
+            ammo: { type: 'THUMPER_CANNON' } });
+        input.display = { min: '3', short: '4', medium: '9', long: '14' };
+        expect(inventoryTargetNumberState(input).text).toBe('5');
+        input.target = { ...input.target!, distance: 9 };
+        expect(inventoryTargetNumberState(input).text).toBe('6');
     });
 
     it('preserves typed nonnumeric hit outcomes', () => {
@@ -374,13 +391,12 @@ describe('inventory target number rules profiles', () => {
     });
 
     it('keeps targets beyond long range out of range before resolving hit state', () => {
-        expect(inventoryTargetNumberState({ ...artilleryInput(31), hitResolution: toHitResolution('Vs') }).text).toBe('X');
+        expect(inventoryTargetNumberState({ ...artilleryInput(137), hitResolution: toHitResolution('Vs') }).text).toBe('X');
     });
 
     it('renders identified hit modifiers as separate lines', () => {
         const state = inventoryTargetNumberState({
-            ...artilleryInput(8),
-            selectedAmmo: null,
+            ...weaponInput(8),
             hitResolution: toHitResolution(-2, [
                 { label: 'ER Medium Laser', modifier: -1 },
                 { label: 'Targeting Computer', modifier: -1 }
@@ -395,8 +411,7 @@ describe('inventory target number rules profiles', () => {
 
     it('retains a concise weakened destruction detail without changing the total', () => {
         const state = inventoryTargetNumberState({
-            ...artilleryInput(8),
-            selectedAmmo: null,
+            ...weaponInput(8),
             hitResolution: toHitResolution(0, [{ label: 'Targeting Computer Destroyed', modifier: 0, weakened: true }])
         });
 
@@ -408,8 +423,7 @@ describe('inventory target number rules profiles', () => {
 
     it('keeps the structured breakdown authoritative instead of synthesizing a generic label', () => {
         const state = inventoryTargetNumberState({
-            ...artilleryInput(8),
-            selectedAmmo: null,
+            ...weaponInput(8),
             hitResolution: toHitResolution(2, [{ label: 'Damaged Fire Control', modifier: 1, weakened: true }])
         });
 
@@ -420,8 +434,7 @@ describe('inventory target number rules profiles', () => {
 
     it('orders regular terms before weakened terms and heat last', () => {
         const state = inventoryTargetNumberState({
-            ...artilleryInput(8),
-            selectedAmmo: null,
+            ...weaponInput(8),
             hitResolution: toHitResolution(2, [
                 { label: 'Damaged Fire Control', modifier: 1, weakened: true },
                 { label: 'Targeting Computer', modifier: -1 },

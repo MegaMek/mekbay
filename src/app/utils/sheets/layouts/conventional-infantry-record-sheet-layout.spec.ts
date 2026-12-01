@@ -97,7 +97,9 @@ describe('conventional infantry sheet presentation', () => {
         const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format: 'compact' });
         const values = ['qty', 'type', 'dmg', 'min_range', 'short', 'med', 'long', 'ammo', 'crew']
             .map(id => svg.querySelector(`#field_gun_${id}`)?.textContent);
-        expect(values).toEqual(['1', 'Arrow IV', '20 [AE,S,F]', '—', '1', '2', '8', '5', '15']);
+        expect(values).toEqual(['1', 'Arrow IV', '20 [AE,S,F]', '7', '17', '—', '8‡', '5', '15']);
+        expect(svg.querySelector('#field_gun_columns .mapsheetRangeFootnote')?.textContent)
+            .toBe('‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).');
         expect(svg.textContent).toContain('Mechanized Tracked');
         expect(svg.textContent).toContain('Damage Divisor:2.0E');
         expect(svg.querySelector('#pilotingSkill0')?.textContent).toBe('—');

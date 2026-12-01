@@ -1158,6 +1158,8 @@ export function nonMekWeaponTargetSubject(
         : weapon.hasFlag('F_INF_AA');
     const underwater = isUnitWaterDepth(state.turn.cover);
     return Object.freeze({ weapon, selectedAmmo, underwater,
+        artilleryRange: entity.unitType() === 'Aero' && state.turn.airborne !== false ? undefined
+            : weapon.artilleryRangeFor(selectedAmmo),
         attackerInWater: underwater || ['Naval', 'Hydrofoil', 'Submarine'].includes(entity.motiveType()),
         ...(platoon !== null && scubaPlatoon(platoon) ? { firesUnderwater: true } : {}),
         ...(headDestroyed ? { maximumRange: (resolveAmmoWeaponProfile(selectedAmmo)?.ranges

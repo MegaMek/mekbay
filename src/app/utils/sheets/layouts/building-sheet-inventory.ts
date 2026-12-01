@@ -1,5 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
+import type { CBTRuleset } from '../../../models/cbt-ruleset.model';
 
 import type { StaticEmplacementEntity } from '../../../models/entity/entities/misc/static-emplacement-entity';
 import type { EntityMountedEquipment } from '../../../models/entity/types/equipment';
@@ -43,6 +45,7 @@ function buildingInventoryColumns(extremeRange: boolean): InventoryRangeColumns 
 
 export interface BuildingInventoryPage {
     readonly rows: readonly InventoryRow[];
+    readonly hasMapsheetRange: boolean;
     readonly fontSize: number;
     readonly lineStep: number;
 }
@@ -170,7 +173,9 @@ export function buildingInventoryPages(entity: StaticEmplacementEntity, width: n
     const measure = (rows: readonly InventoryRow[], fontSize: number) => {
         const content = wrapRows(rows, fontSize, width, nameWidth);
         const ammoLines = measureRecordSheetAmmoProfile(ammo, { width: width - 20, fontSize }).lines.length;
-        return { lineCount: content.length + (ammoLines ? ammoLines + 1 : 0), content: { rows: content, ammoLines } };
+        const hasMapsheetRange = rows.some(row => isMapsheetRange(row.cells[7]));
+        return { lineCount: content.length + (ammoLines ? ammoLines + 1 : 0) + (hasMapsheetRange ? 1 : 0),
+            content: { rows: content, hasMapsheetRange } };
     };
     const available = height - 42; // Include descenders and the final row's hit area above the footer.
     const pages: BuildingInventoryPage[] = [];
@@ -181,28 +186,32 @@ export function buildingInventoryPages(entity: StaticEmplacementEntity, width: n
         if (!fit.fits) {
             const capacity = Math.floor(available / (MIN_INVENTORY_FONT * MIN_INVENTORY_LINE_RATIO));
             let count = measure([], MIN_INVENTORY_FONT).lineCount;
+            let hasMapsheetRange = false;
             used = 0;
             for (const row of remaining) {
-                const lines = wrapRows([row], MIN_INVENTORY_FONT, width, nameWidth).length;
+                const marked = isMapsheetRange(row.cells[7]);
+                const lines = wrapRows([row], MIN_INVENTORY_FONT, width, nameWidth).length + (marked && !hasMapsheetRange ? 1 : 0);
                 if (count + lines > capacity) break;
                 count += lines;
+                hasMapsheetRange ||= marked;
                 used++;
             }
             if (!used) {
                 // An unusually long single annotation can itself span pages without dropping text.
-                remaining = [...wrapRows(remaining.slice(0, 1), MIN_INVENTORY_FONT, width, nameWidth), ...remaining.slice(1)];
-                used = Math.max(1, capacity - count);
+                const firstRow = measure(remaining.slice(0, 1), MIN_INVENTORY_FONT).content;
+                remaining = [...firstRow.rows, ...remaining.slice(1)];
+                used = Math.max(1, capacity - count - (firstRow.hasMapsheetRange ? 1 : 0));
             }
             fit = fitInventoryText(available, font => measure(remaining.slice(0, used), font));
         }
-        pages.push({ rows: fit.content.rows, fontSize: fit.fontSize, lineStep: fit.lineStep });
+        pages.push({ ...fit.content, fontSize: fit.fontSize, lineStep: fit.lineStep });
         remaining = remaining.slice(used);
     }
     return pages;
 }
 
 export function drawBuildingInventory(group: SVGGElement, entity: StaticEmplacementEntity, width: number, height: number,
-    page: BuildingInventoryPage | undefined, extremeRange: boolean): void {
+    page: BuildingInventoryPage | undefined, extremeRange: boolean, ruleset: CBTRuleset): void {
     const scale = width / 224;
     const columns = buildingInventoryColumns(extremeRange);
     const buttons = inventoryRangeButtons(columns, x => x * scale);
@@ -249,6 +258,9 @@ export function drawBuildingInventory(group: SVGGElement, entity: StaticEmplacem
         });
     });
     appendRecordSheetAmmoProfile(group, recordSheetAmmoProfile(entity), {
-        x: 10, y: height - 8, width: width - 20, fontSize, lineHeight: lineStep,
+        x: 10, y: height - 8 - (page.hasMapsheetRange ? lineStep : 0), width: width - 20, fontSize, lineHeight: lineStep,
+    });
+    if (page.hasMapsheetRange) addText(group, mapsheetRangeFootnote(ruleset), 10, height - 8, {
+        size: fontSize, maxWidth: width - 20, class: 'mapsheetRangeFootnote',
     });
 }

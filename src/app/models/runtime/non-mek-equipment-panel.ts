@@ -494,6 +494,7 @@ function projectComponent(
     const aerospace = equipment instanceof WeaponEquipment
         && !mount.isPhysicalWeapon()
         && entity.unitType() === 'Aero'
+        && !targetSubject?.artilleryRange
         ? projectAerospaceWeapon(equipment, selectedAmmo, ruleset, mode, artemis)
         : undefined;
     const apolloToHit = apolloToHitAdjustment(fireControl, equipment, fireControlStatus, ruleset);
@@ -589,8 +590,8 @@ function projectComponent(
             ...(artemis === null ? {} : { artemis }),
             ...(artemisVToHit === null ? {} : { artemisVModifier: artemisVToHit.modifier }),
             ...(targetSubject?.maximumRange === undefined ? {} : { mediumRangeLimit: true as const }),
-            ranges: Object.freeze([...(ammoProfile?.ranges
-                ?? gameRulesFor(ruleset).weaponRanges(equipment, selectedAmmo, targetSubject!.underwater))]),
+            artilleryRange: targetSubject?.artilleryRange,
+            ranges: Object.freeze([...(ammoProfile?.ranges ?? rules.weaponRanges(equipment, selectedAmmo, targetSubject!.underwater))]),
             minimumRange: selectedAmmoIsHotLoaded(ammoSources, targeting?.ammo)
                 ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,
             ...(aerospace === undefined ? {} : { aerospace }),

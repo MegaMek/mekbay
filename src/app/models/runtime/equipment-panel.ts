@@ -36,6 +36,7 @@ import {
 } from '../equipment.model';
 import type { BombCapacity, BombLoad } from '../aerospace-bomb.model';
 import type { CBTRuleset } from '../cbt-ruleset.model';
+import { GROUND_MAPSHEET_HEXES } from '../rules/artillery-range';
 import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import type {
     AttackerAmmoSelection,
@@ -180,6 +181,7 @@ export interface EquipmentPanelAmmoSource {
 }
 
 export interface EquipmentPanelWeapon {
+    readonly artilleryRange?: WeaponEquipment['artilleryRange'];
     /** Per-shot value shown in the equipment table. */
     readonly heat: number;
     /** Total heat applied when this mode fires. */
@@ -336,6 +338,7 @@ export interface EquipmentPanelTarget {
 }
 
 export interface WeaponTargetPresentation {
+    readonly automaticBuildingHit?: true;
     readonly rangeSelection: InventoryTargetRangeSelection | null;
     readonly targetNumberText: string;
     readonly outOfRange: boolean;
@@ -445,6 +448,7 @@ export function projectWeaponTargetPresentation(
     const targetNumberFacts = Object.freeze({
         componentId: row.componentId,
         physical: false,
+        artilleryRange: weapon.artilleryRange,
         aerospaceWeapon: weapon.aerospace === undefined ? null : Object.freeze({
             capital: weapon.aerospace.capital,
             maxRangeBracket: weapon.aerospace.maximumBracket,
@@ -462,32 +466,36 @@ export function projectWeaponTargetPresentation(
         extremeRange: weapon.ranges[3] ?? null,
         allowExtremeRange: attack.allowExtremeRange,
         selectedAmmo,
+        gameRules: rules,
     } as const;
-    const calculatedRangeSelection = inventoryTargetRangeSelection({
+    let rangeSelection = inventoryTargetRangeSelection({
         ...rangeInput,
         target: calculationTarget,
     });
-    const rangeSelection: InventoryTargetRangeSelection | null = calculatedRangeSelection ?? (manualRange === null
-        ? null
-        : Object.freeze({
+    if (rangeSelection === null && manualRange !== null) {
+        const distance = weapon.ranges[['short', 'medium', 'long', 'extreme'].indexOf(manualRange)] ?? 0;
+        const artillery = weapon.artilleryRange?.resolve(distance, ruleset, false);
+        rangeSelection = Object.freeze({
             range: manualRange,
             maximumRange: manualRange,
             outOfRange: false,
             outOfLongRange: false,
             outOfExtremeRange: false,
             minimumRangeModifier: 0,
-            distance: weapon.ranges[['short', 'medium', 'long', 'extreme'].indexOf(manualRange)] ?? 0,
+            distance,
             c3Distance: null,
-        }));
+            ...(artillery && { rangeModifier: artillery.rangeModifier, artilleryMode: artillery.mode }),
+        });
+    }
     const weaponRangeSelection = inventoryTargetRangeSelection({
         ...rangeInput,
         target: target === null ? null : stripC3Distance(target),
     });
-    const weaponRuleRange = weaponRangeSelection?.range ?? manualRange;
+    const weaponRuleRange = weaponRangeSelection?.range ?? rangeSelection?.range ?? null;
     const computedHit = equipmentPanelHitAtRange(
         weapon.hit,
         weaponRuleRange,
-        target !== null && activeTargetCalculator(target)?.indirectFire === true,
+        rangeSelection?.artilleryMode === 'indirect' || (target !== null && activeTargetCalculator(target)?.indirectFire === true),
     );
     const aiming = target === null ? null : aimedShotFacts(row, target, selectedAmmo, computedHit);
     const aimLocation = aimAt !== undefined
@@ -499,14 +507,16 @@ export function projectWeaponTargetPresentation(
     const hitResolution = aim !== null && aimedShotIgnoresComputer(aim, aiming!.weapon)
         ? withoutTargetingComputer(computedHit)
         : computedHit;
-    const attackModifierBreakdown = attack.attackModifierBreakdown;
+    // TO:AR p. 153 applies attacker's movement to nearby indirect fire only.
+    const distantIndirect = rangeSelection?.artilleryMode === 'indirect' && rangeSelection.distance > GROUND_MAPSHEET_HEXES;
+    const attackModifierBreakdown = distantIndirect ? [] : attack.attackModifierBreakdown;
     const attackerMovementModifier = attackModifierBreakdown.reduce(
         (total, modifier) => total + modifier.modifier,
         0,
     );
     const targetProjection = target === null
         ? null
-        : effectiveWeaponTargetModifier(row, target, ruleset, rangeSelection?.range, aim);
+        : effectiveWeaponTargetModifier(row, target, ruleset, rangeSelection, aim);
     const targetModifier = targetProjection?.modifier ?? 0;
     const targetNumber = inventoryTargetNumberState({
         ...rangeInput,
@@ -515,24 +525,21 @@ export function projectWeaponTargetPresentation(
             : Object.freeze({ ...calculationTarget, tnModifier: targetModifier }),
         gunnerySkill: attack.gunnery,
         pilotingSkill: attack.pilotingSkill,
-        missingMovementModifier: attack.missingMovementModifier,
+        missingMovementModifier: !distantIndirect && attack.missingMovementModifier,
         attackModifierBreakdown,
         hitResolution,
         targetModifier,
         targetModifierBreakdown: targetProjection?.breakdown,
         c3DegradationSource: c3Resolution?.degradationSource ?? 'none',
-        gameRules: rules,
     }, rangeSelection);
-    const rangeModifier = rangeSelection === null
-        ? 0
-        : selectedAmmo?.category === 'Artillery' && rules.artilleryFlatRangeModifier !== null
-            ? rules.artilleryFlatRangeModifier
-            : rangeSelection.rangeModifier ?? inventoryTargetRangeModifier(rangeSelection.range);
+    const rangeModifier = rangeSelection === null ? 0
+        : rangeSelection.rangeModifier ?? inventoryTargetRangeModifier(rangeSelection.range);
     const weaponToHitModifier = typeof hitResolution.value === 'number' ? hitResolution.value : 0;
-    const adjacentBuilding = ruleset === 'total-warfare' && target?.unitType === 'building'
+    const adjacentBuilding = !rangeSelection?.artilleryMode && ruleset === 'total-warfare' && target?.unitType === 'building'
         && target.distance <= 1 && !rangeSelection?.outOfRange && targetNumber.breakdown !== null;
     return Object.freeze({
         rangeSelection,
+        ...(adjacentBuilding ? { automaticBuildingHit: true as const } : {}),
         targetNumberText: adjacentBuilding ? 'Auto' : targetNumber.text,
         outOfRange: rangeSelection?.outOfRange === true,
         weaponToHitModifier,
@@ -771,14 +778,16 @@ function effectiveWeaponTargetModifier(
     row: EquipmentPanelComponent,
     target: TargetingTarget,
     ruleset: CBTRuleset,
-    rangeBracket?: TnRangeBracket,
+    rangeSelection: InventoryTargetRangeSelection | null,
     aim: AimedShot | null = null,
 ): EffectiveWeaponTargetProjection {
     const weapon = row.weapon;
     // An aimed shot at a target with no facts set still has its own modifier to add.
     const squadTarget = target.unitType === 'battle-armor' && target.manualTnModifier === undefined
         && (weapon?.attackerIsConventionalInfantry || weapon?.attackerIsBattleArmor);
-    const calculator = activeTargetCalculator(target) ?? (aim !== null || squadTarget ? {} : undefined);
+    const artilleryMode = rangeSelection?.artilleryMode;
+    const calculator = activeTargetCalculator(target)
+        ?? (aim !== null || squadTarget || (artilleryMode && target.manualTnModifier === undefined) ? {} : undefined);
     const selectedAmmo = selectedAmmoEquipment(weapon?.ammoSources ?? [], weapon?.ammoSelection);
     if (!calculator) return Object.freeze({ modifier: target.tnModifier, breakdown: null });
     const rules = gameRulesFor(ruleset);
@@ -793,7 +802,7 @@ function effectiveWeaponTargetModifier(
         ...calculator,
         unitType: target.unitType,
         range: target.distance,
-        rangeBracket,
+        rangeBracket: rangeSelection?.range,
         attackerIsConventionalInfantry: weapon?.attackerIsConventionalInfantry === true,
     }, rules).map(modifier => ({
         ...modifier,
@@ -803,6 +812,16 @@ function effectiveWeaponTargetModifier(
             ? { ignored: true as const }
             : {}),
     }));
+    if (artilleryMode && artilleryMode !== 'air-defense') {
+        // Core p. 182 and TO:AR pp. 150, 153. Ordinary rounds target a hex. TW indirect fire has its own
+        // artillery and spotter modifiers; the target calculator's indirect-fire terms are for ordinary weapons.
+        effective = effective.map(entry => {
+            const ignore = entry.adjustmentGroup === 'target-movement' || entry.id === 'immobile'
+                || (artilleryMode === 'indirect' && entry.id !== 'custom')
+                || (artilleryMode === 'direct' && (entry.adjustmentGroup === 'terrain' || entry.id === 'partial-cover'));
+            return ignore ? { ...entry, ignored: true } : entry;
+        });
+    }
     if (calculator.isAirborne === true
         && target.unitType !== undefined
         && FLAK_TARGET_UNIT_TYPES.has(target.unitType)
@@ -1705,6 +1724,7 @@ function projectMekEquipmentComponents(
                     ...(artemisVToHit === null
                         ? {}
                         : { artemisVModifier: artemisVToHit.modifier }),
+                    artilleryRange: targetSubject?.artilleryRange,
                     ranges: Object.freeze([...(ammoProfile?.ranges ?? rules.weaponRanges(equipment, selectedAmmo, underwater))]),
                     minimumRange: selectedAmmoIsHotLoaded(ammoSources, selected?.ammo)
                         ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,

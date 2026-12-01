@@ -3,6 +3,7 @@
 // Author: Drake
 
 import type { AmmoEquipment } from '../models/equipment.model';
+import type { ArtilleryRange, ArtilleryShotRange } from '../models/rules/artillery-range';
 import { resolveAmmoWeaponProfile } from '../models/ammo-weapon-profile.model';
 import {
     activeTargetCalculator,
@@ -71,6 +72,7 @@ export interface InventoryTargetNumberAerospaceWeaponFacts {
 export interface InventoryTargetNumberComponentFacts {
     readonly componentId: ComponentId;
     readonly physical: boolean;
+    readonly artilleryRange?: ArtilleryRange;
     readonly aerospaceWeapon: InventoryTargetNumberAerospaceWeaponFacts | null;
     /** A conventional platoon's range modifier at each hex distance, null out of range (TW p. 217). */
     readonly infantryRangeModifiers?: readonly (number | null)[] | null;
@@ -96,6 +98,7 @@ export interface InventoryTargetRangeSelection {
     c3Distance: number | null;
     /** The range modifier at this distance, for attacks ranged hex by hex instead of by bracket. */
     rangeModifier?: number;
+    artilleryMode?: ArtilleryShotRange['mode'];
 }
 
 export interface InventoryTargetNumberBreakdown {
@@ -142,7 +145,7 @@ export function inventoryTargetUsesC3(target: TargetingTarget): boolean {
     return target.useC3 === true && inventoryTargetAllowsC3(target);
 }
 
-export function inventoryTargetRangeSelection(input: Pick<InventoryTargetNumberInput, 'targetNumberFacts' | 'display' | 'extremeRange' | 'allowExtremeRange' | 'target' | 'selectedAmmo'>): InventoryTargetRangeSelection | null {
+export function inventoryTargetRangeSelection(input: Pick<InventoryTargetNumberInput, 'targetNumberFacts' | 'display' | 'extremeRange' | 'allowExtremeRange' | 'target' | 'selectedAmmo' | 'gameRules'>): InventoryTargetRangeSelection | null {
     const target = input.target;
     if (!target) return null;
     const c3Distance = inventoryTargetUsesC3(target) ? target.c3Distance ?? null : null;
@@ -153,9 +156,14 @@ export function inventoryTargetRangeSelection(input: Pick<InventoryTargetNumberI
         return aerospaceTargetRangeSelection(input.targetNumberFacts.aerospaceWeapon, target, input.selectedAmmo ?? null, c3Distance);
     }
 
-    const artilleryMinimumDistance = input.selectedAmmo?.category === 'Artillery' ? 7 : null;
-    if (artilleryMinimumDistance !== null && target.distance <= artilleryMinimumDistance) {
-        return { range: 'short', maximumRange: 'short', outOfRange: true, outOfLongRange: true, outOfExtremeRange: false, minimumRangeModifier: 0, distance: target.distance, c3Distance };
+    const artillery = input.targetNumberFacts.artilleryRange;
+    if (artillery) {
+        const result = artillery.resolve(target.distance, (input.gameRules ?? CORE_2026_GAME_RULES).id,
+            activeTargetCalculator(target)?.indirectFire === true, target.unitType, target.tnCalculator?.isAirborne);
+        const beyondMaximum = target.distance > artillery.maximumHexes;
+        return { range: result.range, maximumRange: 'long', outOfRange: result.outOfRange,
+            outOfLongRange: beyondMaximum, outOfExtremeRange: beyondMaximum, minimumRangeModifier: 0,
+            distance: target.distance, c3Distance: null, rangeModifier: result.rangeModifier, artilleryMode: result.mode };
     }
 
     const minimumRangeModifier = inventoryTargetMinimumRangeModifier(input.display.min, target.distance);
@@ -310,11 +318,7 @@ export function inventoryTargetNumberBreakdown(
     const skillLabel = physical ? 'Piloting' : 'Gunnery';
     const skill = physical ? input.pilotingSkill : input.gunnerySkill;
     const gameRules = input.gameRules ?? CORE_2026_GAME_RULES;
-    const artilleryRangeModifier = input.selectedAmmo?.category === 'Artillery'
-        ? gameRules.artilleryFlatRangeModifier : null;
-    const rangeModifier = artilleryRangeModifier
-        ?? rangeSelection.rangeModifier
-        ?? inventoryTargetRangeModifier(rangeSelection.range);
+    const rangeModifier = rangeSelection.rangeModifier ?? inventoryTargetRangeModifier(rangeSelection.range);
     const c3Modifier = gameRules.resolveC3TargetingModifier(
         input.c3DegradationSource ?? 'none',
         c3RangeBracketImprovement(input, rangeSelection)
@@ -351,7 +355,7 @@ export function inventoryTargetNumberBreakdown(
 
     if (!physical) {
         terms.push({
-            label: artilleryRangeModifier !== null ? 'Artillery'
+            label: rangeSelection.artilleryMode ? `Artillery (${rangeSelection.artilleryMode})`
                 : rangeSelection.rangeModifier !== undefined
                     ? `Range (${rangeSelection.distance} hex${rangeSelection.distance === 1 ? '' : 'es'})`
                     : `Range (${inventoryTargetRangeDisplayName(rangeSelection.range)})`,

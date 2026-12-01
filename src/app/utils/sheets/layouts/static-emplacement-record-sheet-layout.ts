@@ -128,7 +128,7 @@ function drawBuildingData(svg: SVGSVGElement, entity: StaticEmplacementEntity, b
     const inventory = svgElement('g');
     inventory.setAttribute('transform', `translate(0 ${BUILDING_INVENTORY_TOP})`);
     group.appendChild(inventory);
-    drawBuildingInventory(inventory, entity, box.width, buildingInventoryHeight(box), inventoryPage, extremeRange);
+    drawBuildingInventory(inventory, entity, box.width, buildingInventoryHeight(box), inventoryPage, extremeRange, ruleset);
     addLine(group, 7, box.height - 24, box.width - 9, box.height - 24, '#000', 1.3);
     addText(group, 'Cost:', 10, box.height - 12, { size: 7, weight: 700 });
     let cost = '—';

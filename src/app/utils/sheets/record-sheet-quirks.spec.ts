@@ -1,12 +1,65 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { TestAeroSpaceFighterEntity, TestBipedMekEntity, TestDropShipEntity, TestProtoMekEntity, TestSmallCraftEntity, TestTankEntity, TestWarShipEntity } from '../../models/entity/testing/test-entities';
+import { TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestBipedMekEntity, TestDropShipEntity, TestProtoMekEntity, TestSmallCraftEntity, TestTankEntity, TestWarShipEntity } from '../../models/entity/testing/test-entities';
 import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import { WeaponEquipment } from '../../models/equipment.model';
 import { weaponQuirkAddress } from '../../models/entity/utils/weapon-quirks';
 import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 
 describe('record sheet quirk visibility', () => {
+    it('places one mapsheet legend below the last quirk and keeps it when quirks are hidden', async () => {
+        const arrow = new WeaponEquipment({ id: 'Arrow IV', name: 'Arrow IV', type: 'weapon',
+            flags: ['F_ARTILLERY'], weapon: { ammoType: 'ARROW_IV', ranges: [1, 2, 8] } });
+        for (const entity of [new TestBipedMekEntity(), new TestTankEntity()]) {
+            entity.setTonnage(70);
+            entity.quirks.set([
+                { quirk: { key: 'easy_maintain', name: 'Easy to Maintain', type: 'positive', description: '' } },
+                { quirk: { key: 'ubiquitous_is', name: 'Ubiquitous (Inner Sphere)', type: 'positive', description: '' } },
+                { quirk: { key: 'obsolete', name: 'Obsolete', type: 'negative', description: '' } },
+            ]);
+            const location = entity.entityType === 'Mek' ? 'LT' : 'FR';
+            addTestEquipment(entity, arrow, { location });
+            addTestEquipment(entity, arrow, { location });
+            for (const [ruleset, showQuirks, note] of [
+                ['total-warfare', true, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).'],
+                ['core-2026', false, '‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).'],
+            ] as const) {
+                const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset, showQuirks });
+                const notes = sheet.querySelectorAll('.mapsheetRangeFootnote');
+                expect(notes.length).withContext(entity.entityType).toBe(1);
+                expect(notes[0].textContent).toBe(note);
+                expect([...sheet.querySelectorAll('.range_long')].some(cell => cell.textContent === '8‡')).toBeTrue();
+                const quirks = sheet.querySelectorAll('text.unitQuirks, .unitQuirks text');
+                expect(quirks.length > 0).toBe(showQuirks);
+                if (showQuirks) {
+                    document.body.appendChild(sheet);
+                    try {
+                        expect(notes[0].getBoundingClientRect().top)
+                            .toBeGreaterThan(quirks[quirks.length - 1].getBoundingClientRect().top);
+                    } finally { sheet.remove(); }
+                }
+            }
+        }
+    });
+
+    it('fits the Core reference after the quirks on compact battle armor and ProtoMek sheets', async () => {
+        for (const entity of [new TestBattleArmorEntity(), new TestProtoMekEntity()]) {
+            const tube = new WeaponEquipment({ id: 'Tube artillery', name: 'Tube artillery', type: 'weapon',
+                weapon: { ammoType: 'BA_TUBE', ranges: [1, 2, 2] } });
+            addTestEquipment(entity, tube, { location: entity.locationOrder[0] });
+            entity.quirks.set([{ quirk: { key: 'easy_maintain', name: 'Easy to Maintain', type: 'positive', description: '' } }]);
+            const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'core-2026', format: 'compact' });
+            document.body.appendChild(sheet);
+            try {
+                const notes = [...sheet.querySelectorAll('.mapsheetRangeFootnote')];
+                expect(notes.map(note => note.textContent).join(' ')).toBe('‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).');
+                const note = notes[0].getBoundingClientRect();
+                const quirk = [...sheet.querySelectorAll('text')].find(text => text.textContent.includes('Easy to Maintain'))!.getBoundingClientRect();
+                expect(entity instanceof TestProtoMekEntity ? note.left > quirk.right : note.top > quirk.top).toBeTrue();
+            } finally { sheet.remove(); }
+        }
+    });
+
     it('prints only the eligible fist and restores the other after its hand returns', async () => {
         const entity = new TestBipedMekEntity();
         entity.setTonnage(70);
@@ -89,6 +142,7 @@ describe('record sheet quirk visibility', () => {
             const formats = entity.entityType === 'Mek' ? ['letter', 'a4'] as const : ['compact', 'letter', 'a4'] as const;
             for (const format of formats) {
                 const enabled = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format });
+                expect(enabled.querySelector('.mapsheetRangeFootnote')).toBeNull();
                 const visible = [...enabled.querySelectorAll('.unitQuirks')].map(node => node.textContent).join(' ');
                 expect(visible).withContext(`${entity.entityType} ${format}`).toContain('Easy to Maintain');
                 expect(visible).toContain('Accurate Weapon');

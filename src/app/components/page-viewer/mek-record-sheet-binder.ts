@@ -75,6 +75,7 @@ renderRecordSheetHeatScale,
 import { displayedHeat } from '../../models/runtime/record-sheet-heat-scale';
 import {
 bindRecordSheetInventoryAim,
+refreshMapsheetRangeFootnote,
 bindRecordSheetInventoryButtons,
 NO_INVENTORY_SELECTION,
 projectRecordSheetWeaponSelection,
@@ -254,6 +255,7 @@ export function bindMekRecordSheet(
         renderCrew(svg, snapshot, issues, bind, () => current);
         renderInventory(svg, manifest, snapshot, inventoryRows, issues, bind, context, inventory,
             onInteraction !== undefined, inventoryLayout);
+        refreshMapsheetRangeFootnote(svg);
         if (onInteraction || onPresentationInteraction) bindEquipmentHover(svg, abort.signal);
         renderRecordSheetAmmoProfile(svg, snapshot.equipment, onInteraction !== undefined);
         renderHeat(svg, snapshot, bindHeat);
@@ -1000,8 +1002,8 @@ function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly Re
                     weapon.effectiveWeaponTypes ?? component.equipment.getWeaponTypes(),
                 )
                 : weapon.damageText ?? formatDamage(weapon.damage),
-            minimumRange: weapon.minimumRange > 0 ? weapon.minimumRange : '—',
-            ranges: Object.freeze([...weapon.ranges]),
+            minimumRange: weapon.artilleryRange?.minimumText ?? (weapon.minimumRange > 0 ? weapon.minimumRange : '—'),
+            ranges: weapon.artilleryRange?.rangeTexts ?? Object.freeze([...weapon.ranges]),
             modes: component.modes,
             ...(component.defaultMode === undefined ? {} : { defaultMode: component.defaultMode }),
             ...(component.mode === undefined ? {} : { mode: component.mode }),

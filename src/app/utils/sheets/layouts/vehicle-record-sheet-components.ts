@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
 import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeHeadings, inventoryExtremeColumnShift, standardInventoryColumns, type InventoryRangeColumns, fitInventoryText, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { systemDamageControls,systemDamageLocationControls,systemDamagePresentation } from '../../../models/runtime/system-damage-presentation';
@@ -250,6 +251,7 @@ function appendCompactVehicleInventory(
     const ammo = recordSheetAmmoProfile(entity);
     const quirks = recordSheetQuirksText(entity, presentation.showQuirks);
     const features = recordSheetFeatures(entity).join(', ');
+    const hasMapsheetRange = weapons.some(row => isMapsheetRange(row.ranges[2]));
     const detailRows = [
         ...(features ? [{
             text: `Features ${features}`,
@@ -264,6 +266,8 @@ function appendCompactVehicleInventory(
             maxLines: 2,
             italic: true,
         }] : []),
+        ...(hasMapsheetRange ? [{ text: mapsheetRangeFootnote(presentation.ruleset), size: 6.084,
+            class: 'mapsheetRangeFootnote', maxLines: Number.POSITIVE_INFINITY, italic: false }] : []),
     ];
     const renderedDetails = detailRows.map(row => {
         const owner = svgElement('g');

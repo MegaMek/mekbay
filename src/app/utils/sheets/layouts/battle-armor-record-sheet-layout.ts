@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
 import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, INVENTORY_RANGE_VALUE_WIDTH, inventoryCellLines, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, inventoryExtremeColumnShift, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
 import {
     groupRecordSheetEquipmentRows,
@@ -173,8 +174,7 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
 
     // The small battle armor inventory always counts identical rows, as MegaMekLab prints it
     drawRecordSheetInventory(group, true, (parent, stateKey) =>
-        drawCompactBattleArmorInventory(parent, entity, { x, y, font }, stateKey, request.showQuirks,
-            request.extremeRange === true));
+        drawCompactBattleArmorInventory(parent, entity, { x, y, font }, stateKey, request));
     drawCompactBattleArmorTroopers(svg, group, entity, { x, y, font }, frameBox);
 
     const flags: readonly [string, boolean, number, number][] = [
@@ -418,8 +418,7 @@ function drawCompactBattleArmorInventory(
         readonly font: (value: number) => number;
     },
     stateKey: InventoryWeaponStateKey | null,
-    showQuirks: boolean | undefined,
-    extremeRange: boolean,
+    request: RecordSheetLayoutRequest,
 ): void {
     const { x, y, font } = scale;
     const rawWeapons = recordSheetInventoryWeapons(entity);
@@ -467,7 +466,7 @@ function drawCompactBattleArmorInventory(
     // The quantity column appears only when weapons or equipment are grouped; names otherwise start where the Mek and vehicle names do.
     const showQuantity = stateKey !== null || rows.some(row => (row.quantity ?? 1) > 1);
     const nameX = showQuantity ? 12.1 : 8.41;
-    const columns = inventoryRangeColumns(3.966, 186.54, extremeRange);
+    const columns = inventoryRangeColumns(3.966, 186.54, request.extremeRange === true);
     // An Ext column takes its room from the names: damage moves left by it and keeps its width.
     const shift = inventoryExtremeColumnShift(columns);
     const damageX = 94 - shift;
@@ -476,7 +475,9 @@ function drawCompactBattleArmorInventory(
     // MegaMekLab's notes, then quirks, follow the ammo line
     const footer = [
         { text: battleArmorNotes(entity), italic: false },
-        { text: recordSheetQuirksText(entity, showQuirks), italic: true },
+        { text: recordSheetQuirksText(entity, request.showQuirks), italic: true },
+        { text: rows.some(row => isMapsheetRange(row.ranges[2])) ? mapsheetRangeFootnote(request.ruleset) : '',
+            italic: false, class: 'mapsheetRangeFootnote' },
     ].filter(line => line.text.length > 0);
     const footerLines = (size: number) => footer.map(line => inventoryCellLines(line.text, x(178), font(size)));
     const damageWidth = 31;
@@ -575,10 +576,10 @@ function drawCompactBattleArmorInventory(
     appendRecordSheetAmmoProfile(group, ammo, {
         ...ammoProfile, x: x(7.55), y: y(104.783 - footerCount * lineStep), lineHeight: y(lineStep),
     });
-    footerTexts.flatMap((lines, index) => lines.map(line => ({ line, italic: footer[index].italic })))
-        .forEach(({ line, italic }, index) => {
+    footerTexts.flatMap((lines, index) => lines.map(line => ({ line, ...footer[index] })))
+        .forEach(({ line, italic, class: className }, index) => {
             const text = addText(group, line, x(7.55), y(104.783 - (footerCount - 1 - index) * lineStep), {
-                size: font(rowFont),
+                size: font(rowFont), class: className,
             });
             if (italic) text.setAttribute('font-style', 'italic');
         });

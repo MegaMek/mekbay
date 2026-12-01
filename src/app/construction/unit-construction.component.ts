@@ -2093,6 +2093,7 @@ export class UnitConstructionComponent {
   }
   equipmentRange(eq: Equipment): string {
     if (!(eq instanceof WeaponEquipment)) return '—';
+    if (eq.artilleryRange) return eq.artilleryRange.description;
     const ranges = eq.ranges.slice(0, this.optionsService.options().CBTOptionalRules.extremeRange ? 4 : 3).join('/');
     return `${eq.minimumRange > 0 ? `(${eq.minimumRange}) ` : ''}${ranges}`;
   }

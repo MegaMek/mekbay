@@ -406,11 +406,12 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
       heat: recordSheetInsulatedHeatText(heat, insulated),
       damage: ammoModes.length > 0 ? (semanticDamage.match(/\[[^\]]+\]\s*$/u)?.[0] ?? '') : semanticDamage,
       minimumRange:
-        ammoModes.length > 0 ? '' : mount.equipment.minimumRange > 0 ? String(mount.equipment.minimumRange) : '—',
+        ammoModes.length > 0 ? '' : mount.equipment.artilleryRange?.minimumText
+          ?? (mount.equipment.minimumRange > 0 ? String(mount.equipment.minimumRange) : '—'),
       ranges:
         ammoModes.length > 0
           ? Object.freeze(['', '', '', ''])
-          : recordSheetRangeTexts(mount.equipment.ranges),
+          : mount.equipment.artilleryRange?.rangeTexts ?? recordSheetRangeTexts(mount.equipment.ranges),
       componentIds: Object.freeze([mount.mountId]),
       mountKey: recordSheetWeaponMountKey(mount),
       linkedEquipment,

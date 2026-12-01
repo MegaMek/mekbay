@@ -1,5 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
+import type { CBTRuleset } from '../../../models/cbt-ruleset.model';
 
 import type { BaseEntity } from '../../../models/entity/base-entity';
 import type { InfantryEntity } from '../../../models/entity/entities/infantry/infantry-entity';
@@ -168,7 +170,7 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
       sy,
     );
 
-    drawCompactInfantryTrack(svg, group, entity, { x, y, font });
+    drawCompactInfantryTrack(svg, group, entity, { x, y, font }, request.ruleset);
     // The closing line right under the trooper box, in the Armor Type line's size.
     const size = font(8.6);
     const rowY = 150;
@@ -482,6 +484,7 @@ function drawCompactInfantryTrack(
     readonly y: (value: number) => number;
     readonly font: (value: number) => number;
   },
+  ruleset: CBTRuleset,
 ): void {
   const { x, y, font } = scale;
   const combat = projectConventionalInfantryCombat(entity);
@@ -533,11 +536,11 @@ function drawCompactInfantryTrack(
     },
     false,
   );
-  drawInfantryFieldGuns(track, entity);
+  drawInfantryFieldGuns(track, entity, ruleset);
   group.appendChild(track);
 }
 
-function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity): void {
+function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity, ruleset: CBTRuleset): void {
   const mounts = entity.equipment().filter((mount) => mount.location === 'Field Guns');
   const guns = mounts.filter((mount) => mount.equipment instanceof WeaponEquipment);
   const gun = guns[0];
@@ -561,14 +564,15 @@ function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity): void
     damage = String(weapon.damage);
     damageNotes = ['AC_LBX', 'AC_LBX_THB'].includes(weapon.ammoType) ? '[DB,C/F]' : '[DB,C/S/F]';
   }
+  const ranges = weapon.artilleryRange?.rangeTexts ?? weapon.ranges.map(String);
   const columns: readonly [string, string, string, number, number][] = [
     ['qty', 'Qty', String(guns.length), 6, 12],
     ['type', 'Field Gun Type', weapon.name, 20.816, 64],
     ['dmg', 'Dmg', damage, 87.626, 33],
-    ['min_range', 'Min', weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—', 123.258, 12],
-    ['short', 'S', String(weapon.ranges[0]), 136.62, 12],
-    ['med', 'M', String(weapon.ranges[1]), 149.982, 12],
-    ['long', 'L', String(weapon.ranges[2]), 163.344, 12],
+    ['min_range', 'Min', weapon.artilleryRange?.minimumText ?? (weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—'), 123.258, 12],
+    ['short', 'S', ranges[0], 136.62, 12],
+    ['med', 'M', ranges[1], 149.982, 12],
+    ['long', 'L', ranges[2], 163.344, 12],
     ['ammo', 'Ammo', String(ammo), 181.16, 20],
     ['crew', 'Crew', String(Math.ceil(gun.getTonnage(entity) ?? 0)), 203.43, 20],
   ];
@@ -580,6 +584,9 @@ function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity): void
   if (damageNotes) {
     const notes = addText(group, damageNotes, 87.626, 107.09, { size: 6.2, maxWidth: 33 });
     notes.id = 'field_gun_dmg_2';
+  }
+  if (isMapsheetRange(ranges[2])) {
+    addText(group, mapsheetRangeFootnote(ruleset), 6, 107.09, { size: 6.2, class: 'mapsheetRangeFootnote' });
   }
   track.appendChild(group);
 }

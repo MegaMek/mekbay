@@ -186,7 +186,7 @@
         <div><span class="muted">To-Hit: </span>{{ modifier }}</div>
       }
       @if (weapon(eq); as weapon) {
-        @if (weapon.ranges[0] > 0) {
+        @if (weapon.ranges[0] > 0 || weapon.artilleryRange) {
           <div><span class="muted">Range: </span>{{ equipmentRange(eq) }}</div>
         }
         @let damage = equipmentDamage(eq);

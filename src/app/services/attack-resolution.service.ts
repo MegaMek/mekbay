@@ -475,7 +475,7 @@ export class AttackResolutionService {
                 && targeting.tnCalculator?.buildingCover && !targeting.tnCalculator.insideTargetBuilding
                 && targeting.unitType !== 'infantry' && targeting.unitType !== 'battle-armor' && targeting.unitType !== 'building'
                 && !types.includes('AE') && !useAv;
-            const adjacentBuilding = fired.ruleset === 'total-warfare' && targeting.unitType === 'building' && targeting.distance <= 1;
+            const adjacentBuilding = presentation.automaticBuildingHit === true;
             if (!useAv && !damage && !heatWeapon) continue;
             const profile = weapon.platoon ? platoonAttackProfile({
                 componentId: row.componentId,

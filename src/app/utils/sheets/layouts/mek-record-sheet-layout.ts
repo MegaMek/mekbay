@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
 
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../../models/rules/physical-attack-rules';
 import { mekMovesOnTracks } from '../../../models/chassis-equipment.model';
@@ -390,7 +391,7 @@ export function drawMekDataPanel(
             columns,
             firstBaselineReference: lamLayout ? 126.2 : quadVeeLayout ? 108.2 : 101.162,
             heatProfileReference: quadVeeLayout ? 167.519 : undefined,
-        }, stateKey));
+        }, stateKey, ruleset));
 
     appendDataPanelFooter(svg, group, { battleValue: entity.battleValue(ruleset), year: entity.year() },
         { height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
@@ -559,6 +560,7 @@ function appendMekInventoryRows(
     scale: { readonly sx: number; readonly sy: number; readonly fontScale: number },
     geometry: MekInventoryGeometry,
     stateKey: InventoryWeaponStateKey | null,
+    ruleset: CBTRuleset,
 ): void {
     const { sx, sy, fontScale } = scale;
     const x = (value: number): number => value * sx;
@@ -574,6 +576,7 @@ function appendMekInventoryRows(
     const physicalAttacks = mekPhysicalInventoryRows(entity);
     const ammo = recordSheetAmmoProfile(entity);
     const quirks = recordSheetQuirksText(entity, geometry.showQuirks);
+    const rangeNote = equipmentRows.some(row => isMapsheetRange(row.ranges[2])) ? mapsheetRangeFootnote(ruleset) : '';
     const rowLines = (row: { name: string; location?: string; heat?: string; damage: string; minimumRange?: string; ranges: readonly string[] }, size: number, width = nameWidth) =>
         inventoryRowLineCount([[row.name, x(width)], [row.location ?? '', x(18)], [row.heat ?? '', x(8)],
             [row.damage, x(damageWidth)], [row.minimumRange ?? '', x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
@@ -584,10 +587,13 @@ function appendMekInventoryRows(
         const physical = physicalAttacks.map(row => rowLines(row, fontSize));
         const ammoLines = measureRecordSheetAmmoProfile(ammo, { width: x(209.38), fontSize: font(fontSize) }).lines;
         // Measured like addInventoryText, so each line renders without wrapping again.
-        const quirkLines = quirks ? inventoryCellLines(quirks, x(209.38), font(fontSize) * 0.9) : [];
+        const footerLines = quirks ? inventoryCellLines(quirks, x(209.38), font(fontSize) * 0.9)
+            .map(text => ({ text, class: 'unitQuirks' })) : [];
+        if (rangeNote) footerLines.push(...inventoryCellLines(rangeNote, x(209.38), font(fontSize) * 0.9)
+            .map(text => ({ text, class: 'mapsheetRangeFootnote' })));
         return { lineCount: equipment.flat().reduce((a, b) => a + b, 0) + physical.reduce((a, b) => a + b, 0)
-            + ammoLines.length + quirkLines.length + 2,
-            badgeRows: [...equipment.flat(), ...physical], content: { equipment, physical, ammoLines, quirkLines } };
+            + ammoLines.length + footerLines.length + 2,
+            badgeRows: [...equipment.flat(), ...physical], content: { equipment, physical, ammoLines, footerLines } };
     });
     const rowSpan = (lines: number) => inventoryRowSpan(lines, metrics.lineStep, metrics.badgeHeight);
     const equipmentSpans = metrics.content.equipment.map(rows => rows.map(rowSpan));
@@ -607,7 +613,7 @@ function appendMekInventoryRows(
         : y(geometry.heatProfileReference);
     const footerFlowLines = physicalLines
         + (physicalAttacks.length > 0 ? 0.5 : 0)
-        + metrics.content.quirkLines.length;
+        + metrics.content.footerLines.length;
     const footerOrigin = y(273.143)
         - Math.max(0, footerFlowLines - 1) * rowStep
         - rowStep * 0.5;
@@ -740,13 +746,11 @@ function appendMekInventoryRows(
         x: x(8.41), y: footerCursor - rowStep,
         width: x(209.38), fontSize: rowFont, lineHeight: rowStep,
     });
-    metrics.content.quirkLines.forEach((line, index) => {
-        const text = addCell(group, line, x(8.41), footerCursor + index * rowStep * 0.9, {
-            size: rowFont * 0.9,
-            maxWidth: x(209.38),
+    metrics.content.footerLines.forEach((line, index) => {
+        const text = addCell(group, line.text, x(8.41), footerCursor + index * rowStep * 0.9, {
+            size: rowFont * 0.9, maxWidth: x(209.38), class: line.class,
         });
-        text.setAttribute('font-style', 'italic');
-        text.setAttribute('class', 'unitQuirks');
+        if (line.class === 'unitQuirks') text.setAttribute('font-style', 'italic');
     });
 }
 

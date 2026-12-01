@@ -21,6 +21,7 @@ import {
 import { getNumCriticalSlots } from './entity/utils/equipment-helpers';
 import type { UnitSummary } from './unit-summary.model';
 import type { CBTGameRules } from './rules/game-rules';
+import { ArtilleryRange } from './rules/artillery-range';
 import { AmmoValidityUtil } from '../utils/ammo-validity.util';
 import { resolveAmmoWeaponProfile, type AmmoWeaponProfile } from './ammo-weapon-profile.model';
 import type { EquipmentFlag } from './equipment-flags.type';
@@ -581,17 +582,20 @@ function orderedWeaponTypes(types: Iterable<WeaponType>): WeaponType[] {
 
 export class WeaponEquipment extends Equipment {
     readonly weapon: WeaponData;
+    readonly artilleryRange?: ArtilleryRange;
     readonly infantry?: InfantryData;
 
     constructor(data: EquipmentRawData) {
         super({ ...data, type: 'weapon' });
 
         const w = data.weapon;
+        this.artilleryRange = ArtilleryRange.fromWeapon(w?.ammoType, w?.ranges?.[2]);
         this.weapon = {
             ...merge(WEAPON_DEFAULTS, w),
             // A torpedo launcher has its SRM or LRM launcher's ranges (TW p. 138, Core p. 187); MegaMek exports
             // them only as underwater ranges
-            ranges: normalizeArray(isTorpedoAmmoType(w?.ammoType) ? w?.wRanges : w?.ranges, 4),
+            ranges: this.artilleryRange?.hexRanges
+                ?? normalizeArray(isTorpedoAmmoType(w?.ammoType) ? w?.wRanges : w?.ranges, 4),
             wRanges: normalizeArray(w?.wRanges, 4),
             av: normalizeArray(w?.av, 4)
         };
@@ -608,6 +612,9 @@ export class WeaponEquipment extends Equipment {
     get rackSize(): number { return this.weapon.rackSize; }
     get ammoType(): AmmoType { return this.weapon.ammoType; }
     get ranges(): number[] { return this.weapon.ranges; }
+    artilleryRangeFor(ammo: AmmoEquipment | null): ArtilleryRange | undefined {
+        return this.artilleryRange && ammo?.hasMunitionType('M_ADA') ? ArtilleryRange.airDefense : this.artilleryRange;
+    }
     get minRange(): number { return this.weapon.minRange; }
     get minimumRange(): number { return Math.max(0, this.weapon.minRange); }
     get maxRangeBracket(): RangeBrackets { return this.weapon.maxRangeBracket; }

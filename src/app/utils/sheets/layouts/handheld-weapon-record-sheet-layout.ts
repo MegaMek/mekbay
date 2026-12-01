@@ -1,5 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/artillery-range';
+import type { CBTRuleset } from '../../../models/cbt-ruleset.model';
 
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
 import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeColumns, inventoryRangeHeadings, type InventoryRangeColumns, fitInventoryText, inventoryRowLineCount, inventoryRowSpan } from '../inventory-text-layout';
@@ -134,7 +136,7 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
             group.appendChild(armor);
         }
         drawRecordSheetInventory(group, request.groupWeapons, (parent, stateKey) =>
-            drawHandheldInventory(parent, entity, extra, columns, stateKey));
+            drawHandheldInventory(parent, entity, extra, columns, stateKey, request.ruleset));
         drawHandheldAmmo(group, handheldAmmoGroups(entity), extra);
     }
 }
@@ -162,7 +164,7 @@ function isLargeHandheldLayout(entity: BaseEntity): boolean {
 }
 
 function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: number, columns: InventoryRangeColumns,
-    stateKey: InventoryWeaponStateKey | null): void {
+    stateKey: InventoryWeaponStateKey | null, ruleset: CBTRuleset): void {
     // A grouped inventory counts its weapons in a "#" column where the names otherwise start.
     const quantityX = 16.811;
     const nameX = stateKey === null ? quantityX : quantityX + 5.41;
@@ -180,12 +182,13 @@ function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: nu
     const weapons: readonly (ReturnType<typeof recordSheetInventoryWeapons>[number] & { readonly quantity?: number })[]
         = recordSheetInventoryWeapons(entity);
     const rows = stateKey === null ? weapons : groupRecordSheetWeaponRows(weapons, stateKey);
+    const rangeNote = rows.some(row => isMapsheetRange(row.ranges[2])) ? mapsheetRangeFootnote(ruleset) : '';
     const rowLines = (name: string, location: string, damage: string, minimum: string, ranges: readonly string[], fontSize: number) =>
         inventoryRowLineCount([[name, nameWidth], [location, 19], [damage, damageWidth], [minimum, INVENTORY_RANGE_VALUE_WIDTH],
             ...ranges.map(value => [value, INVENTORY_RANGE_VALUE_WIDTH] as const)], fontSize);
     const mainLines = (fontSize: number) => rows.map(row =>
         rowLines(row.name, entity.componentLocationLabel(row.location), row.damage, row.minimumRange, row.ranges, fontSize));
-    const metrics = fitInventoryText(26 + extra, fontSize => ({ lineCount: rows.reduce((sum, row, index) => sum
+    const metrics = fitInventoryText(26 + extra, fontSize => ({ lineCount: (rangeNote ? 1 : 0) + rows.reduce((sum, row, index) => sum
         + mainLines(fontSize)[index]
         + row.alternativeModes.reduce((n, mode) => n + rowLines(mode.name, entity.componentLocationLabel(row.location),
             mode.damage, mode.minimumRange, mode.ranges, fontSize), 0), 0), badgeRows: mainLines(fontSize), content: undefined }));
@@ -231,6 +234,10 @@ function drawHandheldInventory(group: SVGGElement, entity: BaseEntity, extra: nu
             draw(alternative, mode.name, mode.damage, mode.minimumRange, mode.ranges);
         });
     }
+    if (rangeNote) addText(group, rangeNote, nameX, 43.389 + index * step, {
+        size: metrics.fontSize, maxWidth: columns.ranges[columns.ranges.length - 1] + columns.boxWidth / 2 - nameX,
+        class: 'mapsheetRangeFootnote',
+    });
 }
 
 function drawHandheldAmmo(group: SVGGElement, ammo: readonly HandheldAmmoGroup[], extra: number): void {

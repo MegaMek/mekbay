@@ -24,7 +24,7 @@ import { ForceWorkspaceStateService } from './force-workspace-state.service';
 import { LobbyService } from './lobby.service';
 import { WsService } from './ws.service';
 
-const MAX_TARGET_DISTANCE = 1000;
+const MAX_TARGET_DISTANCE = Number.MAX_SAFE_INTEGER;
 const MAX_ATTACK_ROWS = 64;
 const MAX_DAMAGE = 1000;
 const HIT_ARCS: readonly TnAttackDirection[] = ['front', 'left', 'right', 'rear', 'front-left', 'front-right', 'rear-left', 'rear-right', 'above', 'below'];

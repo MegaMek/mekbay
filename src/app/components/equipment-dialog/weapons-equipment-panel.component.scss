@@ -63,6 +63,10 @@
     touch-action: pan-y pinch-zoom;
 }
 
+.range-footnote {
+    grid-column: 1 / -1;
+}
+
 .weapon-equipment-header,
 .weapon-equipment-row {
     display: grid;

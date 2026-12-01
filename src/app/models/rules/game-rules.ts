@@ -273,7 +273,6 @@ export abstract class CBTGameRules {
     abstract readonly supportsSkidding: boolean;
     abstract readonly supportsSecondaryTargetSideBack: boolean;
     abstract readonly supportsLargeTarget: boolean;
-    abstract readonly artilleryFlatRangeModifier: number | null;
     abstract readonly supportsApolloSaturationMode: boolean;
     abstract readonly supportsBombastLaserRules: boolean;
     abstract readonly supportsFlamerModes: boolean;
@@ -318,7 +317,7 @@ export abstract class CBTGameRules {
      */
     weaponRanges(weapon: WeaponEquipment, selectedAmmo: AmmoEquipment | null, underwater: boolean): readonly number[] {
         return underwater && !this.energyWeaponsShiftRangeUnderwater && !isTorpedoAttack(weapon, selectedAmmo)
-            ? weapon.weapon.wRanges : weapon.ranges;
+            ? weapon.weapon.wRanges : weapon.artilleryRangeFor(selectedAmmo)?.hexRanges ?? weapon.ranges;
     }
 
     canFireIndirectly(
@@ -544,7 +543,6 @@ export class GameRules extends CBTGameRules {
     readonly supportsSkidding = false;
     readonly supportsSecondaryTargetSideBack = false;
     readonly supportsLargeTarget = true;
-    readonly artilleryFlatRangeModifier = 4;
     readonly supportsApolloSaturationMode = true;
     readonly supportsBombastLaserRules = true;
     readonly supportsFlamerModes = false;
@@ -687,7 +685,6 @@ export class TWGameRules extends CBTGameRules {
     readonly supportsSkidding = true;
     readonly supportsSecondaryTargetSideBack = true;
     readonly supportsLargeTarget = false;
-    readonly artilleryFlatRangeModifier = null;
     readonly supportsApolloSaturationMode = false;
     readonly supportsBombastLaserRules = false;
     readonly supportsFlamerModes = true;

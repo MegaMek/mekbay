@@ -3,6 +3,7 @@
 
 import { asComponentId,asCriticalSlotId,asLocationId } from '../../models/entity/entity-identifiers';
 import { getDefaultAttackerMovementModifier } from '../../models/target-number-calculator.model';
+import { ArtilleryRange } from '../../models/rules/artillery-range';
 import type { EquipmentPanelSnapshot } from '../../models/runtime/equipment-panel';
 import type { RecordSheetInventorySource } from './record-sheet-inventory';
 import { ArmorEquipment,MiscEquipment,StructureEquipment,WeaponEquipment } from '../../models/equipment.model';
@@ -25,6 +26,29 @@ import { PRISTINE_TURN_HEAT_LEDGER } from '../../models/runtime/turn-heat-ledger
 const editContext = createUnitEditContextFixture();
 
 describe('Mek record-sheet binder', () => {
+    it('updates the range marker and its footnote together when Arrow IV ammunition changes', async () => {
+        const entity = new TestBipedMekEntity();
+        const arrow = new WeaponEquipment({ id: 'Arrow IV', name: 'Arrow IV', type: 'weapon',
+            flags: ['F_ARTILLERY'], weapon: { ammoType: 'ARROW_IV', ranges: [1, 2, 8] } });
+        const mount = addTestEquipment(entity, arrow, { location: 'LT' });
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'core-2026' });
+        const base = snapshot();
+        const withAmmo = (artilleryRange: ArtilleryRange): MekRecordSheetSnapshot => ({ ...base,
+            equipment: [{ ...base.equipment[0], componentId: asComponentId(mount.mountId), equipment: arrow, label: arrow.name,
+                weapon: { ...base.equipment[0].weapon!, artilleryRange } }],
+        });
+        const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, withAmmo(arrow.artilleryRange!));
+        const note = svg.querySelector<SVGElement>('.mapsheetRangeFootnote')!;
+        expect(svg.querySelector('.range_long')?.textContent).toBe('8‡');
+        binding.render(withAmmo(ArtilleryRange.airDefense));
+        expect(svg.querySelector('.range_long')?.textContent).toBe('51');
+        expect(note.style.display).toBe('none');
+        binding.render(withAmmo(arrow.artilleryRange!));
+        expect(svg.querySelector('.range_long')?.textContent).toBe('8‡');
+        expect(note.style.display).toBe('');
+        binding.destroy();
+    });
+
     it('keeps default skills printable even when the crew name is empty', () => {
         const svg = sheet();
         svg.insertAdjacentHTML('beforeend', `

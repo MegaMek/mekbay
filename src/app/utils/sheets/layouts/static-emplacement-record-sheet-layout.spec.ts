@@ -591,11 +591,16 @@ Unresolved Searchlight
         const compact = await RecordSheetSvgGenerator.generatePages(entity, { ruleset: 'total-warfare' });
         expect(compact.filter(page => !page.querySelector('#buildingTemplate')).length).toBe(1);
         install(30, 60);
+        addTestEquipment(entity, new WeaponEquipment({ id: 'Long Tom', name: 'Long Tom', type: 'weapon',
+            weapon: { ammoType: 'LONG_TOM', ranges: [1, 2, 30] } }), { location: buildingLocationName(BUILDING_ORIGIN, 0) });
         const pages = (await RecordSheetSvgGenerator.generatePages(entity, { ruleset: 'total-warfare' })).filter(page => !page.querySelector('#buildingTemplate'));
         expect(pages.length).toBeGreaterThan(1);
         const ids = pages.flatMap(page => [...page.querySelectorAll('.inventoryEntry')]
             .flatMap(row => row.getAttribute('data-mekbay-component-ids')!.split(' ')));
         expect(ids.sort()).toEqual(entity.equipment().map(mount => mount.mountId).sort());
+        const markedPages = pages.filter(page => [...page.querySelectorAll('.range_long')].some(cell => cell.textContent === '30‡'));
+        expect(markedPages.length).toBe(1);
+        expect(pages.filter(page => page.querySelector('.mapsheetRangeFootnote'))).toEqual(markedPages);
         for (const page of pages) expect(page.querySelector('.inventoryEntry')!.parentElement!.querySelector('line')).toBeNull();
     });
 

@@ -63,6 +63,7 @@ renderRecordSheetHeatScale,
 import { displayedHeat } from '../../models/runtime/record-sheet-heat-scale';
 import {
 bindRecordSheetInventoryAim,
+refreshMapsheetRangeFootnote,
 bindRecordSheetInventoryButtons,
 NO_INVENTORY_SELECTION,
 projectRecordSheetWeaponSelection,
@@ -234,6 +235,7 @@ export function bindNonMekRecordSheet(
             }), 'value');
         }
         renderInventorySelections(svg, inventory, bind, context);
+        refreshMapsheetRangeFootnote(svg);
         renderHeat(svg, snapshot, issues, bind, bindHeatCell, context, inventory);
         renderRecordSheetDestroyed(svg, snapshot.destroyed);
         firstRender = false;
@@ -864,7 +866,13 @@ function renderInventorySelections(
         const ammoProfiles = weapons[0].equipment instanceof WeaponEquipment
             ? recordSheetAmmoProfiles(weapons[0].equipment) : [];
         if (weapon.aerospace === undefined && ammoProfiles.length === 0) {
-            writeSvgTextLines(row.querySelector(':scope > .range_min'), weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—');
+            writeSvgTextLines(row.querySelector(':scope > .range_min'),
+                weapon.artilleryRange?.minimumText ?? (weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—'));
+            if (weapon.artilleryRange && source?.panel.unitType !== 'Aero') {
+                const ranges = weapon.artilleryRange.rangeTexts;
+                ['short', 'medium', 'long', 'extreme'].forEach((band, index) =>
+                    writeSvgTextLines(row.querySelector(`:scope > .range_${band}`), ranges[index]));
+            }
         }
 
         const componentIds = Object.freeze([...new Set(weapons.flatMap(component =>

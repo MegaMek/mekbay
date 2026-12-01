@@ -48,6 +48,7 @@ export const TARGET_STEALTH_SECONDARY_REASON = 'Active stealth armor cannot be a
  * them once, for its panel and its reducer alike.
  */
 export interface WeaponTargetSubject {
+    readonly artilleryRange?: WeaponEquipment['artilleryRange'];
     readonly infantryOnly?: boolean;
     readonly groundToAirBlocked?: boolean;
     readonly maximumRange?: number;
@@ -121,6 +122,12 @@ export function weaponTargetDisabledReason(
     if (torpedo && !rules.canLaunchTorpedo(underwater, subject.attackerInWater)) return TARGET_TORPEDO_LAUNCHER_REASON;
     const merged: TnTargetNumberCalculatorState = { ...target.calculator, ...target.local?.calculator };
     const facts = Object.keys(merged).length === 0 ? undefined : merged;
+    const artillery = subject.artilleryRange;
+    if (artillery && artillery.resolve(target.local?.distance ?? 1, ruleset,
+        target.local?.manualTnOverride === undefined && facts?.indirectFire === true, target.unitType, facts?.isAirborne).outOfRange) {
+        return artillery.kind === 'air-defense' ? `Requires a direct airborne target within ${artillery.maximumHexes} hexes`
+            : artillery.description;
+    }
     if (ruleset === 'total-warfare' && facts?.buildingCover) {
         if (!facts.insideTargetBuilding && (target.unitType === 'infantry' || target.unitType === 'battle-armor'))
             return 'Target the building hex to damage infantry inside';
@@ -247,8 +254,14 @@ function weaponTargetSelectionAllowed(
     subjects: WeaponTargetSubjectResolver,
 ): boolean {
     const component = targeting.components.get(componentId);
-    if (component?.selection?.kind === 'manual-range' && (component.selection.range === 'long' || component.selection.range === 'extreme')) {
-        return subjects(componentId, component.ammo)?.maximumRange === undefined;
+    if (component?.selection?.kind === 'manual-range') {
+        const subject = subjects(componentId, component.ammo);
+        const range = component.selection.range;
+        if ((range === 'long' || range === 'extreme') && subject?.maximumRange !== undefined) return false;
+        const artillery = subject?.artilleryRange;
+        if (!artillery) return true;
+        return range === 'long' || (range === 'short' && artillery.kind !== 'cruise')
+            || (range === 'medium' && artillery.kind === 'air-defense');
     }
     if (component?.selection?.kind !== 'target') return true;
     const targetId = component.selection.targetId;

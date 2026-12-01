@@ -75,7 +75,8 @@ export class FloatingCompInfoComponent {
         if (this.comp()?.r) {
             const eq = this.equipment();
             if (eq instanceof WeaponEquipment) {
-                const ranges = eq.ranges; 
+                if (eq.artilleryRange) return eq.artilleryRange.description;
+                const ranges = eq.ranges;
                 // Ranges has 4 entries: 0: short, 1: medium, 2: long, 3: extreme
                 return `${ranges[0]}/${ranges[1]}/${ranges[2]}`;
             }

@@ -4,6 +4,11 @@
 import { parseGameEvent } from './game-events.service';
 
 describe('parseGameEvent', () => {
+    it('relays cruise-missile distances in whole ground hexes', () => {
+        const event = { kind: 'target-distance', fromForce: 'f', fromUnit: 'u', toUnit: 'v', distance: 2550 } as const;
+        expect(parseGameEvent(event)).toEqual(event);
+        expect(parseGameEvent({ ...event, distance: 2550.5 })).toBeNull();
+    });
     it('retains a rear-quarter shot, an underwater attacker and individual missile damage in transit', () => {
         const original = attack();
         const packet = { ...original, arc: 'rear-left', attackerUnderwater: true, weapons: [
