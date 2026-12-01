@@ -163,7 +163,7 @@ export class ASSummaryPrintUtil {
         useHex: boolean,
     ): string {
         const display = forceUnit.movementDisplayValue(mode, inches);
-        return formatMovement(display.baseInches, mode, useHex, display.adjustedInches);
+        return formatMovement(display.baseInches, mode, useHex, forceUnit.getSummary().as.TP, display.adjustedInches);
     }
 
     private static createRosterCell(cell: RosterCell): HTMLTableCellElement {

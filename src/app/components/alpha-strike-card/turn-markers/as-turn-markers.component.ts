@@ -4,7 +4,7 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import type { ASForceUnit } from '../../../models/as-force-unit.model';
-import { AS_MOVEMENT_MODE_DEFINITIONS, asStatusDurationLabel, asUnitStatusDefinition, formatASTargetModifier, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
+import { AS_MOVEMENT_MODE_DEFINITIONS, asStatusDurationLabel, asUnitStatusDefinition, formatASModifier, formatASTargetModifier, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
 import { AS_MOVEMENT_TOKEN_RADIUS, AsMovementTokenComponent, hexPoints } from './as-movement-token.component';
 
 // Card units (1120 × 800). The tabs hang from the inner edge of the card's frame down to the bottom of the PV box
@@ -66,7 +66,15 @@ export class AsTurnMarkersComponent {
     protected readonly movementLabel = computed(() => {
         const unit = this.forceUnit();
         const declared = unit.declaredMovement();
-        if (declared) return `${AS_MOVEMENT_MODE_DEFINITIONS[declared.mode].label}, ${formatASTargetModifier(declared)} to be hit`;
+        if (declared) {
+            const label = AS_MOVEMENT_MODE_DEFINITIONS[declared.mode].label;
+            const target = formatASTargetModifier(declared);
+            if (target === null) return label;
+            if (declared.airToAirModifier !== undefined) {
+                return `${label}, ${target} from ground, ${formatASModifier(declared.airToAirModifier)} from air`;
+            }
+            return `${label}, ${target} to be hit`;
+        }
         const flight = unit.flightMovement();
         return flight ? `Declare movement (${AS_MOVEMENT_MODE_DEFINITIONS[flight.mode].label})` : 'Declare movement';
     });

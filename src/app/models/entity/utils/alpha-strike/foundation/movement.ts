@@ -3,6 +3,7 @@
 // Author: Drake
 
 import type { ASUnitTypeCode } from '../../../../unit-summary.model';
+import { asThrustPoints } from '../../../../../utils/as-common.util';
 import {
   AeroEntity,
   BattleArmorEntity,
@@ -128,6 +129,7 @@ export function movementCode(entity: BaseEntity): string {
     case 'WiGE': return 'g';
     case 'Rail': return 'r';
     case 'Aerodyne': case 'Aerospace': return 'a';
+    case 'Airship': return 'i';
     case 'Spheroid': return 'p';
     default: return 'ERROR';
   }
@@ -158,9 +160,8 @@ export function movementString(type: ASUnitTypeCode, movement: Readonly<Movement
   return Object.entries(movement)
     .filter(([mode]) => type !== 'BM' || (mode !== 'a' && mode !== 'g'))
     .map(([mode, value]) => {
-      if (mode === 'k') return `0.${value}k`;
-      if (mode === 'a' || mode === 'p') return `${value}${mode}`;
-      if (['DS', 'WS', 'DA', 'JS', 'SS'].includes(type) && mode === '') return String(value);
+      const thrust = asThrustPoints(value, mode, type);
+      if (thrust !== undefined) return `${thrust}${mode}`;
       return `${value}\"${mode}`;
     }).join('/');
 }

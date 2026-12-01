@@ -475,20 +475,11 @@ export abstract class AsLayoutBaseComponent {
             return Object.entries(this.asStats().MVm)
                 .filter(([mode]) => !isBM || (mode !== 'a' && mode !== 'g'))
                 .sort(([a], [b]) => (a === '' ? -1 : b === '' ? 1 : 0))
-                .map(([mode, inches]) => formatMovement(inches, mode, this.useHex()))
+                .map(([mode, inches]) => formatMovement(inches, mode, this.useHex(), this.asStats().TP))
                 .join('/');
         }
 
-        const effectiveMv = fu.effectiveMovement();
-        let entries = this.getMovementEntries(effectiveMv);
-        if (isBM) {
-            entries = entries.filter(([mode]) => mode !== 'a' && mode !== 'g');
-        }
-        if (entries.length === 0) {
-            return '';
-        };
-
-        return entries
+        return Object.entries(fu.currentMovement())
             .map(([mode, inches]) => this.formatMovementDisplay(mode, inches))
             .join('/');
     });
@@ -554,33 +545,24 @@ export abstract class AsLayoutBaseComponent {
         });
     });
 
-    getMovementEntries(mvm: Record<string, number> | undefined): Array<[string, number]> {
-        if (!mvm) return [];
-
-        const entries = Object.entries(mvm)
-            .filter(([, value]) => typeof value === 'number') as Array<[string, number]>;
-
-        return entries;
-    }
-
     protected formatMovementDisplay(mode: string, inches: number): string {
         const fu = this.forceUnit();
         if (!fu) {
-            return formatMovement(inches, mode, this.useHex());
+            return formatMovement(inches, mode, this.useHex(), this.asStats().TP);
         }
 
         const display = fu.movementDisplayValue(mode, inches);
-        return formatMovement(display.baseInches, mode, this.useHex(), display.adjustedInches);
+        return formatMovement(display.baseInches, mode, this.useHex(), this.asStats().TP, display.adjustedInches);
     }
 
     protected formatSprintMovementDisplay(mode: string, inches: number): string {
         const fu = this.forceUnit();
         if (!fu) {
-            return formatMovement(inches, mode, this.useHex());
+            return formatMovement(inches, mode, this.useHex(), this.asStats().TP);
         }
 
         const display = fu.movementDisplayValue(mode, inches, 'sprint');
-        return formatMovement(display.baseInches, mode, this.useHex(), display.adjustedInches);
+        return formatMovement(display.baseInches, mode, this.useHex(), this.asStats().TP, display.adjustedInches);
     }
 
     formatAbility(ability: CardAbility): string {

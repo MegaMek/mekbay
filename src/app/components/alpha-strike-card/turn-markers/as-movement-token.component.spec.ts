@@ -40,7 +40,30 @@ describe('AsMovementTokenComponent', () => {
     });
 });
 
-describe('fighter flight token picker', () => {
+describe('movement token picker', () => {
+    it('keeps every choice selectable on a mixed ground and submersible card', async () => {
+        const close = jasmine.createSpy('close');
+        const data: AsMovementPickerDialogData = { options: [], declared: 'ground', x: 150, y: 150 };
+        TestBed.configureTestingModule({ providers: [
+            { provide: DIALOG_DATA, useValue: data },
+            { provide: DialogRef, useValue: { close } },
+        ] });
+        const force = new ASForce('Test', {} as DataService, TestBed.inject(Injector));
+        const unit = force.addUnit(createEmptyUnit({ as: { TP: 'BM', MVm: { '': 10, s: 6, j: 8 }, TMM: 2, Str: 3 } }));
+        data.options = unit.movementOptions();
+        const fixture = TestBed.createComponent(AsMovementPickerDialogComponent);
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+        expect(buttons.length).toBe(data.options.length + 1);
+        expect(new Set(buttons.map(button => {
+            const { x, y } = button.getBoundingClientRect();
+            return [x, y].join(',');
+        })).size).toBe(buttons.length);
+        buttons.find(button => button.getAttribute('aria-label') === 'sub-sprint')!.click();
+        expect(close).toHaveBeenCalledOnceWith('sub-sprint');
+    });
+
     it('keeps the AIR tab visible when a new turn clears the solid token', () => {
         const force = new ASForce('Test', {} as DataService, TestBed.inject(Injector));
         const fighter = force.addUnit(createEmptyUnit({ as: { TP: 'AF', MVm: { a: 5 }, MVp: 'a', Str: 3 } }));

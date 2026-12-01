@@ -18,7 +18,7 @@ import {
     criticalHitsHeight,
 } from '../critical-hits';
 import { AsLayoutBaseComponent, type PipState } from './layout-base.component';
-import { formatMovement, isAerospace } from '../../../utils/as-common.util';
+import { isAerospace } from '../../../utils/as-common.util';
 
 /*
  *
@@ -66,17 +66,10 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
     // Sprint movement (x1.5 of ground movement)
     sprintMove = computed<string | null>(() => {
         const fu = this.forceUnit();
-        if (!fu || this.isAerospace()) return null;
-
-        const effectiveMv = fu.effectiveMovement();
-        const entries = this.getMovementEntries(effectiveMv);
-        const groundEntries = entries.filter(([mode]) => mode !== 'j');
-        if (groundEntries.length === 0) return null;
-
-        const defaultGround = groundEntries.find(([mode]) => mode === '') ?? groundEntries[0];
-        const groundMoveInches = defaultGround[1];
-        if (groundMoveInches <= 0) return formatMovement(0, '', this.useHex());
-
+        const mode = fu?.groundMovementMode();
+        if (!fu || mode === undefined) return null;
+        const groundMoveInches = fu.currentMovement()[mode];
+        if (groundMoveInches <= 0) return null;
         const sprintInches = Math.ceil(groundMoveInches * 1.5);
         return this.formatSprintMovementDisplay('', sprintInches);
     });
@@ -91,9 +84,7 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
     });
 
     private formatTmm(tmm: { [mode: string]: number }): string {
-        const isBM = this.asStats().TP === 'BM';
-        const entries = Object.entries(tmm)
-            .filter(([mode]) => !isBM || (mode !== 'a' && mode !== 'g'));
+        const entries = Object.entries(tmm);
         if (entries.length === 0) return '';
         return entries
             .map(([mode, value]) => `${value}${mode}`)
@@ -153,7 +144,7 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
     isAerospace = computed<boolean>(() => {
         const type = this.asStats().TP;
         const movements = this.asStats().MVm;
-        return isAerospace(type, movements);
+        return this.forceUnit()?.usesAerospaceMovement() ?? isAerospace(type, movements);
     });
 
     // Coordinates use the card's 1120 × 800 viewBox. One former em is 11.2 units.

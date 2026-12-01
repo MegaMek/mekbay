@@ -69,13 +69,17 @@ describe('Alpha Strike standard SVG layout', () => {
         expect(clicked).toHaveBeenCalledTimes(1);
     });
 
-    it('places the spheroid movement hex over the front artwork and clears it at end of turn', async () => {
-        const openPicker = jasmine.createSpy('createDialog').and.returnValue({ closed: of('grounded') });
+    function createVesselCardFixture(openPicker: jasmine.Spy) {
         TestBed.overrideProvider(DialogsService, { useValue: { createDialog: openPicker } });
         TestBed.overrideProvider(OptionsService, { useValue: { options: () => ({}) } });
         TestBed.overrideProvider(PickerFactoryService, { useValue: {} });
         TestBed.overrideProvider(UnitFluffImageService, { useValue: {} });
-        const fixture = TestBed.createComponent(AlphaStrikeCardComponent);
+        return TestBed.createComponent(AlphaStrikeCardComponent);
+    }
+
+    it('places the spheroid movement hex over the front artwork and clears it at end of turn', async () => {
+        const openPicker = jasmine.createSpy('createDialog').and.returnValue({ closed: of('grounded') });
+        const fixture = createVesselCardFixture(openPicker);
         const unit = createEmptyUnit({ chassis: 'Arondight Pocket Warship', model: '(SCC)',
             as: { TP: 'DS', MVp: 'p', MVm: { p: 5 }, Arm: 43, Str: 10, Th: 4 } });
         fixture.componentRef.setInput('fluffImageUrl', '/images/random-black.svg');
@@ -125,6 +129,45 @@ describe('Alpha Strike standard SVG layout', () => {
         fixture.detectChanges();
         expect(svg.querySelector('.arc-label')).not.toBeNull();
         expect(svg.querySelector('.move-token')).toBeNull();
+    });
+
+    it('shows the front-card MOVE hex and the correct activated token on every other vessel type', async () => {
+        const picker = jasmine.createSpy('createDialog');
+        const fixture = createVesselCardFixture(picker);
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        fixture.componentRef.setInput('fluffImageUrl', null);
+        fixture.componentRef.setInput('interactive', true);
+        for (const [TP, mode, rating, thrust] of [
+            ['DA', 'a', 8, '8a'], ['SC', 'p', 5, '5p'], ['WS', '', 3, '3'], ['JS', 'k', 2, '0.2k'], ['SS', 'k', 2, '0.2k'],
+        ] as const) {
+            const flies = TP === 'DA' || TP === 'SC';
+            const unit = createEmptyUnit({ as: { TP, MVp: mode, MVm: { [mode]: rating }, Arm: 43, Str: 10 } });
+            const ship = force.addUnit(unit);
+            fixture.componentRef.setInput('forceUnit', ship);
+            fixture.componentRef.setInput('cardIndex', 0);
+            for (const useHex of [false, true]) {
+                fixture.componentRef.setInput('useHex', useHex);
+                fixture.detectChanges();
+                const stats = [...fixture.nativeElement.querySelectorAll('text.caption')] as SVGTextElement[];
+                expect(stats.find(text => text.textContent?.startsWith('THR:'))?.textContent).withContext(TP).toBe('THR:' + thrust);
+            }
+            const marker = fixture.nativeElement.querySelector('.vessel-front .move-token.ghost') as SVGGElement;
+            expect(marker).withContext(TP).not.toBeNull();
+            picker.and.returnValue({ closed: of(flies ? 'airborne' : 'activated') });
+            marker.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            await fixture.whenStable();
+            expect(marker.querySelector('.value')?.textContent).withContext(TP).toBe(flies ? (TP === 'DA' ? '+0' : '+2') : '✓');
+            expect(marker.querySelector('.attack')?.textContent).withContext(TP).toBe(
+                TP === 'DA' ? 'TO BE HIT' : TP === 'SC' ? '+1 FROM AIR' : undefined);
+            if (TP === 'SC') expect(marker.querySelector('.breakdown')?.textContent).toBe('FROM GROUND');
+            fixture.componentRef.setInput('cardIndex', 1);
+            fixture.detectChanges();
+            expect(fixture.nativeElement.querySelector('.move-token')).toBeNull();
+            ship.endTurn();
+            fixture.componentRef.setInput('cardIndex', 0);
+            fixture.detectChanges();
+            expect(fixture.nativeElement.querySelector('.move-token.ghost')).not.toBeNull();
+        }
     });
 
     function frameBounds(svg: SVGSVGElement, selector: string) {

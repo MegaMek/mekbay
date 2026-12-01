@@ -1182,7 +1182,7 @@ export class ForceOverviewDialogComponent {
                 if (b[0] === '') return 1;
                 return 0;
             })            
-            .map(([mode, inches]) => formatMovement(inches, mode, this.useHex()))
+            .map(([mode, inches]) => formatMovement(inches, mode, this.useHex(), unit.as.TP))
             .join('/');
     }
 

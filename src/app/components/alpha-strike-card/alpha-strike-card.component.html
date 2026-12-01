@@ -80,9 +80,8 @@
 
 
     @if (forceUnit(); as turnUnit) {
-        @let vesselFront = currentDesign() === 'large-vessel-1';
-        @if (currentDesign() === 'standard' || (vesselFront && turnUnit.movementOptions().length)) {
-            <g as-turn-markers [class.vessel-front]="vesselFront" [forceUnit]="turnUnit" [interactive]="interactive()" [monochrome]="cardStyle() === 'default'"
+        @if (currentDesign() !== 'large-vessel-2') {
+            <g as-turn-markers [class.vessel-front]="currentDesign() === 'large-vessel-1'" [forceUnit]="turnUnit" [interactive]="interactive()" [monochrome]="cardStyle() === 'default'"
                 (movementClick)="onMovementClick($event)" (addStatusClick)="onAddStatusClick()"></g>
         }
     }

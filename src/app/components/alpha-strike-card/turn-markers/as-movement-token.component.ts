@@ -27,7 +27,9 @@ export function hexPoints(radius: number): string {
         @if (view().breakdown; as breakdown) {
             <svg:text class="breakdown" y="30" [attr.fill]="view().textColor">{{ breakdown }}</svg:text>
         }
-        <svg:text class="attack" y="50" [attr.fill]="view().textColor">{{ view().caption }}</svg:text>
+        @if (view().caption; as caption) {
+            <svg:text class="attack" y="50" [attr.fill]="view().textColor">{{ caption }}</svg:text>
+        }
     `,
     styles: [`
         text { pointer-events: none; text-anchor: middle; }
@@ -48,15 +50,18 @@ export class AsMovementTokenComponent {
     protected readonly bevel = hexPoints(AS_MOVEMENT_TOKEN_RADIUS - 10);
 
     protected readonly view = computed(() => {
-        const { mode, tmm, airborneModifier, attack } = this.option();
+        const { mode, tmm, airborneModifier, airToAirModifier, attack } = this.option();
         const definition = AS_MOVEMENT_MODE_DEFINITIONS[mode];
+        const target = formatASTargetModifier(this.option());
         return {
             color: definition.color,
             textColor: definition.textColor,
             label: definition.label.toUpperCase(),
-            target: formatASTargetModifier(this.option()),
-            breakdown: tmm !== null && airborneModifier ? `TMM ${tmm} ${formatASModifier(airborneModifier)} AIR` : null,
-            caption: isASFlightToken(mode) ? 'TO BE HIT' : attack === null ? 'NO ATTACK' : `ATTACK ${formatASModifier(attack)}`,
+            target: target ?? '✓',
+            breakdown: airToAirModifier !== undefined ? 'FROM GROUND'
+                : tmm !== null && airborneModifier ? `TMM ${tmm} ${formatASModifier(airborneModifier)} AIR` : null,
+            caption: target === null ? null : airToAirModifier !== undefined ? `${formatASModifier(airToAirModifier)} FROM AIR`
+                : isASFlightToken(mode) ? 'TO BE HIT' : attack === null ? 'NO ATTACK' : `ATTACK ${formatASModifier(attack)}`,
         };
     });
 }

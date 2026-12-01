@@ -487,8 +487,10 @@ export class ASForceUnit implements ForceUnit {
             this.state.setStatus('airborne', mode === 'airborne');
             this.state.movement.set('activated');
         } else {
-            const airType = asAirMovementType(this.unit.as);
-            if (mode && airType && this.state.statuses().has('airborne') && !canEndMovementAirborne(airType, mode)) {
+            const airType = this.airMovementType();
+            if (mode === 'hover' || mode === 'liftoff') {
+                this.state.setStatus('airborne', true);
+            } else if (mode && airType && this.state.statuses().has('airborne') && !canEndMovementAirborne(airType, mode, this.effectiveMovement()[airType])) {
                 this.state.setStatus('airborne', false);
             }
             this.state.movement.set(mode);
@@ -497,10 +499,18 @@ export class ASForceUnit implements ForceUnit {
     }
 
     setStatus(id: ASUnitStatusId, active: boolean): void {
+        if (id === 'airmech-mode' || id === 'fighter-mode') {
+            this.state.setStatus(id === 'airmech-mode' ? 'fighter-mode' : 'airmech-mode', false);
+            this.state.setStatus('airborne', active);
+            this.state.movement.set(null);
+        }
+        if (id === 'vehicle-mode') this.state.movement.set(null);
         if (id === 'airborne' && active) {
-            const airType = asAirMovementType(this.unit.as);
+            const airType = this.airMovementType();
             const mode = this.state.movement();
-            if (airType && mode && mode !== 'activated' && !canEndMovementAirborne(airType, mode)) this.state.movement.set(null);
+            if (airType && mode && mode !== 'activated' && !canEndMovementAirborne(airType, mode, this.effectiveMovement()[airType])) this.state.movement.set(null);
+        } else if (id === 'airborne' && ['hover', 'liftoff'].includes(this.state.movement() ?? '')) {
+            this.state.movement.set(null);
         }
         this.state.setStatus(id, active);
         this.setModified();
@@ -510,7 +520,7 @@ export class ASForceUnit implements ForceUnit {
     private resetStatuses(): void {
         const airType = asAirMovementType(this.unit.as);
         this.state.statuses.set(new Map());
-        if (airType && (this.isAerospace() || airType === this.unit.as.MVp)) this.state.setStatus('airborne', true);
+        if (airType && this.unit.as.MVm[airType] > 0 && (this.isAerospace() || airType === this.unit.as.MVp)) this.state.setStatus('airborne', true);
     }
 
     /** Whether ending the turn does anything for this unit. */
@@ -719,6 +729,19 @@ export class ASForceUnit implements ForceUnit {
         return isAerospace(type, movements);
     });
 
+    readonly usesAerospaceMovement = computed(() => this.isAerospace() || this.state.statuses().has('fighter-mode'));
+
+    private movementInCurrentForm(movement: Record<string, number>): Record<string, number> {
+        const statuses = this.state.statuses();
+        if ('g' in movement && !statuses.has('airborne')) movement = { ...movement, g: Math.min(2, movement['g']) };
+        if (this.unit.as.TP !== 'BM' || (!('a' in movement) && !statuses.has('vehicle-mode'))) return movement;
+        const flight = this.airMovementType();
+        return Object.fromEntries(Object.entries(movement).filter(([mode]) => flight ? mode === flight
+            : mode !== 'a' && mode !== 'g' && (mode !== 'j' || !statuses.has('vehicle-mode'))));
+    }
+
+    readonly currentMovement = computed(() => this.movementInCurrentForm(this.effectiveMovement()));
+
     isVehicle = computed<boolean>(() => {
         const type = this.unit.as.TP;
         return type === 'CV' || type === 'SV';
@@ -746,7 +769,7 @@ export class ASForceUnit implements ForceUnit {
         if (entries.length === 0) return {};
 
         // Normalize: ensure ground movement ('') exists when only jump is present
-        if (!mvm[''] && mvm['j'] !== undefined) {
+        if (mvm[''] === undefined && mvm['j'] !== undefined) {
             if (this.unit.as.TP === 'BM' || (entries.length === 1 && entries[0][0] === 'j')) {
                 entries.unshift(['', mvm['j']]);
             }
@@ -758,26 +781,27 @@ export class ASForceUnit implements ForceUnit {
         const crewVacant = this.crewVacant();
 
         for (const [mode, inches] of entries) {
-            if (typeof inches !== 'number' || inches <= 0) continue;
             if (crewVacant) {
                 if (mode === '') baseGroundMovementValue = 0;
                 else result[mode] = 0;
                 continue;
             }
 
+            const baseMove = mode === 'qw' && this.state.statuses().has('vehicle-mode') ? inches + 2 : inches;
             let reducedInches: number;
             if (this.isAerospace()) {
                 reducedInches = this.applyAerospaceThrustReductionWithCrits(inches, orderedCrits);
             } else if (this.isVehicle()) {
                 reducedInches = this.applyVehicleMotiveReductionWithCrits(inches, orderedCrits);
             } else {
-                reducedInches = this.applyMpHitsReduction(inches, mpHits);
+                reducedInches = this.applyMpHitsReduction(baseMove, mpHits);
             }
             
-            if (!isAerospaceMovementMode(mode) && isShutdown) {
+            const groundUnitMove = !this.isAerospace() && !isAerospaceMovementMode(mode);
+            if (groundUnitMove && isShutdown) {
                 reducedInches = 0;
             } else {
-                if (isGroundMovementMode(mode)) {
+                if (groundUnitMove && isGroundMovementMode(mode)) {
                     // Apply heat reduction only to ground movement
                     reducedInches -= heat * 2;
                 }
@@ -872,7 +896,7 @@ export class ASForceUnit implements ForceUnit {
         if (this.isShutdown()) {
             return true;
         }
-        const movement = this.effectiveMovement();
+        const movement = this.currentMovement();
         const entries = Object.entries(movement);
         if (entries.length === 0) return false;
 
@@ -886,7 +910,7 @@ export class ASForceUnit implements ForceUnit {
         if (this.previewShutdown()) {
             return true;
         }
-        const movement = this.previewMovement();
+        const movement = this.movementInCurrentForm(this.previewMovement());
         const entries = Object.entries(movement);
         if (entries.length === 0) return false;
 
@@ -901,6 +925,7 @@ export class ASForceUnit implements ForceUnit {
      * @param orderedCrits Ordered crits array (for vehicles)
      */
     private calculateTmm(
+        movement: Readonly<Record<string, number>>,
         isImmobilized: boolean,
         heat: number,
         mpHits: number,
@@ -912,61 +937,26 @@ export class ASForceUnit implements ForceUnit {
         }
 
         const stats = this.unit.as;
-        const mvm = stats.MVm;
-        if (!mvm) return {};
-
-        const entries = Object.entries(mvm);
-        if (entries.length === 0) return {};
-
-        // Normalize: ensure ground movement ('') exists when only jump is present
-        if (!mvm[''] && mvm['j'] !== undefined) {
-            if (this.unit.as.TP === 'BM' || (entries.length === 1 && entries[0][0] === 'j')) {
-                entries.unshift(['', mvm['j']]);
-            }
+        if (stats.TMM == null || this.isAerospace()) return {};
+        const base = this.isVehicle()
+            ? stats.TMM - this.calculateVehicleTmmPenaltyWithCrits(orderedCrits)
+            : this.applyMpHitsTmmReduction(stats.TMM, mpHits);
+        const halves = this.isVehicle()
+            ? orderedCrits.filter(crit => crit.key === 'motive2' || crit.key === 'engine').length
+            : mpHits;
+        const rating = (prefix: string, loss: number) => {
+            const special = stats.specials?.find(entry => entry.startsWith(prefix));
+            return special ? Math.max(0, Number(special.slice(prefix.length)) - loss) : 0;
+        };
+        const values: Record<string, number> = {};
+        for (const mode of Object.keys(movement)) {
+            if (isAerospaceMovementMode(mode)) continue;
+            let value = Math.max(0, base - (mode !== 'j' && heat >= 2 ? 1 : 0));
+            if (mode === 'j') value += rating('JMPS', halves) - rating('JMPW', 0);
+            if (mode === 's') value += rating('SUBS', halves) - rating('SUBW', halves);
+            if (mode === '' || value !== values['']) values[mode] = value;
         }
-
-        // Calculate TMM penalty from crits
-        let vehicleTmmPenalty = 0;
-        if (this.isVehicle()) {
-            vehicleTmmPenalty = this.calculateVehicleTmmPenaltyWithCrits(orderedCrits);
-        }
-        
-        // Calculate TMM for each movement mode
-        const tmmByMode: { [mode: string]: number } = {};
-
-        for (const [mode, inches] of entries) {
-            if (typeof inches !== 'number' || inches <= 0) continue;
-
-            const baseTmm = this.calculateBaseTMMFromInches(inches);
-            const critAdjustedTmm = this.isVehicle()
-                ? baseTmm - vehicleTmmPenalty
-                : this.applyMpHitsTmmReduction(baseTmm, mpHits);
-
-            // Apply heat TMM penalty: -1 at heat level 2+ (only for ground movement)
-            const heatPenalty = mode === '' ? (heat >= 2 ? 1 : 0) : 0;
-
-            const effectiveTmm = Math.max(0, critAdjustedTmm - heatPenalty);
-            tmmByMode[mode] = effectiveTmm;
-        }
-
-        if (Object.keys(tmmByMode).length === 0) return {};
-
-        // Get base (ground) TMM - prefer '' key, otherwise use the first available mode
-        const groundTmm = tmmByMode[''];
-
-        // Build result with '' always first, merging modes with same TMM as ground
-        const result: { [mode: string]: number } = {};
-        if (groundTmm !== undefined) {
-            result[''] = groundTmm;
-        }
-        for (const [mode, tmm] of Object.entries(tmmByMode)) {
-            // Skip '' (already added) and modes with same TMM as ground
-            if (mode === 'a') continue; // Skip, aerospace movement has no TMM and is confusing for LAM
-            if (mode === '' || tmm === groundTmm) continue;
-            result[mode] = tmm;
-        }
-
-        return result;
+        return values;
     }
 
     /**
@@ -976,6 +966,7 @@ export class ASForceUnit implements ForceUnit {
      */
     effectiveTmm = computed<{ [mode: string]: number }>(() => {
         return this.calculateTmm(
+            this.currentMovement(),
             this.isImmobilized(),
             this.effectiveHeatForPenalties('committed'),
             this.effectiveCritHits('mp', this.state.getCommittedCritHits('mp'), 'committed'),
@@ -988,6 +979,7 @@ export class ASForceUnit implements ForceUnit {
      */
     previewTmm = computed<{ [mode: string]: number }>(() => {
         return this.calculateTmm(
+            this.movementInCurrentForm(this.previewMovement()),
             this.previewImmobilized(),
             this.effectiveHeatForPenalties('preview'),
             this.effectiveCritHits('mp', this.state.getPreviewCritHits('mp'), 'preview'),
@@ -999,56 +991,87 @@ export class ASForceUnit implements ForceUnit {
      * A ground unit that is shut down or has no Move left is immobile and gets no movement this turn (p. 32).
      * Aerospace units are left out: they get no target movement modifier in flight (p. 187).
      */
-    private readonly immobileThisTurn = computed<boolean>(() => !this.isAerospace()
+    private readonly immobileThisTurn = computed<boolean>(() => !this.usesAerospaceMovement()
         && (this.isImmobilized() || [...this.state.statuses().keys()].some(id => asUnitStatusDefinition(id).immobile)));
 
     private movementOption(mode: ASMovementTokenMode, tmm: number | null): ASMovementOption {
         // Infantry always has a +0 attacker movement modifier (p. 42); sprinting still rules out attacking.
         const infantry = this.unit.as.TP === 'CI' || this.unit.as.TP === 'BA';
-        const attack = AS_MOVEMENT_MODE_DEFINITIONS[mode].attackModifier;
+        const gliding = this.unit.as.specials?.includes('GLD') && (mode === 'ground' || mode === 'minimum' || mode === 'liftoff' || mode === 'land');
+        const attackMode = gliding ? 'jump' : mode;
+        const attack = attackMode === 'jump' && this.pilotAbilities().includes('jumping_jack')
+            ? 1 : AS_MOVEMENT_MODE_DEFINITIONS[attackMode].attackModifier;
         return { mode, tmm, attack: infantry && attack !== null ? 0 : attack };
     }
 
-    /**
-     * The movement modes the unit can choose this turn, each with the target movement and attacker movement
-     * modifiers it gives (Alpha Strike: Commander's Edition pp. 37-38 and 42-44). Fighters choose their flight
-     * status instead (p. 187).
-     */
+    private readonly airMovementType = computed(() => asAirMovementType(this.unit.as, this.state.statuses()));
+
+    readonly groundMovementMode = computed(() => {
+        if (this.usesAerospaceMovement()) return undefined;
+        const air = this.airMovementType();
+        if (air && this.state.statuses().has('airborne')) return air;
+        return Object.keys(this.currentMovement()).find(mode => mode !== 'v' && isGroundMovementMode(mode));
+    });
+
+    private aerospaceMovementOptions(hull: 'a' | 'i' | 'p'): ASMovementOption[] {
+        const type = this.unit.as.TP;
+        const dropShip = type === 'DA' || type === 'DS';
+        const groundedAttack = dropShip ? -1 : 0;
+        const aloft = this.state.statuses().has('airborne');
+        const thrust = this.isShutdown() ? 0 : this.effectiveMovement()[hull] ?? 0;
+        const options: ASMovementOption[] = [];
+        if (aloft) {
+            options.push({ mode: 'airborne', tmm: null, airborneModifier: dropShip ? 0 : 2, attack: 0,
+                ...(type === 'SC' ? { airToAirModifier: 1 } : {}) });
+        }
+        options.push({ mode: 'grounded', tmm: type === 'DS' ? -4 : 0, attack: type === 'DS' ? -2 : groundedAttack });
+        if (!aloft && hull === 'a' && thrust > 0) {
+            options.push({ mode: 'taxi', tmm: 0, attack: groundedAttack },
+                { mode: 'standstill', tmm: 0, attack: groundedAttack - 1 });
+        } else if (hull !== 'a' && aloft) {
+            options.push(this.movementOption('hover', 0));
+        }
+        if ((!aloft || this.state.movement() === 'liftoff') && thrust >= (hull === 'i' ? 1 : 2)) {
+            options.push(this.movementOption('liftoff', 0));
+        }
+        return options;
+    }
+
     movementOptions = computed<ASMovementOption[]>(() => {
-        const airMovement = asAirMovementType(this.unit.as);
-        if (airMovement === 'a' || airMovement === 'p') {
-            // Spheroid DropShip (pp. 44, 187): +2 airborne and −2 DropShip cancel. On the ground it is
-            // immobile, and its own attacks receive both the immobile and grounded DropShip modifiers.
-            const spheroidDropShip = airMovement === 'p';
-            return [
-                { ...this.movementOption('airborne', null), airborneModifier: spheroidDropShip ? 0 : 2 },
-                spheroidDropShip ? { mode: 'grounded', tmm: -4, attack: -2 } : this.movementOption('grounded', 0),
-            ];
-        }
-        if (this.isAerospace() || this.immobileThisTurn()) return [];
-        const airType = this.state.statuses().has('airborne') ? airMovement : undefined;
-        const option = (mode: ASMovementTokenMode, tmm: number) => {
-            const movement = this.movementOption(mode, tmm);
-            return airType && canEndMovementAirborne(airType, mode) ? { ...movement, airborneModifier: 1 } : movement;
-        };
-        const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
-        const movement = this.effectiveMovement();
+        const airType = this.airMovementType();
+        if (airType === 'a' || airType === 'i' || airType === 'p') return this.aerospaceMovementOptions(airType);
+        if (this.isAerospace()) return [this.movementOption('activated', null)];
+        if (this.immobileThisTurn()) return [];
+        const movement = this.currentMovement();
+        const statuses = this.state.statuses();
+        const airMech = statuses.has('airmech-mode');
+        const aloft = statuses.has('airborne');
         const tmm = this.effectiveTmm();
-        const withStatuses = (value: number) => statuses.reduce((current, status) => status.tmm?.(current) ?? current, value);
-        const groundMode = airType ?? ('' in movement ? '' : Object.keys(movement).find(isGroundMovementMode));
-        const groundTmm = groundMode === undefined ? undefined : tmm[groundMode] ?? tmm[''];
+        const groundMode = this.groundMovementMode();
+        const option = (mode: ASMovementTokenMode, value: number): ASMovementOption => {
+            for (const status of statuses.keys()) value = asUnitStatusDefinition(status).tmm?.(value) ?? value;
+            const result = this.movementOption(mode, value);
+            if (airMech) return { ...result, airborneModifier: 1, attack: result.attack === null ? null : result.attack + 2 };
+            if (aloft && airType && mode !== 'standstill' && mode !== 'liftoff' && canEndMovementAirborne(airType, mode, movement[airType])) {
+                return { ...result, airborneModifier: 1 };
+            }
+            return result;
+        };
         const options = [option('standstill', 0)];
-        if (groundMode !== undefined && movement[groundMode] > 0) {
-            options.push(option('ground', withStatuses(groundTmm ?? 0)));
-        }
+        if (groundMode !== undefined || movement['j'] > 0) options.push(option('minimum', 0));
+        const groundTmm = groundMode !== undefined && movement[groundMode] > 0 ? tmm[groundMode] ?? tmm[''] ?? 0 : undefined;
+        if (groundTmm !== undefined) options.push(option('ground', groundTmm));
         if (movement['j'] > 0) {
-            // Jumping adds 1, and strong or weak jump jets add or subtract their rating (p. 42).
-            const jets = (special: string) => Number(this.unit.as.specials?.find(entry => entry.startsWith(special))?.slice(special.length) ?? 0);
-            options.push(option('jump', withStatuses((tmm['j'] ?? tmm[''] ?? groundTmm ?? 0) + 1 + jets('JMPS') - jets('JMPW'))));
+            options.push(option('jump', (tmm['j'] ?? tmm[''] ?? 0) + 1));
         }
-        if (groundMode !== undefined && movement[groundMode] > 0) {
-            // Sprinting does not change the target movement modifier (p. 38).
-            options.push(option('sprint', withStatuses(groundTmm ?? 0)));
+        if (groundTmm !== undefined) options.push(option('sprint', groundTmm));
+        if (movement['s'] > 0 && groundMode !== 's') {
+            const subTmm = tmm['s'] ?? tmm[''] ?? 0;
+            options.push(option('submerge', subTmm), option('sub-sprint', subTmm));
+        }
+        if (airType && (aloft || this.state.movement() === 'land')) options.push(option('land', tmm[airType] ?? tmm[''] ?? 0));
+        if (airType && (!aloft || this.state.movement() === 'liftoff') && this.effectiveMovement()[airType] >= (airType === 'g' ? 4 : 2)) {
+            options.push(option('liftoff', tmm[airType] ?? tmm[''] ?? 0));
         }
         return options;
     });
@@ -1067,8 +1090,8 @@ export class ASForceUnit implements ForceUnit {
         if (this.immobileThisTurn()) return this.movementOption('immobile', -4);
         const declaration = this.state.movement();
         if (declaration === null) return null;
-        if (declaration === 'activated') return this.flightMovement() ?? null;
-        return this.movementOptions().find(option => option.mode === declaration) ?? null;
+        const mode = declaration === 'activated' ? this.flightMovement()?.mode ?? declaration : declaration;
+        return this.movementOptions().find(option => option.mode === mode) ?? null;
     });
 
     /**
@@ -1081,7 +1104,8 @@ export class ASForceUnit implements ForceUnit {
         const blockedBy = this.isShutdown() ? 'Shutdown'
             : statuses.find(status => status.attack === null)?.label
             ?? (movement?.attack === null ? AS_MOVEMENT_MODE_DEFINITIONS[movement.mode].label : null);
-        const modifier = (movement?.attack ?? 0) + statuses.reduce((sum, status) => sum + (status.attack ?? 0), 0);
+        const movementModifier = movement ? movement.attack ?? 0 : this.state.statuses().has('airmech-mode') ? 2 : 0;
+        const modifier = movementModifier + statuses.reduce((sum, status) => sum + (status.attack ?? 0), 0);
         return { modifier, blockedBy };
     });
 
@@ -1243,18 +1267,6 @@ export class ASForceUnit implements ForceUnit {
         return baseTmm - currentTmm;
     }
 
-    /**
-     * Calculate base TMM from movement in inches (undamaged unit starting values).
-     */
-    private calculateBaseTMMFromInches(inches: number): number {
-        // Alpha Strike TMM ranges
-        if (inches <= 4) return 0;
-        if (inches <= 8) return 1;
-        if (inches <= 12) return 2;
-        if (inches <= 18) return 3;
-        if (inches <= 34) return 4;
-        return 5;
-    }
 
     // ===== Damage Calculations =====
 
@@ -1524,7 +1536,7 @@ export class ASForceUnit implements ForceUnit {
                 if (gVal !== undefined || aVal !== undefined) {
                     const parts: string[] = [];
                     if (gVal !== undefined) parts.push(`${gVal}″g`);
-                    if (aVal !== undefined) parts.push(`${aVal}″a`);
+                    if (aVal !== undefined) parts.push(`${aVal}a`);
                     effective = `LAM (${parts.join('/')})`;
                 }
             }

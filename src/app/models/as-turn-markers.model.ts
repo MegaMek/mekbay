@@ -11,9 +11,9 @@ import { isAerospace } from '../utils/as-common.util';
  */
 
 /** This turn's declaration. Aerospace units record activation here and flight status separately. */
-export const AS_MOVEMENT_MODES = ['standstill', 'ground', 'jump', 'sprint', 'immobile', 'activated'] as const;
+export const AS_MOVEMENT_MODES = ['standstill', 'ground', 'minimum', 'jump', 'sprint', 'submerge', 'sub-sprint', 'immobile', 'activated', 'taxi', 'hover', 'liftoff', 'land'] as const;
 export type ASMovementMode = typeof AS_MOVEMENT_MODES[number];
-export type ASMovementTokenMode = Exclude<ASMovementMode, 'activated'> | 'airborne' | 'grounded';
+export type ASMovementTokenMode = ASMovementMode | 'airborne' | 'grounded';
 
 export function isASFlightToken(mode: ASMovementTokenMode | null): mode is 'airborne' | 'grounded' {
     return mode === 'airborne' || mode === 'grounded';
@@ -44,22 +44,33 @@ export interface ASMovementOption {
     readonly tmm: number | null;
     /** Additional modifier to hit an airborne target (pp. 44, 187). */
     readonly airborneModifier?: number;
+    /** Small craft have a distinct target-type modifier on the aerospace attack table (p. 183). */
+    readonly airToAirModifier?: number;
     /** Null when the unit cannot attack. */
     readonly attack: number | null;
 }
 
-export function formatASTargetModifier(option: ASMovementOption): string {
+export function formatASTargetModifier(option: ASMovementOption): string | null {
+    if (option.tmm === null && option.airborneModifier === undefined) return null;
     return formatASModifier((option.tmm ?? 0) + (option.airborneModifier ?? 0));
 }
 
 export const AS_MOVEMENT_MODE_DEFINITIONS: Readonly<Record<ASMovementTokenMode, ASMovementModeDefinition>> = Object.freeze({
     standstill: { label: 'Standstill', attackModifier: -1, color: '#1d1d1d', textColor: '#fff' },
     ground: { label: 'Ground', attackModifier: 0, color: '#ecece8', textColor: '#1d1d1d' },
+    minimum: { label: 'Minimum', attackModifier: 0, color: '#ecece8', textColor: '#1d1d1d' },
+    submerge: { label: 'Submerged', attackModifier: 0, color: '#295369', textColor: '#fff' },
+    'sub-sprint': { label: 'Sub sprint', attackModifier: null, color: '#f5a81c', textColor: '#1d1d1d' },
     jump: { label: 'Jump', attackModifier: 2, color: '#c62828', textColor: '#fff' },
     sprint: { label: 'Sprint', attackModifier: null, color: '#f5a81c', textColor: '#1d1d1d' },
     immobile: { label: 'Immobile', attackModifier: -1, color: '#455a64', textColor: '#fff' },
     airborne: { label: 'Airborne', attackModifier: 0, color: '#176486', textColor: '#fff' },
     grounded: { label: 'Grounded', attackModifier: 0, color: '#455a64', textColor: '#fff' },
+    taxi: { label: 'Taxi', attackModifier: 0, color: '#455a64', textColor: '#fff' },
+    hover: { label: 'Hover', attackModifier: 0, color: '#176486', textColor: '#fff' },
+    liftoff: { label: 'Liftoff', attackModifier: 0, color: '#176486', textColor: '#fff' },
+    land: { label: 'Land', attackModifier: 0, color: '#455a64', textColor: '#fff' },
+    activated: { label: 'Activated', attackModifier: 0, color: '#455a64', textColor: '#fff' },
 });
 
 interface ASUnitStatusDefinition {
@@ -87,9 +98,19 @@ interface ASUnitStatusDefinition {
 const aerospace = (unit: AlphaStrikeUnitStats): boolean => isAerospace(unit.TP, unit.MVm);
 const ground = (unit: AlphaStrikeUnitStats): boolean => !aerospace(unit);
 
-export function asAirMovementType(unit: AlphaStrikeUnitStats): 'v' | 'g' | 'a' | 'p' | undefined {
-    if (unit.TP === 'AF' || unit.TP === 'CF' || (unit.TP === 'SV' && 'a' in unit.MVm)) return 'a';
+export function asAirMovementType(unit: AlphaStrikeUnitStats, statuses?: ReadonlyMap<ASUnitStatusId, number>): 'v' | 'g' | 'a' | 'p' | 'i' | undefined {
+    if (unit.TP === 'BM') {
+        if (statuses?.has('fighter-mode')) return 'a';
+        if (statuses?.has('airmech-mode')) return 'g';
+        return undefined;
+    }
+    if (unit.TP === 'AF' || unit.TP === 'CF' || unit.TP === 'DA') return 'a';
     if (unit.TP === 'DS') return 'p';
+    if (unit.TP === 'SC' || unit.TP === 'SV') {
+        if ('i' in unit.MVm) return 'i';
+        if ('p' in unit.MVm) return 'p';
+        if ('a' in unit.MVm) return 'a';
+    }
     if (ground(unit)) {
         if (unit.MVm['v'] > 0) return 'v';
         if (unit.MVm['g'] > 0) return 'g';
@@ -98,9 +119,11 @@ export function asAirMovementType(unit: AlphaStrikeUnitStats): 'v' | 'g' | 'a' |
 }
 
 /** A VTOL can hover at a standstill. A WiGE must keep moving to stay aloft (p. 36). */
-export function canEndMovementAirborne(type: 'a' | 'p' | 'v' | 'g', mode: ASMovementTokenMode): boolean {
-    if (type === 'a' || type === 'p') return mode === 'airborne';
-    return mode === 'ground' || mode === 'sprint' || (type === 'v' && mode === 'standstill');
+export function canEndMovementAirborne(type: NonNullable<ReturnType<typeof asAirMovementType>>, mode: ASMovementTokenMode, move: number): boolean {
+    if (mode === 'liftoff') return true;
+    if (type === 'v') return mode === 'ground' || mode === 'sprint' || mode === 'standstill' || mode === 'minimum';
+    if (type === 'g') return (mode === 'ground' && move >= 4) || (mode === 'sprint' && Math.ceil(move * 1.5) >= 4);
+    return mode === 'airborne' || mode === 'hover';
 }
 
 const hasSpecial = (unit: AlphaStrikeUnitStats, ...specials: string[]): boolean => (unit.specials ?? []).some(special => specials.includes(special));
@@ -110,9 +133,23 @@ const taserTarget = (unit: AlphaStrikeUnitStats): boolean => unit.TP !== 'CI' &&
 
 const STATUS_ROWS = [
     {
+        id: 'airmech-mode', label: 'AirMech Mode', code: 'AM', color: '#176486', textColor: '#fff', page: 'pp. 177–178',
+        summary: 'Uses WiGE movement. Adds +1 to the target modifier and +2 to its attacks.',
+        appliesTo: unit => unit.TP === 'BM' && 'g' in unit.MVm && 'a' in unit.MVm,
+    },
+    {
+        id: 'fighter-mode', label: 'Fighter Mode', code: 'FTR', color: '#176486', textColor: '#fff', page: 'pp. 177–178',
+        summary: 'Uses aerospace fighter movement. Remove to return to BattleMech mode.',
+        appliesTo: unit => unit.TP === 'BM' && 'a' in unit.MVm,
+    },
+    {
+        id: 'vehicle-mode', label: 'Vehicle Mode', code: 'VEH', color: '#455a64', textColor: '#fff', page: 'p. 178',
+        summary: 'Uses tracked or wheeled movement. Wheeled QuadVees gain [[2]] Move.',
+        appliesTo: unit => hasSpecial(unit, 'QV'),
+    },
+    {
         id: 'airborne', label: 'Airborne', code: 'AIR', color: '#176486', textColor: '#fff', page: 'pp. 44, 187',
-        summary: 'The token includes the airborne modifier to attacks against this unit. Remove on landing.',
-        appliesTo: unit => asAirMovementType(unit) !== undefined,
+        summary: 'The unit is aloft. Its movement token shows the modifier for this turn. Remove on landing.',
     },
     {
         id: 'hull-down', label: 'Hull Down', code: 'HULL', color: '#6d4c41', textColor: '#fff', page: 'p. 38',
@@ -217,8 +254,8 @@ export function isASUnitStatusId(value: unknown): value is ASUnitStatusId {
 }
 
 /** The statuses the rules let fall on a unit, in list order. */
-export function asUnitStatusesFor(unit: AlphaStrikeUnitStats): ASUnitStatus[] {
-    return AS_UNIT_STATUSES.filter(status => status.appliesTo?.(unit) ?? true);
+export function asUnitStatusesFor(unit: AlphaStrikeUnitStats, active?: ReadonlyMap<ASUnitStatusId, number>): ASUnitStatus[] {
+    return AS_UNIT_STATUSES.filter(status => status.id === 'airborne' ? asAirMovementType(unit, active) !== undefined : status.appliesTo?.(unit) ?? true);
 }
 
 export function asUnitStatusDefinition(id: ASUnitStatusId): ASUnitStatus {

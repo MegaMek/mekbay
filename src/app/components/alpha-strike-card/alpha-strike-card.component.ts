@@ -344,7 +344,7 @@ export class AlphaStrikeCardComponent {
         const active = fu.getState().statuses();
         const ref = this.dialogs.createDialog<ASUnitStatusId | undefined, AsStatusPickerDialogComponent, AsStatusPickerDialogData>(
             AsStatusPickerDialogComponent,
-            { data: { unitName: fu.getDisplayName(), statuses: asUnitStatusesFor(fu.getSummary().as), active, useHex: this.useHex() } },
+            { data: { unitName: fu.getDisplayName(), statuses: asUnitStatusesFor(fu.getSummary().as, active), active, useHex: this.useHex() } },
         );
         const id = await firstValueFrom(ref.closed);
         if (id === undefined) return;

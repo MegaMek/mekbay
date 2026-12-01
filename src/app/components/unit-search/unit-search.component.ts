@@ -2653,7 +2653,7 @@ export class UnitSearchComponent {
                 if (b[0] === '') return 1;
                 return 0;
             })
-            .map(([mode, inches]) => formatMovement(inches, mode, this.optionsService.options().ASUseHex))
+            .map(([mode, inches]) => formatMovement(inches, mode, this.optionsService.options().ASUseHex, unit.as.TP))
             .join('/');
     }
 

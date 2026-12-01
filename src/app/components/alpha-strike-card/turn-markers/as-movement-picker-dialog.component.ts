@@ -26,10 +26,13 @@ const GAP = 6;
 /**
  * With a declared mode, its "clear" cell takes the middle and the tokens sit around it like cells of a honeycomb:
  * neighbouring flat-topped hexagons are one hexagon height apart. Directions in degrees, clockwise from east, for
- * 1 to 4 tokens.
+ * up to six tokens.
  */
 const SPACING = TOKEN_HEIGHT + GAP;
-const RING_ANGLES: readonly (readonly number[])[] = [[270], [210, 330], [210, 330, 90], [210, 330, 150, 30]];
+const RING_ANGLES: readonly (readonly number[])[] = [
+    [270], [210, 330], [210, 330, 90], [210, 330, 150, 30],
+    [210, 270, 330, 150, 30], [210, 270, 330, 150, 90, 30],
+];
 /** With nothing to clear, the same 1 to 4 tokens close up around the press, in the same corners. */
 const X = (TOKEN_WIDTH + GAP) / 2;
 const Y = (TOKEN_HEIGHT + GAP) / 2;
@@ -58,7 +61,7 @@ function clamp(value: number, half: number, size: number): number {
     host: { '(click)': 'close()' },
     template: `
     @if (center(); as center) {
-    <div class="tray" [style.left.px]="center.x" [style.top.px]="center.y">
+    <div class="tray" [class.grid]="useGrid" [style.left.px]="useGrid ? null : center.x" [style.top.px]="useGrid ? null : center.y">
         @for (slot of slots; track slot.option.mode) {
             <button type="button" class="slot" [class.current]="slot.current"
                 [style.--dx.px]="slot.dx" [style.--dy.px]="slot.dy" [style.animation-delay.ms]="$index * 30"
@@ -108,6 +111,11 @@ function clamp(value: number, half: number, size: number): number {
             filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.85));
         }
         .slot:active { transform: translate(-50%, -50%) scale(1.04); }
+        .tray.grid {
+            position: fixed; inset: 0; margin: auto; width: min(324px, 100%); height: fit-content; max-height: 100%;
+            overflow-y: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+        .grid .slot { position: static; width: 100%; transform: none; animation: none; }
         @keyframes slot-out {
             from { opacity: 0; transform: translate(calc(-50% - var(--dx, 0px)), calc(-50% - var(--dy, 0px))) scale(0.3); }
         }
@@ -121,6 +129,7 @@ export class AsMovementPickerDialogComponent {
     private readonly dialogRef = inject<DialogRef<AsMovementPickerResult>>(DialogRef);
     protected readonly data = inject<AsMovementPickerDialogData>(DIALOG_DATA);
     protected readonly canClear = this.data.declared !== null;
+    protected readonly useGrid = this.data.options.length > RING_ANGLES.length;
 
     private readonly box = AS_MOVEMENT_TOKEN_RADIUS + 12;
     protected readonly viewBox = `${-this.box} ${-this.box} ${this.box * 2} ${this.box * 2}`;
@@ -142,12 +151,14 @@ export class AsMovementPickerDialogComponent {
     }
 
     protected readonly slots = this.data.options.map((option, index) => {
+        const current = option.mode === this.data.declared;
+        if (this.useGrid) return { option, current, dx: 0, dy: 0 };
         const count = this.data.options.length;
         const angle = RING_ANGLES[count - 1][index] * Math.PI / 180;
-        const [dx, dy] = this.canClear
+        const [dx, dy] = this.canClear || count > PACKED_OFFSETS.length
             ? [SPACING * Math.cos(angle), SPACING * Math.sin(angle)]
             : PACKED_OFFSETS[count - 1][index];
-        return { option, current: option.mode === this.data.declared, dx: Math.round(dx), dy: Math.round(dy) };
+        return { option, current, dx: Math.round(dx), dy: Math.round(dy) };
     });
 
     protected pick(mode: AsMovementPickerResult, event: MouseEvent): void {

@@ -259,7 +259,7 @@ describe('ASForceUnit ability effects', () => {
     });
 
     it('halves non-vehicle TMM for each MP critical hit', () => {
-        const forceUnit = createForceUnit(createTestUnit({ as: { MVm: { '': 35 } } }));
+        const forceUnit = createForceUnit(createTestUnit({ as: { TMM: 5, MVm: { '': 35 } } }));
 
         forceUnit.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
         expect(forceUnit.effectiveTmm()).toEqual({ '': 2 });
@@ -371,32 +371,144 @@ describe('ASForceUnit ability effects', () => {
     });
 
     it('offers the movement modes with their target and attacker movement modifiers', () => {
-        const unit = createForceUnit(createTestUnit({ as: { MVm: { '': 10, j: 10 }, specials: ['JMPS1'] } }));
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 2, MVm: { '': 10, j: 14 }, specials: ['JMPS1'] } }));
 
         // 10" is TMM 2; jumping adds 1 and strong jump jets their rating; sprinting keeps the ground TMM.
         expect(unit.movementOptions()).toEqual([
             { mode: 'standstill', tmm: 0, attack: -1 },
+            { mode: 'minimum', tmm: 0, attack: 0 },
             { mode: 'ground', tmm: 2, attack: 0 },
             { mode: 'jump', tmm: 4, attack: 2 },
             { mode: 'sprint', tmm: 2, attack: null },
         ]);
 
         unit.setStatus('intimidated', true);
-        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 1, 3, 1]);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 1, 3, 1]);
         unit.setStatus('hull-down', true);
-        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 0, 0]);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 0, 0, 0]);
         unit.setStatus('shutdown', true);
         // A shut-down unit gets no movement: it is Immobile on its own (p. 32).
         expect(unit.movementOptions()).toEqual([]);
         expect(unit.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
     });
 
-    it('gives infantry no attacker movement modifier and space stations no movement modes', () => {
+    it('gives infantry no attacker movement modifier', () => {
         const infantry = createForceUnit(createTestUnit({ as: { TP: 'BA', MVm: { j: 6 } } }));
-        expect(infantry.movementOptions().map(option => option.attack)).toEqual([0, 0, 0, null]);
+        expect(infantry.movementOptions().map(option => option.attack)).toEqual([0, 0, 0, 0, null]);
+    });
 
-        const station = createForceUnit(createTestUnit({ as: { TP: 'SS', MVm: {} } }));
-        expect(station.movementOptions()).toEqual([]);
+
+    it('applies printed movement specials once, including damage and jump heat immunity', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 3, MVm: { '': 14, j: 10, s: 8 }, specials: ['JMPW1', 'SUBW2'] } }));
+        const target = (mode: string) => unit.movementOptions().find(option => option.mode === mode)?.tmm;
+        expect(target('jump')).toBe(3);
+        expect(target('submerge')).toBe(1);
+        expect(target('sub-sprint')).toBe(1);
+        unit.setPilotAbilities(['jumping_jack']);
+        unit.setMovement('jump');
+        expect(unit.attackState().modifier).toBe(1);
+        unit.getState().heat.set(2);
+        expect(target('ground')).toBe(2);
+        expect(target('jump')).toBe(3);
+        unit.getState().heat.set(0);
+        unit.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        expect(target('jump')).toBe(1);
+        expect(target('submerge')).toBe(0);
+        const strong = createForceUnit(createTestUnit({ as: { TMM: 1, MVm: { '': 8, j: 14, s: 10 }, specials: ['JMPS2', 'SUBS1'] } }));
+        expect(strong.movementOptions().find(o => o.mode === 'jump')?.tmm).toBe(4);
+        strong.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        expect(strong.movementOptions().find(o => o.mode === 'jump')?.tmm).toBe(2);
+        expect(strong.movementOptions().find(o => o.mode === 'submerge')?.tmm).toBe(0);
+    });
+
+    it('treats a zero-Move trailer as immobile and a gliding ProtoMech as a jumping attacker', () => {
+        const trailer = createForceUnit(createTestUnit({ as: { TP: 'SV', MVm: { w: 0 } } }));
+        expect(trailer.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
+        expect(trailer.movementOptions()).toEqual([]);
+        const glider = createForceUnit(createTestUnit({ as: { TP: 'PM', MVp: 'g', MVm: { g: 10 }, TMM: 2, specials: ['GLD'] } }));
+        glider.setMovement('ground');
+        expect(glider.declaredMovement()).toEqual({ mode: 'ground', tmm: 2, airborneModifier: 1, attack: 2 });
+        glider.setMovement('minimum');
+        expect(glider.getState().statuses().has('airborne')).toBeFalse();
+    });
+
+    it('offers hover and liftoff by hull and current thrust', () => {
+        for (const [TP, hull, thrust] of [['DA', 'a', 1], ['DS', 'p', 1], ['SC', 'p', 2], ['SV', 'i', 1]] as const) {
+            const unit = createForceUnit(createTestUnit({ as: { TP, MVp: hull, MVm: { [hull]: thrust } } }));
+            const has = (mode: string) => unit.movementOptions().some(option => option.mode === mode);
+            expect(has('hover')).toBe(hull !== 'a');
+            unit.setMovement('grounded');
+            expect(has('taxi')).toBe(hull === 'a');
+            expect(has('hover')).toBeFalse();
+            expect(has('airborne')).toBeFalse();
+            expect(has('liftoff')).toBe(thrust >= 2 || hull === 'i');
+        }
+    });
+
+    it('uses only the selected LAM and QuadVee configuration', () => {
+        const lam = createForceUnit(createTestUnit({ as: { MVm: { j: 8, g: 24, a: 4 } } }));
+        const moves = () => lam.movementOptions().map(option => option.mode);
+        expect(moves()).toContain('jump');
+        expect(moves()).not.toContain('airborne');
+        lam.setStatus('airmech-mode', true);
+        expect(moves()).not.toContain('jump');
+        lam.setMovement('ground');
+        expect(lam.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, airborneModifier: 1, attack: 2 });
+        lam.setStatus('fighter-mode', true);
+        expect(lam.declaredMovement()).toBeNull();
+        expect(moves()).toEqual(['airborne', 'grounded']);
+        expect(lam.getState().statuses().has('airmech-mode')).toBeFalse();
+        lam.setStatus('fighter-mode', false);
+        expect(moves()).toContain('jump');
+        expect(lam.getState().statuses().has('airborne')).toBeFalse();
+
+        const quad = createForceUnit(createTestUnit({ as: { MVm: { qw: 10, j: 6 }, specials: ['QV'] } }));
+        quad.setStatus('vehicle-mode', true);
+        expect(quad.effectiveMovement()['qw']).toBe(12);
+        expect(quad.movementOptions().some(option => option.mode === 'jump')).toBeFalse();
+    });
+
+    it('marks space vessels activated without changing their flight status or modifiers', () => {
+        for (const TP of ['WS', 'JS', 'SS'] as const) {
+            const mode = TP === 'WS' ? '' : 'k';
+            const summary = createTestUnit({ as: { TP, MVp: mode, MVm: { [mode]: 2 } } });
+            const ship = createForceUnit(summary);
+            const activation = { mode: 'activated', tmm: null, attack: 0 } as const;
+            expect(ship.movementOptions()).toEqual([activation]);
+            expect(ship.declaredMovement()).toBeNull();
+            ship.setMovement('activated');
+            const saved = ASForceUnit.deserialize(ship.serialize(), ship.force, summary, injector);
+            expect(saved.declaredMovement()).toEqual(activation);
+            expect(saved.getState().statuses().has('airborne')).toBeFalse();
+            expect(saved.attackState().modifier).toBe(0);
+            saved.endTurn();
+            expect(saved.declaredMovement()).toBeNull();
+        }
+    });
+
+    it('distinguishes aerodyne DropShips and both small craft hulls on the ground and in flight', () => {
+        for (const [TP, mode] of [['DA', 'a'], ['SC', 'a'], ['SC', 'p']] as const) {
+            const summary = createTestUnit({ as: { TP, MVp: mode, MVm: { [mode]: 8 } } });
+            const ship = createForceUnit(summary);
+            expect(ship.declaredMovement()).toBeNull();
+            expect(ship.flightMovement()?.airborneModifier).toBe(TP === 'DA' ? 0 : 2);
+            expect(ship.flightMovement()?.airToAirModifier).toBe(TP === 'SC' ? 1 : undefined);
+            expect(ship.movementOptions().map(option => option.mode)).toEqual(mode === 'p'
+                ? ['airborne', 'grounded', 'hover'] : ['airborne', 'grounded']);
+            ship.setMovement('grounded');
+            if (mode === 'a') {
+                ship.setMovement('standstill');
+                expect(ship.attackState().modifier).toBe(TP === 'DA' ? -2 : -1);
+                ship.setMovement('taxi');
+                const saved = ASForceUnit.deserialize(ship.serialize(), ship.force, summary, injector);
+                expect(saved.declaredMovement()).toEqual({ mode: 'taxi', tmm: 0, attack: TP === 'DA' ? -1 : 0 });
+                saved.endTurn();
+                expect(saved.declaredMovement()).toBeNull();
+                expect(saved.flightMovement()?.mode).toBe('grounded');
+            }
+            ship.setMovement('grounded');
+            expect(ship.declaredMovement()?.tmm).toBe(0);
+        }
     });
 
     it('uses the same flight tokens for aerospace fighters, conventional fighters and fixed-wing support vehicles', () => {
@@ -440,7 +552,7 @@ describe('ASForceUnit ability effects', () => {
         const ship = createForceUnit(summary);
         const airborne = { mode: 'airborne', tmm: null, airborneModifier: 0, attack: 0 } as const;
         const grounded = { mode: 'grounded', tmm: -4, attack: -2 } as const;
-        expect(ship.movementOptions()).toEqual([airborne, grounded]);
+        expect(ship.movementOptions()).toEqual([airborne, grounded, { mode: 'hover', tmm: 0, attack: 0 }]);
         expect(ship.flightMovement()).toEqual(airborne);
         expect(ship.declaredMovement()).toBeNull();
         ship.setMovement('grounded');
@@ -450,6 +562,9 @@ describe('ASForceUnit ability effects', () => {
         expect(saved.declaredMovement()).toBeNull();
         expect(saved.flightMovement()).toEqual(grounded);
         expect(saved.attackState().modifier).toBe(-2);
+        saved.setMovement('liftoff');
+        expect(saved.declaredMovement()).toEqual({ mode: 'liftoff', tmm: 0, attack: 0 });
+        saved.endTurn();
         saved.setMovement('airborne');
         expect(saved.declaredMovement()).toEqual(airborne);
         expect(saved.attackState().modifier).toBe(0);
@@ -458,8 +573,8 @@ describe('ASForceUnit ability effects', () => {
         expect(saved.flightMovement()).toEqual(airborne);
     });
 
-    it('keeps the airborne VTOL target modifier through turns and reloads, including while hovering', () => {
-        const vtol = createTestUnit({ as: { TP: 'CV', MVp: 'v', MVm: { v: 16 } } });
+    it('keeps VTOL elevation through turns and reloads and excludes hovering from the airborne modifier', () => {
+        const vtol = createTestUnit({ as: { TP: 'CV', TMM: 3, MVp: 'v', MVm: { v: 16 } } });
         const unit = createForceUnit(vtol);
         expect(unit.modified).toBeFalse();
         expect(unit.declaredMovement()).toBeNull();
@@ -472,16 +587,18 @@ describe('ASForceUnit ability effects', () => {
         const copy = ASForceUnit.deserialize(unit.serialize(), unit.force, vtol, injector);
         expect(copy.declaredMovement()).toBeNull();
         copy.setMovement('standstill');
-        expect(copy.declaredMovement()).toEqual({ mode: 'standstill', tmm: 0, airborneModifier: 1, attack: -1 });
+        expect(copy.declaredMovement()).toEqual({ mode: 'standstill', tmm: 0, attack: -1 });
         copy.setMovement('sprint');
         expect(copy.declaredMovement()).toEqual({ mode: 'sprint', tmm: 3, airborneModifier: 1, attack: null });
-        copy.setStatus('airborne', false);
-        expect(copy.declaredMovement()).toEqual({ mode: 'sprint', tmm: 3, attack: null });
+        copy.setMovement('land');
+        expect(copy.declaredMovement()).toEqual({ mode: 'land', tmm: 3, attack: 0 });
         copy.endTurn();
         const landed = ASForceUnit.deserialize(copy.serialize(), unit.force, vtol, injector);
+        expect(landed.movementOptions().map(option => option.mode)).toEqual(['standstill', 'liftoff']);
+        landed.setMovement('liftoff');
+        expect(landed.declaredMovement()).toEqual({ mode: 'liftoff', tmm: 3, attack: 0 });
+        landed.endTurn();
         landed.setMovement('ground');
-        expect(landed.declaredMovement()).toEqual({ mode: 'ground', tmm: 3, attack: 0 });
-        landed.setStatus('airborne', true);
         expect(landed.declaredMovement()?.airborneModifier).toBe(1);
     });
 
@@ -507,7 +624,7 @@ describe('ASForceUnit ability effects', () => {
         unit.setStatus('airborne', true);
         expect(unit.declaredMovement()).toBeNull();
         unit.setMovement('ground');
-        expect(unit.declaredMovement()).toEqual({ mode: 'ground', tmm: 3, airborneModifier: 1, attack: 0 });
+        expect(unit.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, airborneModifier: 1, attack: 0 });
         expect(unit.movementOptions().find(option => option.mode === 'jump')).toEqual({ mode: 'jump', tmm: 2, attack: 2 });
         unit.setMovement('standstill');
         expect(unit.getState().statuses().has('airborne')).toBeFalse();

@@ -425,7 +425,7 @@ export class UnitBlockComponent {
     private formatASMovementEntry(forceUnit: ASForceUnit, mode: string, inches: number): string {
         const useHex = this.optionsService.options().ASUseHex;
         const display = forceUnit.movementDisplayValue(mode, inches);
-        return formatMovement(display.baseInches, mode, useHex, display.adjustedInches);
+        return formatMovement(display.baseInches, mode, useHex, forceUnit.getSummary().as.TP, display.adjustedInches);
     }
 
     showTMM = computed<boolean>(() => {
