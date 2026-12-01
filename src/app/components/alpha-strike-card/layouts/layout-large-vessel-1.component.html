@@ -17,11 +17,11 @@
     <g [attr.transform]="'translate(28 ' + (armorY + i * rowHeight) + ')'">
         <text x="87.55" y="29.12" text-anchor="middle" class="section-label">{{ track === 'armor' ? 'ARMOR' : 'STRUCTURE' }}</text>
         <text x="87.55" y="88.35" text-anchor="middle" class="section-value">{{ i === 0 ? armorPips() : structurePips() }}</text>
-        <line x1="175.4" y1="7.84" x2="175.4" y2="109.6" stroke="#000" stroke-width="2.24" />
+        <line x1="175.4" y1="7.84" x2="175.4" [attr.y2]="damageLineY" stroke="#000" stroke-width="2.24" />
         <text x="186.6" y="29.12" class="section-label">DAMAGE</text>
         <g class="damage-track" [attr.data-damage-track]="track" [class.pending-damage]="pending > 0" [class.pending-heal]="pending < 0">
-            <rect x="186.6" y="36.7" width="329.16" height="72.9" fill="transparent" />
-            <line x1="186.6" y1="109.6" x2="515.76" y2="109.6" stroke="#000" stroke-width="2.24" />
+            <rect x="186.6" y="36.7" width="329.16" [attr.height]="damageLineY - 36.7" fill="transparent" />
+            <line x1="186.6" [attr.y1]="damageLineY" x2="515.76" [attr.y2]="damageLineY" stroke="#000" stroke-width="2.24" />
             @if (committed > 0 || pending > 0) {
                 <text x="350" y="93" text-anchor="middle" class="damage-value">{{ committed }}@if (pending !== 0) {<tspan class="pending-value">{{ pending > 0 ? '+' : '' }}{{ pending }}</tspan>}</text>
             }
@@ -32,10 +32,10 @@
 <text x="827.4" [attr.y]="armorY + 7.84 + statBaseline()" text-anchor="middle" class="caption"><tspan class="value">{{ asStats().Th }}</tspan><tspan dx="5.6">DAMAGE THRESHOLD</tspan></text>
 @switch (criticalHitsVariant()) {
     @case ('aerospace-1') {
-        <g as-critical-hits-aerospace-1 transform="translate(28 394.3)" [width]="529.2" [height]="309.7" [forceUnit]="forceUnit()" [cardStyle]="cardStyle()" [useHex]="useHex()" [interactive]="interactive()" (rollCritical)="onRollCriticalClick()"></g>
+        <g as-critical-hits-aerospace-1 [attr.transform]="'translate(28 ' + criticalHitsY + ')'" [width]="529.2" [height]="309.7" [forceUnit]="forceUnit()" [cardStyle]="cardStyle()" [useHex]="useHex()" [interactive]="interactive()" (rollCritical)="onRollCriticalClick()"></g>
     }
     @case ('dropship-1') {
-        <g as-critical-hits-dropship-1 transform="translate(28 394.3)" [width]="529.2" [height]="309.7" [forceUnit]="forceUnit()" [cardStyle]="cardStyle()" [useHex]="useHex()" [interactive]="interactive()" (rollCritical)="onRollCriticalClick()"></g>
+        <g as-critical-hits-dropship-1 [attr.transform]="'translate(28 ' + criticalHitsY + ')'" [width]="529.2" [height]="309.7" [forceUnit]="forceUnit()" [cardStyle]="cardStyle()" [useHex]="useHex()" [interactive]="interactive()" (rollCritical)="onRollCriticalClick()"></g>
     }
 }
 @if (imageUrl() && !imageLoadFailed()) {

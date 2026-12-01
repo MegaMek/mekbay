@@ -33,8 +33,10 @@ import { AsLayoutBaseComponent } from './layout-base.component';
 })
 export class AsLayoutLargeVessel1Component extends AsLayoutBaseComponent {
     protected readonly specialsFont = '900 33.6px Roboto';
-    protected readonly rowHeight = 117.44;
     protected readonly armorY = 165.9;
+    protected readonly criticalHitsY = 394.3;
+    protected readonly rowHeight = (this.criticalHitsY - this.armorY - 5.6) / 2;
+    protected readonly damageLineY = this.rowHeight - 7.84;
     protected readonly specials = computed(() => this.layoutTextRuns(this.effectiveSpecials(),
         (item, i) => this.specialDisplayText(item, i === this.effectiveSpecials().length - 1),
         576.24 + this.measureText('SPECIAL: ', '500 33.6px Roboto'), 0, 1078.56, 40.6,

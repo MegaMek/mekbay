@@ -11,6 +11,7 @@ import { UnitNameService } from '../../../services/unit-name.service';
 import { createEmptyUnit, type TestUnitOverrides } from '../../../testing/unit-test-helpers';
 import { MulAvailabilityIndex } from '../../../utils/mul-availability-index';
 import type { CardAbility } from './layout-base.component';
+import { AsLayoutLargeVessel1Component } from './layout-large-vessel-1.component';
 import { AsLayoutStandardComponent } from './layout-standard.component';
 import { AsVesselHeaderComponent } from './vessel-header.component';
 
@@ -22,7 +23,7 @@ describe('Alpha Strike standard SVG layout', () => {
     beforeEach(() => {
         const era: Era = { id: 1, name: 'Test era', years: {}, factions: [], units: [], icon: '/images/random-black.svg' };
         TestBed.configureTestingModule({
-            imports: [AsLayoutStandardComponent, AsVesselHeaderComponent],
+            imports: [AsLayoutStandardComponent, AsLayoutLargeVessel1Component, AsVesselHeaderComponent],
             providers: [
                 provideZonelessChangeDetection(),
                 { provide: DataService, useValue: {
@@ -142,6 +143,21 @@ describe('Alpha Strike standard SVG layout', () => {
             const pv = svg.querySelector<SVGPathElement>('.pv-background')!.getBoundingClientRect();
             expect(badge.left).toBeGreaterThan(model.right);
             expect(badge.right).toBeLessThan(pv.left);
+        }
+    });
+
+    it('keeps equal gaps above and below the armor panel on vessel fronts', async () => {
+        const fixture = TestBed.createComponent(AsLayoutLargeVessel1Component);
+        for (const TP of ['DS', 'WS'] as const) {
+            fixture.componentRef.setInput('unit', createEmptyUnit({ as: { TP } }));
+            fixture.detectChanges();
+            await fixture.whenStable();
+            const svg = fixture.nativeElement.querySelector('svg') as SVGSVGElement;
+            const [stats, armor] = svg.querySelectorAll<SVGRectElement>(':scope > rect.frame');
+            const criticalHits = svg.querySelector<SVGRectElement>('.critical-frame')!;
+            const upperGap = armor.getBoundingClientRect().top - stats.getBoundingClientRect().bottom;
+            const lowerGap = criticalHits.getBoundingClientRect().top - armor.getBoundingClientRect().bottom;
+            expect(lowerGap).withContext(TP).toBeCloseTo(upperGap, 2);
         }
     });
 
