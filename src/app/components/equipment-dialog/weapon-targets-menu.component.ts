@@ -11,34 +11,16 @@ import {
     MAX_ENCOUNTER_TARGETS,
     type EncounterTargetId,
 } from '../../models/runtime/encounter-runtime';
-import { activeTargetCalculator, type TargetingTarget } from '../../models/runtime/targeting-target';
+import { type TargetingTarget } from '../../models/runtime/targeting-target';
 import { TooltipDirective } from '../../directives/tooltip.directive';
-import { getUnitConditionDefinition, NARC_CONDITION_COLOR } from '../../models/unit-status-presentation';
+import { TargetDistanceInputDirective, TargetDistanceScale, TargetDistanceUnitComponent } from './target-distance-scale';
+import { getUnitConditionDefinition } from '../../models/unit-status-presentation';
 import { CORE_2026_GAME_RULES, type C3DegradationLabel, type CBTGameRules } from '../../models/rules/game-rules';
-import {
-    calculateTargetTnModifierBreakdown,
-    type TnAttackDirection,
-    type TnTargetModifierBreakdownEntry,
-    type TnTargetNumberCalculatorState,
-} from '../../models/target-number-calculator.model';
-import { unitBuildingLevelNumber, unitWaterDepthNumber } from '../../models/unit-cover.model';
-import {
-    inventoryTargetAllowsC3,
-    inventoryTargetUsesC3,
-    resolveTargetGuidance,
-} from '../../utils/inventory-target-number.util';
+import type { TnAttackDirection } from '../../models/target-number-calculator.model';
+import { inventoryTargetAllowsC3, inventoryTargetUsesC3 } from '../../utils/inventory-target-number.util';
+import { targetConditionPills, type TargetModifierPill } from './target-condition-pills';
 
 const JAMMED_CONDITION_COLOR = getUnitConditionDefinition('jammed')?.color ?? '#ff6be6';
-const TAGGED_CONDITION_COLOR = getUnitConditionDefinition('tagged').color;
-
-interface TargetModifierPill {
-    label: string;
-    modifier?: number;
-    accentColor?: string;
-    invalid?: boolean;
-    invalidReason?: string;
-    custom?: boolean;
-}
 
 export interface NarcCapableWeaponLayers {
     aboveWater: boolean;
@@ -62,13 +44,14 @@ export interface WeaponTargetUpdateRequest {
 export interface WeaponTargetCalculatorRequest {
     targetId: EncounterTargetId;
     origin: HTMLElement;
+    distanceScale: TargetDistanceScale;
 }
 
 @Component({
     selector: 'weapon-targets-menu',
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { '[style.--jammed-condition-color]': 'jammedConditionColor' },
-    imports: [ColorPickerButtonComponent, TooltipDirective],
+    imports: [ColorPickerButtonComponent, TooltipDirective, TargetDistanceInputDirective, TargetDistanceUnitComponent],
     template: `
         <div class="weapon-targets-menu glass framed-borders has-shadow">
             <div class="weapon-targets-header">
@@ -100,8 +83,9 @@ export interface WeaponTargetCalculatorRequest {
                         </div>
                     }
                     @for (target of targets(); track target.id) {
-                        <div class="weapon-target-row" [style.--target-row-color]="target.color">
-                            <div class="target-wrapper" [class.has-c3-distance]="showC3Distance()">
+                        @let distanceScale = distanceScaleFor(target.id);
+                        <div class="weapon-target-row" role="group" [attr.aria-label]="targetNames.targetName(target.id, target.name)" [style.--target-row-color]="target.color" [class.artillery-distances]="distanceScale.maxMapsheets() > 0">
+                            <div class="target-wrapper">
                                 <div class="target-main-row">
                                     <div class="target-identity-row">
                                         <color-picker-button
@@ -117,10 +101,15 @@ export interface WeaponTargetCalculatorRequest {
                                     </div>
                                     <div class="target-controls-row">
                                         <div class="target-number-field">
-                                            <span>Distance</span>
+                                            <span class="distance-caption">Distance
+                                                <target-distance-unit [scale]="distanceScale"
+                                                    [targetName]="targetNames.targetName(target.id, target.name)" />
+                                            </span>
                                             <span class="target-stepper">
                                                 <button class="bt-button square-small" type="button" [disabled]="readOnly()" (click)="stepDistance(target, -1)">-</button>
-                                                <input class="value" type="number" min="0" step="1" [readOnly]="readOnly()" [value]="target.distance" (input)="updateDistance(target.id, $any($event.target).value)">
+                                                <input class="value" type="number" [targetDistanceScale]="distanceScale" [liveHexInput]="true" [hexDistance]="target.distance"
+                                                    [attr.aria-label]="'Distance in ' + distanceScale.unit()" [readOnly]="readOnly()"
+                                                    (hexDistanceChange)="updateRequest.emit({ targetId: target.id, patch: { distance: $event } })">
                                                 <button class="bt-button square-small" type="button" [disabled]="readOnly()" (click)="stepDistance(target, 1)">+</button>
                                             </span>
                                         </div>
@@ -149,32 +138,15 @@ export interface WeaponTargetCalculatorRequest {
                                 </div>
                                 @if (showC3Distance()) {
                                     <div class="target-secondary-row">
-                                        <div class="target-identity-spacer">
-                                            @if (targetModifierPills(target); as modifierPills) {
-                                                @if (modifierPills.length > 0) {
-                                                    <div class="target-modifier-pills" aria-label="Assigned target modifiers">
-                                                        @for (pill of modifierPills; track $index) {
-                                                            <span class="target-modifier-pill" [class.guidance-pill]="pill.accentColor !== undefined" [class.invalid-guidance]="pill.invalid" [class.custom-pill]="pill.custom" [style.--target-pill-accent]="pill.accentColor ?? null" [attr.aria-label]="pill.invalid ? pill.label + ' guidance unavailable' : null" [attr.title]="pill.invalid ? pill.invalidReason : null">
-                                                                <span class="modifier-label">{{ pill.label }}</span>
-                                                                @if (pill.modifier !== undefined) {
-                                                                    <span class="modifier-badge">{{ formatModifier(pill.modifier) }}</span>
-                                                                }
-                                                                @if (pill.custom) {
-                                                                    <button class="custom-pill-remove" type="button" [disabled]="readOnly()" aria-label="Remove custom TN modifier" title="Remove custom TN modifier" (click)="removeCustomModifier(target.id)">×</button>
-                                                                }
-                                                            </span>
-                                                        }
-                                                    </div>
-                                                }
-                                            }
-                                        </div>
                                         <div class="target-controls-row target-c3-controls" [class.c3-degraded]="c3Degraded()">
                                             <div class="c3-fields">
                                                 <div class="c3-distance-caption">C³ Distance@if (c3Degraded()) { <strong class="c3-status-label"> ({{ c3DegradationLabel() }})</strong> }</div>
                                                 <div class="target-number-field c3-distance-field" [class.disabled-field]="!c3Enabled(target)">
                                                     <span class="target-stepper">
                                                         <button class="bt-button square-small" type="button" [disabled]="readOnly() || !c3Enabled(target)" (click)="stepC3Distance(target, -1)">-</button>
-                                                        <input class="value" type="number" min="0" step="1" [disabled]="!c3Enabled(target)" [readOnly]="readOnly()" [value]="c3DistanceInputValue(target)" (input)="updateC3Distance(target, $any($event.target).value)">
+                                                        <input class="value" type="number" [targetDistanceScale]="distanceScale" [liveHexInput]="true" [hexDistance]="c3Enabled(target) ? c3DistanceValue(target) : null"
+                                                            [attr.aria-label]="'C³ distance in ' + distanceScale.unit()" [disabled]="!c3Enabled(target)"
+                                                            [readOnly]="readOnly()" (hexDistanceChange)="updateRequest.emit({ targetId: target.id, patch: { c3Distance: $event } })">
                                                         <button class="bt-button square-small" type="button" [disabled]="readOnly() || !c3Enabled(target)" (click)="stepC3Distance(target, 1)">+</button>
                                                     </span>
                                                 </div>
@@ -191,15 +163,15 @@ export interface WeaponTargetCalculatorRequest {
                                 }
                                 @if (targetModifierPills(target); as modifierPills) {
                                     @if (modifierPills.length > 0) {
-                                        <div class="target-modifier-pills target-modifier-pills-fallback" aria-label="Assigned target modifiers">
-                                            @for (pill of modifierPills; track $index) {
-                                                <span class="target-modifier-pill" [class.guidance-pill]="pill.accentColor !== undefined" [class.invalid-guidance]="pill.invalid" [class.custom-pill]="pill.custom" [style.--target-pill-accent]="pill.accentColor ?? null" [attr.aria-label]="pill.invalid ? pill.label + ' guidance unavailable' : null" [attr.title]="pill.invalid ? pill.invalidReason : null">
+                                        <div class="target-modifier-pills" role="group" aria-label="Target conditions and modifiers">
+                                            @for (pill of modifierPills; track pill.label) {
+                                                <span class="target-modifier-pill" [class.guidance-pill]="pill.accentColor !== undefined" [class.invalid-guidance]="!!pill.invalidReason" [class.custom-pill]="pill.custom" [style.--target-pill-accent]="pill.accentColor ?? null" [attr.aria-label]="pill.invalidReason ? pill.label + ' guidance unavailable' : null" [attr.title]="pill.invalidReason ?? null">
                                                     <span class="modifier-label">{{ pill.label }}</span>
                                                     @if (pill.modifier !== undefined) {
                                                         <span class="modifier-badge">{{ formatModifier(pill.modifier) }}</span>
                                                     }
-                                                    @if (pill.custom) {
-                                                        <button class="custom-pill-remove" type="button" [disabled]="readOnly()" aria-label="Remove custom TN modifier" title="Remove custom TN modifier" (click)="removeCustomModifier(target.id)">×</button>
+                                                    @if (pill.clear) {
+                                                        <button class="pill-remove" type="button" [disabled]="readOnly()" [attr.aria-label]="'Remove ' + pill.label" [title]="'Remove ' + pill.label" (click)="removeCondition(target, pill)">×</button>
                                                     }
                                                 </span>
                                             }
@@ -325,24 +297,13 @@ export interface WeaponTargetCalculatorRequest {
             display: contents;
         }
 
-        .target-modifier-pills-fallback {
-            grid-column: 1 / -1;
-        }
-
         .target-modifier-pills {
+            grid-column: 1 / -1;
             display: flex;
             align-items: center;
             flex-wrap: wrap;
-            gap: 1px;
+            gap: 3px;
             min-width: 0;
-        }
-
-        .target-wrapper.has-c3-distance .target-modifier-pills-fallback {
-            display: none;
-        }
-
-        .target-identity-spacer .target-modifier-pills {
-            flex: 1 1 auto;
         }
 
         .target-modifier-pill {
@@ -412,9 +373,9 @@ export interface WeaponTargetCalculatorRequest {
             box-sizing: border-box;
         }
 
-        .custom-pill-remove {
-            inline-size: 18px;
-            block-size: 18px;
+        .pill-remove {
+            flex: 0 0 22px;
+            block-size: 22px;
             margin: 0 -4px 0 0;
             padding: 0;
             border: 0;
@@ -427,28 +388,23 @@ export interface WeaponTargetCalculatorRequest {
             cursor: pointer;
         }
 
-        .custom-pill-remove:hover:not(:disabled),
-        .custom-pill-remove:focus-visible {
+        .pill-remove:hover:not(:disabled),
+        .pill-remove:focus-visible {
             background: var(--bt-yellow, #EAAE3F);
             color: #000;
             outline: none;
         }
 
-        .custom-pill-remove:disabled {
+        .pill-remove:disabled {
             cursor: not-allowed;
             opacity: 0.45;
         }
 
-        .target-identity-row,
-        .target-identity-spacer {
+        .target-identity-row {
             display: flex;
             gap: 8px;
             align-items: end;
             min-width: 0;
-        }
-
-        .target-identity-spacer {
-            min-height: 1px;
         }
 
         .target-controls-row {
@@ -459,6 +415,7 @@ export interface WeaponTargetCalculatorRequest {
         }
 
         .target-c3-controls {
+            grid-column: 2;
             align-items: end;
             position: relative;
             overflow: visible;
@@ -550,6 +507,12 @@ export interface WeaponTargetCalculatorRequest {
             white-space: nowrap;
         }
 
+        .distance-caption {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
         .direction-select {
             block-size: var(--target-control-height);
             min-inline-size: 0;
@@ -620,6 +583,10 @@ export interface WeaponTargetCalculatorRequest {
         .target-stepper .value.tn-modifier-value {
             border-bottom-width: 2px;
             transition: border-color 0.2s ease-in-out, background-color 0.2s ease-in-out, color 0.2s ease-in-out;
+        }
+
+        .artillery-distances .target-stepper .value:not(.tn-modifier-value) {
+            min-inline-size: 4.5ch;
         }
 
         .target-stepper .value.tn-modifier-value.linked-tn-modifier {
@@ -699,12 +666,8 @@ export interface WeaponTargetCalculatorRequest {
                 flex-wrap: wrap;
             }
 
-            .target-identity-spacer {
-                display: none;
-            }
-
-            .target-wrapper.has-c3-distance .target-modifier-pills-fallback {
-                display: flex;
+            .target-c3-controls {
+                grid-column: 1;
             }
 
             .target-delete {
@@ -714,6 +677,12 @@ export interface WeaponTargetCalculatorRequest {
     `]
 })
 export class WeaponTargetsMenuComponent {
+    readonly distanceScales = input<ReadonlyMap<EncounterTargetId, TargetDistanceScale>>(new Map());
+    private readonly hexScale = new TargetDistanceScale();
+
+    distanceScaleFor(targetId: EncounterTargetId): TargetDistanceScale {
+        return this.distanceScales().get(targetId) ?? this.hexScale;
+    }
     readonly targetNames = inject(InventoryControlOpforService);
     readonly jammedConditionColor = JAMMED_CONDITION_COLOR;
     readonly tnModifierTooltip = 'Target-side TN modifier for this target. Use it for target movement, indirect fire, spotter movement, terrain, cover, stance, and similar target conditions. It is added separately from your unit skill, your movement, range, heat, and weapon modifiers. Directly editing it creates a complete target-side override.';
@@ -762,11 +731,10 @@ export class WeaponTargetsMenuComponent {
         return target.tnCalculator?.attackDirection ?? 'front';
     }
 
-    /** The calculator replaces the attacker's facts as a whole, so the direction travels with the rest of them. */
     updateAttackDirection(target: TargetingTarget, value: string): void {
         const direction = this.attackDirectionsFor(target).find(candidate => candidate.value === value)?.value;
         if (this.readOnly() || !direction) return;
-        this.updateRequest.emit({ targetId: target.id, patch: { tnCalculator: { ...target.tnCalculator, attackDirection: direction } } });
+        this.updateRequest.emit({ targetId: target.id, patch: { tnCalculator: { attackDirection: direction } } });
     }
 
     addTarget(): void {
@@ -799,16 +767,6 @@ export class WeaponTargetsMenuComponent {
         this.updateRequest.emit({ targetId, patch: { color } });
     }
 
-    updateDistance(targetId: EncounterTargetId, value: string): void {
-        if (this.readOnly()) return;
-        this.updateRequest.emit({ targetId, patch: { distance: this.parseNumber(value, 0, true) } });
-    }
-
-    updateC3Distance(target: TargetingTarget, value: string): void {
-        if (this.readOnly() || !this.c3Enabled(target)) return;
-        this.updateRequest.emit({ targetId: target.id, patch: { c3Distance: this.parseNumber(value, 0, true) } });
-    }
-
     updateUseC3(target: TargetingTarget, event: Event): void {
         if (this.readOnly() || !this.c3Available(target)) return;
         const checked = (event.target as HTMLInputElement).checked;
@@ -823,30 +781,27 @@ export class WeaponTargetsMenuComponent {
 
     updateTnModifier(targetId: EncounterTargetId, value: string): void {
         if (this.readOnly()) return;
-        this.updateRequest.emit({ targetId, patch: { tnModifier: this.parseNumber(value, 0, false) }, manualTnOverride: true });
+        const modifier = Number(value);
+        this.updateRequest.emit({ targetId, patch: { tnModifier: Number.isFinite(modifier) ? modifier : 0 }, manualTnOverride: true });
     }
 
-    removeCustomModifier(targetId: EncounterTargetId): void {
-        if (this.readOnly()) return;
-        this.updateRequest.emit({ targetId, patch: { tnCalculator: { customModifier: undefined } } });
+    removeCondition(target: TargetingTarget, pill: TargetModifierPill): void {
+        if (this.readOnly() || !pill.clear) return;
+        this.updateRequest.emit({ targetId: target.id, patch: { tnCalculator: pill.clear } });
     }
 
     stepDistance(target: TargetingTarget, delta: number): void {
         if (this.readOnly()) return;
-        this.updateRequest.emit({ targetId: target.id, patch: { distance: Math.max(0, target.distance + delta) } });
+        this.updateRequest.emit({ targetId: target.id, patch: { distance: this.distanceScaleFor(target.id).step(target.distance, delta) } });
     }
 
     stepC3Distance(target: TargetingTarget, delta: number): void {
         if (this.readOnly() || !this.c3Enabled(target)) return;
-        this.updateRequest.emit({ targetId: target.id, patch: { c3Distance: Math.max(0, this.c3DistanceValue(target) + delta) } });
+        this.updateRequest.emit({ targetId: target.id, patch: { c3Distance: this.distanceScaleFor(target.id).step(this.c3DistanceValue(target), delta) } });
     }
 
     c3DistanceValue(target: TargetingTarget): number {
         return target.c3Distance ?? target.distance;
-    }
-
-    c3DistanceInputValue(target: TargetingTarget): number | '' {
-        return this.c3Enabled(target) ? this.c3DistanceValue(target) : '';
     }
 
     c3Enabled(target: TargetingTarget): boolean {
@@ -894,111 +849,20 @@ export class WeaponTargetsMenuComponent {
 
     openTnCalculator(targetId: EncounterTargetId, event: MouseEvent): void {
         if (this.readOnly()) return;
-        this.calculatorRequest.emit({ targetId, origin: event.currentTarget as HTMLElement });
+        this.calculatorRequest.emit({ targetId, origin: event.currentTarget as HTMLElement, distanceScale: this.distanceScaleFor(targetId) });
     }
 
     targetModifierPills(target: TargetingTarget): TargetModifierPill[] {
-        const statePills = [
-            ...this.targetGuidancePills(target),
-            ...(target.tnCalculator?.stealth ? [{ label: 'Stealth' }] : []),
-        ];
-        const calculator = activeTargetCalculator(target);
-        if (!calculator) return statePills;
-        const breakdown = calculateTargetTnModifierBreakdown({
-            ...calculator,
-            unitType: target.unitType,
-            range: target.distance,
-        }, this.gameRules());
-        return [...statePills, ...this.targetBreakdownPills(breakdown, calculator)];
-    }
-
-    private targetGuidancePills(target: TargetingTarget): TargetModifierPill[] {
-        const calculator = target.tnCalculator;
-        if (!calculator) return [];
-
-        const narcWeaponLayers = this.narcCapableWeaponLayers();
-        const guidance = resolveTargetGuidance(calculator, target.unitType, {
+        const narc = this.narcCapableWeaponLayers();
+        return targetConditionPills(target, this.gameRules(), {
             semiGuided: this.hasSemiGuidedMissiles(),
-            narcCapableAboveWater: narcWeaponLayers.aboveWater,
-            narcCapableUnderwater: narcWeaponLayers.underwater,
-        }, this.gameRules());
-        const pills: TargetModifierPill[] = [];
-        if (guidance.semiGuided) {
-            pills.push({ label: 'Tagged', accentColor: TAGGED_CONDITION_COLOR });
-        }
-
-        if (guidance.narcRelevant) {
-            pills.push({
-                label: 'NARC',
-                accentColor: NARC_CONDITION_COLOR,
-                ...(guidance.narc ? {} : {
-                    invalid: true,
-                    invalidReason: guidance.narcUnavailableReason === 'ecm-shielded'
-                        ? 'NARC guidance is suppressed by ECM'
-                        : 'NARC guidance is unavailable across this water layer',
-                }),
-            });
-        }
-        return pills;
-    }
-
-    private targetBreakdownPills(
-        breakdown: readonly TnTargetModifierBreakdownEntry[],
-        calculator: TnTargetNumberCalculatorState,
-    ): TargetModifierPill[] {
-        const pills: TargetModifierPill[] = [];
-        let spotterModifier = 0;
-        for (const entry of breakdown) {
-            if (entry.id === 'spotter-movement' || entry.id === 'spotter-declared-attack') {
-                spotterModifier += entry.modifier;
-                continue;
-            }
-            pills.push({
-                label: this.targetModifierPillLabel(entry, calculator),
-                modifier: entry.modifier,
-                ...(entry.id === 'custom' && { custom: true }),
-            });
-        }
-        if (spotterModifier !== 0) pills.push({ label: 'Spotter', modifier: spotterModifier });
-        return pills;
-    }
-
-    private targetModifierPillLabel(
-        entry: TnTargetModifierBreakdownEntry,
-        calculator: TnTargetNumberCalculatorState,
-    ): string {
-        if (entry.partialCoverSource === 'water' && calculator.waterDepth) {
-            return `Depth ${unitWaterDepthNumber(calculator.waterDepth)}`;
-        }
-        if ((entry.partialCoverSource === 'building' || entry.id === 'building-cover')
-            && calculator.buildingCover) {
-            return `Building lv${unitBuildingLevelNumber(calculator.buildingCover)}`;
-        }
-        switch (entry.id) {
-            case 'intervening-woods': return 'LoS';
-            case 'target-hex-cover':
-                switch (entry.targetHexCover) {
-                    case 'heavy': return 'Heavy Wood';
-                    case 'light': return 'Light Wood';
-                    default: return entry.label;
-                }
-            case 'secondary-target': return 'Secondary';
-            case 'secondary-target-side-back': return 'Secondary (Side/Back)';
-            case 'large-target': return 'Large';
-            case 'indirect-fire': return 'Indirect';
-            case 'prone': return 'Prone';
-            default: return entry.label;
-        }
+            narcCapableAboveWater: narc.aboveWater,
+            narcCapableUnderwater: narc.underwater,
+        });
     }
 
     formatModifier(value: number): string {
         return value >= 0 ? `+${value}` : `${value}`;
-    }
-
-    private parseNumber(value: string, fallback: number, clampMinZero: boolean): number {
-        const parsed = Number(value);
-        if (!Number.isFinite(parsed)) return fallback;
-        return clampMinZero ? Math.max(0, parsed) : parsed;
     }
 
     private targetReadOnly(targetId: EncounterTargetId): boolean {

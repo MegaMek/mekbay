@@ -1015,7 +1015,7 @@ export class PageViewerMekInteractionService {
             type: 'edit-attacker-targeting',
             edit: { kind: 'set-action-selection', target, selection },
         }, context, registryRevision);
-        if (!result.accepted) this.overlays.rejected();
+        if (!result.accepted) this.overlays.rejected(result.message, member.id);
     }
 
     private async dispatchDirect(

@@ -221,6 +221,7 @@ export const CBT_TURN_FIELD = {
     consciousnessRollsDue: 'k',
     firedWeapons: 'x',
     amsEngagements: 'a2',
+    artillery: 'ar',
 } as const;
 
 export const CBT_PENDING_COMBAT_FIELD = {

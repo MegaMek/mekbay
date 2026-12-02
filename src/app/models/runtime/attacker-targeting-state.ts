@@ -198,6 +198,8 @@ export type AttackerTargetingEdit =
         readonly kind: 'set-target-facts';
         readonly targetId: EncounterTargetId;
         readonly facts: AttackerLocalTargetState | null;
+        /** Merge a partial update against the facts current when this queued edit runs. */
+        readonly merge?: true;
     }
 ;
 
@@ -554,7 +556,8 @@ export function planAttackerTargetingCommand(
             break;
         }
         case 'set-target-facts': {
-            if (!hasExactKeys(command, ['kind', 'expectedRegistryRevision', 'targetId', 'facts'])
+            if (!hasExactKeys(command, ['kind', 'expectedRegistryRevision', 'targetId', 'facts', 'merge'])
+                || (command.merge !== undefined && (command.merge !== true || !isPlainRecord(command.facts)))
                 || !validId(command.targetId)) {
                 return rejectedPlan(state, 'INVALID_COMMAND');
             }
@@ -566,7 +569,12 @@ export function planAttackerTargetingCommand(
             } else {
                 let facts: AttackerLocalTargetState | null;
                 try {
-                    facts = canonicalTargetFacts(command.facts);
+                    const previous = command.merge ? targets.get(command.targetId) : undefined;
+                    const update = command.facts;
+                    facts = canonicalTargetFacts(previous ? {
+                        ...previous, ...update,
+                        ...(isPlainRecord(update.calculator) && { calculator: { ...previous.calculator, ...update.calculator } }),
+                    } : update);
                 } catch {
                     return rejectedPlan(state, 'INVALID_TARGET_FACTS');
                 }

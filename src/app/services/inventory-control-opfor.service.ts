@@ -18,7 +18,7 @@ import {
     type TargetRegistryCommandResult,
 } from '../models/runtime/encounter-runtime';
 import type { CBTForceMember } from '../models/force-member.model';
-import { GameEventsService, type TargetDistanceEvent } from './game-events.service';
+import { GameEventsService, type TargetDistanceEvent, type TargetMeasurements } from './game-events.service';
 import { LoggerService } from './logger.service';
 import { ToastService } from './toast.service';
 
@@ -34,16 +34,16 @@ export class InventoryControlOpforService {
     private readonly gameEvents = inject(GameEventsService);
     private loadedForces: () => readonly ForceSlot[] = () => [];
     private monitor: EffectRef | null = null;
-    private readonly pendingMirrors = new Map<string, ReturnType<typeof setTimeout>>();
+    private readonly pendingMirrors = new Map<string, { timer: ReturnType<typeof setTimeout>; measurements: TargetMeasurements }>();
 
     constructor() {
         const received = this.gameEvents.received.subscribe(({ toForce, event }) => {
-            if (event.kind === 'target-distance') this.applyMirroredDistance(toForce, event);
+            if (event.kind === 'target-distance') this.applyMirroredMeasurements(toForce, event);
         });
         inject(DestroyRef).onDestroy(() => {
             this.monitor?.destroy();
             received.unsubscribe();
-            for (const timer of this.pendingMirrors.values()) clearTimeout(timer);
+            for (const { timer } of this.pendingMirrors.values()) clearTimeout(timer);
         });
     }
 
@@ -121,26 +121,24 @@ export class InventoryControlOpforService {
         return null;
     }
 
-    /**
-     * A player set how far their unit is from an opposing unit: give the opposing unit's owner the
-     * same distance to this unit, so only one player has to track it (either side may overwrite it).
-     */
-    mirrorTargetDistance(attacker: CBTForceMember, targetId: string, distance: number): void {
+    mirrorTargetMeasurements(attacker: CBTForceMember, targetId: string, changes: TargetMeasurements): void {
         const target = this.resolveOpforTarget(targetId);
         const fromForce = attacker.force.instanceId();
         if (!target || !fromForce) return;
         const key = `${fromForce}:${attacker.id}:${targetId}`;
         const pending = this.pendingMirrors.get(key);
-        if (pending) clearTimeout(pending);
-        this.pendingMirrors.set(key, setTimeout(() => {
+        if (pending) clearTimeout(pending.timer);
+        const measurements = { ...pending?.measurements, ...changes };
+        const timer = setTimeout(() => {
             this.pendingMirrors.delete(key);
             void this.gameEvents.send(target.forceId, {
-                kind: 'target-distance', fromForce, fromUnit: attacker.id, toUnit: target.member.id, distance,
+                kind: 'target-distance', fromForce, fromUnit: attacker.id, toUnit: target.member.id, ...measurements,
             });
-        }, DISTANCE_MIRROR_DEBOUNCE_MS));
+        }, DISTANCE_MIRROR_DEBOUNCE_MS);
+        this.pendingMirrors.set(key, { timer, measurements });
     }
 
-    private applyMirroredDistance(toForce: string, event: TargetDistanceEvent): void {
+    private applyMirroredMeasurements(toForce: string, event: TargetDistanceEvent): void {
         const force = this.loadedForces()
             .map(slot => slot.force)
             .find((candidate): candidate is CBTForce => candidate instanceof CBTForce
@@ -148,13 +146,16 @@ export class InventoryControlOpforService {
         const member = force?.getCBTMembers().find(candidate => candidate.id === event.toUnit);
         if (!force || !member) return;
         const targetId = forceOpforTargetId(event.fromForce, event.fromUnit);
-        // Only a target this player already tracks (their OPFOR includes the attacker) takes the distance.
+        // Only apply measurements to a reciprocal OPFOR target this owner already tracks.
         if (!force.queryInventoryControlTargetRegistry().targets.some(target => target.id === targetId)) return;
-        const current = force.getAttackerTargeting(member.id)?.state.targets.get(targetId);
-        if (current?.distance === event.distance) return;
         void force.dispatchAttackerTargeting(member.id, {
             type: 'edit-attacker-targeting',
-            edit: { kind: 'set-target-facts', targetId, facts: { ...current, distance: event.distance } },
+            edit: { kind: 'set-target-facts', targetId, merge: true, facts: {
+                ...(event.distance !== undefined && { distance: event.distance }),
+                ...(event.targetLevelDifference !== undefined && {
+                    calculator: { targetLevelDifference: -event.targetLevelDifference || 0 },
+                }),
+            } },
         });
     }
 

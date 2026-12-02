@@ -10,7 +10,10 @@ import { NgTemplateOutlet } from '@angular/common';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import type { EncounterTargetId } from '../../models/runtime/encounter-runtime';
 import type { TargetingTarget } from '../../models/runtime/targeting-target';
+import { TN_STEALTH_CHOICES, stealthChoiceId, stealthChoiceLabel, stealthChoiceModifiers, stealthChoiceProfile,
+    stealthChoiceSupportsUnitType, type TnStealthChoiceId } from './tn-stealth-choices';
 import { HexSliderComponent } from '../hex-slider/hex-slider.component';
+import { TargetDistanceInputDirective, TargetDistanceScale, TargetDistanceUnitComponent } from './target-distance-scale';
 import { MultilineDropdownComponent, type MultilineDropdownOption } from '../multiline-dropdown/multiline-dropdown.component';
 import { CoverLevelPickerComponent } from '../cover-level-picker/cover-level-picker.component';
 import {
@@ -22,7 +25,6 @@ import {
     getTargetMovementBracketForDistance,
     getTargetMovementBracketModifier,
     getTargetUnitTypeModifier,
-    getVisualCamoTnModifiers,
     isStaticTargetType,
     isTerrainTargetType,
     normalizeTargetCustomModifier,
@@ -32,10 +34,6 @@ import {
     TN_TARGET_UNIT_TYPE_OPTIONS,
     TN_CUSTOM_MODIFIER_MIN,
     TN_CUSTOM_MODIFIER_MAX,
-    TN_CHAMELEON_MODIFIERS,
-    TN_CHAMELEON_NULL_SIGNATURE_MODIFIERS,
-    TN_NULL_SIGNATURE_MODIFIERS,
-    TN_STANDARD_STEALTH_MODIFIERS,
     ADJACENT_RANGE,
     stealthDisallowsSecondaryTarget,
     type TnAttackDirection,
@@ -43,7 +41,6 @@ import {
     type TnStealthState,
     type TnStealthModifiers,
     type TnStealthSystem,
-    type TnVisualCamoSystem,
     type TnTargetHexCover,
     type TnTargetNumberCalculatorState,
     type TnTargetUnitType,
@@ -63,44 +60,6 @@ import {
 
 const JAMMED_CONDITION_COLOR = getUnitConditionDefinition('jammed')?.color ?? '#ff6be6';
 
-type TnStealthChoiceId = 'none' | 'custom' | TnStealthSystem;
-
-interface TnStealthChoice {
-    readonly id: TnStealthChoiceId;
-    readonly label: string;
-    readonly infantryLabel?: string;
-    readonly profile?: TnStealthModifiers;
-    readonly movementProfile?: TnVisualCamoSystem;
-    readonly targetTypes?: readonly TnTargetUnitType[];
-}
-
-const INFANTRY_IGNORES_STEALTH = { short: 0, medium: 0, long: 0 } as const;
-const TN_MEK_TARGET_TYPES: readonly TnTargetUnitType[] = ['mek-biped', 'mek-quad', 'mek-tripod'];
-const TN_STEALTH_ARMOR_TARGET_TYPES: readonly TnTargetUnitType[] = [
-    ...TN_MEK_TARGET_TYPES,
-    'vehicle',
-    'vtol-wige',
-    'aero',
-];
-const TN_BATTLE_ARMOR_TARGET_TYPES: readonly TnTargetUnitType[] = ['battle-armor'];
-const TN_MIMETIC_CAMO_TARGET_TYPES: readonly TnTargetUnitType[] = ['battle-armor', 'infantry'];
-const TN_STEALTH_CHOICES: readonly TnStealthChoice[] = [
-    { id: 'none', label: 'No Stealth' },
-    { id: 'stealth-armor', label: 'Stealth', profile: TN_STANDARD_STEALTH_MODIFIERS, targetTypes: TN_STEALTH_ARMOR_TARGET_TYPES },
-    { id: 'null-signature', label: 'Null Signature', profile: TN_NULL_SIGNATURE_MODIFIERS, targetTypes: TN_MEK_TARGET_TYPES },
-    { id: 'chameleon', label: 'Chameleon LPS', profile: TN_CHAMELEON_MODIFIERS, targetTypes: TN_MEK_TARGET_TYPES },
-    { id: 'chameleon-null', label: 'Chameleon + Null Signature', profile: TN_CHAMELEON_NULL_SIGNATURE_MODIFIERS, targetTypes: TN_MEK_TARGET_TYPES },
-    { id: 'ba-basic', label: 'BA Stealth (Basic/Prototype)', profile: { short: 0, medium: 1, long: 2, conventionalInfantry: INFANTRY_IGNORES_STEALTH }, targetTypes: TN_BATTLE_ARMOR_TARGET_TYPES },
-    { id: 'ba-standard', label: 'BA Stealth', profile: { short: 1, medium: 1, long: 2, conventionalInfantry: INFANTRY_IGNORES_STEALTH }, targetTypes: TN_BATTLE_ARMOR_TARGET_TYPES },
-    { id: 'ba-improved', label: 'BA Stealth (Improved)', profile: { short: 1, medium: 2, long: 3, conventionalInfantry: INFANTRY_IGNORES_STEALTH }, targetTypes: TN_BATTLE_ARMOR_TARGET_TYPES },
-    { id: 'mimetic', label: 'BA Mimetic', infantryLabel: 'Camo (Sneak/Dermal)', movementProfile: 'mimetic', targetTypes: TN_MIMETIC_CAMO_TARGET_TYPES },
-    { id: 'simple-camo', label: 'Simple Camo', movementProfile: 'simple-camo', targetTypes: TN_BATTLE_ARMOR_TARGET_TYPES },
-];
-
-function stealthChoiceSupportsUnitType(choice: TnStealthChoice, unitType: TnTargetUnitType): boolean {
-    return !choice.targetTypes || choice.targetTypes.includes(unitType);
-}
-
 const TN_STANDARD_TARGET_MOVEMENT_OPTIONS = TN_TARGET_MOVEMENT_BRACKETS.map(bracket => ({
     distance: bracket.min,
     label: bracket.label,
@@ -118,47 +77,6 @@ const TN_INFANTRY_TARGET_MOVEMENT_OPTIONS = [
     })),
 ];
 
-function stealthChoiceProfile(state: TnStealthState | undefined): TnStealthModifiers | undefined {
-    if (!state) return undefined;
-    return state === true ? TN_STANDARD_STEALTH_MODIFIERS : state;
-}
-
-function sameStealthProfile(left: TnStealthModifiers, right: TnStealthModifiers): boolean {
-    const leftInfantry = left.conventionalInfantry ?? left;
-    const rightInfantry = right.conventionalInfantry ?? right;
-    return left.short === right.short
-        && left.medium === right.medium
-        && left.long === right.long
-        && left.secondaryTargetRestricted === right.secondaryTargetRestricted
-        && leftInfantry.short === rightInfantry.short
-        && leftInfantry.medium === rightInfantry.medium
-        && leftInfantry.long === rightInfantry.long;
-}
-
-function stealthChoiceModifiers(
-    choice: TnStealthChoice | undefined,
-    targetMoveDistance: number,
-): TnStealthModifiers | undefined {
-    if (!choice) return undefined;
-    return choice.movementProfile
-        ? getVisualCamoTnModifiers(choice.movementProfile, targetMoveDistance)
-        : choice.profile;
-}
-
-function stealthChoiceId(
-    state: TnStealthState | undefined,
-    system?: TnStealthSystem,
-): TnStealthChoiceId {
-    if (system && TN_STEALTH_CHOICES.some(choice => choice.id === system)) return system;
-    const profile = stealthChoiceProfile(state);
-    if (!profile) return 'none';
-    const fixedChoice = TN_STEALTH_CHOICES.find(choice => choice.profile && sameStealthProfile(choice.profile, profile));
-    if (fixedChoice) return fixedChoice.id;
-    return profile.short === profile.medium && profile.medium === profile.long
-        ? 'mimetic'
-        : 'custom';
-}
-
 function selectedStealthSystem(choice: TnStealthChoiceId): TnStealthSystem | undefined {
     return choice === 'none' || choice === 'custom' ? undefined : choice;
 }
@@ -170,6 +88,7 @@ function formatStealthProfile(profile: TnStealthModifiers | undefined): string |
 }
 export interface TnCalculatorDialogData {
     target: TargetingTarget;
+    distanceScale?: TargetDistanceScale;
     gameRules: CBTGameRules;
     targetStateReadOnly?: boolean;
     showC3Distance?: boolean;
@@ -187,7 +106,7 @@ export interface TnCalculatorDialogResult {
 
 @Component({
     selector: 'tn-calculator-dialog',
-    imports: [NgTemplateOutlet, HexSliderComponent, MultilineDropdownComponent, CoverLevelPickerComponent],
+    imports: [NgTemplateOutlet, HexSliderComponent, MultilineDropdownComponent, CoverLevelPickerComponent, TargetDistanceInputDirective, TargetDistanceUnitComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
         class: 'tn-calculator-host',
@@ -280,40 +199,47 @@ export interface TnCalculatorDialogResult {
                     }
 
                     <section class="tn-section distance-section">
-                        <div class="section-title">Distance</div>
+                        <div class="section-title distance-title">
+                            Distance <target-distance-unit [scale]="distanceScale" />
+                            <input class="bt-input distance-entry" type="number" [targetDistanceScale]="distanceScale"
+                                [hexDistance]="range()" [attr.aria-label]="'Enter distance in ' + distanceScale.unit()"
+                                (hexDistanceChange)="setRangeValue($event)">
+                            @if (distanceScale.inMapsheets()) { <small>{{ range() }} hexes</small> }
+                        </div>
                         <div class="row">
                             <hex-slider
                                 class="tn-slider"
-                                [min]="RANGE_MIN"
-                                [max]="RANGE_MAX"
+                                [min]="0"
+                                [max]="rangeMax()"
                                 [step]="1"
-                                [value]="range()"
-                                [ticks]="rangeTicks"
-                                [label]="rangeLabel()"
-                                [ariaLabel]="'Distance'"
+                                [value]="distanceScale.display(range())"
+                                [label]="distanceScale.display(range())"
+                                [ariaLabel]="'Distance in ' + distanceScale.unit()"
                                 [valueAssigned]="true"
-                                (valueChange)="setRangeValue($event)"></hex-slider>
+                                (valueChange)="setRangeValue(distanceScale.toHexes($event))"></hex-slider>
                         </div>
                         @if (showC3Distance()) {
                             <div class="c3-distance-control" [class.c3-degraded]="c3Degraded()">
-                            <div class="section-title secondary c3-distance-title">
+                            <div class="section-title secondary c3-distance-title distance-title">
                                 <label class="use-c3-toggle" [class.disabled-field]="c3BlockedByIndirectFire()">
                                     <input type="checkbox" class="bt-checkbox" [checked]="useC3()" [disabled]="c3BlockedByIndirectFire()" (change)="setUseC3($event)">
                                     <span>C³ Distance@if (c3Degraded()) { <strong class="c3-status-label"> ({{ gameRules().c3DegradationLabel }})</strong> }</span>
                                 </label>
+                                <input class="bt-input distance-entry" type="number" [targetDistanceScale]="distanceScale"
+                                    [hexDistance]="c3Enabled() ? c3Distance() : null" [disabled]="!c3Enabled()"
+                                    [attr.aria-label]="'Enter C³ distance in ' + distanceScale.unit()" (hexDistanceChange)="setC3DistanceValue($event)">
                             </div>
                             <div class="row" [class.c3-distance-disabled]="!c3Enabled()">
                                 <hex-slider
                                     class="tn-slider"
-                                    [min]="RANGE_MIN"
-                                    [max]="RANGE_MAX"
+                                    [min]="0"
+                                    [max]="rangeMax()"
                                     [step]="1"
-                                    [value]="c3Distance()"
-                                    [ticks]="rangeTicks"
-                                    [label]="c3DistanceLabel()"
-                                    [ariaLabel]="'C³ Range'"
+                                    [value]="distanceScale.display(c3Distance())"
+                                    [label]="c3Enabled() ? distanceScale.display(c3Distance()) : ''"
+                                    [ariaLabel]="'C³ distance in ' + distanceScale.unit()"
                                     [valueAssigned]="c3Enabled()"
-                                    (valueChange)="setC3DistanceValue($event)"></hex-slider>
+                                    (valueChange)="setC3DistanceValue(distanceScale.toHexes($event))"></hex-slider>
                             </div>
                             </div>
                         }
@@ -367,10 +293,6 @@ export interface TnCalculatorDialogResult {
                             <span class="choice-caption"><span>{{ targetHexCoverCaption() }}</span></span>
                         </div>
                         
-                        <label>Target level relative to attacker
-                            <input type="number" step="1" [value]="targetLevelDifference()"
-                                (input)="setTargetLevelDifference($any($event.target).valueAsNumber)" />
-                        </label>
                         @if (unitType() === 'vtol-wige') {
                             <label><input type="checkbox" [disabled]="targetStateReadOnly" [checked]="vtol()"
                                 (change)="vtol.set(!vtol())" /> VTOL rotorcraft</label>
@@ -418,9 +340,6 @@ export interface TnCalculatorDialogResult {
                                     (input)="setBuildingCf($any($event.target).valueAsNumber)" />
                             </label>
                         }
-                        <label><input type="checkbox" [checked]="angelEcm()" (change)="angelEcm.set(!angelEcm())" />
-                            {{ gameRules().id === 'core-2026' ? 'Attacker or target within hostile Angel ECM' : 'Attack passes into or through hostile Angel ECM' }}
-                        </label>
                         <ng-template #partialCoverControl>
                             <div class="button-row partial-cover-row" [class.derived-target-state]="waterPartialCover() || buildingPartialCover()">
                                 <button type="button" class="bt-button move-button partial-cover" [class.selected]="partialCoverSelected()" [class.water-choice]="waterPartialCover()" [class.building-choice]="buildingPartialCover()" [attr.aria-pressed]="partialCoverSelected()" [disabled]="partialCoverDisabled()" (click)="togglePartialCover()"><span>{{ partialCoverLabel() }}</span><span class="modifier-badge">+1</span></button>
@@ -457,6 +376,25 @@ export interface TnCalculatorDialogResult {
                         @if (indirectFire() && !gameRules().indirectFireUsesSpotterPartialCover) {
                             <ng-container [ngTemplateOutlet]="partialCoverControl"></ng-container>
                         }
+
+                        <div class="attack-conditions">
+                            <div class="attack-condition">
+                                <label for="tnTargetLevel">Target level relative to you</label>
+                                <div class="target-level-control">
+                                    <button class="bt-button square-small" type="button" aria-label="Decrease target level"
+                                        (click)="setTargetLevelDifference(targetLevelDifference() - 1)">−</button>
+                                    <input id="tnTargetLevel" class="bt-input" type="number" step="1" [value]="targetLevelDifference()"
+                                        (input)="setTargetLevelDifference($any($event.target).valueAsNumber)">
+                                    <button class="bt-button square-small" type="button" aria-label="Increase target level"
+                                        (click)="setTargetLevelDifference(targetLevelDifference() + 1)">+</button>
+                                </div>
+                            </div>
+                            <label class="attack-condition angel-ecm">
+                                <span>{{ gameRules().id === 'core-2026' ? 'Attacker or target within hostile Angel ECM' : 'Attack passes into or through hostile Angel ECM' }}</span>
+                                <input #angelEcmCheckbox type="checkbox" class="bt-checkbox" [checked]="angelEcm()"
+                                    (change)="angelEcm.set(angelEcmCheckbox.checked)">
+                            </label>
+                        </div>
 
                         @if (!targetStateReadOnly) {
                             <div class="guidance-state-group framed-borders muted-frame">
@@ -621,6 +559,20 @@ export interface TnCalculatorDialogResult {
         .framed-borders .section-title {
             padding-top: 0px;
             margin-top: -2px;
+        }
+
+        .distance-title {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .distance-entry {
+            width: 7ch;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
         }
 
         .row {
@@ -1105,6 +1057,42 @@ export interface TnCalculatorDialogResult {
             align-self: flex-start;
         }
 
+        .attack-conditions {
+            display: grid;
+            gap: 4px;
+            padding: 4px 0;
+        }
+
+        .attack-condition {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            min-height: 24px;
+            color: var(--text-color-secondary);
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .target-level-control {
+            display: flex;
+            align-items: center;
+            gap: 3px;
+        }
+
+        .target-level-control input {
+            width: 5ch;
+            height: 32px;
+            padding: 2px;
+            text-align: center;
+            font-variant-numeric: tabular-nums;
+            appearance: textfield;
+        }
+
+        .target-level-control input::-webkit-inner-spin-button { appearance: none; }
+        .angel-ecm { cursor: pointer; }
+        .angel-ecm input { flex-shrink: 0; }
+
         .tn-actions {
             display: flex;
             flex-wrap: wrap;
@@ -1230,12 +1218,11 @@ export class TnCalculatorDialogComponent {
     readonly jammedConditionColor = JAMMED_CONDITION_COLOR;
     readonly taggedUnavailableReason = 'TAG cannot designate infantry';
     readonly MOVEMENT_MIN = 0;
-    readonly RANGE_MIN = 0;
-    readonly RANGE_MAX = 25;
     readonly CUSTOM_MODIFIER_MIN = TN_CUSTOM_MODIFIER_MIN;
     readonly CUSTOM_MODIFIER_MAX = TN_CUSTOM_MODIFIER_MAX;
     private readonly dialogRef = inject(DialogRef<TnCalculatorDialogResult | null>);
     private readonly data = inject<TnCalculatorDialogData>(DIALOG_DATA);
+    readonly distanceScale = this.data.distanceScale ?? new TargetDistanceScale();
     private readonly initialCalculator = this.data.target.tnCalculator;
     private readonly initialTargetHeight = this.initialCalculator?.targetHeight;
     private readonly initialUnitType = this.data.target.unitType ?? 'mek-biped';
@@ -1262,7 +1249,7 @@ export class TnCalculatorDialogComponent {
             .filter(choice => stealthChoiceSupportsUnitType(choice, this.unitType()))
             .map(choice => ({
             value: choice.id,
-            label: this.unitType() === 'infantry' ? choice.infantryLabel ?? choice.label : choice.label,
+            label: stealthChoiceLabel(choice, this.unitType()),
             modifierLabel: formatStealthProfile(stealthChoiceModifiers(choice, this.targetMovementDistance())),
             })),
         ...(this.initialStealthChoice === 'custom' ? [{
@@ -1271,7 +1258,6 @@ export class TnCalculatorDialogComponent {
             modifierLabel: formatStealthProfile(stealthChoiceProfile(this.initialCalculator?.stealth)),
         }] : []),
     ]);
-    readonly rangeTicks = Array.from({ length: this.RANGE_MAX - this.RANGE_MIN + 1 }, (_value, index) => index + this.RANGE_MIN);
     readonly unitType = signal<TnTargetUnitType>(this.initialUnitType);
     readonly isAirborne = signal<boolean>(this.initialCalculator?.isAirborne ?? false);
     readonly targetMovementDistance = signal<number>(this.initialTargetMovementDistance());
@@ -1314,6 +1300,8 @@ export class TnCalculatorDialogComponent {
     readonly buildingCover = signal<UnitBuildingLevel | undefined>(this.initialCalculator?.buildingCover);
     readonly range = signal<number>(Math.max(0, this.data.target.distance ?? 1));
     readonly c3Distance = signal<number>(Math.max(0, this.data.target.c3Distance ?? this.data.target.distance ?? 1));
+    private readonly sliderExtent = signal(Math.max(this.range(), this.c3Distance()));
+    readonly rangeMax = computed(() => this.distanceScale.sliderMax(this.sliderExtent()));
     readonly useC3 = signal<boolean>((this.data.target.useC3 ?? false) && !this.initialIndirectFire);
     readonly partialCover = signal<boolean>((this.initialCalculator?.partialCover ?? false)
         && this.initialCalculator?.waterDepth === undefined
@@ -1322,11 +1310,16 @@ export class TnCalculatorDialogComponent {
             ? this.data.gameRules.indirectFireUsesSpotterPartialCover
             : this.range() > ADJACENT_RANGE));
     readonly attackDirection = signal<TnAttackDirection>(this.initialCalculator?.attackDirection ?? 'front');
-    readonly targetLevelDifference = signal(this.initialCalculator?.targetLevelDifference ?? 0);
+    private savedTargetLevelDifference = this.initialCalculator?.targetLevelDifference ?? 0;
+    readonly targetLevelDifference = signal(this.savedTargetLevelDifference);
     readonly vtol = signal(this.initialCalculator?.vtol === true);
     readonly surfaceVessel = signal(this.initialCalculator?.surfaceVessel === true);
     setTargetLevelDifference(value: number): void {
         if (Number.isSafeInteger(value)) this.targetLevelDifference.set(value);
+    }
+    syncTargetLevelDifference(value: number): void {
+        if (this.targetLevelDifference() === this.savedTargetLevelDifference) this.targetLevelDifference.set(value);
+        this.savedTargetLevelDifference = value;
     }
     readonly indirectFire = signal<boolean>(this.initialIndirectFire);
     readonly secondaryTarget = signal<boolean>((this.initialCalculator?.secondaryTarget ?? false)
@@ -1449,10 +1442,8 @@ export class TnCalculatorDialogComponent {
         : this.targetMovementBracket().label);
     readonly targetMovementModifier = computed(() => getTargetMovementBracketModifier(this.targetMovementBracket().id));
     readonly targetMovementModifierLabel = computed(() => this.formatModifier(this.targetMovementModifier()));
-    readonly rangeLabel = computed(() => `${this.range()}`);
     readonly c3BlockedByIndirectFire = computed(() => this.indirectFire());
     readonly c3Enabled = computed(() => this.showC3Distance() && this.useC3() && !this.c3BlockedByIndirectFire());
-    readonly c3DistanceLabel = computed(() => this.c3Enabled() ? `${this.c3Distance()}` : '');
     readonly indirectFireModifier = computed(() => getIndirectFireModifier(this.indirectFire(), this.spotterMoveMode(), this.spotterDeclaredAttacks(), this.tagged()));
     readonly indirectFireModifierLabel = computed(() => this.formatModifier(getIndirectFireModifier(true, this.spotterMoveMode(), this.spotterDeclaredAttacks(), this.tagged())));
     readonly totalModifier = computed(() => calculateTargetTnModifier({
@@ -1716,11 +1707,6 @@ export class TnCalculatorDialogComponent {
         this.customModifier.update(value => this.normalizeCustomModifier(value + delta));
     }
 
-    onRangeInput(event: Event): void {
-        const el = event.target as HTMLInputElement;
-        this.setRangeValue(Number(el.value || 0));
-    }
-
     setUseC3(event: Event): void {
         const checked = (event.target as HTMLInputElement).checked;
         this.useC3.set(checked && !this.c3BlockedByIndirectFire());
@@ -1754,9 +1740,9 @@ export class TnCalculatorDialogComponent {
                 && this.infantryBuildingType() ? { infantryBuildingType: this.infantryBuildingType() } : {}),
             targetHeight: this.initialTargetHeight,
             attackDirection: this.attackDirection(),
-            ...(this.targetLevelDifference() ? { targetLevelDifference: this.targetLevelDifference() } : {}),
-            ...(this.unitType() === 'vtol-wige' && this.vtol() ? { vtol: true } : {}),
-            ...(this.unitType() === 'vehicle' && !this.waterDepth() && this.surfaceVessel() ? { surfaceVessel: true } : {}),
+            ...(this.targetLevelDifference() !== this.savedTargetLevelDifference && { targetLevelDifference: this.targetLevelDifference() }),
+            vtol: this.unitType() === 'vtol-wige' && this.vtol(),
+            surfaceVessel: this.unitType() === 'vehicle' && !this.waterDepth() && this.surfaceVessel(),
             indirectFire: this.indirectFire(),
             secondaryTarget: this.secondaryTarget(),
             secondaryTargetSideBack: this.secondaryTargetSideBack(),
@@ -1775,7 +1761,7 @@ export class TnCalculatorDialogComponent {
             targetId: this.target.id,
             patch: {
                 unitType: this.unitType(),
-                distance: this.range(),
+                ...(this.range() !== this.target.distance && { distance: this.range() }),
                 ...(this.showC3Distance() && { c3Distance: this.c3Distance(), useC3: this.useC3() && !this.c3BlockedByIndirectFire() }),
                 tnModifier: this.totalModifier(),
                 tnCalculator: state,
@@ -1828,9 +1814,9 @@ export class TnCalculatorDialogComponent {
     }
 
     setRangeValue(value: number): void {
-        const next = this.alignToStep(value, this.RANGE_MIN, this.RANGE_MAX);
-        this.range.set(next);
-        if (next <= ADJACENT_RANGE
+        this.sliderExtent.update(max => Math.max(max, value));
+        this.range.set(value);
+        if (value <= ADJACENT_RANGE
             && !(this.indirectFire() && this.gameRules().indirectFireUsesSpotterPartialCover)) {
             this.partialCover.set(false);
         }
@@ -1838,7 +1824,8 @@ export class TnCalculatorDialogComponent {
 
     setC3DistanceValue(value: number): void {
         if (!this.c3Enabled()) return;
-        this.c3Distance.set(this.alignToStep(value, this.RANGE_MIN, this.RANGE_MAX));
+        this.sliderExtent.update(max => Math.max(max, value));
+        this.c3Distance.set(value);
     }
 
     private clearStaticTargetModifiers(): void {

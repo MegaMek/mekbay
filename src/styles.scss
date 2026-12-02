@@ -715,7 +715,8 @@ details:not([open]) > summary .chevron {
       2px 100%;
   }
 
-  &:checked {
+  &:checked,
+  &.checked {
     --checkbox-fill-color: var(--bt-yellow);
     --checkbox-border-color: var(--bt-yellow);
     background-repeat: no-repeat;
@@ -863,6 +864,8 @@ details:not([open]) > summary .chevron {
 
 .bt-button {
   cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
   --btn-text-color: #bbb;
   --btn-border-color: #666;
   white-space: nowrap;

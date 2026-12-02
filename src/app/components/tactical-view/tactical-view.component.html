@@ -168,6 +168,7 @@
             </div>
 
             @if (mekSnapshot(); as mek) {
+            <div class="armor-column">
             <section class="tactical-panel framed-borders armor-panel" id="tactical-armor" tabindex="-1" [tacticalArmorLayout]="mek">
                 <div class="panel-heading">
                     <h2>Armor + Internal</h2>
@@ -239,6 +240,8 @@
                 </div>
             </section>
 
+            <ng-container [ngTemplateOutlet]="artilleryPanel" />
+            </div>
             <section class="tactical-panel framed-borders critical-panel" id="tactical-criticals" tabindex="-1">
                 <div class="panel-heading">
                     <h2>Critical Hit Table</h2>
@@ -285,6 +288,7 @@
             </section>
 
             } @else if (nonMekSnapshot(); as entity) {
+            <div class="armor-column">
             <section class="tactical-panel framed-borders armor-panel" id="tactical-armor" tabindex="-1" [tacticalArmorLayout]="entity">
                 <div class="panel-heading">
                     <h2>Armor + Structure</h2>
@@ -357,6 +361,8 @@
                     }
                 </div>
             </section>
+            <ng-container [ngTemplateOutlet]="artilleryPanel" />
+            </div>
             @if (damageTrackGroups().length > 0) {
             <section class="tactical-panel framed-borders systems-panel" id="tactical-criticals" tabindex="-1">
                 <div class="panel-heading">
@@ -413,6 +419,37 @@
         </button>
     </nav>
 </div>
+<ng-template #artilleryPanel>
+    @if (equipmentRuntime(); as runtime) {
+        @if (artilleryArrival(); as arrival) {
+            <section class="tactical-panel framed-borders" aria-label="Artillery in flight">
+                <div class="panel-heading">
+                    <h2>Artillery in flight</h2>
+                    @if (arrival.due && !readOnly()) {
+                        <button type="button" class="bt-button" [disabled]="runtime.busy()"
+                            (click)="resolveArtillery(runtime)">Resolve turn {{ arrival.turn }} impact</button>
+                    }
+                </div>
+                <ul class="artillery-flights">
+                    @for (shot of arrival.shots; track shot.id) {
+                        <li>
+                            <span>
+                                <strong>{{ activeMember.entity.getEquipmentRegistry().findEquipment(shot.weaponId)?.name ?? shot.weaponId }}</strong>
+                                <small>{{ shot.targetName }}</small>
+                            </span>
+                            <span class="artillery-timing">
+                                @if (artilleryTiming(shot.impactTurn); as timing) {
+                                    <strong [class.impact-due]="arrival.currentTurn !== null && shot.impactTurn <= arrival.currentTurn">{{ timing }}</strong>
+                                }
+                                <small>Impact turn {{ shot.impactTurn }}</small>
+                            </span>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    }
+</ng-template>
 <!-- The fire controls of the selected weapons: in the footer on phones, in the inventory heading elsewhere. -->
 <ng-template #fireControls>
     <!-- Read from the runtime: the heading renders before the weapons panel has its inputs. -->

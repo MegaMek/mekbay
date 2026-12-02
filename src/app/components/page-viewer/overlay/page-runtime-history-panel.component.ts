@@ -107,13 +107,13 @@ export function toggleRuntimeHistoryOverlay(
                     >Force-wide</button>
                 </nav>
                 <!-- Undo and redo step through the whole force's actions, whichever tab is shown. -->
-                <button type="button" class="log-action" [disabled]="!undoState().canUndo" (click)="undo()"
-                    aria-label="Undo" title="Undo the force's last action">
-                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5"/><path d="M4 12h9a7 7 0 0 1 7 7"/></svg>
+                <button type="button" class="bt-button tiny" [disabled]="!undoState().canUndo" (click)="undo()"
+                    title="Undo the force's last action">
+                    UNDO
                 </button>
-                <button type="button" class="log-action" [disabled]="!undoState().canRedo" (click)="redo()"
-                    aria-label="Redo" title="Redo the force's next action">
-                    <svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="m15 7 5 5-5 5"/><path d="M20 12h-9a7 7 0 0 0-7 7"/></svg>
+                <button type="button" class="bt-button tiny" [disabled]="!undoState().canRedo" (click)="redo()"
+                    title="Redo the force's next action">
+                    REDO
                 </button>
                 <button type="button" class="close-button" (click)="close()()" aria-label="Close log" title="Close log"></button>
             </header>
@@ -129,7 +129,7 @@ export function toggleRuntimeHistoryOverlay(
                         >TURN {{ group.turn }}</button>
                     }
                 </nav>
-                <div class="history-scroll">
+                <div class="history-scroll allow-select">
                     @for (phase of turn.phases; track phase.phase) {
                         <section class="phase-group">
                             <h4>{{ phaseLabel(phase.phase) }}</h4>
@@ -166,7 +166,6 @@ export function toggleRuntimeHistoryOverlay(
             padding: 0;
             color: var(--text-color, #fff);
             background-color: var(--glass-background, rgba(15, 15, 15, 0.98));
-            user-select: text;
         }
         :host(.fullheight) .runtime-history {
             width: 100%;
@@ -177,6 +176,7 @@ export function toggleRuntimeHistoryOverlay(
         .log-header {
             display: flex;
             align-items: center;
+            gap: 4px;
             margin: 8px 8px 10px var(--log-padding);
             border-bottom: 1px solid rgba(255, 255, 255, 0.3);
         }
@@ -188,23 +188,6 @@ export function toggleRuntimeHistoryOverlay(
             gap: 4px;
             min-width: 0;
         }
-        /* Icon buttons sized and colored like the close X beside them. */
-        .log-action {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            flex: 0 0 auto;
-            width: 36px;
-            height: 40px;
-            padding: 0;
-            color: var(--text-color-secondary);
-            border: 0;
-            background: transparent;
-            cursor: pointer;
-        }
-        .log-action svg { width: 20px; height: 20px; }
-        .log-action:hover:not(:disabled), .log-action:focus-visible { color: var(--bt-yellow); }
-        .log-action:disabled { opacity: 0.35; cursor: default; }
         .history-tabs button {
             padding: 7px 12px;
             color: var(--secondary-text-color, #bbb);

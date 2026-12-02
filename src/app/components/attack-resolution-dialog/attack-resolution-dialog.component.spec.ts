@@ -4,6 +4,8 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import type { CBTRuleset } from '../../models/cbt-ruleset.model';
+import { AmmoEquipment, WeaponEquipment } from '../../models/equipment.model';
+import { artilleryFlakProfile, artilleryHexAttackProfile, artilleryScatterDistance } from '../../models/rules/artillery-impact';
 import type { ComponentId } from '../../models/entity/entity-identifiers';
 import { TestInfantryEntity } from '../../models/entity/testing/test-entities';
 import type { CBTForceMember } from '../../models/force-member.model';
@@ -61,6 +63,70 @@ function createAttackDialog(profiles: readonly WeaponAttackProfile[], ruleset: C
     };
 }
 
+describe('Artillery impacts in the resolution dialog', () => {
+    it('delivers a Core airborne hit in five-point groups to the designated unit', () => {
+        const arrow = new WeaponEquipment({ id: 'arrow', name: 'Arrow IV', type: 'weapon', weapon: { ammoType: 'ARROW_IV', rackSize: 20 } });
+        const burst = artilleryFlakProfile(arrow, null, 'distant', 8, LASER);
+        const { dialog, result } = createAttackDialog([burst], 'core-2026', false, null, { unitType: 'aero' });
+        dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 8 });
+        dialog['send']();
+        const report = result().deliveries[0].weapons[0];
+        expect(report.groups.map(group => group.damage)).toEqual([5, 5, 5, 5]);
+        expect(report.ams).toBeUndefined();
+    });
+
+    it('reports TW flak scatter and area damage on the ground map', () => {
+        const arrow = new WeaponEquipment({ id: 'arrow', name: 'Arrow IV', type: 'weapon', weapon: { ammoType: 'ARROW_IV', rackSize: 20 } });
+        const burst = artilleryFlakProfile(arrow, null, 'flak', 8, LASER);
+        const { dialog } = createAttackDialog([burst], 'total-warfare', false, null, { unitType: 'vtol-wige' });
+        dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 5 });
+        const report = dialog['targets']()[0].weapons[0].artillery;
+        expect(report?.scatter?.distance).toBe(2);
+        expect(report?.damageRings).toEqual([20, 10]);
+        expect(report?.effect).toContain('elevation');
+    });
+
+    it('shows damage at the hex of impact for hits and misses, and never delivers hit locations to a hex', () => {
+        const arrow = new WeaponEquipment({ id: 'arrow', name: 'Arrow IV', type: 'weapon', weapon: { ammoType: 'ARROW_IV', rackSize: 20 } });
+        const smoke = new AmmoEquipment({ id: 'smoke', name: 'Arrow IV Smoke', type: 'ammo', ammo: { type: 'ARROW_IV', munitionType: ['M_SMOKE'] } });
+        const highExplosive = artilleryHexAttackProfile(arrow, null, 'close', 8, LASER);
+        const { fixture, dialog, result } = createAttackDialog([highExplosive,
+            artilleryHexAttackProfile(arrow, smoke, 'close', 8, LASER)], 'core-2026', false, null, { unitType: 'terrain' });
+        dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 3 });
+        dialog['setRoll'](0, { weapon: 0, roll: 'scatter-direction', total: 5 });
+        dialog['setRoll'](0, { weapon: 1, roll: 'to-hit', total: 8 });
+        const [ordinary, special] = dialog['targets']()[0].weapons;
+        expect(ordinary.artillery?.scatter).toEqual({ direction: 5, distance: 3, limitedByArc: true });
+        expect(ordinary.artillery?.damageRings).toEqual([20, 10]);
+        expect(special.artillery?.damageRings).toEqual([]);
+        expect(special.artillery?.effect).toContain('heavy smoke');
+        expect(ordinary.groups).toEqual([]);
+        fixture.detectChanges();
+        expect(fixture.nativeElement.textContent).toContain('Scatter 3 hexes in direction 5');
+        dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: 8 });
+        const hit = dialog['targets']()[0].weapons[0];
+        expect(hit.hit).toBeTrue();
+        expect(hit.artillery?.scatter).toBeUndefined();
+        expect(hit.artillery?.damageRings).toEqual([20, 10]);
+        expect(dialog['deliverable']()).toEqual([]);
+        dialog['send']();
+        expect(result().deliveries).toEqual([]);
+    });
+
+    it('uses the artillery scatter errata and the weapon-specific blast rings', () => {
+        expect(artilleryScatterDistance('direct', 5)).toBe(3);
+        expect(artilleryScatterDistance('distant', 5)).toBe(5);
+        expect(artilleryScatterDistance('indirect', 5)).toBe(5);
+        for (const [type, rackSize, suits, rings] of [
+            ['LONG_TOM', 25, 1, [25, 15, 5]], ['CRUISE_MISSILE', 70, 1, [70, 45, 20]], ['BA_TUBE', 3, 4, [12, 4]],
+        ] as const) {
+            const weapon = new WeaponEquipment({ id: type, name: type, type: 'weapon', weapon: { ammoType: type, rackSize } });
+            expect(artilleryHexAttackProfile(weapon, null, 'indirect', 11, LASER, weapon.name, suits)
+                .artilleryImpact?.damageRings).toEqual(rings);
+        }
+    });
+});
+
 describe('AttackResolutionDialogComponent floating criticals', () => {
     for (const count of [0, 1, 2]) {
         it(`uses the struck hex’s shared current CF for a charge with ${count} known hexes`, () => {
@@ -110,6 +176,23 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
         expect(dialog['targets']()[0].awaiting).toEqual([true]);
         dialog['send']();
         expect(result().deliveries).toEqual([]);
+    });
+
+    it('sends a guided direct hit at 4 or a 5-point area hit at 3 to the designated unit', () => {
+        const strike: WeaponAttackProfile = { ...INSULATED_LASER, name: 'Arrow IV', targetNumber: 4,
+            homingStrike: true, damagePerHit: 20, groupSize: 20, types: ['DB'], insulated: undefined };
+        const { dialog, result } = createAttackDialog([strike], 'core-2026');
+        for (const [roll, damage, type] of [[3, 5, 'AE'], [4, 20, 'DB']] as const) {
+            dialog['setRoll'](0, { weapon: 0, roll: 'to-hit', total: roll });
+            const report = dialog['targets']()[0].weapons[0];
+            expect(report.homingStrike).toBeTrue();
+            expect(report.groups.map(group => group.damage)).toEqual([damage]);
+            dialog['send']();
+            const delivered = result().deliveries[0].weapons[0];
+            expect(delivered.types).toEqual([type]);
+            expect(delivered.groups.map(group => group.damage)).toEqual([damage]);
+            expect(delivered.ams).toBeUndefined();
+        }
     });
 
     it('edits known cluster modifiers and other weapons in the displayed volley before and after the AMS answer', () => {

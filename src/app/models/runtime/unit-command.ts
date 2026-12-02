@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { ArtilleryLaunch } from '../rules/artillery-flight';
 
 import type { MekConversionMode } from '../mek-conversion-mode';
 import type { SpottingMode, TnAttackDirection } from '../target-number-calculator.model';
@@ -39,6 +40,7 @@ export interface CBTUnitSelectedWeaponFireCommand {
     readonly attacks?: 'weapons' | 'physical';
     /** Weapons that failed to lock on (`locksOnTarget`): they count as fired but spend no ammo and make no heat. */
     readonly noLock?: readonly ComponentId[];
+    readonly artillery?: readonly ArtilleryLaunch[];
     readonly prototypeHeatRolls?: readonly PrototypeLaserHeatRoll[];
 }
 
@@ -51,6 +53,7 @@ export function captureUnitCommand(command: CBTUnitCommand): CBTUnitCommand {
 
 /** Authored unit edits. Shared operations have one contract; rules decide applicability. */
 export type CBTUnitCommand =
+    | { readonly type: 'acknowledge-artillery'; readonly ids: readonly string[]; readonly battlefieldTurn: number }
     | {
         readonly type: 'damage-armor';
         readonly faceId: ArmorFaceId;

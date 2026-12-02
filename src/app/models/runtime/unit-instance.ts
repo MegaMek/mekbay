@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { acknowledgeArtillery } from '../rules/artillery-flight';
 
 import { isMekConvertedModeCondition, mekChoosesAirborne, mekConversionModes, mekConvertedModeCondition, type MekConversionMode } from '../mek-conversion-mode';
 import { withAmmoConfiguration,withAmmoShotsSpent,withComponentJammed,withComponentMode,withComponentStatuses,withPendingComponentStatuses } from './component-state-change';
@@ -962,6 +963,11 @@ function reduceSelectedWeaponFire(
     }
 
     let nextState = fired?.state ?? state;
+    if (command.artillery?.length) {
+        if (!fired?.changed || command.artillery.some(shot => !selected.some(([id, component]) =>
+            id === shot.componentId && component.selection?.kind === 'target' && component.selection.targetId === shot.targetId))) return unchanged(state);
+        nextState = { ...nextState, turn: { ...nextState.turn, artillery: [...state.turn.artillery ?? [], ...command.artillery] } };
+    }
     const spotWelderHeat = selectedSpotWelders.reduce((total, componentId) => {
         const equipment = equipmentForComponent(index, componentId);
         return total + (equipment !== undefined && isSpotWelderEquipment(equipment)
@@ -1643,6 +1649,12 @@ function reduce(
         case 'reset-ammo-loadout': {
             if (state.ammo.size === 0) return unchanged(state);
             changed = { ...state, ammo: new Map() };
+            break;
+        }
+        case 'acknowledge-artillery': {
+            const turn = acknowledgeArtillery(state.turn, command.ids, command.battlefieldTurn);
+            if (!turn) return unchanged(state);
+            changed = { ...state, turn };
             break;
         }
         case 'engage-ams': {
@@ -3155,7 +3167,7 @@ function endTurn(
     return {
         ...deathsSettled,
         conditions: new ImmutableSet(conditions),
-        turn,
+        turn: deathsSettled.turn.artillery ? { ...turn, artillery: deathsSettled.turn.artillery } : turn,
     };
 }
 

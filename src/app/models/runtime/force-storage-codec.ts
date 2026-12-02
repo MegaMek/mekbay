@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { isMekConvertedMode, type MekConvertedMode } from '../mek-conversion-mode';
 import { packUuid, unpackUuid, packOpaqueId, unpackOpaqueId, UUID_PATTERN, COMPACT_UUID_PATTERN } from './compact-uuid';
@@ -1375,12 +1376,13 @@ function packNonMekTurn(value: SerializedNonMekUnit['turn']): unknown {
         value.settledHeat?.map(row => [row.sourceId, row.heat]),
         value.firedWeapons?.slice(),
         value.amsEngagements?.slice(),
+        value.artillery && clone(value.artillery),
     );
 }
 
 function unpackNonMekTurn(value: unknown, path: string): NonNullable<SerializedNonMekUnit['turn']> {
     const turn = array(value, path);
-    if (turn.length < 1 || turn.length > 17) throw new Error(`${path} is not a compact non-Mek turn`);
+    if (turn.length < 1 || turn.length > 18) throw new Error(`${path} is not a compact non-Mek turn`);
     const turnCounter = rowInteger(turn, 0, path);
     const airborneCode = optionalInteger(turn[1], `${path}[1]`) ?? 0;
     if (airborneCode !== -1 && airborneCode !== 0 && airborneCode !== 1) {
@@ -1431,6 +1433,7 @@ function unpackNonMekTurn(value: unknown, path: string): NonNullable<SerializedN
         ...(turn[15] === undefined || turn[15] === null ? {} : {
             firedWeapons: clone(turn[15]) as NonNullable<SerializedNonMekUnit['turn']>['firedWeapons'],
         }),
+        ...(turn[17] == null ? {} : { artillery: clone(turn[17]) as readonly ArtilleryLaunch[] }),
         ...(turn[16] == null ? {} : { amsEngagements: clone(turn[16]) as NonNullable<SerializedNonMekUnit['turn']>['amsEngagements'] }),
     };
 }
@@ -1992,6 +1995,7 @@ function packTurn(value: SerializedMekTurnStateV2): unknown {
             : clone(value.pendingCriticalEvents),
         [CBT_TURN_FIELD.consciousnessRollsDue]: value.consciousnessRollsDue?.slice(),
         [CBT_TURN_FIELD.amsEngagements]: value.amsEngagements?.slice(),
+        [CBT_TURN_FIELD.artillery]: value.artillery && clone(value.artillery),
         [CBT_TURN_FIELD.firedWeapons]: value.firedWeapons?.slice(),
     });
     return Object.keys(compact).length === 0 ? undefined : compact;
@@ -2063,6 +2067,7 @@ function unpackTurn(value: unknown, path: string): SerializedMekTurnStateV2 {
             : clone(
                 turn[CBT_TURN_FIELD.consciousnessRollsDue],
             ) as SerializedMekTurnStateV2['consciousnessRollsDue'],
+        artillery: turn[CBT_TURN_FIELD.artillery] as SerializedMekTurnStateV2['artillery'],
         amsEngagements: turn[CBT_TURN_FIELD.amsEngagements] === undefined ? undefined
             : clone(turn[CBT_TURN_FIELD.amsEngagements]) as SerializedMekTurnStateV2['amsEngagements'],
         firedWeapons: turn[CBT_TURN_FIELD.firedWeapons] === undefined

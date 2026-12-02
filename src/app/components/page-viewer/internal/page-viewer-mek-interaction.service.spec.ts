@@ -720,6 +720,19 @@ describe('PageViewerMekInteractionService', () => {
         }), editContext(1), 2);
     });
 
+    it('shows the confirmed declaration on repeated weapon clicks in a single notice for that unit', async () => {
+        const message = 'Anvil ANV-8M already confirmed its weapon declaration this turn.';
+        force.dispatchAttackerTargeting.and.resolveTo({ accepted: false, changed: false, message });
+        for (let click = 0; click < 2; click++) {
+            service.handle(member, {
+                kind: 'inventory-selection', componentIds: ['weapon-1'], context: editContext(1),
+            } as unknown as RecordSheetInteraction, anchoredMouseEvent());
+            await settleAsyncHandlers();
+        }
+        const toast = TestBed.inject(ToastService).showToast as jasmine.Spy;
+        expect(toast.calls.allArgs()).toEqual([[message, 'error', 'sheet-targeting-unit-1'], [message, 'error', 'sheet-targeting-unit-1']]);
+    });
+
     describe('a divisible inventory row counting three weapons', () => {
         const weaponIds = ['weapon-1', 'weapon-2', 'weapon-3'];
         const select = (mode?: string) => service.handle(member, {

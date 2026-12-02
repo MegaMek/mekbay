@@ -21,7 +21,7 @@ import {
 import { getNumCriticalSlots } from './entity/utils/equipment-helpers';
 import type { UnitSummary } from './unit-summary.model';
 import type { CBTGameRules } from './rules/game-rules';
-import { ArtilleryRange } from './rules/artillery-range';
+import { ArtilleryRange, artilleryAmmoFlak } from './rules/artillery-range';
 import { AmmoValidityUtil } from '../utils/ammo-validity.util';
 import { resolveAmmoWeaponProfile, type AmmoWeaponProfile } from './ammo-weapon-profile.model';
 import type { EquipmentFlag } from './equipment-flags.type';
@@ -613,7 +613,7 @@ export class WeaponEquipment extends Equipment {
     get ammoType(): AmmoType { return this.weapon.ammoType; }
     get ranges(): number[] { return this.weapon.ranges; }
     artilleryRangeFor(ammo: AmmoEquipment | null): ArtilleryRange | undefined {
-        return this.artilleryRange && ammo?.hasMunitionType('M_ADA') ? ArtilleryRange.airDefense : this.artilleryRange;
+        return this.artilleryRange?.forAmmo(ammo);
     }
     get minRange(): number { return this.weapon.minRange; }
     get minimumRange(): number { return Math.max(0, this.weapon.minRange); }
@@ -716,7 +716,8 @@ export class WeaponEquipment extends Equipment {
             || this.ammoType === 'C3_REMOTE_SENSOR') types.add('E');
 
         // F: Flak
-        if ((this.hasFlag('F_ARTILLERY') && !this.hasFlag('F_DIRECT_FIRE'))
+        if ((this.hasFlag('F_ARTILLERY') && !this.hasAnyFlag(['F_DIRECT_FIRE', 'F_BOMB_WEAPON'])
+            && this.artilleryRange?.canFireFlak !== false)
             || this.ammoType === 'SBGAUSS'
             || this.ammoType === 'SNIPER_CANNON'
             || this.ammoType === 'THUMPER_CANNON'
@@ -730,7 +731,7 @@ export class WeaponEquipment extends Equipment {
             || this.hasAnyFlag(['F_INFERNO', 'F_INCENDIARY_NEEDLES'])) types.add('H');
 
         // M: Missile
-        if (this.hasFlag('F_MISSILE') || getAmmoCategory(this.ammoType) === 'Missile') types.add('M');
+        if (!this.artilleryRange && (this.hasFlag('F_MISSILE') || getAmmoCategory(this.ammoType) === 'Missile')) types.add('M');
 
         // OS: One-Shot
         if (this.hasAnyFlag(['F_ONE_SHOT', 'F_DOUBLE_ONE_SHOT'])) types.add('OS');
@@ -945,7 +946,7 @@ export class AmmoEquipment extends Equipment {
 
     getWeaponTypes(): WeaponType[] {
         const types = new Set<WeaponType>();
-        if (this.category === 'Artillery') types.add('AE');
+        if (this.category === 'Artillery' && !this.hasMunitionType('M_ADA')) types.add('AE');
         if (this.hasMunitionType('M_CLUSTER')) {
             types.add('C');
             if (this.ammoType === 'AC_LBX') {
@@ -954,13 +955,15 @@ export class AmmoEquipment extends Equipment {
         }
         if (this.hasAnyMunitionType(['M_FRAGMENTATION', 'M_FLECHETTE'])) types.add('AI');
         if (this.hasAnyMunitionType(['M_ECM', 'M_HAYWIRE', 'M_NEMESIS'])) types.add('E');
-        if (this.hasMunitionType('M_FLAK')) types.add('F');
+        if (artilleryAmmoFlak(this) ?? this.hasMunitionType('M_FLAK')) types.add('F');
         if (this.hasAnyMunitionType(['M_INFERNO', 'M_INFERNO_IV', 'M_THUNDER_INFERNO', 'M_INCENDIARY', 'M_INCENDIARY_LRM'])) types.add('H');
         if (this.hasAnyMunitionType(['M_EXPLOSIVE', 'M_NARC_EX', 'M_DAVY_CROCKETT_M'])) types.add('X');
         return orderedWeaponTypes(types);
     }
 
     getRemovedDamageTypes(): WeaponType[] {
+        if (this.hasMunitionType('M_ADA')) return ['AE'];
+        if (artilleryAmmoFlak(this) === false) return ['F'];
         if (this.ammoType !== 'SBGAUSS') {
             if (this.hasMunitionType('M_CLUSTER')) { return ['DB', 'DE']; }
         }

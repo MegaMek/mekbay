@@ -42,7 +42,7 @@ export function allocateSuitGroups(groups: readonly AttackHitGroup[], suits: Sui
 
 /** A manual target uses standard foot infantry unless the player has its actual defensive facts. */
 export function reportedInfantryCasualties(weapon: AttackWeaponReport, mechanized: boolean, divisor: number, fallback: () => number): number {
-    if (weapon.inferno || weapon.narcPod || weapon.swarmStrike || !toHitSucceeds(weapon.toHit, weapon.targetNumber)) return 0;
+    if (!hasInfantryHit(weapon)) return 0;
     let index = 0;
     const die = () => weapon.infantryDice?.[index++] ?? fallback();
     const burst = Array.from({ length: weapon.infantryBurstDice ?? 0 }, die).reduce((sum, value) => sum + value, 0);
@@ -50,6 +50,12 @@ export function reportedInfantryCasualties(weapon: AttackWeaponReport, mechanize
     return infantryCasualties(infantryAttack ? 'infantry' : weapon.infantryClass ?? 'ordinary',
         weapon.types, [...weapon.groups.map(group => group.damage), ...(burst ? [burst] : [])],
         mechanized, weapon.infantryInOpen === true, divisor, die, weapon.infantryBuilding);
+}
+
+function hasInfantryHit(weapon: AttackWeaponReport): boolean {
+    // A homing round that misses the designated unit deals area-effect damage to everything in its hex.
+    return !weapon.inferno && !weapon.narcPod && !weapon.swarmStrike && (toHitSucceeds(weapon.toHit, weapon.targetNumber)
+        || (weapon.types.includes('AE') && weapon.groups.some(group => group.damage > 0)));
 }
 
 /** Count actual losses across successive hits. With an unknown tabletop strength, report the rolled casualties. */
@@ -75,7 +81,7 @@ export function allocateInfantryHits(member: CBTForceMember, event: AttackEvent,
     const ruleset = member.force.getUnitSnapshot(member.id)?.ruleset ?? 'total-warfare';
     const countCasualties = infantryCasualtyCounter(sheet.locations.find(row => row.code === 'Infantry')?.previewRemainingInternal ?? 0);
     return { ...event, weapons: event.weapons.map(weapon => {
-        if (weapon.inferno || weapon.narcPod || weapon.swarmStrike || !toHitSucceeds(weapon.toHit, weapon.targetNumber)) return weapon;
+        if (!hasInfantryHit(weapon)) return weapon;
         if (isBattleArmorEntity(entity)) {
             const groups = weapon.infantryBuilding ? weapon.groups.map(group => ({ ...group,
                 damage: interiorInfantryDamage(group.damage, weapon.infantryBuilding) })) : weapon.groups;

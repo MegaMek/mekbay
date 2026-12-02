@@ -5,8 +5,10 @@
 import { Injector, signal } from '@angular/core';
 import { Subject } from 'rxjs';
 import type { CBTForce } from '../../models/cbt-force.model';
+import { WeaponEquipment } from '../../models/equipment.model';
 import { CBTForceMember, type CBTMekForceMember } from '../../models/force-member.model';
 import { TestBipedMekEntity } from '../../models/entity/testing/test-entities';
+import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import {
     asEncounterTargetId,
     type EncounterTarget,
@@ -15,6 +17,7 @@ import {
 import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
 import { LoggerService } from '../../services/logger.service';
 import { ToastService } from '../../services/toast.service';
+import { TargetDistanceScale } from './target-distance-scale';
 import {
     WeaponTargetsOverlayController,
     type WeaponTargetsOverlayOpenOptions,
@@ -75,7 +78,7 @@ function createHarness(readOnly = false) {
     const member = new CBTForceMember(instanceId, force, entity) as CBTMekForceMember;
     const opforService = jasmine.createSpyObj<InventoryControlOpforService>(
         'InventoryControlOpforService',
-        ['setEnabled', 'isAvailable', 'mirrorTargetDistance'],
+        ['setEnabled', 'isAvailable', 'mirrorTargetMeasurements'],
     );
     opforService.setEnabled.and.returnValue(true);
     opforService.isAvailable.and.returnValue(true);
@@ -91,7 +94,7 @@ function createHarness(readOnly = false) {
     } as Injector;
     const controller = new WeaponTargetsOverlayController({
         overlay: {} as never,
-        overlayManager: {} as never,
+        overlayManager: { repositionAll() {} } as never,
         injector,
         destroyRef: {} as never,
     });
@@ -118,6 +121,43 @@ function createHarness(readOnly = false) {
 }
 
 describe('WeaponTargetsOverlayController target-registry routing', () => {
+    it('remembers each target’s display unit when reopening the menu for the same attacker', () => {
+        const first = createHarness();
+        const other = createHarness();
+        for (const harness of [first, other]) {
+            Object.assign(harness.force, { getEquipmentPanelSnapshot: () => ({ components: [] }) });
+            addTestEquipment(harness.member.entity, new WeaponEquipment({ id: 'Arrow IV', name: 'Arrow IV', type: 'weapon',
+                weapon: { ammoType: 'ARROW_IV', ranges: [1, 2, 8] } }));
+        }
+        function scalesOnOpen(controller: typeof first.controller, options: WeaponTargetsOverlayOpenOptions) {
+            let scales!: ReadonlyMap<string, TargetDistanceScale>;
+            controller.targetsCompRef = {
+                setInput(name: string, value: ReadonlyMap<string, TargetDistanceScale>) {
+                    if (name === 'distanceScales') scales = value;
+                },
+                changeDetectorRef: { detectChanges() {} },
+            };
+            controller.syncInputs(options);
+            return scales;
+        }
+        const original = scalesOnOpen(first.controller, first.options).get(first.target.id)!;
+        original.toggle();
+        expect(scalesOnOpen(other.controller, first.options).get(first.target.id)?.inMapsheets()).toBeTrue();
+        expect(scalesOnOpen(other.controller, other.options).get(other.target.id)?.inMapsheets()).toBeFalse();
+    });
+
+    it('uses the longest installed mapsheet launcher regardless of the selected round or firing status', () => {
+        const { controller, options, force } = createHarness();
+        const weapon = (id: string, ammoType: 'ARROW_IV' | 'LONG_TOM' | 'LRM', maximum: number) =>
+            new WeaponEquipment({ id, name: id, type: 'weapon', weapon: { ammoType, ranges: [1, 2, maximum] } });
+        Object.assign(force, { getEquipmentPanelSnapshot: () => ({ components: [] }) });
+        addTestEquipment(options.member.entity, weapon('LRM 20', 'LRM', 21));
+        expect(controller.targetingCapabilities(options).maxMapsheets).toBe(0);
+        addTestEquipment(options.member.entity, weapon('Arrow IV', 'ARROW_IV', 8));
+        addTestEquipment(options.member.entity, weapon('Long Tom', 'LONG_TOM', 30));
+        expect(controller.targetingCapabilities(options).maxMapsheets).toBe(30);
+    });
+
     it('splits shared target facts from attacker-local target state', async () => {
         const harness = createHarness();
 
@@ -210,6 +250,31 @@ describe('WeaponTargetsOverlayController target-registry routing', () => {
         expect(harness.toast.showToast).not.toHaveBeenCalled();
     });
 
+    it('mirrors an accepted level edit, including a reset to zero, and leaves unrelated edits local', async () => {
+        const harness = createHarness();
+        const target = sharedTarget({ source: 'opfor', readOnly: true });
+        harness.query.and.returnValue({ revision: 4, targets: [target] });
+        const mirror = harness.opforService.mirrorTargetMeasurements;
+        const edit = (tnCalculator: { targetLevelDifference?: number; angelEcm?: boolean }) =>
+            harness.controller.updateTarget(harness.options, { targetId: target.id, patch: { tnCalculator } });
+        await edit({ targetLevelDifference: -1 });
+        expect(mirror).toHaveBeenCalledOnceWith(harness.member, target.id, { targetLevelDifference: -1 });
+        const before = harness.force.getAttackerTargeting(harness.member.id)!;
+        spyOn(harness.force, 'getAttackerTargeting').and.returnValue({ ...before, state: { ...before.state,
+            targets: new Map([[target.id, { calculator: { targetLevelDifference: -1 } }]]),
+        } });
+        mirror.calls.reset();
+        await edit({ angelEcm: true });
+        expect(mirror).not.toHaveBeenCalled();
+        expect(harness.dispatchTargeting.calls.mostRecent().args[1].edit.facts.calculator).toEqual({ angelEcm: true, targetLevelDifference: -1 });
+        await edit({ targetLevelDifference: 0 });
+        expect(mirror).toHaveBeenCalledOnceWith(harness.member, target.id, { targetLevelDifference: 0 });
+        mirror.calls.reset();
+        harness.dispatchTargeting.and.resolveTo({ accepted: false });
+        await edit({ targetLevelDifference: 2 });
+        expect(mirror).not.toHaveBeenCalled();
+    });
+
     it('keeps manual TN overrides attacker-local without registry dispatch', async () => {
         const harness = createHarness();
 
@@ -227,6 +292,36 @@ describe('WeaponTargetsOverlayController target-registry routing', () => {
                 facts: { manualTnOverride: { kind: 'user-manual', modifier: 5 } },
             },
         }));
+    });
+
+    it('clears single row conditions against the current facts and keeps the manual TN override', async () => {
+        const harness = createHarness();
+        const id = harness.target.id;
+        const before = harness.force.getAttackerTargeting(harness.member.id)!;
+        const override = { kind: 'user-manual', modifier: 5 } as const;
+        spyOn(harness.force, 'getAttackerTargeting').and.returnValue({ ...before, state: { ...before.state,
+            targets: new Map([[id, { distance: 9, manualTnOverride: override, calculator: {
+                angelEcm: true, customModifier: 2, attackDirection: 'rear', targetLevelDifference: -1,
+            } }]]),
+        } });
+        const edit = (tnCalculator: { customModifier?: number; targetLevelDifference?: number; angelEcm?: boolean }) =>
+            harness.controller.updateTarget(harness.options, { targetId: id, patch: { tnCalculator } });
+        const lastFacts = () => harness.dispatchTargeting.calls.mostRecent().args[1].edit.facts;
+        await edit({ customModifier: undefined });
+        expect(lastFacts()).toEqual({ distance: 9, manualTnOverride: override, calculator: {
+            angelEcm: true, attackDirection: 'rear', targetLevelDifference: -1,
+        } });
+        await edit({ angelEcm: false });
+        expect(lastFacts().calculator).toEqual({ customModifier: 2, attackDirection: 'rear', targetLevelDifference: -1 });
+        expect(harness.opforService.mirrorTargetMeasurements).not.toHaveBeenCalled();
+        await edit({ targetLevelDifference: 0 });
+        expect(lastFacts().calculator).toEqual({ angelEcm: true, customModifier: 2, attackDirection: 'rear' });
+        expect(harness.opforService.mirrorTargetMeasurements).toHaveBeenCalledOnceWith(harness.member, id, { targetLevelDifference: 0 });
+        expect(harness.dispatch).not.toHaveBeenCalled();
+
+        // Applying GATOR still replaces its complete local form and releases the manual override.
+        await harness.controller.updateTarget(harness.options, { targetId: id, patch: { tnCalculator: { indirectFire: true }, tnModifier: 1 } }, true);
+        expect(lastFacts()).toEqual({ distance: 9, calculator: { indirectFire: true, targetLevelDifference: -1 } });
     });
 
     it('surfaces a refused shared update and does not apply its local half', async () => {
@@ -344,7 +439,7 @@ describe('WeaponTargetsOverlayController target-registry routing', () => {
         expect(harness.query).not.toHaveBeenCalled();
         expect(harness.dispatch).not.toHaveBeenCalled();
         expect(harness.dispatchTargeting).not.toHaveBeenCalled();
-        expect(harness.opforService.mirrorTargetDistance).not.toHaveBeenCalled();
+        expect(harness.opforService.mirrorTargetMeasurements).not.toHaveBeenCalled();
     });
 
     it('projects and edits retained V2 target facts through the original target overlay', async () => {

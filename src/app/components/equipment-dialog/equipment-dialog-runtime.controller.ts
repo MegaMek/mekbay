@@ -419,27 +419,36 @@ export class EquipmentDialogRuntimeController {
             : this.attacks?.inPhysicalPhase(this.member) === true ? 'physical' as const : 'weapons' as const;
         // The attacks are rolled before they fire: a Streak or iATM that fails to lock fires nothing (TW p. 138).
         // Dismissing the dialog takes the attack back: nothing fires, spends ammo or makes heat.
-        const resolution = await this.attacks?.rollAttacks(this.member, current, attack) ?? null;
-        if (resolution === 'dismissed') return;
+        const context = current.components.some(row => row.weapon?.artilleryRange && row.weapon.selection?.kind === 'target')
+            ? this.member.force.getUnitSnapshot(this.member.id)?.editContext : undefined;
         this.busy.set(true);
-        let fired = false;
         try {
+            const resolution = await this.attacks?.rollAttacks(this.member, current, attack) ?? null;
+            if (resolution === 'dismissed') return;
             const prototypeHeatRolls = this.prototypeHeatRolls(current);
             const result = await this.member.force.fireSelectedWeapons(this.member.id, {
                 type: 'fire-selected-weapons',
                 ...(phaseAttacks === undefined ? {} : { attacks: phaseAttacks }),
                 ...(prototypeHeatRolls.length === 0 ? {} : { prototypeHeatRolls }),
                 ...(resolution?.noLock.length ? { noLock: resolution.noLock } : {}),
-            });
+                ...(resolution?.artillery?.length ? { artillery: resolution.artillery } : {}),
+            }, ...(context ? [context] : []));
             // Only what the unit recorded is resolved: a fire the rules refuse changes nothing.
-            fired = result.accepted && result.changed;
-            if (!result.accepted) this.rejectCommand();
-            else this.reportPrototypeHeat(current, result.prototypeHeat ?? Object.freeze([]));
+            if (!result.accepted) {
+                this.rejectCommand();
+                return;
+            }
+            this.reportPrototypeHeat(current, result.prototypeHeat ?? Object.freeze([]));
+            if (!result.changed || !resolution) return;
+            if (resolution.artillery?.length) {
+                const turns = [...new Set(resolution.artillery.map(shot => shot.impactTurn))].sort((a, b) => a - b);
+                this.toast.showToast(`Artillery launched. Impact on turn ${turns.join(', ')}.`, 'info');
+            }
+            await this.attacks?.settleAttacks(this.member, resolution);
         } finally {
             this.busy.set(false);
             this.refresh();
         }
-        if (fired && resolution) await this.attacks?.settleAttacks(this.member, resolution);
     }
 
     private prototypeHeatRolls(snapshot: EquipmentPanelSnapshot): readonly PrototypeLaserHeatRoll[] {
@@ -618,7 +627,7 @@ export class EquipmentDialogRuntimeController {
                 type: 'edit-attacker-targeting',
                 edit,
             });
-            if (!result.accepted) this.rejectCommand();
+            if (!result.accepted) this.rejectCommand(result.message);
         } finally {
             this.busy.set(false);
             this.refresh();
@@ -653,7 +662,7 @@ export class EquipmentDialogRuntimeController {
         this.busy.set(true);
         try {
             const result = await this.member.force.dispatchUnitCommand(this.member.id, command, context);
-            if (!result.accepted) this.rejectCommand();
+            if (!result.accepted) this.rejectCommand(result.message);
             return result.accepted;
         } finally {
             this.busy.set(false);
@@ -675,8 +684,8 @@ export class EquipmentDialogRuntimeController {
         this.toast.showToast(`Equipment action rejected: ${reason}`, 'error');
     }
 
-    private rejectCommand(): void {
-        this.toast.showToast('Equipment action rejected: the unit changed or this force is read-only.', 'error');
+    private rejectCommand(message = 'Equipment action rejected: the unit changed or this force is read-only.'): void {
+        this.toast.showToast(message, 'error');
     }
 }
 

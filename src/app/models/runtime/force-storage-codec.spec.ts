@@ -184,6 +184,11 @@ describe('force storage codec', () => {
             expect(JSON.stringify(encodeForceForStorage(withTurn(earlier)))).toBe(JSON.stringify(stored));
             expect(decodeForceFromStorage(JSON.parse(JSON.stringify(stored))).cbt!.units[0].unit.turn).toEqual(current);
 
+            const artillery = [{ id: 'launch', componentId: asComponentId('mount:1'), weaponId: 'ISArrowIV', ammoId: 'ISArrowIVAmmo',
+                targetId: 'hex-0712', targetName: 'Hex 0712', targetNumber: 8, impactTurn: 4, ruleset: 'core-2026' as const }];
+            const inFlight = encodeForceForStorage(withTurn({ ...current, artillery }));
+            expect(decodeForceFromStorage(JSON.parse(JSON.stringify(inFlight))).cbt!.units[0].unit.turn?.artillery).toEqual(artillery);
+
             const taggedTurn = { ...current, spotting: 'tag' as const };
             const tagged = encodeForceForStorage(withTurn(taggedTurn));
             expect(decodeForceFromStorage(JSON.parse(JSON.stringify(tagged))).cbt!.units[0].unit.turn).toEqual(taggedTurn);

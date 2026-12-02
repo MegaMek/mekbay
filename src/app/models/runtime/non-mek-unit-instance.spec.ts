@@ -12,11 +12,13 @@ TestAeroSpaceFighterEntity,
 TestBattleArmorEntity,
 TestBipedMekEntity,
 TestDropShipEntity,
+TestFixedWingSupportEntity,
 TestHandheldWeaponEntity,
 TestInfantryEntity,
 TestJumpShipEntity,
 TestLargeSupportTankEntity,
 TestProtoMekEntity,
+TestSupportNavalEntity,
 TestTankEntity,
 TestVtolEntity,
 TestWarShipEntity,
@@ -54,7 +56,7 @@ serializeNonMekUnit,
 import { type InstanceBaselineRef } from './runtime-state';
 import { componentIdForMount } from './unit-runtime-index';
 import { createDirectMekRuntimeFixture } from './testing/direct-mek-runtime-fixture';
-import { TARGET_TAG_INFANTRY_REASON } from './weapon-target-policy';
+import { ADA_LAUNCHER_REASON, TARGET_TAG_INFANTRY_REASON } from './weapon-target-policy';
 import type { TnTargetUnitType } from '../target-number-calculator.model';
 
 import { MountedEngine } from '../entity/components/engine';
@@ -66,6 +68,89 @@ BOOBY_TRAP_DETONATED_MODE,
 const UUID = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
 
 describe('NonMekUnitInstance', () => {
+    it('checks the ADA firing platform on declaration and again when firing a previously selected launcher', async () => {
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const arrow = catalog.equipment['ISArrowIV'];
+        const ada = Object.values(catalog.equipment).find(item => item instanceof AmmoEquipment
+            && item.ammoType === 'ARROW_IV' && item.hasMunitionType('M_ADA'))!;
+        const targetId = asEncounterTargetId('air-target');
+        const targets: TargetRegistrySnapshot = { revision: 0, targets: [{ id: targetId, letter: 'A', color: '#fff',
+            name: 'Aircraft', unitType: 'aero', tnCalculator: { isAirborne: true } }] };
+        const submarine = new TestSupportNavalEntity(catalog);
+        submarine.motiveType.set('Submarine');
+        for (const entity of [new TestAeroSpaceFighterEntity(catalog), new TestFixedWingSupportEntity(catalog),
+            new TestVtolEntity(catalog), submarine]) {
+            entity.uuid.set(UUID);
+            const location = entity.locationOrder[0];
+            const id = componentIdForMount(addTestEquipment(entity, arrow, { location }));
+            const bin = componentIdForMount(addTestEquipment(entity, ada, { location, shotsCount: 5 }));
+            const unit = createNonMekRuntimeForTest('unit:ada', { ...baseline(), ruleset: TOTAL_WARFARE_RULESET }, entity,
+                TOTAL_WARFARE_RULESET);
+            const row = () => projectNonMekEquipmentPanel(entity, unit.getIndex(), TOTAL_WARFARE_RULESET,
+                unit.snapshot(), unit.query(), targets, {}).components.find(component => component.componentId === id)!.weapon!;
+            const select = () => unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting',
+                edit: { kind: 'set-component-selection', componentId: id, selection: { kind: 'target', targetId } } }, targets, false);
+            if (entity !== submarine) {
+                expect(select().changed).withContext(entity.entityType).toBeFalse();
+                unit.dispatch({ type: 'set-airborne', airborne: false });
+            }
+            if (entity instanceof TestAeroSpaceFighterEntity) {
+                expect(row().disabledTargetReasons[targetId]).toBe(ADA_LAUNCHER_REASON);
+                expect(select().changed).toBeFalse();
+                continue;
+            }
+            expect(row().disabledTargetReasons[targetId]).withContext(entity.entityType).toBeUndefined();
+            expect(select().changed).withContext(entity.entityType).toBeTrue();
+            if (entity === submarine) unit.dispatch({ type: 'set-cover', cover: 'underwater-depth-2' });
+            else unit.dispatch({ type: 'set-airborne', airborne: true });
+            expect(row().disabledTargetReasons[targetId]).withContext(entity.entityType).toBeDefined();
+            expect(unit.dispatchSelectedWeaponFire({ type: 'fire-selected-weapons' }, targets, false, false).changed).toBeFalse();
+            expect(unit.query().remainingAmmo(bin)).toBe(5);
+        }
+    });
+
+    it('declares mounted airborne Arrow IVs individually using current altitude and indirect ground-hex ranges', async () => {
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const entity = new TestDropShipEntity(catalog);
+        entity.uuid.set(UUID);
+        const location = entity.locationOrder[0];
+        const launchers = [1, 2].map(() => componentIdForMount(addTestEquipment(entity, catalog.equipment['ISArrowIV'], { location })));
+        addTestEquipment(entity, catalog.equipment['ISArrowIVAmmo'], { location, shotsCount: 5 });
+        const unit = createNonMekRuntimeForTest('unit:artillery-dropship', { ...baseline(), ruleset: TOTAL_WARFARE_RULESET }, entity,
+            TOTAL_WARFARE_RULESET);
+        const targetId = asEncounterTargetId('ground-hex');
+        const targets: TargetRegistrySnapshot = { revision: 0, targets: [{ id: targetId, letter: 'A', color: '#fff',
+            name: 'Ground hex', unitType: 'terrain' }] };
+        const rows = () => projectNonMekEquipmentPanel(entity, unit.getIndex(), TOTAL_WARFARE_RULESET,
+            unit.snapshot(), unit.query(), targets, {}).components.filter(row => launchers.includes(row.componentId));
+        unit.dispatch({ type: 'set-airborne', airborne: true });
+        expect(rows()[0].weapon?.artilleryLauncherRestriction).toContain('altitude');
+        for (const [altitude, modifier] of [[3, 7], [4, 8], [6, 8], [7, 9], [9, 9], [10, null]] as const) {
+            unit.dispatch({ type: 'set-velocity-record', turn: 1, field: 'altitude', value: altitude });
+            const guns = rows();
+            expect(guns.map(row => row.componentId)).toEqual(launchers);
+            for (const row of guns) {
+                expect(row.attack?.kind).not.toBe('weapon-bay');
+                if (modifier === null) expect(row.weapon?.disabledTargetReasons[targetId]).toContain('altitude');
+                else {
+                    expect(row.weapon?.disabledTargetReasons[targetId]).toBeUndefined();
+                    const range = row.weapon!.artilleryRange!;
+                    expect(range.resolve(1, TOTAL_WARFARE_RULESET, false, 'terrain')).toEqual(
+                        { mode: 'indirect', range: 'long', outOfRange: false, rangeModifier: modifier });
+                    expect(range.resolve(0, TOTAL_WARFARE_RULESET, false, 'terrain').outOfRange).toBeTrue();
+                    expect(range.resolve(1, TOTAL_WARFARE_RULESET, false, 'aero', true).outOfRange).toBeTrue();
+                }
+            }
+        }
+        unit.dispatch({ type: 'set-velocity-record', turn: 1, field: 'altitude', value: 6 });
+        for (const id of launchers) {
+            expect(unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit: {
+                kind: 'set-component-selection', componentId: id, selection: { kind: 'target', targetId },
+            } }, targets, false).changed).toBeTrue();
+        }
+        expect(rows().every(row => row.weapon?.selection?.kind === 'target')).toBeTrue();
+    });
+
     it('records a flying unit\'s Elevation turn by turn, the unit staying airborne at the last one (TW p. 55)', () => {
         const vtol = new TestVtolEntity();
         vtol.uuid.set(UUID);

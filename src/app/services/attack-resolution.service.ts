@@ -23,8 +23,11 @@ import { AEROSPACE_RANGE_BRACKETS } from '../utils/aerospace-range.util';
 import { aerospaceRapidFireShots, rapidFireAutocannonJamRoll } from '../models/runtime/component-rapid-fire-autocannon';
 import { resolveTargetGuidance } from '../utils/inventory-target-number.util';
 import { mekLocationId } from '../models/entity/mek-entity-conventions';
-import { WeaponEquipment } from '../models/equipment.model';
+import { AmmoEquipment, WeaponEquipment } from '../models/equipment.model';
+import { artilleryFlightTurns, type ArtilleryLaunch } from '../models/rules/artillery-flight';
 import { gameRulesFor } from '../models/rules/game-rules';
+import { artilleryFlakProfile, artilleryHexAttackProfile, HOMING_ARTILLERY_TN } from '../models/rules/artillery-impact';
+import { isAirborneFlakTarget } from '../models/rules/artillery-range';
 import { isCBTMekForceMember, type CBTForceMember } from '../models/force-member.model';
 import { availableMissileDefenses, interceptedReport } from '../models/runtime/anti-missile-defense';
 import { hasMekRuntime, hasNonMekRuntime } from '../models/cbt-unit-snapshot';
@@ -112,6 +115,9 @@ import { ToastService } from './toast.service';
 import { UnitNameService } from './unit-name.service';
 
 const MAX_REMEMBERED_ATTACKS = 200;
+const EMPTY_ATTACK_RESOLUTION: AttackResolution = {
+    deliveries: [], jammed: [], insulatorFailed: [], burnedOutPpcs: [], noLock: [], physical: [],
+};
 
 /**
  * Optional attack resolution: after FIRE the attacker rolls every weapon against its target, hits on linked
@@ -230,7 +236,7 @@ export class AttackResolutionService {
         member: CBTForceMember,
         fired: EquipmentPanelSnapshot,
         attack: WeaponAttackContext | null,
-    ): Promise<AttackResolution | 'dismissed' | null> {
+    ): Promise<(AttackResolution & { readonly artillery?: readonly ArtilleryLaunch[] }) | 'dismissed' | null> {
         if (realPhasesEnabled(this.options)) {
             const turn = this.injector.get(GameTurnService).unitFor(member);
             if (turn?.step.kind !== 'to-hit' || turn.status !== 'acting') {
@@ -240,26 +246,139 @@ export class AttackResolutionService {
         }
         if (!this.options.options().attackResolution || !attack) return null;
         if (attack.missingMovementModifier) {
-            // Without the attacker's movement there is no target number to roll against.
-            if (fired.components.some(row => row.weapon?.selection?.kind === 'target')
-                || fired.physicalAttacks.some(row => row.selection?.kind === 'target')) {
-                this.toast.showToast('Declare movement to resolve attacks', 'info');
+            const declared = fired.components.filter(row => row.weapon?.selectable && row.weapon.selection?.kind === 'target');
+            // Guided shots and distant TW indirect fire do not use the firing unit's movement.
+            const independent = declared.filter(row => {
+                const selection = row.weapon!.selection!;
+                const selected = selection.kind === 'target' && fired.targets.find(target => target.targetId === selection.targetId);
+                if (!selected || !row.weapon?.artilleryRange) return false;
+                const target = projectTargetingTarget(selected, fired.ruleset);
+                const shot = projectWeaponTargetPresentation(row, target, attack, fired.ruleset);
+                return shot.independentOfMovement;
+            });
+            const physical = fired.physicalAttacks.some(row => row.selection?.kind === 'target');
+            if (!independent.length || independent.length !== declared.length || physical) {
+                if (declared.length || physical) this.toast.showToast('Declare movement to resolve attacks', 'info');
+                return declared.some(row => row.weapon?.artilleryRange) ? 'dismissed' : null;
             }
-            return null;
         }
         // A swarm on a unit no longer among the targets can only be let go.
         if (fired.physicalAttacks.some(row => row.kind === 'end-swarm' && row.selection !== undefined && row.available
             && !fired.targets.some(target => target.targetId === row.onlyTarget))) {
             await member.force.dispatchUnitCommand(member.id, { type: 'set-swarming', target: null });
         }
-        const targets = this.attackTargets(member, fired, attack);
-        if (targets.length === 0) return null;
+        const built = this.attackTargets(member, fired, attack);
+        if (!built.length) return null;
+        const targets = await this.declareHomingFire(built);
+        if (targets === 'dismissed') return targets;
+        const turn = (member.force.getUnitSnapshot(member.id)?.state.turn.turnCounter ?? 0) + 1;
+        const launches: ArtilleryLaunch[] = [];
+        const immediate = targets.flatMap(target => {
+            const declared = fired.targets.find(candidate => candidate.targetId === target.targetId);
+            const profiles = target.profiles.filter(profile => {
+                const row = fired.components.find(candidate => candidate.componentId === profile.componentId);
+                const range = row?.weapon?.artilleryRange;
+                if (!declared || !range || !row?.weapon || !(row.equipment instanceof WeaponEquipment)) return true;
+                const distance = declared.local?.distance ?? 1;
+                const mode = profile.artilleryImpact?.mode
+                    ?? projectWeaponTargetPresentation(row, projectTargetingTarget(declared, fired.ruleset), attack, fired.ruleset).rangeSelection?.artilleryMode;
+                if (!mode) return true;
+                const delay = artilleryFlightTurns(range, mode, distance);
+                if (!delay) return true;
+                const ammo = selectedAmmoEquipment(row.weapon.ammoSources, row.weapon.ammoSelection);
+                if (!ammo) return true;
+                launches.push({
+                    id: uuidv4(), componentId: row.componentId, weaponId: row.equipment.internalName, ammoId: ammo.internalName,
+                    targetId: target.targetId, targetName: target.name, targetNumber: profile.targetNumber,
+                    impactTurn: turn + delay, ruleset: fired.ruleset,
+                    ...(declared.unitType === 'aero' || declared.unitType === 'vtol-wige' ? { airborneTarget: declared.unitType } : {}),
+                    ...(row.equipment.ammoType === 'BA_TUBE' && row.weapon.firingSuits ? { firingSuits: row.weapon.firingSuits } : {}),
+                    ...(ammo.hasMunitionType('M_HOMING') && !profile.artilleryImpact?.homing ? { unguided: true } : {}),
+                });
+                return false;
+            });
+            return profiles.length ? [{ ...target, profiles }] : [];
+        });
+        let scheduled = launches;
+        if (launches.length && this.options.options().trackPhaseAndTurn === false) {
+            const entered = await this.dialogs.prompt('Which tabletop turn is it?', 'Artillery launch', String(turn), '',
+                { pattern: '^[1-9][0-9]{0,14}$', inputLabel: 'Launch turn' });
+            if (entered === null) return 'dismissed';
+            const offset = Number(entered) - turn;
+            scheduled = launches.map(shot => ({ ...shot, impactTurn: shot.impactTurn + offset }));
+        }
+        const rolled = await this.showAttackDialog(member, immediate);
+        return rolled === 'dismissed' || !scheduled.length ? rolled : { ...rolled, artillery: scheduled };
+    }
+
+    private async showAttackDialog(member: CBTForceMember, incoming: readonly AttackResolutionTarget[]): Promise<AttackResolution | 'dismissed'> {
+        const targets = await this.chooseHomingTargets(member, incoming);
+        if (targets === 'dismissed') return targets;
+        if (!targets.length) return EMPTY_ATTACK_RESOLUTION;
         const attacker = this.unitNames.name(member.entity);
         const ref = this.dialogs.createDialog<AttackResolution, AttackResolutionDialogComponent,
             AttackResolutionDialogData>(AttackResolutionDialogComponent, {
                 data: { attacker, targets, floatingCriticals: this.options.options().CBTOptionalRules.floatingCriticals },
             });
         return await firstValueFrom(ref.closed) ?? 'dismissed';
+    }
+
+    /** Pending rounds in impact order, using the same turn clock that controls resolution. */
+    artilleryArrival(member: CBTForceMember) {
+        const state = member.force.getUnitSnapshot(member.id)?.state;
+        if (!state?.turn.artillery?.length) return null;
+        const shots = [...state.turn.artillery].sort((a, b) => a.impactTurn - b.impactTurn);
+        const turn = shots[0].impactTurn;
+        if (!realPhasesEnabled(this.options)) {
+            const currentTurn = this.options.options().trackPhaseAndTurn ? state.turn.turnCounter + 1 : null;
+            return { shots, turn, currentTurn, due: currentTurn === null || turn <= currentTurn };
+        }
+        const clock = this.injector.get(GameTurnService).game();
+        const currentTurn = clock ? clock.turn + 1 : null;
+        const step = clock && TURN_STEPS[clock.step];
+        // The turn tracker enters Weapons immediately after Movement, where TO:AR places indirect impacts.
+        const requiresToHit = shots.some(shot => shot.impactTurn === turn && shot.ruleset === 'core-2026');
+        const reachedTurn = currentTurn !== null && turn <= currentTurn;
+        const due = reachedTurn && step?.phase === 'weapons' && (!requiresToHit || step.kind === 'to-hit');
+        const waitingForPhase = reachedTurn && !due ? (requiresToHit ? 'Weapons To-Hit' : 'Weapons phase') : null;
+        return { shots, turn, currentTurn, due, waitingForPhase };
+    }
+
+    /** Reviews the earliest arriving salvo. Closing the dialog leaves the rounds in flight. */
+    async resolveArtillery(member: CBTForceMember): Promise<void> {
+        const arrival = this.artilleryArrival(member);
+        if (!arrival?.due || member.force.readOnly()) return;
+        const shots = arrival.shots.filter(shot => shot.impactTurn === arrival.turn);
+        if (!this.options.options().trackPhaseAndTurn && !await this.dialogs.requestConfirmation(
+            `Has the battlefield reached the artillery impact on turn ${arrival.turn}?`, 'Artillery impact', 'info')) return;
+        const registry = member.entity.getEquipmentRegistry();
+        const currentTargets = member.force.getEquipmentPanelSnapshot(member.id)?.targets ?? [];
+        const targets: AttackResolutionTarget[] = [];
+        for (const shot of shots) {
+            const weapon = registry.findEquipment(shot.weaponId);
+            const ammo = registry.findEquipment(shot.ammoId);
+            if (!(weapon instanceof WeaponEquipment) || !(ammo instanceof AmmoEquipment)) {
+                this.toast.showToast('The equipment catalog for this artillery round is unavailable', 'error');
+                return;
+            }
+            const defender = shot.airborneTarget ? this.opfor.resolveOpforTarget(shot.targetId) : null;
+            let profile = shot.airborneTarget ? artilleryFlakProfile(weapon, ammo, 'distant',
+                shot.targetNumber, shot.componentId, weapon.name, shot.firingSuits) : artilleryHexAttackProfile(weapon, ammo,
+                shot.ruleset === 'core-2026' ? 'distant' : 'indirect', shot.targetNumber, shot.componentId, weapon.name, shot.firingSuits);
+            if (shot.unguided && profile.artilleryImpact) {
+                const { homing, ...impact } = profile.artilleryImpact;
+                profile = { ...profile, artilleryImpact: impact };
+            }
+            const current = currentTargets.find(target => target.targetId === shot.targetId);
+            targets.push({ targetId: shot.targetId, name: shot.targetName, letter: current?.letter ?? '', color: current?.color ?? '',
+                arc: current?.local?.calculator?.attackDirection ?? 'front', unitType: shot.airborneTarget ?? 'terrain',
+                ruleset: shot.ruleset, defender: defender?.member ?? null,
+                delivery: defender ? { toForce: defender.forceId, toUnit: defender.member.id } : null, profiles: [profile] });
+        }
+        const resolution = await this.showAttackDialog(member, targets);
+        if (resolution === 'dismissed') return;
+        const accepted = await member.force.dispatchUnitCommand(member.id, { type: 'acknowledge-artillery', battlefieldTurn: arrival.turn, ids: shots.map(shot => shot.id) });
+        if (accepted.changed) await this.settleAttacks(member, resolution);
     }
 
     /** Settles what the rolls decided once the attacks fired: jams, physical outcomes and the hits sent. */
@@ -443,6 +562,26 @@ export class AttackResolutionService {
                 fired.ruleset, optionalRules, struck);
             if (presentation.outOfRange || targetNumber === undefined) continue;
             const ammo = selectedAmmoEquipment(weapon.ammoSources, weapon.ammoSelection);
+            const artilleryMode = presentation.rangeSelection?.artilleryMode;
+            if ((artilleryMode === 'flak' || artilleryMode === 'close' || artilleryMode === 'distant')
+                && isAirborneFlakTarget(targeting.unitType, targeting.tnCalculator?.isAirborne)) {
+                const flak = artilleryFlakProfile(row.equipment, ammo, artilleryMode, targetNumber, row.componentId,
+                    row.label, weapon.firingSuits);
+                profiles.set(target.targetId, [...profiles.get(target.targetId) ?? [], flak]);
+                continue;
+            }
+            if (artilleryMode && artilleryMode !== 'flak' && artilleryMode !== 'air-defense'
+                && !isAirborneFlakTarget(targeting.unitType, targeting.tnCalculator?.isAirborne)) {
+                if (targeting.unitType === 'terrain') {
+                    const hex = artilleryHexAttackProfile(row.equipment, ammo, artilleryMode,
+                        targetNumber, row.componentId, row.label, weapon.firingSuits);
+                    const unguidedTargetNumber = presentation.artilleryHexTargetNumber;
+                    const round = unguidedTargetNumber === undefined ? hex
+                        : { ...hex, artilleryImpact: { ...hex.artilleryImpact, unguidedTargetNumber } };
+                    profiles.set(target.targetId, [...profiles.get(target.targetId) ?? [], round]);
+                }
+                continue;
+            }
             // The calculator's partial-cover modifier is the one source for whether this weapon meets cover.
             const partialCover = presentation.targetModifierBreakdown?.some(modifier =>
                 modifier.id === 'partial-cover' && modifier.modifier > 0 && modifier.ignored !== true) === true;
@@ -558,6 +697,77 @@ export class AttackResolutionService {
                 profiles: Object.freeze(weapons),
             });
         });
+    }
+
+    /** TO:AUE p. 166 allows an unguided shot with a homing round. This choice is made when firing. */
+    private async declareHomingFire(targets: readonly AttackResolutionTarget[]):
+        Promise<readonly AttackResolutionTarget[] | 'dismissed'> {
+        if (!targets.some(target => target.profiles.some(profile => profile.artilleryImpact?.unguidedTargetNumber !== undefined))) return targets;
+        const declared: AttackResolutionTarget[] = [];
+        for (const target of targets) {
+            const profiles: WeaponAttackProfile[] = [];
+            for (const profile of target.profiles) {
+                const impact = profile.artilleryImpact;
+                if (impact?.unguidedTargetNumber === undefined) {
+                    profiles.push(profile);
+                    continue;
+                }
+                const mode = await this.dialogs.choose('Declare homing artillery', `${profile.name} at ${target.name}`, [
+                    { label: 'Acquire TAG on arrival', value: 'guided' as const },
+                    { label: `Unguided · TN ${impact.unguidedTargetNumber} · 5 area damage`, value: 'unguided' as const },
+                    { label: 'Cancel', value: 'dismissed' as const },
+                ], 'dismissed' as const);
+                if (mode === 'dismissed') return 'dismissed';
+                const { homing, unguidedTargetNumber, ...unguidedImpact } = impact;
+                profiles.push(mode === 'unguided' ? { ...profile, artilleryImpact: unguidedImpact, targetNumber: unguidedTargetNumber } : profile);
+            }
+            declared.push({ ...target, profiles });
+        }
+        return declared;
+    }
+
+    /** Core p. 190 / TO:AUE p. 166. TAG is checked on arrival. Only the players know the hex-to-unit distance. */
+    private async chooseHomingTargets(member: CBTForceMember, targets: readonly AttackResolutionTarget[]):
+        Promise<readonly AttackResolutionTarget[] | 'dismissed'> {
+        if (!targets.some(target => target.profiles.some(profile => profile.artilleryImpact?.homing))) return targets;
+        const panel = member.force.getEquipmentPanelSnapshot(member.id);
+        const arrivals = new Map<string, AttackResolutionTarget>();
+        const add = (target: AttackResolutionTarget, profile: WeaponAttackProfile) =>
+            arrivals.set(target.targetId, { ...target, profiles: [...arrivals.get(target.targetId)?.profiles ?? [], profile] });
+        for (const hex of targets) {
+            for (const profile of hex.profiles) {
+                const damage = profile.artilleryImpact?.homing;
+                if (damage === undefined) {
+                    add(hex, profile);
+                    continue;
+                }
+                const candidates = (panel?.targets ?? []).filter(target => target.unitType !== 'terrain'
+                    && target.calculator?.tagged
+                    && gameRulesFor(hex.ruleset).allowsTagDesignation(target.unitType));
+                const choice = await this.dialogs.choose<EquipmentPanelTarget | 'tabletop' | 'none' | 'dismissed'>(
+                    `${profile.name} arrives at ${hex.name}`,
+                    'Choose a unit designated by friendly TAG within 8 hexes of the chosen hex. Resolve any Nemesis diversion on the table.',
+                    [...candidates.map(target => ({ label: `${target.letter} · ${target.name}`, value: target })),
+                        { label: 'Eligible target on tabletop', value: 'tabletop' },
+                        { label: 'No eligible target · round expires', value: 'none' },
+                        { label: 'Cancel', value: 'dismissed' }], 'dismissed');
+                if (choice === 'dismissed') return 'dismissed';
+                if (choice === 'none') continue;
+                const target = choice === 'tabletop' ? null : choice;
+                const linked = target ? this.opfor.resolveOpforTarget(target.targetId) : null;
+                const { artilleryImpact, ...round } = profile;
+                add({
+                    targetId: target?.targetId ?? `homing:${hex.targetId}`, letter: target?.letter ?? hex.letter,
+                    color: target?.color ?? hex.color, name: target?.name ?? `Tabletop designation near ${hex.name}`,
+                    arc: target?.local?.calculator?.attackDirection ?? 'front', ruleset: hex.ruleset,
+                    defender: linked?.member ?? null, delivery: linked ? { toForce: linked.forceId, toUnit: linked.member.id } : null,
+                    unitType: target?.unitType, profiles: [],
+                }, { ...round, types: ['DB'], homingStrike: true, targetNumber: HOMING_ARTILLERY_TN,
+                    damagePerHit: damage, groupSize: damage, projectiles: 1, partialCover: false,
+                    ...(target && { infantryInOpen: infantryInOpenTerrain(projectTargetingTarget(target, hex.ruleset)) }) });
+            }
+        }
+        return [...arrivals.values()];
     }
 
     private async receive(toForce: string, event: AttackEvent, fromDisplayName: string | null): Promise<void> {

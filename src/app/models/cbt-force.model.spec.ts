@@ -428,6 +428,7 @@ describe('CBTForce rules switch', () => {
         const laser = new WeaponEquipment({ id: 'PhaseLaser', name: 'Phase Laser', type: 'weapon', modes: ['Normal', 'Low'],
             weapon: { ammoType: 'NA', damage: 5, heat: 1, ranges: [3, 6, 9, 12] } });
         const entity = new TestTankEntity(createTestEquipmentRegistry({ [laser.id]: laser }));
+        entity.chassis.set('Bulldog');
         const componentId = asComponentId(addTestEquipment(entity, laser, { location: 'Front' }).mountId);
         const { force, instanceId } = await readyEntityForce({ entity });
         const [a, b] = ['A', 'B'].map(letter => {
@@ -440,9 +441,10 @@ describe('CBTForce rules switch', () => {
         await force.dispatchUnitCommand(instanceId, { type: 'complete-turn-step', step: 0 });
         expect((await select(a)).changed).toBeTrue();
         await force.dispatchUnitCommand(instanceId, { type: 'complete-turn-step', step: 1 });
-        expect((await select(b)).accepted).toBeFalse();
-        expect((await select(null)).accepted).toBeFalse();
-        expect((await force.dispatchUnitCommand(instanceId, { type: 'set-component-mode', componentId, mode: 'Low' })).accepted).toBeFalse();
+        const locked = jasmine.objectContaining({ accepted: false, message: `${force.getUnitSnapshot(instanceId)!.entity.displayName()} already confirmed its weapon declaration this turn.` });
+        expect(await select(b)).toEqual(locked);
+        expect(await select(null)).toEqual(locked);
+        expect(await force.dispatchUnitCommand(instanceId, { type: 'set-component-mode', componentId, mode: 'Low' })).toEqual(locked);
         expect(force.getAttackerTargeting(instanceId)?.state.components.get(componentId)?.selection).toEqual({ kind: 'target', targetId: a });
         configuration.and.returnValue({ ...options, realPhases: false });
         expect((await select(b)).changed).toBeTrue();
@@ -460,7 +462,7 @@ describe('CBTForce rules switch', () => {
         for (let step = 0; step < 5; step++) await force.dispatchUnitCommand(id, { type: 'complete-turn-step', step });
         expect((await select(true)).changed).toBeTrue();
         expect((await force.dispatchUnitCommand(id, { type: 'complete-turn-step', step: 5 })).changed).toBeTrue();
-        expect((await select(false)).accepted).toBeFalse();
+        expect(await select(false)).toEqual(jasmine.objectContaining({ accepted: false, message: jasmine.stringMatching(/already confirmed its physical attack declaration/) }));
     });
 
     it('drops a jam the new rules do not have instead of failing the switch', async () => {

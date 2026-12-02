@@ -124,6 +124,7 @@ export function commandMayChangeBaseBattleValue(command: CBTUnitCommand): boolea
         case 'dismiss-mek-pilot-checks':
         case 'dismiss-mek-automatic-falls':
         case 'record-mek-physical-attack-checks':
+        case 'acknowledge-artillery':
         case 'replace-turn-state':
         case 'set-pending-fall-consequences':
         case 'set-consciousness-rolls-due':

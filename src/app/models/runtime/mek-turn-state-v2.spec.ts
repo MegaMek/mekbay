@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { asCrewPositionId, asLocationId } from '../entity/entity-identifiers';
+import { asComponentId, asCrewPositionId, asLocationId } from '../entity/entity-identifiers';
 import {
     MAX_MEK_TURN_COLLECTION_ENTRIES,
     MekTurnStateValidationError,
@@ -13,6 +13,14 @@ import {
 } from './mek-turn-state-v2';
 
 describe('Mek V2 turn state', () => {
+    it('restores pending artillery without any encounter targets or mounted ammo selections', () => {
+        const shot = { id: 'launch', componentId: asComponentId('mount:1'), weaponId: 'ISArrowIV', ammoId: 'ISArrowIVAmmo',
+            targetId: 'manual', targetName: 'Hex 0712', impactTurn: 2, targetNumber: 8, ruleset: 'core-2026' } as const;
+        const turn = canonicalizeMekTurnStateV2({ ...createPristineMekTurnStateV2(), artillery: [shot] });
+        expect(deserializeMekTurnStateV2(JSON.parse(JSON.stringify(serializeMekTurnStateV2(turn)))).artillery).toEqual([shot]);
+        expect(() => deserializeMekTurnStateV2({ artillery: [{ ...shot, impactTurn: 0 }] })).toThrow();
+    });
+
     it('canonicalizes live turn facts and round-trips its sorted immutable heat ledger', () => {
         const pilotId = asCrewPositionId('crew:0');
         const state = canonicalizeMekTurnStateV2({

@@ -1,8 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { isMapsheetRange, mapsheetRangeFootnote } from '../../models/rules/artillery-range';
 // Author: Drake
 
+import { formatMapsheetRange, groundMapsheetsForHexes, isMapsheetRange, mapsheetRangeFootnote } from '../../models/rules/artillery-range';
 import { getMekLocationAbbreviation } from '../../models/entity/types/mek';
 import { NgTemplateOutlet } from '@angular/common';
 import { physicalAttackAlwaysHits, physicalAttackTakesMovement } from '../../models/rules/physical-attack-rules';
@@ -140,6 +140,7 @@ interface TargetRowState {
     invalidTarget: boolean;
     invalidTargetReason?: 'invalid' | 'out-of-range';
     rangeSelection: InventoryTargetRangeSelection | null;
+    mapsheetDistanceText?: string;
     hitText: string;
     hitModifierTooltip: TooltipLine[] | null;
     hitModifierWeakened: boolean;
@@ -252,8 +253,8 @@ export class WeaponsEquipmentPanelComponent {
         const target = event.target as HTMLElement;
         if (target.closest('button, input, select, multiline-dropdown, [data-tooltip-host]')) return;
         // The target menu opens beside the row's selector, wherever the row is clicked
-        const selector = (event.currentTarget as HTMLElement).querySelector<HTMLElement>('.select-cell .target-selector');
-        if (this.hasTargets() && selector) this.onRowTargetSelectorClick(event, row, selector);
+        const selector = (event.currentTarget as HTMLElement).querySelector<HTMLButtonElement>('.select-cell button');
+        if (selector) this.onRowTargetSelectorClick(event, row, selector);
         else this.toggleSelected(row);
     }
 
@@ -489,15 +490,9 @@ export class WeaponsEquipmentPanelComponent {
         event.stopPropagation();
         if (this.readOnly()) return;
         if (!row.component?.weapon && !row.physical) return;
-        const selectedTargetId = this.selectedTargetId(row);
-        // A row selected without a target, to fire without one, clears like its checkbox
-        if (selectedTargetId === null && this.isSelected(row)) {
-            this.toggleSelected(row);
-            return;
-        }
         this.openTargetChoiceOverlay(
             anchor,
-            selectedTargetId,
+            this.selectedTargetId(row),
             targetId => {
                 const target = targetId ? this.targets().find(candidate => candidate.id === targetId) : null;
                 if (target && this.targetDisabledReason(row, target) !== null) return;
@@ -763,12 +758,14 @@ export class WeaponsEquipmentPanelComponent {
         if (row.category === 'physical') return false;
         const targetRange = state.rangeSelection;
         if (targetRange) {
-            return !targetRange.outOfRange && targetRange.range === range;
+            const column = state.mapsheetDistanceText ? 'medium' : targetRange.range;
+            return !targetRange.outOfRange && column === range;
         }
         return this.runtime().selectedTarget(row.component!) === `range:${range}`;
     }
 
-    rangeValue(row: EquipmentPanelRow, range: InventoryRangeDisplayKey): string {
+    rangeValue(row: EquipmentPanelRow, range: InventoryRangeDisplayKey, state?: TargetRowState): string {
+        if (range === 'medium' && state?.mapsheetDistanceText) return state.mapsheetDistanceText;
         return row.rangePresentation.values[range];
     }
 
@@ -914,6 +911,9 @@ export class WeaponsEquipmentPanelComponent {
         const component = row.component!;
         const targetDisabledReason = target === null ? null : this.targetDisabledReason(row, target);
         const presentation = projectWeaponTargetPresentation(component, target, attack, this.runtime().snapshot().ruleset);
+        const range = presentation.rangeSelection;
+        const mapsheets = target && range?.range === 'long' && range.artilleryMode && range.artilleryMode !== 'air-defense'
+            ? groundMapsheetsForHexes(range.distance) : undefined;
         const attackModifierBreakdown = attack.attackModifierBreakdown;
         const hitResolution = presentation.hitResolution;
         if (hitResolution === null) {
@@ -937,7 +937,9 @@ export class WeaponsEquipmentPanelComponent {
             ...(presentation.aimedShotKind !== null && !invalidTarget && component.weapon!.selectable
                 && this.runtime().declaresAimedShots() ? { aimable: true as const } : {}),
             ...(presentation.aim === null ? {} : { aim: getMekLocationAbbreviation(presentation.aim.location) }),
-            rangeSelection: presentation.rangeSelection,
+            rangeSelection: range,
+            mapsheetDistanceText: mapsheets !== undefined && mapsheets !== component.weapon!.artilleryRange?.mapsheets
+                ? formatMapsheetRange(mapsheets) : undefined,
             hitText: presentation.hitText,
             hitModifierTooltip,
             hitModifierWeakened: hitResolution.weakened

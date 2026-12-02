@@ -3,6 +3,7 @@
 
 import { interiorBuildingDistance } from '../rules/infantry-building-damage';
 import type { CBTRuleset } from '../cbt-ruleset.model';
+import { isAirborneFlakTarget } from '../rules/artillery-range';
 import type { ComponentId } from '../entity/entity-identifiers';
 import { ImmutableIndex } from '../entity/immutable-collections';
 import {
@@ -42,6 +43,7 @@ export const TARGET_NARC_BUILDING_REASON = 'NARC beacons cannot be fired into bu
 export const TARGET_BOMBAST_SECONDARY_REASON = 'Bombast Lasers cannot fire at secondary targets';
 export const TARGET_THUNDER_TERRAIN_REASON = 'Thunder missiles can only target terrain';
 export const TARGET_STEALTH_SECONDARY_REASON = 'Active stealth armor cannot be attacked as a secondary target';
+export const ADA_LAUNCHER_REASON = 'Air-defense Arrow IV requires a ground or naval launcher';
 
 /**
  * Family-neutral inputs for one attacking weapon. Each runtime family resolves
@@ -49,6 +51,7 @@ export const TARGET_STEALTH_SECONDARY_REASON = 'Active stealth armor cannot be a
  */
 export interface WeaponTargetSubject {
     readonly artilleryRange?: WeaponEquipment['artilleryRange'];
+    readonly artilleryLauncherRestriction?: string;
     readonly infantryOnly?: boolean;
     readonly groundToAirBlocked?: boolean;
     readonly maximumRange?: number;
@@ -114,6 +117,7 @@ export function weaponTargetDisabledReason(
     target: WeaponPolicyTarget,
 ): string | null {
     const { weapon, selectedAmmo, underwater } = subject;
+    if (subject.artilleryLauncherRestriction) return subject.artilleryLauncherRestriction;
     const rules = gameRulesFor(ruleset);
     const torpedo = isTorpedoAttack(weapon, selectedAmmo);
     if (underwater && !torpedo && !subject.firesUnderwater && !rules.canFireUnderwater(weapon)) {
@@ -123,10 +127,17 @@ export function weaponTargetDisabledReason(
     const merged: TnTargetNumberCalculatorState = { ...target.calculator, ...target.local?.calculator };
     const facts = Object.keys(merged).length === 0 ? undefined : merged;
     const artillery = subject.artilleryRange;
+    if (artillery?.airborneAltitude !== undefined && target.unitType !== 'terrain') return 'Airborne Arrow IV targets a ground hex';
+    if (artillery && !artillery.canFireFlak && isAirborneFlakTarget(target.unitType, facts?.isAirborne)) {
+        return 'This artillery round cannot fire flak';
+    }
     if (artillery && artillery.resolve(target.local?.distance ?? 1, ruleset,
         target.local?.manualTnOverride === undefined && facts?.indirectFire === true, target.unitType, facts?.isAirborne).outOfRange) {
         return artillery.kind === 'air-defense' ? `Requires a direct airborne target within ${artillery.maximumHexes} hexes`
             : artillery.description;
+    }
+    if (artillery && target.unitType !== 'terrain' && !isAirborneFlakTarget(target.unitType, facts?.isAirborne)) {
+        return 'Choose a terrain target for the artillery impact hex';
     }
     if (ruleset === 'total-warfare' && facts?.buildingCover) {
         if (!facts.insideTargetBuilding && (target.unitType === 'infantry' || target.unitType === 'battle-armor'))
@@ -254,19 +265,20 @@ function weaponTargetSelectionAllowed(
     subjects: WeaponTargetSubjectResolver,
 ): boolean {
     const component = targeting.components.get(componentId);
+    if (!component?.selection) return true;
+    const subject = subjects(componentId, component.ammo);
+    if (subject?.artilleryLauncherRestriction) return false;
     if (component?.selection?.kind === 'manual-range') {
-        const subject = subjects(componentId, component.ammo);
         const range = component.selection.range;
         if ((range === 'long' || range === 'extreme') && subject?.maximumRange !== undefined) return false;
         const artillery = subject?.artilleryRange;
         if (!artillery) return true;
-        return range === 'long' || (range === 'short' && artillery.kind !== 'cruise')
+        return range === 'long' || (range === 'short' && artillery.kind !== 'cruise' && artillery.airborneAltitude === undefined)
             || (range === 'medium' && artillery.kind === 'air-defense');
     }
     if (component?.selection?.kind !== 'target') return true;
     const targetId = component.selection.targetId;
     const target = registry.targets.find(candidate => candidate.id === targetId);
-    const subject = subjects(componentId, component.ammo);
     if (subject === null || target === undefined) return false;
     return weaponTargetDisabledReason(subject, ruleset, {
         unitType: target.unitType,

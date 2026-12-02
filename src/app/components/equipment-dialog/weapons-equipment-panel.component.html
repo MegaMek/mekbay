@@ -89,7 +89,8 @@
                         @for (row of group.rows; track row.id) {
                             @let rowTarget = targetState(row);
                             @let rowPresentation = rowPresentationState(row);
-                            <div class="weapon-equipment-row" [class.row-selected]="tactical() && isSelected(row)" [class.controls-expanded]="expandedControls().has(row.id)" (click)="activateRow($event, row)" cdkDrag cdkDragLockAxis="y" cdkDragBoundary=".weapon-equipment-section" cdkDragPreviewContainer="parent" [cdkDragStartDelay]="layoutService.isTouchInput() ? 200 : 0" [cdkDragDisabled]="!isRowSortable(group, row) || readOnly()" [class.mga-array-row]="isMachineGunArrayRow(row)" [class.mga-member-row]="isMachineGunArrayMemberRow(row)" [class.mga-member-controlled]="isMachineGunArrayMemberControlled(row)" [class.destroying-entry]="rowPresentation === 'destroying'" [class.repairing-entry]="rowPresentation === 'repairing'" [class.destroyed-entry]="rowPresentation === 'destroyed'" [class.disabled-entry]="rowPresentation === 'disabled'" [class.operation-disabled-entry]="rowPresentation === null && row.disabled" (pointerdown)="cacheDragPreviewCellWidths($event)" (cdkDragStarted)="onDragStarted($event)">
+                            @let selected = isSelected(row);
+                            <div class="weapon-equipment-row" [class.row-selected]="tactical() && selected" [class.controls-expanded]="expandedControls().has(row.id)" (click)="activateRow($event, row)" cdkDrag cdkDragLockAxis="y" cdkDragBoundary=".weapon-equipment-section" cdkDragPreviewContainer="parent" [cdkDragStartDelay]="layoutService.isTouchInput() ? 200 : 0" [cdkDragDisabled]="!isRowSortable(group, row) || readOnly()" [class.mga-array-row]="isMachineGunArrayRow(row)" [class.mga-member-row]="isMachineGunArrayMemberRow(row)" [class.mga-member-controlled]="isMachineGunArrayMemberControlled(row)" [class.destroying-entry]="rowPresentation === 'destroying'" [class.repairing-entry]="rowPresentation === 'repairing'" [class.destroyed-entry]="rowPresentation === 'destroyed'" [class.disabled-entry]="rowPresentation === 'disabled'" [class.operation-disabled-entry]="rowPresentation === null && row.disabled" (pointerdown)="cacheDragPreviewCellWidths($event)" (cdkDragStarted)="onDragStarted($event)">
                                 <span class="grid-fill grid-fill-left" aria-hidden="true"></span>
                                 <span class="grouped-cells group-identity">
                                     <div class="drag-cell">
@@ -103,17 +104,17 @@
                                         } @else if (isSelectable(row)) {
                                             @if (hasTargets()) {
                                                 <button
-                                                    class="target-selector"
+                                                    [class]="selected && !rowTarget.target ? 'bt-checkbox checked' : 'target-selector'"
                                                     type="button"
                                                     [class.target-selected]="!!rowTarget.target"
                                                     [style.background]="rowTarget.target?.color ?? null"
                                                     [disabled]="readOnly()"
-                                                    [attr.aria-label]="rowTarget.target ? 'Selected target ' + rowTarget.target.letter : isSelected(row) ? 'Selected without a target' : 'No selected target'"
+                                                    [attr.aria-label]="'Choose target for ' + row.display.name + (rowTarget.target ? ', current target ' + rowTarget.target.letter : selected ? ', selected without a target' : '')"
                                                     (click)="onRowTargetSelectorClick($event, row)">
-                                                    {{ rowTarget.target?.letter ?? (isSelected(row) ? '✓' : '') }}
+                                                    {{ rowTarget.target?.letter }}
                                                 </button>
                                             } @else {
-                                                <input type="checkbox" class="bt-checkbox" [attr.aria-label]="'Select ' + row.display.name + ' in ' + row.display.location" [checked]="isSelected(row)" [disabled]="readOnly() || (!isSelected(row) && (row.disabled || row.destroyed))" (change)="toggleSelected(row)">
+                                                <input type="checkbox" class="bt-checkbox" [attr.aria-label]="'Select ' + row.display.name + ' in ' + row.display.location" [checked]="selected" [disabled]="readOnly() || (!selected && (row.disabled || row.destroyed))" (change)="toggleSelected(row)">
                                             }
                                         }
                                     </div>
@@ -132,6 +133,9 @@
                                     }
                                     <div class="name-cell">
                                         <span class="equipment-name">{{ row.display.name }}</span>
+                                        @if (tactical() && row.component?.weapon?.artilleryLauncherRestriction; as restriction) {
+                                            <span class="modifier disabled">{{ restriction }}</span>
+                                        }
                                         @if (tactical() && rowHasActions(row)) {
                                             @if (rowHasOnlyStatusAction(row)) {
                                                 @if (canMarkHit(row)) {
@@ -206,7 +210,7 @@
                                                     [class.out-of-range]="rowTarget.invalidTarget"
                                                     [style.--range-selection-color]="rowTarget.invalidTarget ? null : rowTarget.target?.color ?? null"
                                                     (click)="selectRange(row, column.key)">
-                                                    {{ rangeValue(row, column.key) }}
+                                                    {{ rangeValue(row, column.key, rowTarget) }}
                                                 </button>
                                             }
                                         </span>

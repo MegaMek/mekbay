@@ -125,10 +125,10 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         const { fixture, element, force, button } = setup(() => rows, { canUndo: true, canRedo: true });
 
         expect(element.querySelectorAll('li.undone')).toHaveSize(1);
-        expect(button('Undo').disabled).toBeFalse();
-        expect(button('Redo').disabled).toBeFalse();
-        button('Undo').click();
-        button('Redo').click();
+        expect(button('UNDO').disabled).toBeFalse();
+        expect(button('REDO').disabled).toBeFalse();
+        button('UNDO').click();
+        button('REDO').click();
         await fixture.whenStable();
         expect(force.undoRuntimeCommand).toHaveBeenCalledTimes(1);
         expect(force.redoRuntimeCommand).toHaveBeenCalledTimes(1);

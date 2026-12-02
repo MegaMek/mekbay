@@ -223,6 +223,12 @@ export class TacticalViewComponent {
     });
     protected readonly pendingDamage = computed(() => this.options.options().trackPhaseAndTurn);
     protected readonly equipmentRuntime = signal<EquipmentDialogRuntimeController | null>(null);
+    protected readonly artilleryArrival = computed(() => {
+        const runtime = this.equipmentRuntime();
+        if (!runtime) return null;
+        runtime.snapshot();
+        return this.attacks.artilleryArrival(runtime.member);
+    });
     protected readonly weaponsPanel = viewChild(WeaponsEquipmentPanelComponent);
     protected readonly turnTracker = viewChild(TacticalTurnTrackerComponent);
     protected readonly ammoLoadoutExpanded = signal(false);
@@ -477,6 +483,26 @@ export class TacticalViewComponent {
     }
 
     /** The loadout opens at the top of the inventory, which may have scrolled away under its pinned heading. */
+    protected artilleryTiming(impactTurn: number): string {
+        const arrival = this.artilleryArrival();
+        if (!arrival || arrival.currentTurn === null) return '';
+        if (impactTurn === arrival.turn && arrival.waitingForPhase) return `Awaiting ${arrival.waitingForPhase}`;
+        const remaining = impactTurn - arrival.currentTurn;
+        if (remaining > 0) return `${remaining} ${remaining === 1 ? 'turn' : 'turns'} left`;
+        return remaining === 0 ? 'Due this turn' : 'Overdue';
+    }
+
+    protected async resolveArtillery(runtime: EquipmentDialogRuntimeController): Promise<void> {
+        if (runtime.busy() || runtime.member.force.readOnly()) return;
+        runtime.busy.set(true);
+        try {
+            await this.attacks.resolveArtillery(runtime.member);
+        } finally {
+            runtime.busy.set(false);
+            runtime.refresh();
+        }
+    }
+
     protected toggleAmmoLoadout(): void {
         this.ammoLoadoutExpanded.update(expanded => !expanded);
         if (this.ammoLoadoutExpanded()) {

@@ -1554,9 +1554,11 @@ export class CBTForce extends Force<never> {
             const ready = this.unitStore.cbtUnit(instanceId);
             const before = this.getUnitSnapshot(instanceId);
             if (!ready || !before) return Object.freeze({ accepted: true, changed: false, state: null });
-            if (!requested || !isUnitEditContextCurrent(requested, before.editContext) || !this.turnPolicy.allowsFiringMode(before, captured)) {
+            if (!requested || !isUnitEditContextCurrent(requested, before.editContext)) {
                 return Object.freeze({ accepted: false, changed: false, state: ready.snapshot() });
             }
+            const lock = this.turnPolicy.firingModeLockReason(before, captured);
+            if (lock) return Object.freeze({ accepted: false, changed: false, state: ready.snapshot(), message: lock });
             const beforeMode = captured.type === 'set-component-mode'
                 ? before.query.componentMode(captured.componentId) : undefined;
             const emergencyMasterUnitIds = this.unitStore.c3.emergencyMasterUnitIds();
@@ -1785,11 +1787,13 @@ export class CBTForce extends Force<never> {
         const capturedInstanceId = instanceId;
         return this.enqueueCBTMutation(() => {
             const current = this.getUnitSnapshot(capturedInstanceId);
-            if (!current || !context || !isUnitEditContextCurrent(context, current.editContext)
-                || registryRevision !== this.queryInventoryControlTargetRegistry().revision
-                || !this.turnPolicy.allowsTargetEdit(current, capturedCommand.edit)) {
-                return Object.freeze({ accepted: false, changed: false, state: current?.state ?? null });
-            }
+            const reject = (message: string) => Object.freeze({ accepted: false, changed: false, state: current?.state ?? null, message });
+            if (this.readOnly()) return reject('This force is read-only.');
+            if (!current) return reject('This unit is no longer in the force.');
+            const lock = this.turnPolicy.targetEditLockReason(current, capturedCommand.edit);
+            if (lock) return reject(lock);
+            if (!context || !isUnitEditContextCurrent(context, current.editContext)) return reject('The unit changed. Select the weapon or target again.');
+            if (registryRevision !== this.queryInventoryControlTargetRegistry().revision) return reject('The target list changed. Select the target again.');
             const result = this.unitStore.dispatchAttackerTargeting(
                 capturedInstanceId,
                 capturedCommand,
@@ -1964,7 +1968,7 @@ export class CBTForce extends Force<never> {
                     this.reserveForceOwnerMutationIntent();
                     this.emitChangedFromReservedIntent(changedUnitIds);
                 },
-                command => this.turnPolicy.allowsFiringMode(current, command),
+                command => this.turnPolicy.firingModeLockReason(current, command) === undefined,
             );
         });
     }

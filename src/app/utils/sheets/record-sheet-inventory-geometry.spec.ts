@@ -7,6 +7,35 @@ import { WeaponEquipment } from '../../models/equipment.model';
 import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 
 describe('Record sheet inventory rows', () => {
+    it('fits the Anvil’s RT/RA Arrow IV and its heat on a single line on both paper sizes', async () => {
+        const entity = new entities.TestBipedMekEntity();
+        const arrow = addTestEquipment(entity, new WeaponEquipment({
+            id: 'ISArrowIV', name: 'Arrow IV', type: 'weapon', flags: ['F_ARTILLERY'],
+            weapon: { ammoType: 'ARROW_IV', heat: 10, damage: 20, ranges: [1, 2, 8] },
+        }), { allocation: { kind: 'location', location: 'RT',
+            placements: [{ location: 'RT', slotIndex: 0 }, { location: 'RA', slotIndex: 2 }] } });
+        const laser = addTestEquipment(entity, new WeaponEquipment({
+            id: 'Laser', name: 'ER Large Laser', type: 'weapon', weapon: { heat: 12, damage: 8, ranges: [7, 14, 19] },
+        }), { location: 'LA' });
+        for (const format of ['letter', 'a4'] as const) {
+            const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format });
+            document.body.append(svg);
+            try {
+                const row = (id: string) => svg.querySelector<SVGGElement>(`.inventoryEntry[data-mekbay-component-ids="${id}"]`)!;
+                const location = row(arrow.mountId).querySelector<SVGTextElement>('.location')!;
+                const heat = row(arrow.mountId).querySelector<SVGTextElement>('.heat')!;
+                expect(location.textContent).toBe('RT/RA');
+                expect(location.querySelectorAll('tspan').length).withContext(format).toBe(0);
+                expect(heat.textContent).toBe('10');
+                const bounds = location.getBBox();
+                expect(bounds.x + bounds.width + 1).withContext(format).toBeLessThan(heat.getBBox().x);
+                const height = (id: string) => row(id).querySelector('.mainButton')!.getAttribute('height');
+                expect(height(arrow.mountId)).withContext(format).toBe(height(laser.mountId));
+                expect(row(arrow.mountId).querySelector('.range_long')?.textContent).toBe('8‡');
+            } finally { svg.remove(); }
+        }
+    });
+
     for (const Family of [entities.TestBipedMekEntity, entities.TestTankEntity, entities.TestAeroSpaceFighterEntity]) {
         it(Family.name + ': prints one inventory row per long-named weapon in sparse and dense tables', async () => {
             for (const count of [2, 10]) {

@@ -4,6 +4,7 @@
 import { battleArmorMissileColumns, clusterHits } from '../../utils/cluster-hit-table';
 import { type AmmoEquipment, type WeaponDamage, WeaponEquipment } from '../equipment.model';
 import type { ArtemisKind } from '../artemis-equipment.model';
+import type { ArtilleryImpactProfile } from './artillery-impact';
 import type { TnRangeBracket } from '../target-number-calculator.model';
 import { isHagEquipment } from '../hag-mode.model';
 import { aerospaceRapidFireShots, rapidFireAutocannonJamRoll, rapidFireAutocannonShotCount } from '../runtime/component-rapid-fire-autocannon';
@@ -39,6 +40,9 @@ export type HitLocationDice = TwoDice | readonly [number];
  * weapon, or a physical attack.
  */
 export interface WeaponAttackProfile {
+    /** A homing artillery round has acquired a friendly TAG designation on its arrival turn. */
+    readonly homingStrike?: true;
+    readonly artilleryImpact?: ArtilleryImpactProfile;
     readonly infantryClass?: import('./infantry-hit-damage').InfantryHitClass;
     readonly infantryInOpen?: boolean;
     readonly infantryBurstDice?: number;
@@ -508,6 +512,8 @@ export function resolveWeaponAttack(
         return Object.freeze({ hit: false, capacitorBurnout: true, jammed, hits: 0, groups: [], heat: 0 });
     }
     const hit = toHitSucceeds(toHit, profile.targetNumber);
+    // Core p. 190, TO:AUE p. 166. A failed guidance roll still strikes the designated unit's hex.
+    if (!hit && profile.homingStrike) return { hit: false, jammed: false, hits: 0, groups: [5], heat: 0 };
     // TW p. 171 reserves full cluster damage for shots declared against the adjacent building itself.
     const hitsBuilding = !hit && profile.adjacentShelter === 'missed-attack' && !profile.lockRequired
         && !profile.inferno && !profile.narcPod;

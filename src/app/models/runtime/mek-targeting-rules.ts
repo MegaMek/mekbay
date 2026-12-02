@@ -17,7 +17,7 @@ import { ammoSourceFeedsWeapon, mekAmmoLoadouts, weaponAcceptsAmmo } from './mek
 import type { MekRuntimeIndex } from './mek-runtime-index';
 import { equipmentForComponent, mountedEquipmentForComponent } from './mek-runtime-index';
 import type { MekUnitQueryPort } from './unit-instance';
-import type { WeaponTargetSubject } from './weapon-target-policy';
+import { ADA_LAUNCHER_REASON, type WeaponTargetSubject } from './weapon-target-policy';
 
 /** Target-policy inputs for one Mek weapon, shared by the equipment panel and the reducer. */
 export function mekWeaponTargetSubject(
@@ -31,10 +31,13 @@ export function mekWeaponTargetSubject(
     const weapon = equipmentForComponent(index, weaponId);
     if (!(weapon instanceof WeaponEquipment)) return null;
     const selectedAmmo = resolveMekTargetingAmmo(entity, index, ruleset, query, weaponId, selection);
+    const artilleryRange = weapon.artilleryRangeFor(selectedAmmo);
     return Object.freeze({
         weapon,
         selectedAmmo,
-        artilleryRange: weapon.artilleryRangeFor(selectedAmmo),
+        artilleryRange,
+        artilleryLauncherRestriction: artilleryRange?.kind === 'air-defense' && query.turnState().airborne === true
+            ? ADA_LAUNCHER_REASON : undefined,
         underwater: isMekWeaponUnderwater(entity, index, query, weaponId),
         attackerInWater: isUnitWaterDepth(query.turnState().cover),
     });

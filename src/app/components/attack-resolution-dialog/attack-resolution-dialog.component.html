@@ -7,13 +7,17 @@
                     <span class="target-letter" [style.background]="row.target.color">{{ row.target.letter }}</span>
                     <div class="target-name">
                         <strong>{{ row.target.name }}</strong>
+                        @if (row.hexImpactsOnly) {
+                        <span>Resolve the impact on the map</span>
+                        } @else {
                         <span>{{ arcLabels[row.target.arc] }} arc
                             @if (row.target.delivery && !manualTargets().has(t)) { · hits go to its owner } @else { · apply on the target's sheet }
                         </span>
+                        }
                     </div>
-                    @if (row.pending) {
+                    @if (row.pending && !row.hexImpactsOnly) {
                     <div class="target-totals"><span>Hits</span><strong>?</strong></div>
-                    } @else if (!row.awaiting.includes(true)) {
+                    } @else if (!row.hexImpactsOnly && !row.awaiting.includes(true)) {
                     <div class="target-totals">
                         <span>{{ row.hits }} hit{{ row.hits === 1 ? '' : 's' }}</span>
                         <strong>{{ row.damage }}</strong>

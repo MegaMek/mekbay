@@ -5,13 +5,14 @@ import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-e
 import { shelterDamage, shelterHitReport } from '../models/runtime/attack-hit-location';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of, Subject } from 'rxjs';
-import type { AttackResolutionDialogData } from '../components/attack-resolution-dialog/attack-resolution-dialog.component';
+import type { AttackResolutionDialogData, AttackResolutionTarget } from '../components/attack-resolution-dialog/attack-resolution-dialog.component';
+import { artilleryHexAttackProfile } from '../models/rules/artillery-impact';
 import { CBTForceMember } from '../models/force-member.model';
 import { CBTForce } from '../models/cbt-force.model';
 import { AmmoEquipment, WeaponEquipment } from '../models/equipment.model';
 import { addTestEquipment } from '../models/entity/testing/test-mounted-equipment';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
-import { createNonMekUnit } from '../models/runtime/cbt-non-mek-unit';
+import { createNonMekUnit, restoreNonMekUnit } from '../models/runtime/cbt-non-mek-unit';
 import { entityTargetRosterRow } from '../models/runtime/cbt-force-target-roster';
 import { projectNonMekEquipmentPanel } from '../models/runtime/non-mek-equipment-panel';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
@@ -62,6 +63,160 @@ describe('AttackResolutionService hit locations', () => {
         expect(service.allowsAttackDeclaration(member, 'weapons')).toBeFalse();
         expect(await service.rollAttacks(member, {} as EquipmentPanelSnapshot, null)).toBe('dismissed');
         expect(dialog).not.toHaveBeenCalled();
+    });
+
+    it('chooses guided or unguided at launch, then acquires friendly TAG only on arrival', async () => {
+        const choose = jasmine.createSpy('choose');
+        TestBed.overrideProvider(DialogsService, { useValue: { choose } });
+        const service = TestBed.inject(AttackResolutionService);
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const weapon = catalog.equipment['ISArrowIV'] as WeaponEquipment;
+        const ammo = catalog.equipment['ISArrowIVHomingAmmo'] as AmmoEquipment;
+        const round = artilleryHexAttackProfile(weapon, ammo, 'indirect', 4, null);
+        const hex: AttackResolutionTarget = { targetId: 'launch-hex', name: 'Hex 0712', letter: 'A', color: '#fff',
+            defender: null, delivery: null, arc: 'front', ruleset: 'total-warfare',
+            profiles: [{ ...round, artilleryImpact: { ...round.artilleryImpact, unguidedTargetNumber: 11 } }] };
+        const designated = { targetId: asEncounterTargetId('tagged-mek'), name: 'Tagged Mek', unitType: 'mek-biped',
+            letter: 'B', color: '#abc', calculator: { tagged: true }, local: { distance: 2, calculator: { attackDirection: 'rear' } } };
+        const member = { force: { getEquipmentPanelSnapshot: () => ({
+            targets: [designated, { ...designated, targetId: 'untagged', calculator: { tagged: false } }],
+        }) } } as unknown as CBTForceMember;
+        choose.and.resolveTo('unguided');
+        const declaration = await service['declareHomingFire']([hex]);
+        if (declaration === 'dismissed') throw new Error('Unguided shot must be selectable');
+        expect(declaration[0].profiles[0].targetNumber).toBe(11);
+        expect(declaration[0].profiles[0].artilleryImpact).toEqual({ mode: 'indirect', damageRings: [5] });
+        const core = [{ ...hex, profiles: [round], ruleset: 'core-2026' as const }];
+        expect(await service['declareHomingFire'](core)).toBe(core);
+        choose.and.resolveTo('none');
+        expect(await service['chooseHomingTargets'](member, core)).toEqual([]);
+        expect(choose.calls.mostRecent().args[2].map((button: { label: string }) => button.label))
+            .toContain('B · Tagged Mek');
+        expect(choose.calls.mostRecent().args[2].filter((button: { value: unknown }) => typeof button.value === 'object').length).toBe(1);
+        choose.and.resolveTo(designated);
+        const result = await service['chooseHomingTargets'](member, core);
+        if (result === 'dismissed') throw new Error('Tagged unit should acquire the missile');
+        expect(result[0].targetId).toBe(designated.targetId);
+        expect(result[0].arc).toBe('rear');
+        const strike = result[0].profiles[0];
+        expect(strike.targetNumber).toBe(4);
+        expect(strike.types).toEqual(['DB']);
+        expect(resolveWeaponAttack(strike, [2, 2], null).groups).toEqual([20]);
+        expect(resolveWeaponAttack(strike, [1, 2], null).groups).toEqual([5]);
+    });
+
+    it('with undeclared movement offers unguided TW fire only for the distant homing round in a mixed salvo', async () => {
+        const choose = jasmine.createSpy('choose').and.returnValues(Promise.resolve('unguided'), Promise.resolve('none'));
+        TestBed.overrideProvider(DialogsService, { useValue: { choose } });
+        const service = TestBed.inject(AttackResolutionService);
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const entity = new TestTankEntity(catalog);
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
+        entity.uuid.set(uuid);
+        const launchers = ['Front', 'Rear'].map(location => componentIdForMount(
+            addTestEquipment(entity, catalog.equipment['ISArrowIV'], { location })));
+        const bin = componentIdForMount(addTestEquipment(entity, catalog.equipment['ISArrowIVHomingAmmo'], { location: 'Body', shotsCount: 5 }));
+        const registry = { revision: 0, targets: [7, 18].map((distance, i) => ({ id: asEncounterTargetId(String(distance)),
+            name: `Hex at ${distance}`, letter: ['A', 'B'][i], color: '#abc', unitType: 'terrain' as const })) };
+        const unit = createNonMekUnit(entity, { instanceId: 'launcher', uuid, deployment: { id: 'default' },
+            scenario: { id: 'megamek', ruleset: 'total-warfare' }, initialStateProfileId: 'pristine' });
+        registry.targets.forEach((target, i) => {
+            const componentId = launchers[i];
+            unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit: { kind: 'set-target-facts',
+                targetId: target.id, facts: { distance: Number(target.id) } } }, registry, false);
+            unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit: { kind: 'set-component-ammo',
+                componentId, ammo: { munitionKey: 'ISArrowIVHomingAmmo', preferredSourceId: bin } } }, registry, false);
+            unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit: { kind: 'set-component-selection',
+                componentId, selection: { kind: 'target', targetId: target.id } } }, registry, false);
+        });
+        const panel = projectNonMekEquipmentPanel(entity, unit.getIndex(), 'total-warfare', unit.snapshot(), unit.query(), registry, {});
+        const member = { entity, id: unit.instanceId, force: { getEquipmentPanelSnapshot: () => panel,
+            getUnitSnapshot: () => ({ state: unit.snapshot(), query: unit.query() }) } } as unknown as CBTForceMember;
+        const launch = await service.rollAttacks(member, panel, { gunnery: 4, pilotingSkill: 5, movementMode: null,
+            allowExtremeRange: false, missingMovementModifier: true, attackModifierBreakdown: [], c3Available: false, c3DegradationSource: 'none' });
+        if (!launch || launch === 'dismissed') throw new Error('Expected the two artillery launches');
+        expect(choose.calls.allArgs().map(args => args[0])).toEqual(['Declare homing artillery', 'Arrow IV arrives at Hex at 7']);
+        expect(launch.artillery).toEqual([jasmine.objectContaining({ componentId: launchers[1], unguided: true, targetNumber: 11 })]);
+    });
+
+    it('spends ammunition on launch, retains the shell across reload and rolls only its acknowledged impact', async () => {
+        let trackPhaseAndTurn = false;
+        const prompt = jasmine.createSpy('prompt').and.returnValues(Promise.resolve(null), Promise.resolve('12'));
+        TestBed.overrideProvider(DialogsService, { useValue: { createDialog: dialog, prompt } });
+        TestBed.overrideProvider(OptionsService, { useValue: { options: () => ({
+            attackResolution: true, trackPhaseAndTurn, CBTOptionalRules: {},
+        }) } });
+        const service = TestBed.inject(AttackResolutionService);
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const entity = new TestTankEntity(catalog);
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
+        entity.uuid.set(uuid);
+        const weaponId = componentIdForMount(addTestEquipment(entity, catalog.equipment['ISArrowIV'], { location: 'Front' }));
+        const bin = componentIdForMount(addTestEquipment(entity, catalog.equipment['ISArrowIVAmmo'], { location: 'Body', shotsCount: 5 }));
+        const targetId = asEncounterTargetId('hex');
+        const registry = { revision: 0, targets: [{ id: targetId, letter: 'A', color: '#abc', name: 'Hex 0712', unitType: 'terrain' }] } as const;
+        const scenario = { id: 'megamek', ruleset: 'core-2026' } as const;
+        let unit = createNonMekUnit(entity, { instanceId: 'artillery', uuid, deployment: { id: 'default' }, scenario, initialStateProfileId: 'pristine' });
+        const member = { entity, id: unit.instanceId, force: {
+            readOnly: () => false, instanceId: () => 'force',
+            getUnitSnapshot: () => ({ entity, state: unit.snapshot(), query: unit.query() }),
+            getEquipmentPanelSnapshot: () => ({ targets: [] }),
+            dispatchUnitCommand: (_id: string, command: CBTUnitCommand) => unit.dispatch(command),
+        } } as unknown as CBTForceMember;
+        unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting',
+            edit: { kind: 'set-target-facts', targetId, facts: { distance: 18 } } }, registry, false);
+        unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting',
+            edit: { kind: 'set-component-selection', componentId: weaponId, selection: { kind: 'target', targetId } } }, registry, false);
+        unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit: {
+            kind: 'set-component-ammo', componentId: weaponId, ammo: { munitionKey: 'ISArrowIVAmmo', preferredSourceId: bin },
+        } }, registry, false);
+        const panel = projectNonMekEquipmentPanel(entity, unit.getIndex(), scenario.ruleset, unit.snapshot(), unit.query(), registry, {});
+        const attack = { gunnery: 4, pilotingSkill: 5, movementMode: 'stationary',
+            allowExtremeRange: false, missingMovementModifier: false, attackModifierBreakdown: [], c3Available: false, c3DegradationSource: 'none' } as const;
+        expect(await service.rollAttacks(member, panel, attack)).toBe('dismissed');
+        const tabletop = await service.rollAttacks(member, panel, attack);
+        if (!tabletop || tabletop === 'dismissed') throw new Error('Expected a launch on tabletop turn 12');
+        expect(tabletop.artillery?.[0].impactTurn).toBe(13);
+        trackPhaseAndTurn = true;
+        const launch = await service.rollAttacks(member, panel, attack);
+        if (!launch || launch === 'dismissed' || !launch.artillery) throw new Error('Expected a delayed artillery shot');
+        expect(dialog).not.toHaveBeenCalled();
+        expect(unit.dispatchSelectedWeaponFire({ type: 'fire-selected-weapons', artillery: launch.artillery }, registry, false, false).changed).toBeTrue();
+        expect(unit.query().remainingAmmo(bin)).toBe(4);
+        expect(service.artilleryArrival(member)).toEqual({ shots: [...launch.artillery], turn: 2, currentTurn: 1, due: false });
+        trackPhaseAndTurn = false;
+        expect(service.artilleryArrival(member)?.currentTurn).toBeNull();
+        trackPhaseAndTurn = true;
+        expect(unit.dispatch({ type: 'end-turn', policy: 'manual' }).changed).toBeTrue();
+        unit = restoreNonMekUnit(unit.serialize(), entity, uuid, scenario);
+        expect(service.artilleryArrival(member)).toEqual({ shots: [...launch.artillery], turn: 2, currentTurn: 2, due: true });
+        dialog.and.returnValue({ closed: of(undefined) });
+        await service.resolveArtillery(member);
+        expect(unit.snapshot().turn.artillery).toEqual(launch.artillery);
+        const data = dialog.calls.mostRecent().args[1].data as AttackResolutionDialogData;
+        expect(data.targets[0].name).toBe('Hex 0712');
+        expect(data.targets[0].profiles[0].targetNumber).toBe(8);
+        dialog.and.returnValue({ closed: of({ deliveries: [], jammed: [], insulatorFailed: [], burnedOutPpcs: [], noLock: [], physical: [] }) });
+        await service.resolveArtillery(member);
+        expect(service.artilleryArrival(member)).toBeNull();
+        expect(unit.query().remainingAmmo(bin)).toBe(4);
+    });
+
+    it('orders pending impacts and follows the battlefield clock when real phases are enabled', () => {
+        const clock = { turn: 2, step: 0 };
+        TestBed.overrideProvider(GameTurnService, { useValue: { game: () => clock } });
+        TestBed.overrideProvider(OptionsService, { useValue: { options: () => ({ realPhases: true, trackPhaseAndTurn: true }) } });
+        const service = TestBed.inject(AttackResolutionService);
+        const early = { id: 'early', impactTurn: 4, ruleset: 'core-2026' };
+        const late = { id: 'late', impactTurn: 5, ruleset: 'core-2026' };
+        const member = { force: { getUnitSnapshot: () => ({ state: { turn: { turnCounter: 4, artillery: [late, early] } } }) } } as unknown as CBTForceMember;
+        expect(service.artilleryArrival(member)).toEqual(jasmine.objectContaining({
+            turn: 4, currentTurn: 3, due: false, shots: [early, late],
+        }));
+        clock.turn++;
+        expect(service.artilleryArrival(member)).toEqual(jasmine.objectContaining({ due: false, waitingForPhase: 'Weapons To-Hit' }));
+        clock.step = 2; // Weapons To-Hit
+        expect(service.artilleryArrival(member)).toEqual(jasmine.objectContaining({ due: true, waitingForPhase: null }));
     });
 
     it('resolves an Arrow IV against the entered hex distance through the last mapsheet', async () => {

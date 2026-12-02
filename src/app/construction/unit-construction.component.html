@@ -489,45 +489,23 @@
           <h3>History</h3>
           <button
             type="button"
-            class="history-button"
+            class="bt-button tiny"
             (click)="undo()"
             [disabled]="busy() || !canUndo()"
             title="Undo last edit"
             aria-label="Undo last edit"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="m9 4-5 5 5 5M4 9h10a6 6 0 0 1 0 12h-2" />
-            </svg>
+            UNDO
           </button>
           <button
             type="button"
-            class="history-button"
+            class="bt-button tiny"
             (click)="redo()"
             [disabled]="busy() || !canRedo()"
             title="Redo last edit"
             aria-label="Redo last edit"
           >
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="m15 4 5 5-5 5M20 9H10a6 6 0 0 0 0 12h2" />
-            </svg>
+            REDO
           </button>
           <button
             type="button"

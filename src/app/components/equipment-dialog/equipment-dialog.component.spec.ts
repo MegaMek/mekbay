@@ -191,7 +191,7 @@ function createTankMember(): CBTForceMember {
     return member;
 }
 
-function createDialog(data: EquipmentDialogData) {
+function createDialog(data: EquipmentDialogData, artilleryArrival?: AttackResolutionService['artilleryArrival']) {
     const dialogRef = { close: jasmine.createSpy('close') };
     const overlayManager = {
         has: jasmine.createSpy('has').and.returnValue(false),
@@ -212,7 +212,7 @@ function createDialog(data: EquipmentDialogData) {
             } },
             { provide: ToastService, useValue: toast },
             { provide: KeyboardShortcutService, useValue: keyboardShortcuts },
-            { provide: AttackResolutionService, useValue: { resolveFired: async () => undefined, rollAttacks: async () => null, settleAttacks: async () => undefined, resolvesAttacks: () => false, inPhysicalPhase: () => false } },
+            { provide: AttackResolutionService, useValue: { artilleryArrival, resolveFired: async () => undefined, rollAttacks: async () => null, settleAttacks: async () => undefined, resolvesAttacks: () => false, inPhysicalPhase: () => false } },
         ],
     });
     const fixture = TestBed.createComponent(EquipmentDialogComponent);
@@ -248,6 +248,13 @@ describe('EquipmentDialogComponent', () => {
         expect(footer.textContent).toContain('DISMISS');
         (footer.querySelector('button:last-child') as HTMLButtonElement).click();
         expect(dialogRef.close).toHaveBeenCalledOnceWith();
+    });
+
+    it('leaves in-flight artillery tracking and resolution to Tactical View', () => {
+        const arrival = jasmine.createSpy('artilleryArrival').and.returnValue({ turn: 3, currentTurn: 3, due: true, shots: [] });
+        const { fixture } = createDialog({ member: createMember() }, arrival);
+        expect(arrival).not.toHaveBeenCalled();
+        expect(fixture.nativeElement.textContent).not.toMatch(/artillery impact|resolve turn 3 impact/i);
     });
 
     it('shows the matching reset action on the ammo tab and disables it while busy or unchanged', () => {

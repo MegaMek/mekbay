@@ -6,6 +6,7 @@ import { infantryCasualtyCounter, reportedInfantryCasualties } from '../../model
 import { isInfantryEntity } from '../../models/entity/utils/entity-type-guards';
 import { missileDefenseSystems } from '../../models/runtime/anti-missile-defense';
 import { buildingCollateral } from '../../models/rules/infantry-building-damage';
+import { artilleryScatterDistance } from '../../models/rules/artillery-impact';
 
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
@@ -107,6 +108,7 @@ export interface AttackDelivery {
 }
 
 interface WeaponRolls {
+    readonly scatterDirection?: number;
     readonly infantryDice?: readonly number[];
     readonly toHit: TwoDice;
     readonly cluster: TwoDice;
@@ -189,7 +191,7 @@ export class AttackResolutionDialogComponent {
             return reportWeapon(target, profile, rolled, deal, ledger, countCasualties);
         });
         return {
-            target, weapons, awaiting,
+            target, weapons, awaiting, hexImpactsOnly: target.profiles.every(profile => !!profile.artilleryImpact),
             pending: rolls.includes(null),
             hits: weapons.reduce((sum, weapon) => sum + weapon.groups.length, 0),
             damage: weapons.reduce((sum, weapon) => weapon.inferno ? sum
@@ -197,7 +199,8 @@ export class AttackResolutionDialogComponent {
         };
     }));
     protected readonly deliverable = computed(() => this.targets().filter(({ target, weapons }, t) =>
-        (!this.manualTargets().has(t) && target.delivery !== null && weapons.some(weapon => !weapon.capacitorBurnout))
+        (!this.manualTargets().has(t) && target.delivery !== null && weapons.some((weapon, w) =>
+            !target.profiles[w].artilleryImpact && !weapon.capacitorBurnout))
         || target.profiles.some((profile, index) => profile.shelteringBuilding && weapons[index].buildingDamage)));
 
     /**
@@ -237,6 +240,7 @@ export class AttackResolutionDialogComponent {
             return;
         }
         this.updateWeapon(target, edit.weapon, rolls => edit.roll === 'to-hit' ? { ...rolls, toHit: dice }
+            : edit.roll === 'scatter-direction' ? { ...rolls, scatterDirection: edit.total }
             : edit.roll === 'cluster' ? { ...rolls, cluster: dice }
             : edit.roll === 'insulator' ? { ...rolls, insulator: dice }
             : edit.roll === 'heat' ? { ...rolls, heat: heatDiceForTotal(rolls.heat, this.heatDiceUsed(target, edit.weapon), edit.total) }
@@ -276,7 +280,7 @@ export class AttackResolutionDialogComponent {
                 const chargeHex = this.chargeHexes()[t];
                 const reports = target.profiles.flatMap((profile, w) => {
                     const rolled = this.rolls()[t][w];
-                    if (!rolled || weapons[w].capacitorBurnout) return [];
+                    if (!rolled || profile.artilleryImpact || weapons[w].capacitorBurnout) return [];
                     const report = deliveredWeapon(profile, rolled);
                     return [chargeHex ? { ...report, groups: report.groups.map(group => ({ ...group, buildingLocation: chargeHex.location })) } : report];
                 });
@@ -376,6 +380,7 @@ function rollWeapon(profile: WeaponAttackProfile, target: AttackResolutionTarget
         ...(isConventionalTarget(target) ? { infantryDice: Array.from({ length: infantryCasualtyDiceCount(
             profile.infantryClass, groups, profile.infantryBurstDice) }, () => rollD6()) } : {}),
         toHit: roll2D6(),
+        ...(profile.artilleryImpact ? { scatterDirection: rollD6() } : {}),
         cluster: roll2D6(),
         additionalClusters: profile.clusterColumns?.slice(1).map(() => roll2D6()) ?? [],
         clusterModifier: profile.clusterModifier ?? 0,
@@ -451,16 +456,28 @@ function reportWeapon(
     ledger: AttackDamageLedger,
     countCasualties: (damage: number) => number,
 ): AttackReportWeapon {
-    const source = attackDamageSource(profile);
+    if (profile.artilleryImpact) {
+        const { mode, damageRings, effect } = profile.artilleryImpact;
+        const margin = profile.targetNumber - rolls.toHit[0] - rolls.toHit[1];
+        return {
+            name: profile.name, targetNumber: profile.targetNumber, toHit: rolls.toHit, hit: margin <= 0,
+            cluster: null, groups: [],
+            artillery: { damageRings, effect, ...(margin > 0 ? { scatter: {
+                direction: rolls.scatterDirection!, distance: artilleryScatterDistance(mode, margin),
+                limitedByArc: mode === 'close' || mode === 'distant',
+            } } : {}) },
+        };
+    }
     const outcome = resolveWeaponAttack(profile, rolls.toHit, rolls.cluster, rolls.clusterModifier, rolls.heat,
         rolls.amsDice?.length ? rolls.amsDice.reduce((sum, die) => sum + die, 0) : undefined, rolls.additionalClusters, rolls.laserAms);
     const heat = profile.heatWeapon;
     const aim = aimedShotRoll(profile, rolls);
     const insulator = insulatorCheck(rolls);
     const delivered = deliveredWeapon(profile, rolls, outcome);
+    const source = attackDamageSource(delivered);
     const heatProfile = !outcome.hit && delivered.strayBuildingDamage ? againstBuilding(profile) : profile;
     const heatDice = rolls.heat.slice(0, heatDiceRead(heatProfile, rolls.heat));
-    const casualty = isConventionalTarget(target) && outcome.hit && !profile.inferno && !profile.narcPod;
+    const casualty = isConventionalTarget(target) && (outcome.hit || profile.homingStrike) && !profile.inferno && !profile.narcPod;
     const infantry = target.defender && isInfantryEntity(target.defender.entity) ? target.defender.entity : null;
     const casualties = casualty ? countCasualties(reportedInfantryCasualties(delivered, infantry?.isMechanized() ?? false,
         infantry?.armorDivisor() ?? 1, rollD6)) : 0;
@@ -473,6 +490,7 @@ function reportWeapon(
         ...weaponIdentity(profile),
         toHit: rolls.toHit,
         hit: outcome.hit,
+        ...(profile.homingStrike && { homingStrike: true as const }),
         ...(outcome.capacitorBurnout ? { capacitorBurnout: true as const } : {}),
         jammed: outcome.jammed,
         ...(insulator ? { insulator } : {}),
@@ -556,7 +574,7 @@ function deliveredWeapon(profile: WeaponAttackProfile, rolls: WeaponRolls,
         infantryBurstDice: profile.infantryBurstDice,
         ...(rolls.infantryDice?.length ? { infantryDice: rolls.infantryDice } : {}),
         infantryInOpen: profile.infantryInOpen,
-        types: profile.types,
+        types: profile.homingStrike && !outcome.hit ? ['AE' as const] : profile.types,
         ...(profile.partialCover ? { partialCover: true as const } : {}),
         targetNumber: profile.targetNumber,
         toHit: rolls.toHit,

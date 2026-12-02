@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readArtilleryLaunches, type ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { compareText } from '../../utils/string.util';
 import { ImmutableIndex } from '../entity/immutable-collections';
@@ -105,6 +106,7 @@ export interface MekTurnStateV2 extends TurnHeatLedger {
     /** The weapons that fired this turn, each once (`withFiredWeapons`); absent when none. */
     readonly firedWeapons?: readonly ComponentId[];
     readonly amsEngagements?: readonly ComponentId[];
+    readonly artillery?: readonly ArtilleryLaunch[];
     /** Heat from outside sources such as inferno missiles, capped per turn; absent at 0. */
     readonly outsideHeat?: number;
     readonly spotting: SpottingMode;
@@ -133,6 +135,7 @@ export interface SerializedMekTurnStateV2 {
     readonly weaponsHeat?: number;
     readonly firedWeapons?: readonly ComponentId[];
     readonly amsEngagements?: readonly ComponentId[];
+    readonly artillery?: readonly ArtilleryLaunch[];
     readonly outsideHeat?: number;
     readonly settledHeat?: readonly {
         readonly sourceId: string;
@@ -161,7 +164,7 @@ const TURN_KEYS = Object.freeze([
     'airborne',
     'cover',
     'weaponsHeat',
-    'firedWeapons', 'amsEngagements',
+    'firedWeapons', 'amsEngagements', 'artillery',
     'outsideHeat',
     'settledHeat',
     'heatDissipationConsumed',
@@ -177,7 +180,7 @@ const TURN_KEYS = Object.freeze([
 
 const REQUIRED_TURN_KEYS = TURN_KEYS.filter(key =>
     key !== 'endTurnCheckpoint'
-    && key !== 'firedWeapons' && key !== 'amsEngagements'
+    && key !== 'firedWeapons' && key !== 'amsEngagements' && key !== 'artillery'
     && key !== 'outsideHeat'
     && key !== 'heatDissipationConsumed'
     && key !== 'joinedStep'
@@ -210,6 +213,7 @@ export function canonicalizeMekTurnStateV2(value: MekTurnStateV2): MekTurnStateV
     exactKeys(record, TURN_KEYS, '$');
     requireKeys(record, REQUIRED_TURN_KEYS, '$');
     return freezeMekTurnState({
+        ...(record['artillery'] === undefined ? {} : { artillery: readArtilleryLaunches(record['artillery']) }),
         ...(record['amsEngagements'] ? { amsEngagements: readFiredWeapons(record['amsEngagements'], '$.amsEngagements', fail, 2) } : {}),
         turnCounter: turnNumber(record['turnCounter'], '$.turnCounter'),
         airborne: nullableBoolean(record['airborne'], '$.airborne'),
@@ -289,6 +293,7 @@ export function deserializeMekTurnStateV2(value: unknown): MekTurnStateV2 {
         ...(record['firedWeapons'] === undefined
             ? {}
             : { firedWeapons: readFiredWeapons(record['firedWeapons'], '$.firedWeapons', fail) }),
+        ...(record['artillery'] === undefined ? {} : { artillery: readArtilleryLaunches(record['artillery']) }),
         ...(record['amsEngagements'] ? { amsEngagements: readFiredWeapons(record['amsEngagements'], '$.amsEngagements', fail, 2) } : {}),
         ...(record['outsideHeat'] === undefined
             ? {}

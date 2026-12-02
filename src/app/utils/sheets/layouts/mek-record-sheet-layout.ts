@@ -378,7 +378,7 @@ export function drawMekDataPanel(
     appendRangeModifiers(title, columns.ranges.slice(1).map(x), font(RECORD_SHEET_FONT.inventory));
     const headings: readonly (readonly [string, number, 'start' | 'middle'])[] = [
         ...(groupWeapons ? [['#', MEK_INVENTORY_QUANTITY_X, 'middle'] as const] : []),
-        ['Type', mekInventoryNameX(groupWeapons), 'start'], ['Loc', 89.56, 'middle'], ['Ht', 103.626, 'middle'],
+        ['Type', mekInventoryNameX(groupWeapons), 'start'], ['Loc', MEK_INVENTORY_LOCATION_X, 'middle'], ['Ht', MEK_INVENTORY_HEAT_X, 'middle'],
         ['Dmg', 111.2, 'start'], ...inventoryRangeHeadings(columns),
     ];
     // Headings keep their natural width; a fitted width would stretch the short ones.
@@ -540,8 +540,10 @@ const MEK_INVENTORY_QUANTITY_X = 8.41;
 function mekInventoryNameX(groupWeapons: boolean): number {
     return groupWeapons ? 13.82 : 8.41;
 }
-/** Weapon names run up to halfway between the location (89.56) and heat (103.626) columns. */
-const MEK_INVENTORY_NAME_RIGHT = 89.56 - (103.626 - 89.56) / 2 - 1;
+const MEK_INVENTORY_LOCATION_X = 89.56;
+const MEK_INVENTORY_HEAT_X = 103.626;
+const MEK_INVENTORY_HEAT_WIDTH = 8;
+const MEK_INVENTORY_NAME_RIGHT = MEK_INVENTORY_LOCATION_X - (MEK_INVENTORY_HEAT_X - MEK_INVENTORY_LOCATION_X) / 2 - 1;
 /** Enhancement and ammo-profile lines are indented under their weapon and end short of its name. */
 const MEK_INVENTORY_SUBROW_INDENT = 12.738 - 8.41;
 const MEK_INVENTORY_SUBROW_RIGHT = 12.738 + 66;
@@ -567,7 +569,6 @@ function appendMekInventoryRows(
     const y = (value: number): number => value * sy;
     const font = (value: number): number => value * fontScale;
     const nameX = mekInventoryNameX(stateKey !== null);
-    const nameWidth = MEK_INVENTORY_NAME_RIGHT - nameX;
     const subrowX = nameX + MEK_INVENTORY_SUBROW_INDENT;
     const subrowWidth = MEK_INVENTORY_SUBROW_RIGHT - subrowX;
     const { columns } = geometry;
@@ -577,13 +578,24 @@ function appendMekInventoryRows(
     const ammo = recordSheetAmmoProfile(entity);
     const quirks = recordSheetQuirksText(entity, geometry.showQuirks);
     const rangeNote = equipmentRows.some(row => isMapsheetRange(row.ranges[2])) ? mapsheetRangeFootnote(ruleset) : '';
-    const rowLines = (row: { name: string; location?: string; heat?: string; damage: string; minimumRange?: string; ranges: readonly string[] }, size: number, width = nameWidth) =>
-        inventoryRowLineCount([[row.name, x(width)], [row.location ?? '', x(18)], [row.heat ?? '', x(8)],
+    // Split mount codes stay together. Longer codes grow into the name column, leaving the heat column clear.
+    const locationProbe = svgElement('text');
+    locationProbe.setAttribute('font-family', 'Roboto, Arial, sans-serif');
+    const locationRight = x(MEK_INVENTORY_HEAT_X - MEK_INVENTORY_HEAT_WIDTH / 2 - 3);
+    const locationLayout = (code: string, fontSize: number) => {
+        locationProbe.setAttribute('font-size', String(fontSize));
+        const halfWidth = measureSvgTextCanvas(locationProbe, code) / 2;
+        const center = Math.min(x(MEK_INVENTORY_LOCATION_X), locationRight - halfWidth);
+        const nameRight = Math.min(x(MEK_INVENTORY_NAME_RIGHT), center - halfWidth - x(1));
+        return { center, nameWidth: nameRight - x(nameX) };
+    };
+    const rowLines = (row: { name: string; location?: string; heat?: string; damage: string; minimumRange?: string; ranges: readonly string[] }, size: number, width?: number) =>
+        inventoryRowLineCount([[row.name, width ?? locationLayout(row.location ?? '', font(size)).nameWidth], [row.heat ?? '', x(MEK_INVENTORY_HEAT_WIDTH)],
             [row.damage, x(damageWidth)], [row.minimumRange ?? '', x(12)], ...row.ranges.map(value => [value, x(12)] as const)], font(size));
     const metrics = fitInventoryText(273.143 - geometry.firstBaselineReference, fontSize => {
         const equipment = equipmentRows.map(row => [rowLines(row, fontSize),
-            ...row.linkedEquipment.map(linked => rowLines({ ...linked, ranges: [] }, fontSize, subrowWidth)),
-            ...row.alternativeModes.map(mode => rowLines(mode, fontSize, subrowWidth))]);
+            ...row.linkedEquipment.map(linked => rowLines({ ...linked, ranges: [] }, fontSize, x(subrowWidth))),
+            ...row.alternativeModes.map(mode => rowLines(mode, fontSize, x(subrowWidth)))]);
         const physical = physicalAttacks.map(row => rowLines(row, fontSize));
         const ammoLines = measureRecordSheetAmmoProfile(ammo, { width: x(209.38), fontSize: font(fontSize) }).lines;
         // Measured like addInventoryText, so each line renders without wrapping again.
@@ -663,15 +675,17 @@ function appendMekInventoryRows(
                 class: 'quantity', size: rowFont, anchor: 'middle',
             });
         }
+        const location = rowData?.location ?? '';
+        const locationCell = locationLayout(location, rowFont);
         const name = addCell(row, rowData?.name ?? '', x(nameX), localBaseline, {
-            class: 'name', size: rowFont, maxWidth: x(nameWidth),
+            class: 'name', size: rowFont, maxWidth: locationCell.nameWidth,
         });
         name.setAttribute('data-mekbay-field', 'inventory-name');
-        addCell(row, rowData?.location ?? '', x(89.56), localBaseline, {
-            class: 'location', size: rowFont, anchor: 'middle', maxWidth: x(18),
+        addCell(row, location, locationCell.center, localBaseline, {
+            class: 'location', size: rowFont, anchor: 'middle',
         });
-        addCell(row, rowData?.heat ?? '', x(103.626), localBaseline, {
-            class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(8),
+        addCell(row, rowData?.heat ?? '', x(MEK_INVENTORY_HEAT_X), localBaseline, {
+            class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(MEK_INVENTORY_HEAT_WIDTH),
         });
         const damage = svgElement('g');
         damage.setAttribute('class', 'damage');
@@ -695,8 +709,8 @@ function appendMekInventoryRows(
                 setInventoryComponentIds(entry, linked.componentIds);
                 const linkedBaseline = localBaseline + equipmentSpans[index].slice(0, attachmentIndex + 1).reduce((a, b) => a + b, 0) * rowStep;
                 addCell(entry, linked.name, x(subrowX), linkedBaseline, { class: 'name', size: rowFont, maxWidth: x(subrowWidth) });
-                addCell(entry, linked.heat, x(103.626), linkedBaseline, {
-                    class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(8),
+                addCell(entry, linked.heat, x(MEK_INVENTORY_HEAT_X), linkedBaseline, {
+                    class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(MEK_INVENTORY_HEAT_WIDTH),
                 });
                 const linkedDamage = svgElement('g');
                 linkedDamage.setAttribute('class', 'damage');
@@ -720,11 +734,11 @@ function appendMekInventoryRows(
                     class: 'name', size: rowFont, maxWidth: x(subrowWidth),
                 });
                 modeName.setAttribute('data-mekbay-field', 'inventory-name');
-                addCell(alternative, '', x(89.56), modeBaseline, {
-                    class: 'location', size: rowFont, anchor: 'middle', maxWidth: x(18),
+                addCell(alternative, '', x(MEK_INVENTORY_LOCATION_X), modeBaseline, {
+                    class: 'location', size: rowFont, anchor: 'middle',
                 });
-                addCell(alternative, mode.heat ?? '', x(103.626), modeBaseline, {
-                    class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(8),
+                addCell(alternative, mode.heat ?? '', x(MEK_INVENTORY_HEAT_X), modeBaseline, {
+                    class: 'heat', size: rowFont, anchor: 'middle', maxWidth: x(MEK_INVENTORY_HEAT_WIDTH),
                 });
                 const modeDamage = svgElement('g');
                 modeDamage.setAttribute('class', 'damage');

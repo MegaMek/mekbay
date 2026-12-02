@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { compareBombLoads,type BombLoad } from '../aerospace-bomb.model';
 import { CrewMember,type CrewMemberRuntimeState } from '../crew-member.model';
@@ -274,6 +275,7 @@ export interface CBTTurnRuntimeState extends TurnHeatLedger {
     readonly firedWeapons?: readonly ComponentId[];
     /** Defensive engagements by mount, listed once per incoming attack; they are not offensive fire. */
     readonly amsEngagements?: readonly ComponentId[];
+    readonly artillery?: readonly ArtilleryLaunch[];
     /** Heat from outside sources such as inferno missiles, settled with this turn's heat; absent at 0. */
     readonly outsideHeat?: number;
     readonly spotting: SpottingMode;
@@ -297,6 +299,7 @@ export function serializeSharedTurnFacts(turn: CBTTurnRuntimeState) {
         ...(turn.cover === null ? {} : { cover: serializeUnitCover(turn.cover) }),
         ...(turn.weaponsHeat === 0 ? {} : { weaponsHeat: turn.weaponsHeat }),
         ...(turn.amsEngagements ? { amsEngagements: turn.amsEngagements } : {}),
+        ...(turn.artillery ? { artillery: turn.artillery } : {}),
         ...(turn.firedWeapons === undefined ? {} : { firedWeapons: turn.firedWeapons }),
         ...(turn.outsideHeat ? { outsideHeat: turn.outsideHeat } : {}),
         ...(turn.spotting ? { spotting: turn.spotting } : {}),
@@ -363,8 +366,9 @@ export function freezeCommonUnitRuntimeState<State extends CBTUnitRuntimeState>(
 }
 
 export interface CBTUnitCommandResult<State extends CBTUnitRuntimeState | null> {
-    /** False when the owning force is read-only or the edit authority has expired. */
+    /** False when the edit is rejected. The owner may supply a reason for the player. */
     readonly accepted: boolean;
+    readonly message?: string;
     readonly changed: boolean;
     readonly state: State;
 }

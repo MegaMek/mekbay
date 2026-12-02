@@ -28,6 +28,20 @@ const TARGET_BETA = asEncounterTargetId('target:beta');
 const REGISTRY_REVISION = 7;
 
 describe('attacker-local targeting state', () => {
+    it('merges reciprocal measurements while retaining local targeting choices', () => {
+        const edit = { kind: 'set-target-facts', targetId: TARGET_ALPHA } as const;
+        let state = apply(createPristineAttackerTargetingState(), command({ ...edit,
+            facts: { useC3: true, c3Distance: 2, calculator: { secondaryTarget: true } },
+        }));
+        state = apply(state, command({ ...edit, merge: true, facts: { calculator: { targetLevelDifference: 1 } } }));
+        state = apply(state, command({ ...edit, merge: true, facts: { distance: 4 } }));
+        expect(state.targets.get(TARGET_ALPHA)).toEqual({
+            distance: 4, useC3: true, c3Distance: 2, calculator: { secondaryTarget: true, targetLevelDifference: 1 },
+        });
+        state = apply(state, command({ ...edit, merge: true, facts: { calculator: { targetLevelDifference: 0 } } }));
+        expect(state.targets.get(TARGET_ALPHA)?.calculator).toEqual({ secondaryTarget: true });
+    });
+
     it('stores only sparse attacker-local facts and deeply freezes every queryable layer', () => {
         let state = createPristineAttackerTargetingState();
         state = apply(state, command({

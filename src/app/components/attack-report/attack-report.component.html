@@ -64,7 +64,31 @@
                 }
                 @if (concealedPrompt(); as prompt) { <ng-container *ngTemplateOutlet="prompt; context: { $implicit: w }" /> }
             } @else {
+            @if (weapon.artillery; as artillery) {
+                @if (artillery.scatter; as scatter) {
+                    <div class="result-line">
+                        <span>Scatter {{ scatter.distance }} hex{{ scatter.distance === 1 ? '' : 'es' }} in direction {{ scatter.direction }} on the Scatter Diagram.</span>
+                        <span class="line-dice">
+                            <ng-container *ngTemplateOutlet="rollChip; context: {
+                                dice: [scatter.direction], weapon: w, roll: 'scatter-direction', label: 'Set scatter direction' }" />
+                        </span>
+                    </div>
+                    @if (scatter.limitedByArc) { <div>Stop at the last hex within the launcher's firing arc.</div> }
+                }
+                @if (artillery.damageRings.length) {
+                    <div>Base damage per affected unit or structure is <strong>{{ artillery.damageRings[0] }}</strong> in the impact hex.
+                        @for (damage of artillery.damageRings.slice(1); track $index; let ring = $index) {
+                            Those {{ ring + 1 }} hex{{ ring === 0 ? '' : 'es' }} away take <strong>{{ damage }}</strong>.
+                        }
+                        Account for terrain and elevation, then apply five-point groups on each affected sheet.</div>
+                }
+                @if (artillery.effect) { <div>{{ artillery.effect }}</div> }
+            }
             @if (weapon.buildingDamage) { <div>Damage to building: {{ weapon.buildingDamage }}</div> }
+            @if (weapon.homingStrike) {
+                <div>{{ weapon.hit ? 'Direct ballistic hit.' : 'The round strikes the designated hex for 5 area-effect damage.' }}
+                    Apply 5 area-effect damage to each other unit in that hex.</div>
+            }
             @if (weapon.insulator; as insulator) {
                 <div class="result-line">
                     <span class="step-label">Insulator</span>

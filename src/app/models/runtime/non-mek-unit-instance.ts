@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { acknowledgeArtillery, type ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { accumulateBayLosses, usedBayCapacity, internalCargoBays, readInternalBayLoads, remainingInternalBayLoads, type InternalBayLoad } from './internal-bay-loads';
 import { TURRET_CLEAR_ACTIONS } from '../rules/vehicle-runtime-rules';
@@ -94,7 +95,7 @@ import type { EndTurnCheckpoint } from './end-turn-checkpoint';
 import type { EquipmentChoiceSurface,EquipmentInteractionChoice } from './equipment-interaction';
 import { elevationAt,elevationRecordEntryIssue,withElevationRecordValue,type ElevationRecordEntry } from '../elevation-record.model';
 import { canonicalNonMekAirborneState,canSpotWithoutTag,canSwitchNonMekAirGroundState,nonMekFliesAtElevation,projectedNonMekAirGroundCondition } from './non-mek-airborne-state';
-import { applyWeaponTargetPolicies,reconcileWeaponTargetPolicies,type WeaponTargetSubject,type WeaponTargetSubjectResolver } from './weapon-target-policy';
+import { ADA_LAUNCHER_REASON,applyWeaponTargetPolicies,reconcileWeaponTargetPolicies,type WeaponTargetSubject,type WeaponTargetSubjectResolver } from './weapon-target-policy';
 import { componentIdForMount } from './unit-runtime-index';
 import type { BoundOptionalRules } from './bound-optional-rules';
 
@@ -261,6 +262,7 @@ export interface NonMekTurnRuntimeState extends TurnHeatLedger {
     /** The weapons that fired this turn, each once (`withFiredWeapons`); absent when none. */
     readonly firedWeapons?: readonly ComponentId[];
     readonly amsEngagements?: readonly ComponentId[];
+    readonly artillery?: readonly ArtilleryLaunch[];
     /** Heat from outside sources such as inferno missiles, capped per turn; absent at 0. */
     readonly outsideHeat?: number;
     /** Inferno missiles that struck the unit this turn, for the every-three effects (TW pp. 141-142); absent at 0. */
@@ -648,6 +650,7 @@ export function freezeNonMekUnitState(raw: NonMekUnitRuntimeState): NonMekUnitRu
                 firedWeapons: readFiredWeapons(state.turn.firedWeapons, 'turn.firedWeapons',
                     (message, path) => { throw new Error(`Runtime has invalid non-Mek ${path}: ${message}`); }),
             }),
+            ...(state.turn.artillery ? { artillery: Object.freeze(state.turn.artillery.map(shot => Object.freeze({ ...shot }))) } : {}),
             ...(state.turn.amsEngagements ? { amsEngagements: readFiredWeapons(state.turn.amsEngagements, 'turn.amsEngagements',
                 (message, path) => { throw new Error(`Runtime has invalid non-Mek ${path}: ${message}`); }) } : {}),
             ...(state.turn.outsideHeat ? { outsideHeat: state.turn.outsideHeat } : {}),
@@ -1057,6 +1060,8 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
         const mount = binding.index.components.get(weaponId)?.mount;
         return mount !== undefined && isDisposableWeaponMount(binding.entity, mount) ? [weaponId] : [];
     });
+    if (command.artillery?.some(shot => !selected.some(([id, component]) => id === shot.componentId
+        && component.selection?.kind === 'target' && component.selection.targetId === shot.targetId))) return unchanged();
     const fired = withAmmoShotsSpent(state, ammoSpends);
     const next = freezeNonMekUnitState({
         ...(disposableIds.length === 0 ? fired : withComponentStatuses(fired, disposableIds, 'destroyed') ?? fired),
@@ -1065,6 +1070,7 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
             ...state.turn,
             weaponsHeat,
             firedWeapons: withFiredWeapons(state.turn.firedWeapons, selected.map(([weaponId]) => weaponId)),
+            ...(command.artillery?.length ? { artillery: [...state.turn.artillery ?? [], ...command.artillery] } : {}),
         }),
     });
     return Object.freeze({
@@ -1157,9 +1163,31 @@ export function nonMekWeaponTargetSubject(
     const antiAircraft = platoon ? [platoon.primaryWeapon(), platoon.secondaryWeapon()].some(w => w?.hasFlag('F_INF_AA'))
         : weapon.hasFlag('F_INF_AA');
     const underwater = isUnitWaterDepth(state.turn.cover);
+    let artilleryRange = weapon.artilleryRangeFor(selectedAmmo);
+    let artilleryLauncherRestriction: string | undefined;
+    if (artilleryRange) {
+        const aerospace = isAeroEntity(entity) && entity.entityType !== 'FixedWingSupport';
+        const airborne = state.turn.airborne === true;
+        if (artilleryRange.kind === 'air-defense' && (aerospace || airborne)) {
+            artilleryLauncherRestriction = ADA_LAUNCHER_REASON;
+        } else if (state.turn.airborne === null && canSwitchNonMekAirGroundState(entity)
+            && (ruleset === 'total-warfare' || artilleryRange.kind === 'air-defense')) {
+            artilleryLauncherRestriction = 'Choose Grounded or Airborne for this turn before firing artillery';
+        } else if (ruleset === 'total-warfare' && airborne) {
+            const altitude = velocityRecordValue(state.velocityRecord ?? [], state.turn.turnCounter + 1, 'altitude');
+            if (!aerospace || (weapon.ammoType !== 'ARROW_IV' && weapon.ammoType !== 'ARROWIV_PROTO')) {
+                artilleryLauncherRestriction = 'Only an airborne aerospace unit with a mounted Arrow IV can fire airborne artillery';
+            } else if (altitude === undefined || altitude < 1 || altitude > 9) {
+                artilleryLauncherRestriction = 'Airborne Arrow IV requires a recorded altitude of 1–9 this turn';
+            } else {
+                artilleryRange = artilleryRange.fromAirborneLauncher(altitude);
+            }
+        } else if (ruleset === 'core-2026' && entity.unitType() === 'Aero' && state.turn.airborne !== false) {
+            artilleryRange = undefined;
+        }
+    }
     return Object.freeze({ weapon, selectedAmmo, underwater,
-        artilleryRange: entity.unitType() === 'Aero' && state.turn.airborne !== false ? undefined
-            : weapon.artilleryRangeFor(selectedAmmo),
+        artilleryRange, artilleryLauncherRestriction,
         attackerInWater: underwater || ['Naval', 'Hydrofoil', 'Submarine'].includes(entity.motiveType()),
         ...(platoon !== null && scubaPlatoon(platoon) ? { firesUnderwater: true } : {}),
         ...(headDestroyed ? { maximumRange: (resolveAmmoWeaponProfile(selectedAmmo)?.ranges
@@ -1538,6 +1566,12 @@ function reduceNonMekUnitState(
 ): NonMekUnitRuntimeState | null {
     let candidate: Omit<NonMekUnitRuntimeState, 'stateRevision'> & { stateRevision: number } = state;
     switch (command.type) {
+        case 'acknowledge-artillery': {
+            const turn = acknowledgeArtillery(state.turn, command.ids, command.battlefieldTurn);
+            if (!turn) return null;
+            candidate = { ...state, turn };
+            break;
+        }
         case 'engage-ams': {
             const query = createNonMekUnitQuery(entity, index, state, ruleset, rules, crewAssignment);
             const system = missileDefenseSystems(entity, index, state, query, ruleset, command.arc).find(s => s.id === command.componentId);
@@ -2263,6 +2297,7 @@ function reduceNonMekUnitState(
                 conditions: conditionsCarriedIntoNextTurn(committed.conditions),
                 turn: Object.freeze({
                     ...pristineNonMekTurn(entity, state.turn.turnCounter + 1),
+                    ...(state.turn.artillery ? { artillery: state.turn.artillery } : {}),
                     // A unit still in the air stays airborne into the next turn.
                     ...(elevationAt(committed.elevationRecord, state.turn.turnCounter + 2) > 0 ? { airborne: true } : {}),
                     ...(state.turn.controlRecovery === undefined

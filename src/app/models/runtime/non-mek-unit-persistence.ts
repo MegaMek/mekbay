@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { readArtilleryLaunches, type ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { readInternalBayLoads, type InternalBayLoad } from './internal-bay-loads';
 import type { BoundOptionalRules } from './bound-optional-rules';
@@ -162,6 +163,7 @@ export interface SerializedNonMekUnit {
         readonly weaponsHeat?: number;
         readonly firedWeapons?: readonly ComponentId[];
         readonly amsEngagements?: readonly ComponentId[];
+        readonly artillery?: readonly ArtilleryLaunch[];
         readonly outsideHeat?: number;
         readonly infernoMissiles?: number;
         readonly settledHeat?: readonly Readonly<{ readonly sourceId: string; readonly heat: number }>[];
@@ -544,7 +546,7 @@ function restoreVelocityRecord(rows: SerializedNonMekUnit['velocityRecord'], air
 function serializeNonMekTurn(state: NonMekUnitRuntimeState): SerializedNonMekUnit['turn'] {
     const turn = state.turn;
     if (turn.turnCounter === 0 && turn.airborne === null && turn.movement === null
-        && turn.weaponsHeat === 0 && turn.firedWeapons === undefined && !turn.amsEngagements && !turn.outsideHeat && !turn.infernoMissiles
+        && turn.weaponsHeat === 0 && turn.firedWeapons === undefined && !turn.amsEngagements && !turn.artillery && !turn.outsideHeat && !turn.infernoMissiles
         && turn.settledHeat.size === 0 && turn.heatDissipationConsumed === undefined
         && turn.cover === null && !turn.spotting
         && !turn.phaseStateChanged
@@ -586,6 +588,7 @@ function restoreNonMekTurn(saved: SerializedNonMekUnit): NonMekUnitRuntimeState[
         ...(saved.turn?.firedWeapons === undefined
             ? {}
             : { firedWeapons: readFiredWeapons(saved.turn.firedWeapons, 'entity turn fired weapons', failTurn) }),
+        ...(saved.turn?.artillery === undefined ? {} : { artillery: readArtilleryLaunches(saved.turn.artillery) }),
         ...(saved.turn?.amsEngagements ? { amsEngagements: readFiredWeapons(saved.turn.amsEngagements, 'entity turn AMS', failTurn) } : {}),
         ...(saved.turn?.outsideHeat ? { outsideHeat: saved.turn.outsideHeat } : {}),
         ...(saved.turn?.infernoMissiles ? { infernoMissiles: saved.turn.infernoMissiles } : {}),
@@ -622,7 +625,7 @@ function validateSerializedNonMekTurn(value: unknown): void {
     const keys = Object.keys(turn);
     if (keys.some(key => key !== 'turnCounter' && key !== 'airborne'
         && key !== 'movement' && key !== 'weaponsHeat' && key !== 'firedWeapons' && key !== 'outsideHeat'
-        && key !== 'infernoMissiles' && key !== 'amsEngagements'
+        && key !== 'infernoMissiles' && key !== 'amsEngagements' && key !== 'artillery'
         && key !== 'settledHeat' && key !== 'heatDissipationConsumed'
         && key !== 'cover' && key !== 'spotting' && key !== 'endTurnCheckpoint'
         && key !== 'controlRecovery' && key !== 'phaseStateChanged' && key !== 'turnStep'

@@ -29,13 +29,17 @@ const MAX_ATTACK_ROWS = 64;
 const MAX_DAMAGE = 1000;
 const HIT_ARCS: readonly TnAttackDirection[] = ['front', 'left', 'right', 'rear', 'front-left', 'front-right', 'rear-left', 'rear-right', 'above', 'below'];
 
-/** A player set the distance between their unit and an opposing unit. */
-export interface TargetDistanceEvent {
+export interface TargetMeasurements {
+    readonly distance?: number;
+    /** Target level minus the sender's level. Zero explicitly clears the difference. */
+    readonly targetLevelDifference?: number;
+}
+
+export interface TargetDistanceEvent extends TargetMeasurements {
     readonly kind: 'target-distance';
     readonly fromForce: string;
     readonly fromUnit: string;
     readonly toUnit: string;
-    readonly distance: number;
 }
 
 /** One hit-location roll and the damage it carries; the defender reads the roll on its own table. */
@@ -206,11 +210,15 @@ export function parseGameEvent(value: unknown): GameEvent | null {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
     const record = value as Record<string, unknown>;
     if (record['kind'] === 'target-distance') {
-        const { fromForce, fromUnit, toUnit, distance } = record;
-        if (!isId(fromForce) || !isId(fromUnit) || !isId(toUnit) || !isInteger(distance, 0, MAX_TARGET_DISTANCE)) {
+        const { fromForce, fromUnit, toUnit, distance, targetLevelDifference } = record;
+        if (!isId(fromForce) || !isId(fromUnit) || !isId(toUnit)
+            || (distance === undefined && targetLevelDifference === undefined)
+            || (distance !== undefined && !isInteger(distance, 0, MAX_TARGET_DISTANCE))
+            || (targetLevelDifference !== undefined && !isInteger(targetLevelDifference, Number.MIN_SAFE_INTEGER, Number.MAX_SAFE_INTEGER))) {
             return null;
         }
-        return Object.freeze({ kind: 'target-distance', fromForce, fromUnit, toUnit, distance: distance as number });
+        return Object.freeze({ kind: 'target-distance', fromForce, fromUnit, toUnit,
+            ...(distance !== undefined && { distance }), ...(targetLevelDifference !== undefined && { targetLevelDifference }) });
     }
     if (record['kind'] === 'restart') return Object.freeze({ kind: 'restart' });
     if (record['kind'] === 'attack') {

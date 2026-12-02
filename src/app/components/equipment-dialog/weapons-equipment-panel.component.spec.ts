@@ -4,6 +4,7 @@
 import { ArtilleryRange } from '../../models/rules/artillery-range';
 
 import { TestBed } from '@angular/core/testing';
+import { OverlayContainer } from '@angular/cdk/overlay';
 
 import { asComponentId, asLocationId } from '../../models/entity/entity-identifiers';
 import { TestBipedMekEntity } from '../../models/entity/testing/test-entities';
@@ -13,6 +14,8 @@ import type { EquipmentPanelComponent, MekPhysicalAttackRow } from '../../models
 import type { EquipmentDialogRuntimeController } from './equipment-dialog-runtime.controller';
 import { WeaponsEquipmentPanelComponent } from './weapons-equipment-panel.component';
 import { asUnitUuid } from '../../services/unit-catalog/unit-catalog.types';
+import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
+import { OverlayManagerService } from '../../services/overlay-manager.service';
 
 const ZERO_HIT = Object.freeze({
     profile: Object.freeze([0]),
@@ -295,7 +298,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
         expect(panel.querySelector('.range-footnote')).toBeNull();
         const artillery = ArtilleryRange.fromWeapon('ARROW_IV', 8)!;
         for (const [ruleset, range, note] of [
-            ['core-2026', artillery, '‡ distance in mapsheets. See Core p. 182 (artillery) and p. 63 (to-hit).'],
+            ['core-2026', artillery, '‡ distance in mapsheets. See Core p. 182 (Artillery) and p. 63 (To-hit).'],
             ['total-warfare', artillery, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).'],
             ['total-warfare', ArtilleryRange.airDefense, undefined],
         ] as const) {
@@ -305,6 +308,36 @@ describe('WeaponsEquipmentPanelComponent', () => {
             fixture.detectChanges();
             expect(panel.querySelector('.range-long')?.textContent?.trim()).toBe(range.rangeTexts[2]);
             expect(panel.querySelector('.range-footnote')?.textContent?.trim()).toBe(note);
+        }
+    });
+
+    it('shows the targeted artillery distance in Med and highlights Lng only on the maximum mapsheet', () => {
+        const { runtime, weaponRow } = createRuntime();
+        const { fixture } = createComponent(runtime);
+        const targetId = asEncounterTargetId('target:a');
+        const artillery = ArtilleryRange.fromWeapon('ARROW_IV', 8)!;
+        const arrow = { ...weaponRow, label: 'Arrow IV', weapon: { ...weaponRow.weapon!,
+            artilleryRange: artillery, ranges: artillery.hexRanges, disabledTargetReasons: {},
+            selection: { kind: 'target' as const, targetId },
+        } };
+        for (const [distance, mediumText, highlightedColumn] of [
+            [17, '—', 'short'],
+            [35, '3‡', 'medium'],
+            [51, '3‡', 'medium'],
+            [120, '—', 'long'],
+            [136, '—', 'long'],
+            [137, '9‡', null],
+        ] as const) {
+            const target = { targetId, letter: 'A', name: 'Target A', color: '#123456', readOnly: false, local: { distance } };
+            fixture.componentRef.setInput('runtime', { ...runtime, weapons: () => [arrow],
+                snapshot: () => ({ ...runtime.snapshot(), components: [arrow], targets: [target] }) });
+            fixture.detectChanges();
+            const row = (fixture.nativeElement as HTMLElement).querySelector('.weapon-equipment-row')!;
+            expect(row.querySelector('.range-medium')?.textContent?.trim()).withContext(`${distance} hexes`).toBe(mediumText);
+            expect(row.querySelector('.range-long')?.textContent?.trim()).toBe('8‡');
+            const highlighted = row.querySelectorAll('.selected-range');
+            expect(highlighted.length).toBe(highlightedColumn ? 1 : 0);
+            if (highlightedColumn) expect(highlighted[0].classList).toContain(`range-${highlightedColumn}`);
         }
     });
 
@@ -337,38 +370,58 @@ describe('WeaponsEquipmentPanelComponent', () => {
         expect(harness.selectTarget).toHaveBeenCalledOnceWith([harness.weaponRow], 'range:short');
     });
 
-    it('opens the target menu beside the selector from the row, and clears a selection made without a target', () => {
-        const harness = createRuntime();
-        const target = { targetId: asEncounterTargetId('target:a'), letter: 'A', name: 'Target A', color: '#123456',
-            readOnly: false, unitType: 'mek-biped' as const };
-        const weaponRow = { ...harness.weaponRow, weapon: { ...harness.weaponRow.weapon, disabledTargetReasons: {} } };
-        let snapshot = { ...harness.runtime.snapshot(), components: [weaponRow, harness.ammoRow], targets: [target] };
-        const runtime = {
-            ...harness.runtime,
-            snapshot: () => snapshot,
-            weapons: () => snapshot.components.slice(0, 1),
-        } as unknown as EquipmentDialogRuntimeController;
-        const { fixture, component } = createComponent(runtime);
-        fixture.componentRef.setInput('tactical', true);
-        fixture.detectChanges();
-        const open = spyOn(component as never, 'openTargetChoiceOverlay' as never);
-        const row = () => fixture.nativeElement.querySelector('.weapon-equipment-row') as HTMLElement;
+    for (const [view, selection] of [
+        ['equipment dialog', { kind: 'selected' }],
+        ['tactical view', { kind: 'manual-range', range: 'long' }],
+    ] as const) {
+        it(`assigns a target from the yellow square when a target becomes available in ${view}`, () => {
+            TestBed.overrideProvider(InventoryControlOpforService, { useValue: { targetName: (_id: string, name: string) => name } });
+            const harness = createRuntime();
+            const target = { targetId: asEncounterTargetId('target:a'), letter: 'A', name: 'Target A', color: '#123456',
+                readOnly: false, unitType: 'terrain' as const };
+            let weaponRow: EquipmentPanelComponent = { ...harness.weaponRow, weapon: {
+                ...harness.weaponRow.weapon!, selection, disabledTargetReasons: {},
+            } };
+            let targets: (typeof target)[] = [];
+            const runtime = {
+                ...harness.runtime, weapons: () => [weaponRow],
+                snapshot: () => ({ ...harness.runtime.snapshot(), components: [weaponRow, harness.ammoRow], targets }),
+            } as unknown as EquipmentDialogRuntimeController;
+            const { fixture } = createComponent(runtime);
+            const tactical = view === 'tactical view';
+            fixture.componentRef.setInput('tactical', tactical);
+            const row = () => (fixture.nativeElement as HTMLElement).querySelector('.weapon-equipment-row')!;
+            expect(row().querySelector<HTMLInputElement>('.select-cell input')?.checked).toBeTrue();
 
-        (row().querySelector('.equipment-name') as HTMLElement).click();
-        expect(open.calls.mostRecent().args[0] as unknown).toBe(row().querySelector('.select-cell .target-selector'));
+            targets = [target];
+            fixture.componentRef.setInput('runtime', { ...runtime });
+            fixture.detectChanges();
+            const square = row().querySelector<HTMLButtonElement>('.select-cell button.bt-checkbox.checked')!;
+            const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+            const open = spyOn(TestBed.inject(OverlayManagerService), 'createManagedOverlay').and.callThrough();
+            if (tactical) {
+                row().querySelector<HTMLElement>('.equipment-name')!.click();
+                expect(open.calls.mostRecent().args[1]).toBe(square);
+            }
+            square.click();
+            expect(open.calls.mostRecent().args[1]).toBe(square);
+            expect(harness.selectTarget).not.toHaveBeenCalled();
+            const targetChoice = overlay.querySelector<HTMLButtonElement>('.target-choices button')!;
+            expect(targetChoice.textContent).toContain('Target A');
+            targetChoice.click();
+            expect(harness.selectTarget).toHaveBeenCalledOnceWith([weaponRow], target.targetId);
 
-        // Selected to fire without a target before the target existed: the selector shows it and clears it
-        open.calls.reset();
-        snapshot = { ...snapshot, components: [{ ...weaponRow, weapon: { ...weaponRow.weapon, selection: { kind: 'selected' } } },
-            harness.ammoRow] };
-        fixture.componentRef.setInput('runtime', { ...runtime } as EquipmentDialogRuntimeController);
-        fixture.detectChanges();
-        const selector = row().querySelector('.select-cell .target-selector') as HTMLButtonElement;
-        expect(selector.textContent?.trim()).toBe('✓');
-        selector.click();
-        expect(open).not.toHaveBeenCalled();
-        expect(harness.selectTarget).toHaveBeenCalledOnceWith([jasmine.objectContaining({ componentId: weaponRow.componentId })], '');
-    });
+            weaponRow = { ...weaponRow, weapon: { ...weaponRow.weapon!, selection: { kind: 'target', targetId: target.targetId } } };
+            fixture.componentRef.setInput('runtime', { ...runtime });
+            fixture.detectChanges();
+            const assigned = row().querySelector<HTMLButtonElement>('.select-cell button')!;
+            expect(assigned.textContent?.trim()).toBe('A');
+            (tactical ? row().querySelector<HTMLElement>('.equipment-name')! : assigned).click();
+            expect(open.calls.mostRecent().args[1]).toBe(assigned);
+            overlay.querySelector<HTMLButtonElement>('button[aria-label="No target"]')!.click();
+            expect(harness.selectTarget).toHaveBeenCalledWith([weaponRow], '');
+        });
+    }
 
     it('selects every usable ranged weapon from the group checkbox in one runtime call', () => {
         const harness = createRuntime();

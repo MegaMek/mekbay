@@ -28,21 +28,26 @@ export class CBTForceTurnPolicy {
         }
     }
 
-    allowsTargetEdit(snapshot: CBTUnitSnapshot, edit: AttackerTargetingEdit): boolean {
-        if (edit.kind === 'set-target-facts') return true;
+    targetEditLockReason(snapshot: CBTUnitSnapshot, edit: AttackerTargetingEdit): string | undefined {
+        if (edit.kind === 'set-target-facts') return undefined;
         const action = edit.kind === 'set-action-selection' ? edit.target : null;
         const kind = action?.kind === 'intrinsic'
             ? snapshot.entity.intrinsicWeapons().find(row => row.id === action.actionId)?.kind : undefined;
-        return this.declarationOpen(snapshot, action && !isAntiMekAttack(kind) ? 'physical' : 'weapons');
+        const phase = action && !isAntiMekAttack(kind) ? 'physical' : 'weapons';
+        return this.declarationLockReason(snapshot, phase);
     }
 
-    allowsFiringMode(snapshot: CBTUnitSnapshot, command: CBTUnitCommand): boolean {
-        return command.type !== 'set-component-mode' || !snapshot.state.attackerTargeting.components.get(command.componentId)?.selection
-            || this.declarationOpen(snapshot, 'weapons');
+    firingModeLockReason(snapshot: CBTUnitSnapshot, command: CBTUnitCommand): string | undefined {
+        if (command.type === 'set-component-mode' && snapshot.state.attackerTargeting.components.get(command.componentId)?.selection) {
+            return this.declarationLockReason(snapshot, 'weapons');
+        }
+        return undefined;
     }
 
-    private declarationOpen(snapshot: CBTUnitSnapshot, phase: 'weapons' | 'physical'): boolean {
+    private declarationLockReason(snapshot: CBTUnitSnapshot, phase: 'weapons' | 'physical'): string | undefined {
         const options = this.getOptions();
-        return !options || !realPhasesEnabled(options) || attackDeclarationOpen(snapshot.state.turn.turnStep, phase);
+        if (!options || !realPhasesEnabled(options) || attackDeclarationOpen(snapshot.state.turn.turnStep, phase)) return undefined;
+        const declaration = phase === 'weapons' ? 'weapon' : 'physical attack';
+        return `${snapshot.entity.displayName() || 'This unit'} already confirmed its ${declaration} declaration this turn.`;
     }
 }

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { CBTRuleset } from '../cbt-ruleset.model';
-import type { AmmoType } from '../equipment.model';
+import type { AmmoEquipment, AmmoType } from '../equipment.model';
 import type { TnTargetUnitType } from '../target-number-calculator.model';
 
 // TO:AR pp. 147, 149, 153 and TO:AUE p. 165. The target editor measures a straight distance on a ground map.
@@ -10,8 +10,20 @@ export const GROUND_MAPSHEET_HEXES = 17;
 const ARTILLERY_DIRECT_MINIMUM = 7;
 const MAPSHEET_SYMBOL = '‡';
 
+export function groundMapsheetsForHexes(hexes: number): number {
+  return Math.ceil(hexes / GROUND_MAPSHEET_HEXES);
+}
+
+export function formatMapsheetRange(mapsheets: number): string {
+  return `${mapsheets}${MAPSHEET_SYMBOL}`;
+}
+
 export function isMapsheetRange(text: string | undefined): boolean {
   return text?.endsWith(MAPSHEET_SYMBOL) === true;
+}
+
+export function isAirborneFlakTarget(unitType?: TnTargetUnitType, isAirborne = false): boolean {
+  return isAirborne && (unitType === 'aero' || unitType === 'vtol-wige');
 }
 
 export function mapsheetRangeFootnote(ruleset: CBTRuleset): string {
@@ -30,7 +42,6 @@ export interface ArtilleryShotRange {
 const MAPSHEET_WEAPONS = new Set<AmmoType>([
   'ARROW_IV',
   'ARROWIV_PROTO',
-  'ARROW_IV_BOMB',
   'BA_TUBE',
   'THUMPER',
   'SNIPER',
@@ -39,10 +50,19 @@ const MAPSHEET_WEAPONS = new Set<AmmoType>([
   'CRUISE_MISSILE',
 ]);
 
+/** Type F on the TO:AR p. 152 ordnance table. Other weapon families have their own flak rules. */
+export function artilleryAmmoFlak(ammo: AmmoEquipment): boolean | undefined {
+  if (!MAPSHEET_WEAPONS.has(ammo.ammoType)) return undefined;
+  return ammo.ammoType !== 'CRUISE_MISSILE' && (ammo.munitionType.size === 0 || ammo.hasMunitionType('M_STANDARD')
+    || ammo.hasMunitionType('M_HIGH_EXPLOSIVE') || ammo.hasMunitionType('M_CLUSTER') || ammo.hasMunitionType('M_ADA'));
+}
+
 export class ArtilleryRange {
   private constructor(
     readonly mapsheets: number,
     readonly kind: 'standard' | 'cruise' | 'air-defense',
+    readonly canFireFlak = kind !== 'cruise',
+    readonly airborneAltitude?: number,
   ) {}
 
   static fromWeapon(ammoType: AmmoType | undefined, maximum: number | undefined): ArtilleryRange | undefined {
@@ -52,6 +72,17 @@ export class ArtilleryRange {
 
   // ADA counts the firing sheet, then one and two sheets away (TO:AUE p. 165).
   static readonly airDefense = new ArtilleryRange(3, 'air-defense');
+
+  forAmmo(ammo: AmmoEquipment | null): ArtilleryRange {
+    if (ammo?.hasMunitionType('M_ADA')) return ArtilleryRange.airDefense;
+    return ammo && this.canFireFlak && artilleryAmmoFlak(ammo) === false
+      ? new ArtilleryRange(this.mapsheets, this.kind, false) : this;
+  }
+
+  /** TO:AR pp. 148–149, mounted Arrow IV on an airborne aerospace unit. */
+  fromAirborneLauncher(altitude: number): ArtilleryRange {
+    return new ArtilleryRange(this.mapsheets, this.kind, false, altitude);
+  }
 
   get maximumHexes(): number {
     return this.mapsheets * GROUND_MAPSHEET_HEXES;
@@ -64,15 +95,15 @@ export class ArtilleryRange {
   }
 
   get minimumText(): string {
-    return this.kind === 'standard' ? String(ARTILLERY_DIRECT_MINIMUM) : '—';
+    return this.kind === 'standard' && this.airborneAltitude === undefined ? String(ARTILLERY_DIRECT_MINIMUM) : '—';
   }
 
   get rangeTexts(): readonly string[] {
     if (this.kind === 'air-defense') return [...this.hexRanges.slice(0, 3).map(String), '—'];
     return [
-      this.kind === 'cruise' ? '—' : String(GROUND_MAPSHEET_HEXES),
+      this.kind === 'cruise' || this.airborneAltitude !== undefined ? '—' : String(GROUND_MAPSHEET_HEXES),
       '—',
-      `${this.mapsheets}${MAPSHEET_SYMBOL}`,
+      formatMapsheetRange(this.mapsheets),
       '—',
     ];
   }
@@ -80,7 +111,7 @@ export class ArtilleryRange {
   get description(): string {
     if (this.kind === 'air-defense') return `Air-defense ranges ${this.hexRanges.slice(0, 3).join('/')} hexes`;
     const reach = `${this.mapsheets} mapsheets (${this.maximumHexes} hexes)`;
-    return this.kind === 'cruise'
+    return this.kind === 'cruise' || this.airborneAltitude !== undefined
       ? `Indirect fire only, up to ${reach}`
       : `Direct fire ${ARTILLERY_DIRECT_MINIMUM}–${GROUND_MAPSHEET_HEXES} hexes. Maximum ${reach}.`;
   }
@@ -93,9 +124,15 @@ export class ArtilleryRange {
     unitType?: TnTargetUnitType,
     isAirborne = false,
   ): ArtilleryShotRange {
-    const airborne = isAirborne && (unitType === 'aero' || unitType === 'vtol-wige');
+    const airborne = isAirborneFlakTarget(unitType, isAirborne);
     const distant = distance > GROUND_MAPSHEET_HEXES;
     const beyondMaximum = distance > this.maximumHexes;
+    if (this.airborneAltitude !== undefined) {
+      // TO:AR errata v7.0, pp. 148–149. On the ground map the hex beneath the aircraft is excluded.
+      const altitudeModifier = this.airborneAltitude >= 7 ? 2 : this.airborneAltitude >= 4 ? 1 : 0;
+      return { range: 'long', mode: 'indirect', rangeModifier: 7 + altitudeModifier,
+        outOfRange: airborne || distance === 0 || beyondMaximum };
+    }
     if (this.kind === 'air-defense') {
       const range = !distant ? 'short' : distance <= this.hexRanges[1] ? 'medium' : 'long';
       return {
@@ -114,7 +151,7 @@ export class ArtilleryRange {
         range,
         mode: distant ? 'distant' : 'close',
         rangeModifier: 4,
-        outOfRange: insideMinimum || beyondMaximum || directCruise,
+        outOfRange: insideMinimum || beyondMaximum || directCruise || (airborne && !this.canFireFlak),
       };
     }
     if (airborne) {
@@ -122,7 +159,7 @@ export class ArtilleryRange {
         range,
         mode: 'flak',
         rangeModifier: 3,
-        outOfRange: indirect || this.kind === 'cruise' || (insideMinimum && unitType !== 'aero'),
+        outOfRange: indirect || !this.canFireFlak || (insideMinimum && unitType !== 'aero'),
       };
     }
     return {

@@ -36,7 +36,8 @@ import {
 } from '../equipment.model';
 import type { BombCapacity, BombLoad } from '../aerospace-bomb.model';
 import type { CBTRuleset } from '../cbt-ruleset.model';
-import { GROUND_MAPSHEET_HEXES } from '../rules/artillery-range';
+import { GROUND_MAPSHEET_HEXES, isAirborneFlakTarget } from '../rules/artillery-range';
+import { HOMING_ARTILLERY_TN } from '../rules/artillery-impact';
 import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import type {
     AttackerAmmoSelection,
@@ -182,6 +183,7 @@ export interface EquipmentPanelAmmoSource {
 
 export interface EquipmentPanelWeapon {
     readonly artilleryRange?: WeaponEquipment['artilleryRange'];
+    readonly artilleryLauncherRestriction?: string;
     /** Per-shot value shown in the equipment table. */
     readonly heat: number;
     /** Total heat applied when this mode fires. */
@@ -338,6 +340,10 @@ export interface EquipmentPanelTarget {
 }
 
 export interface WeaponTargetPresentation {
+    /** The applicable shot does not use the attacker's movement at launch. */
+    readonly independentOfMovement?: true;
+    /** TW also permits an unguided hex attack with this ammunition, using the ordinary artillery TN. */
+    readonly artilleryHexTargetNumber?: number;
     readonly automaticBuildingHit?: true;
     readonly rangeSelection: InventoryTargetRangeSelection | null;
     readonly targetNumberText: string;
@@ -537,8 +543,13 @@ export function projectWeaponTargetPresentation(
     const weaponToHitModifier = typeof hitResolution.value === 'number' ? hitResolution.value : 0;
     const adjacentBuilding = !rangeSelection?.artilleryMode && ruleset === 'total-warfare' && target?.unitType === 'building'
         && target.distance <= 1 && !rangeSelection?.outOfRange && targetNumber.breakdown !== null;
+    // The range check belongs to the launch hex; a homing round acquires its TAG designation on arrival.
+    const homing = target && rangeSelection?.artilleryMode && !rangeSelection.outOfRange && selectedAmmo?.hasMunitionType('M_HOMING');
+    const unguidedTn = homing && ruleset === 'total-warfare' && (!attack.missingMovementModifier || distantIndirect)
+        ? targetNumber.breakdown?.total : undefined;
     return Object.freeze({
         rangeSelection,
+        ...((homing || distantIndirect) && { independentOfMovement: true as const }),
         ...(adjacentBuilding ? { automaticBuildingHit: true as const } : {}),
         targetNumberText: adjacentBuilding ? 'Auto' : targetNumber.text,
         outOfRange: rangeSelection?.outOfRange === true,
@@ -562,6 +573,17 @@ export function projectWeaponTargetPresentation(
             }),
         aimedShotKind: aiming === null ? null : aimedShotKind(ruleset, aiming.weapon, aiming.target),
         aim,
+        ...(homing ? {
+            targetNumberText: String(HOMING_ARTILLERY_TN),
+            targetNumberBreakdown: { total: HOMING_ARTILLERY_TN, lines: [
+                { label: 'Friendly TAG on arrival, within 8 hexes of the chosen hex', value: String(HOMING_ARTILLERY_TN) },
+                ...(unguidedTn === undefined ? [] : [{ label: 'Unguided hex attack', value: String(unguidedTn) }]),
+            ] },
+            ...(unguidedTn === undefined ? {} : { artilleryHexTargetNumber: unguidedTn }),
+            hitResolution: null, hitText: '', weaponToHitModifier: 0, attackerMovementModifier: 0,
+            rangeModifier: 0, minimumRangeModifier: 0, targetModifier: 0, targetModifierBreakdown: null,
+            aimedShotKind: null, aim: null,
+        } : {}),
     });
 }
 
@@ -771,7 +793,6 @@ interface EffectiveWeaponTargetProjection {
     readonly modifier: number;
     readonly breakdown: readonly EffectiveTargetModifier[] | null;
 }
-const FLAK_TARGET_UNIT_TYPES = new Set<TnTargetUnitType>(['aero', 'vtol-wige']);
 const PRECISION_AMMO_TYPES = new Set<AmmoType>(['AC', 'LAC', 'AC_IMP', 'PAC']);
 
 function effectiveWeaponTargetModifier(
@@ -818,13 +839,12 @@ function effectiveWeaponTargetModifier(
         effective = effective.map(entry => {
             const ignore = entry.adjustmentGroup === 'target-movement' || entry.id === 'immobile'
                 || (artilleryMode === 'indirect' && entry.id !== 'custom')
+                || (artilleryMode === 'flak' && entry.id !== 'intervening-woods' && entry.id !== 'custom')
                 || (artilleryMode === 'direct' && (entry.adjustmentGroup === 'terrain' || entry.id === 'partial-cover'));
             return ignore ? { ...entry, ignored: true } : entry;
         });
     }
-    if (calculator.isAirborne === true
-        && target.unitType !== undefined
-        && FLAK_TARGET_UNIT_TYPES.has(target.unitType)
+    if (isAirborneFlakTarget(target.unitType, calculator.isAirborne)
         && effectiveWeaponTypes.includes('F')) {
         effective.push({ id: 'flak', label: 'Flak', modifier: -2 });
     }
@@ -1702,7 +1722,7 @@ function projectMekEquipmentComponents(
                     firingHeat: operatingWeaponHeat
                         * rapidFireShotCount * machineGunArrayMemberCount,
                     ...(prototypeMaximumHeat === 0 ? {} : { heatSuffix: '*' as const }),
-                    selectable: canPerformMekAction(
+                    selectable: !targetSubject?.artilleryLauncherRestriction && canPerformMekAction(
                         entity,
                         index,
                         query,
@@ -1725,6 +1745,7 @@ function projectMekEquipmentComponents(
                         ? {}
                         : { artemisVModifier: artemisVToHit.modifier }),
                     artilleryRange: targetSubject?.artilleryRange,
+                    artilleryLauncherRestriction: targetSubject?.artilleryLauncherRestriction,
                     ranges: Object.freeze([...(ammoProfile?.ranges ?? rules.weaponRanges(equipment, selectedAmmo, underwater))]),
                     minimumRange: selectedAmmoIsHotLoaded(ammoSources, selected?.ammo)
                         ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,

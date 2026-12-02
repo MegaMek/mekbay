@@ -36,6 +36,7 @@ import {
     MAX_ENCOUNTER_TARGETS,
     reclaimableTargetRegistryOpfor,
     type EncounterTarget,
+    type EncounterTargetId,
     type TargetRegistryCommandResult,
     type TargetRegistryTargetPatch,
 } from '../../models/runtime/encounter-runtime';
@@ -50,6 +51,10 @@ import {
 } from './weapon-targets-menu.component';
 import { TnCalculatorDialogComponent, type TnCalculatorDialogData, type TnCalculatorDialogResult } from './tn-calculator-dialog.component';
 import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
+import { TargetDistanceScale } from './target-distance-scale';
+
+// The sheet, tactical view and equipment dialog can all reopen the same attacker's targets.
+const distanceScalesByMember = new WeakMap<CBTForceMember, ReadonlyMap<EncounterTargetId, TargetDistanceScale>>();
 
 const WEAPON_TARGET_OVERLAY_POSITIONS: ConnectedPosition[] = [
     { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
@@ -161,14 +166,26 @@ export class WeaponTargetsOverlayController {
         if (!this.targetsCompRef) return;
         const force = this.force(options);
         const c3State = this.c3State(options);
-        this.targetsCompRef.setInput('targets', this.targets(options));
+        const targets = this.targets(options);
+        this.targetsCompRef.setInput('targets', targets);
         this.targetsCompRef.setInput('readOnly', this.readOnly(options));
         this.targetsCompRef.setInput('unassignedMovement', this.unassignedMovement(options));
         this.targetsCompRef.setInput('showC3Distance', c3State !== 'none');
         this.targetsCompRef.setInput('gameRules', this.gameRules(options));
-        const guidance = this.guidanceCapabilities(options);
-        this.targetsCompRef.setInput('hasSemiGuidedMissiles', guidance.hasSemiGuidedMissiles);
-        this.targetsCompRef.setInput('narcCapableWeaponLayers', guidance.narcCapableWeaponLayers);
+        const capabilities = this.targetingCapabilities(options);
+        const previous = distanceScalesByMember.get(options.member);
+        const scales = new Map<EncounterTargetId, TargetDistanceScale>();
+        for (const target of targets) {
+            const scale = previous?.get(target.id);
+            if (!scale && !capabilities.maxMapsheets) continue;
+            const active = scale ?? new TargetDistanceScale();
+            active.maxMapsheets.set(capabilities.maxMapsheets);
+            scales.set(target.id, active);
+        }
+        distanceScalesByMember.set(options.member, scales);
+        this.targetsCompRef.setInput('distanceScales', scales);
+        this.targetsCompRef.setInput('hasSemiGuidedMissiles', capabilities.hasSemiGuidedMissiles);
+        this.targetsCompRef.setInput('narcCapableWeaponLayers', capabilities.narcCapableWeaponLayers);
         this.targetsCompRef.setInput('opforAvailable', this.opforService().isAvailable(force));
         this.targetsCompRef.setInput('opforEnabled', force.inventoryControlOpforEnabled());
         const c3Degraded = c3State === 'degraded';
@@ -177,6 +194,8 @@ export class WeaponTargetsOverlayController {
         this.targetsCompRef.changeDetectorRef.detectChanges();
         if (this.tnCalculatorCompRef) {
             this.tnCalculatorCompRef.instance.setC3Degraded(c3Degraded);
+            const target = targets.find(row => row.id === this.tnCalculatorTargetId);
+            if (target) this.tnCalculatorCompRef.instance.syncTargetLevelDifference(target.tnCalculator?.targetLevelDifference ?? 0);
             this.tnCalculatorCompRef.changeDetectorRef.detectChanges();
         }
         this.deps.overlayManager.repositionAll();
@@ -197,13 +216,14 @@ export class WeaponTargetsOverlayController {
         const closeWithResult = (result?: TnCalculatorDialogResult | null) => {
             this.closeTnCalculator(options.overlayKey);
             if (result) {
-                void this.updateTarget(options, result).finally(() => this.syncInputs(options));
+                void this.updateTarget(options, result, true).finally(() => this.syncInputs(options));
             }
         };
         const portal = new ComponentPortal(TnCalculatorDialogComponent, null, Injector.create({
             providers: [
                 { provide: DIALOG_DATA, useValue: {
                     target,
+                    distanceScale: request.distanceScale,
                     gameRules: this.gameRules(options),
                     targetStateReadOnly: target.readOnly === true,
                     showC3Distance: this.c3State(options) !== 'none',
@@ -292,7 +312,7 @@ export class WeaponTargetsOverlayController {
         }, 'user'), 'add target');
     }
 
-    private async updateTarget(options: WeaponTargetsOverlayOpenOptions, request: WeaponTargetUpdateRequest): Promise<void> {
+    private async updateTarget(options: WeaponTargetsOverlayOpenOptions, request: WeaponTargetUpdateRequest, fromCalculator = false): Promise<void> {
         if (this.readOnly(options)) return;
         const force = this.force(options);
         const snapshot = force.queryInventoryControlTargetRegistry();
@@ -343,7 +363,7 @@ export class WeaponTargetsOverlayController {
             || request.patch.tnModifier !== undefined
             || calculator.attacker !== undefined;
         if (!hasAttackerEdit) return;
-        await this.updateAttackerTarget(options.member, request, calculator.attacker);
+        await this.updateAttackerTarget(options.member, request, calculator.attacker, fromCalculator);
     }
 
     private deleteTarget(options: WeaponTargetsOverlayOpenOptions, targetId: string): void {
@@ -417,10 +437,12 @@ export class WeaponTargetsOverlayController {
             ?.components.some(row => row.equipment?.hasFlag('F_INDIRECT_FIRE') === true) === true;
     }
 
-    private guidanceCapabilities(options: WeaponTargetsOverlayOpenOptions): {
+    private targetingCapabilities(options: WeaponTargetsOverlayOpenOptions): {
+        maxMapsheets: number;
         hasSemiGuidedMissiles: boolean;
         narcCapableWeaponLayers: NarcCapableWeaponLayers;
     } {
+        const maxMapsheets = Math.max(0, ...options.member.entity.mountedWeapons().map(mount => mount.equipment.artilleryRange?.mapsheets ?? 0));
         let hasSemiGuidedMissiles = false;
         const narcCapableWeaponLayers = { aboveWater: false, underwater: false };
         const panel = options.member.force.getEquipmentPanelSnapshot(options.member.id);
@@ -439,7 +461,7 @@ export class WeaponTargetsOverlayController {
                 }
             }
         }
-        return { hasSemiGuidedMissiles, narcCapableWeaponLayers };
+        return { maxMapsheets, hasSemiGuidedMissiles, narcCapableWeaponLayers };
     }
 
     private gameRules(options: WeaponTargetsOverlayOpenOptions): CBTGameRules {
@@ -465,6 +487,7 @@ export class WeaponTargetsOverlayController {
         member: CBTForceMember,
         request: WeaponTargetUpdateRequest,
         attackerCalculator: TnTargetNumberCalculatorState | undefined,
+        fromCalculator: boolean,
     ): Promise<void> {
         const targeting = member.force.getAttackerTargeting(member.id);
         const current = targeting?.state.targets.get(asEncounterTargetId(request.targetId));
@@ -486,7 +509,12 @@ export class WeaponTargetsOverlayController {
             else delete next.useC3;
         }
         if (request.patch.tnCalculator !== undefined) {
-            const canonical = canonicalCalculator(attackerCalculator);
+            // The dialog submits a complete form. Row controls change individual facts.
+            const canonical = canonicalCalculator({
+                ...(!fromCalculator && current?.calculator),
+                ...attackerCalculator,
+                targetLevelDifference: attackerCalculator?.targetLevelDifference ?? current?.calculator?.targetLevelDifference,
+            });
             if (canonical) next.calculator = canonical;
             else delete next.calculator;
         }
@@ -506,8 +534,15 @@ export class WeaponTargetsOverlayController {
         });
         if (!result.accepted) {
             this.reportTargetingRejection('update target');
-        } else if (request.patch.distance !== undefined) {
-            this.opforService().mirrorTargetDistance(member, request.targetId, request.patch.distance);
+            return;
+        }
+        const level = next.calculator?.targetLevelDifference ?? 0;
+        const levelChanged = level !== (current?.calculator?.targetLevelDifference ?? 0);
+        if (request.patch.distance !== undefined || levelChanged) {
+            this.opforService().mirrorTargetMeasurements(member, request.targetId, {
+                ...(request.patch.distance !== undefined && { distance: request.patch.distance }),
+                ...(levelChanged && { targetLevelDifference: level }),
+            });
         }
     }
 

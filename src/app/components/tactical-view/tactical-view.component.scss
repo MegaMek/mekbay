@@ -411,10 +411,38 @@ h1 {
   gap: var(--tactical-panel-gap);
   align-items: start;
 }
-.main-column {
+.main-column,
+.armor-column {
   display: grid;
   gap: var(--tactical-panel-gap);
   min-width: 0;
+}
+.artillery-flights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.artillery-flights li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+.artillery-flights li + li {
+  border-top: 1px solid var(--tactical-line);
+}
+.artillery-flights small {
+  display: block;
+  color: var(--text-color-secondary);
+}
+.artillery-timing {
+  flex-shrink: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.impact-due {
+  color: var(--bt-yellow);
 }
 .tactical-panel {
   --frame-color: #aaa;
@@ -1181,7 +1209,7 @@ weapons-equipment-panel {
   .main-column {
     grid-area: 1 / 1;
   }
-  .armor-panel {
+  .armor-column {
     grid-area: 1 / 2 / 3;
   }
   .critical-panel {
@@ -1190,7 +1218,7 @@ weapons-equipment-panel {
   .entity-grid .main-column {
     grid-area: 1 / 1 / 3;
   }
-  .entity-grid .armor-panel {
+  .entity-grid .armor-column {
     grid-area: 1 / 2;
   }
   .systems-panel {
@@ -1202,7 +1230,7 @@ weapons-equipment-panel {
     grid-template-columns: minmax(0, 1fr) minmax(400px, 0.5fr) minmax(460px, 0.55fr);
     grid-template-rows: auto;
   }
-  .mek-grid .armor-panel {
+  .mek-grid .armor-column {
     grid-area: 1 / 2;
   }
   .mek-grid .critical-panel {

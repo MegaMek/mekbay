@@ -64,28 +64,36 @@ describe('InventoryControlOpforService', () => {
             try {
                 const { service, myUnit, send } = mirrorHarness();
                 const enemyTargetId = forceOpforTargetId('enemy-force', 'enemy-unit');
-                service.mirrorTargetDistance(myUnit as any, enemyTargetId, 1);
-                service.mirrorTargetDistance(myUnit as any, enemyTargetId, 10);
+                service.mirrorTargetMeasurements(myUnit as any, enemyTargetId, { distance: 1 });
+                service.mirrorTargetMeasurements(myUnit as any, enemyTargetId, { targetLevelDifference: -1 });
+                service.mirrorTargetMeasurements(myUnit as any, enemyTargetId, { distance: 10 });
                 jasmine.clock().tick(500);
                 expect(send).toHaveBeenCalledOnceWith('enemy-force', {
-                    kind: 'target-distance', fromForce: 'my-force', fromUnit: 'my-unit', toUnit: 'enemy-unit', distance: 10,
+                    kind: 'target-distance', fromForce: 'my-force', fromUnit: 'my-unit', toUnit: 'enemy-unit', distance: 10, targetLevelDifference: -1,
                 });
             } finally {
                 jasmine.clock().uninstall();
             }
         });
 
-        it('applies a received distance to the tracked target and keeps its other facts', () => {
+        it('merges only the received measurements into the reciprocal target from its perspective', () => {
             const event = { kind: 'target-distance', fromForce: 'my-force', fromUnit: 'my-unit', toUnit: 'enemy-unit', distance: 10 };
             const owned = mirrorHarness();
-            (owned.service as any).applyMirroredDistance('enemy-force', event);
+            (owned.service as any).applyMirroredMeasurements('enemy-force', event);
             expect(owned.dispatchAttackerTargeting).toHaveBeenCalledOnceWith('enemy-unit', {
                 type: 'edit-attacker-targeting',
-                edit: { kind: 'set-target-facts', targetId: attackerTargetId, facts: { useC3: true, distance: 10 } },
+                edit: { kind: 'set-target-facts', targetId: attackerTargetId, merge: true, facts: { distance: 10 } },
             });
+            for (const [sender, recipient] of [[-1, 1], [2, -2], [0, 0]]) {
+                (owned.service as any).applyMirroredMeasurements('enemy-force', { ...event, distance: undefined, targetLevelDifference: sender });
+                expect(owned.dispatchAttackerTargeting.calls.mostRecent().args[1].edit.facts).toEqual({
+                    calculator: { targetLevelDifference: recipient },
+                });
+            }
+            expect(owned.send).not.toHaveBeenCalled();
 
             for (const ignored of [mirrorHarness(true), mirrorHarness(false, false)]) {
-                (ignored.service as any).applyMirroredDistance('enemy-force', event);
+                (ignored.service as any).applyMirroredMeasurements('enemy-force', event);
                 expect(ignored.dispatchAttackerTargeting).not.toHaveBeenCalled();
             }
         });

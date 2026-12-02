@@ -569,6 +569,7 @@ function projectComponent(
                 : {}),
             ...(state.turn.firedWeapons?.includes(componentId) ? { firedThisTurn: true as const } : {}),
             selectable: !query.destroyed()
+                && !targetSubject?.artilleryLauncherRestriction
                 && status === 'available'
                 // A weapon fires once a turn.
                 && state.turn.firedWeapons?.includes(componentId) !== true
@@ -591,6 +592,7 @@ function projectComponent(
             ...(artemisVToHit === null ? {} : { artemisVModifier: artemisVToHit.modifier }),
             ...(targetSubject?.maximumRange === undefined ? {} : { mediumRangeLimit: true as const }),
             artilleryRange: targetSubject?.artilleryRange,
+            artilleryLauncherRestriction: targetSubject?.artilleryLauncherRestriction,
             ranges: Object.freeze([...(ammoProfile?.ranges ?? rules.weaponRanges(equipment, selectedAmmo, targetSubject!.underwater))]),
             minimumRange: selectedAmmoIsHotLoaded(ammoSources, targeting?.ammo)
                 ? 0 : ammoProfile?.minimumRange ?? equipment.minimumRange,
@@ -667,8 +669,13 @@ function projectWeaponAttackComponents(
         .filter(group => group.kind === 'weapon-bay');
     if (bayGroups.length === 0) return components;
     const groupByMember = new Map<ComponentId, typeof bayGroups[number]>();
-    bayGroups.forEach(group => group.memberIds.forEach(componentId =>
-        groupByMember.set(componentId, group)));
+    for (const group of bayGroups) {
+        // Each mounted artillery piece declares its own hex and shell. A bay attack combines only AV weapons.
+        const memberIds = group.memberIds.filter(id => !rowsById.get(id)?.weapon?.artilleryRange);
+        if (!memberIds.length) continue;
+        const bay = memberIds.length === group.memberIds.length ? group : { ...group, componentId: memberIds[0], memberIds };
+        for (const id of memberIds) groupByMember.set(id, bay);
+    }
 
     const result: EquipmentPanelComponent[] = [];
     for (const row of components) {

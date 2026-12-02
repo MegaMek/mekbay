@@ -8,6 +8,13 @@ describe('parseGameEvent', () => {
         const event = { kind: 'target-distance', fromForce: 'f', fromUnit: 'u', toUnit: 'v', distance: 2550 } as const;
         expect(parseGameEvent(event)).toEqual(event);
         expect(parseGameEvent({ ...event, distance: 2550.5 })).toBeNull();
+        const pair = { kind: event.kind, fromForce: 'f', fromUnit: 'u', toUnit: 'v' } as const;
+        for (const level of [-1, 0, 3]) {
+            expect(parseGameEvent({ ...pair, targetLevelDifference: level })).toEqual({ ...pair, targetLevelDifference: level });
+            expect(parseGameEvent({ ...event, targetLevelDifference: level })).toEqual({ ...event, targetLevelDifference: level });
+        }
+        expect(parseGameEvent(pair)).toBeNull();
+        expect(parseGameEvent({ ...event, targetLevelDifference: 1.5 })).toBeNull();
     });
     it('retains a rear-quarter shot, an underwater attacker and individual missile damage in transit', () => {
         const original = attack();

@@ -50,6 +50,18 @@ function ammo(munitionType: AmmoMunitionFlag[] = [], type: AmmoType = 'LRM'): Am
 }
 
 describe('weapon target policy', () => {
+    it('declares ordinary artillery against a terrain hex or a valid airborne unit', () => {
+        const base = weapon(['F_ARTILLERY', 'F_INDIRECT_FIRE'], 'ARROW_IV', ammo(['M_STANDARD'], 'ARROW_IV'));
+        const subject = { ...base, artilleryRange: base.weapon.artilleryRangeFor(base.selectedAmmo) };
+        for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+            const local = { distance: 10 };
+            expect(weaponTargetDisabledReason(subject, ruleset, { unitType: 'terrain', local })).toBeNull();
+            expect(weaponTargetDisabledReason(subject, ruleset, { unitType: 'mek-biped', local })).toContain('terrain');
+            expect(weaponTargetDisabledReason(subject, ruleset, { unitType: 'vtol-wige', local })).toContain('terrain');
+            expect(weaponTargetDisabledReason(subject, ruleset, { unitType: 'vtol-wige', local, calculator: { isAirborne: true } })).toBeNull();
+        }
+    });
+
     it('restricts nonpenetrating attacks to conventional infantry and requires AA for a flying aerospace target', () => {
         const base = weapon([]);
         expect(weaponTargetDisabledReason({ ...base, infantryOnly: true }, 'total-warfare', { unitType: 'infantry' })).toBeNull();

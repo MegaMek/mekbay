@@ -53,11 +53,115 @@ describe('TnCalculatorDialogComponent C3 degradation', () => {
         expect(component.c3Enabled()).toBeTrue();
     });
 
+    it('extends the hex slider to a typed distance beyond 25 even without artillery', () => {
+        expect(fixture.nativeElement.querySelector('target-distance-unit button')).toBeNull();
+        const input = fixture.nativeElement.querySelector('[aria-label="Enter distance in hexes"]') as HTMLInputElement;
+        component.partialCover.set(true);
+        input.value = '1';
+        input.dispatchEvent(new Event('input'));
+        input.value = '46';
+        input.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        const slider = fixture.nativeElement.querySelector('[role=slider][aria-label="Distance in hexes"]') as HTMLElement;
+        expect(slider.getAttribute('aria-valuemax')).toBe('46');
+        expect(component.partialCover()).toBeTrue();
+        slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        fixture.detectChanges();
+        expect(input.valueAsNumber).toBe(45);
+        expect(slider.getAttribute('aria-valuemax')).toBe('46');
+    });
+
+    it('uses the mounted artillery reach in both units and applies exact hex distances', () => {
+        component.distanceScale.maxMapsheets.set(150);
+        component.setRangeValue(18);
+        fixture.detectChanges();
+        const toggle = fixture.nativeElement.querySelector('target-distance-unit button') as HTMLButtonElement;
+        toggle.click();
+        fixture.detectChanges();
+        expect(component.range()).toBe(18);
+        const slider = fixture.nativeElement.querySelector('[role=slider][aria-label="Distance in mapsheets"]') as HTMLElement;
+        expect(slider.getAttribute('aria-valuemax')).toBe('150');
+        expect(slider.getAttribute('aria-valuetext')).toBe('2');
+        expect(slider.getAttribute('aria-valuenow')).toBe('2');
+        for (const [hexes, sheets] of [[0, 0], [1, 1], [17, 1], [18, 2]]) {
+            component.setRangeValue(hexes);
+            fixture.detectChanges();
+            expect(slider.getAttribute('aria-valuenow')).toBe(String(sheets));
+            expect(component.range()).toBe(hexes);
+        }
+        slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }));
+        fixture.detectChanges();
+        expect(component.range()).toBe(17);
+        slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'End' }));
+        const c3 = fixture.nativeElement.querySelector('[aria-label="Enter C³ distance in mapsheets"]') as HTMLInputElement;
+        c3.value = '8';
+        c3.dispatchEvent(new Event('change'));
+        toggle.click();
+        fixture.detectChanges();
+        expect(slider.getAttribute('aria-valuemax')).toBe('2550');
+        expect(component.range()).toBe(2550);
+        component.apply();
+        expect(close).toHaveBeenCalledWith(jasmine.objectContaining({ patch: jasmine.objectContaining({ distance: 2550, c3Distance: 136 }) }));
+    });
+
     it('shows JAMMED under Total Warfare rules', () => {
         component.gameRules.set(TW_GAME_RULES);
         fixture.detectChanges();
 
         expect(fixture.nativeElement.querySelector('.c3-distance-title').textContent.trim()).toBe('C³ Distance (JAMMED)');
+    });
+
+    it('places target level and hostile Angel ECM below partial cover for direct and indirect fire', () => {
+        const dialog: HTMLElement = fixture.nativeElement;
+        const level = dialog.querySelector<HTMLInputElement>('#tnTargetLevel')!;
+        const ecm = dialog.querySelector<HTMLInputElement>('.angel-ecm .bt-checkbox')!;
+        for (const rules of [CORE_2026_GAME_RULES, TW_GAME_RULES]) {
+            component.gameRules.set(rules);
+            for (const indirect of [false, true]) {
+                component.indirectFire.set(indirect);
+                fixture.detectChanges();
+                const cover = dialog.querySelector<HTMLElement>('.partial-cover')!;
+                expect(level.getBoundingClientRect().top).toBeGreaterThanOrEqual(cover.getBoundingClientRect().bottom);
+                expect(ecm.getBoundingClientRect().top).toBeGreaterThanOrEqual(level.getBoundingClientRect().bottom);
+                expect(ecm.closest('.terrain-group')).toBeNull();
+            }
+        }
+        dialog.querySelector<HTMLButtonElement>('[aria-label="Decrease target level"]')!.click();
+        fixture.detectChanges();
+        expect(level.valueAsNumber).toBe(-1);
+        ecm.click();
+        component.apply();
+        expect(close).toHaveBeenCalledWith(jasmine.objectContaining({ patch: jasmine.objectContaining({
+            tnCalculator: jasmine.objectContaining({ targetLevelDifference: -1, angelEcm: true }),
+        }) }));
+    });
+
+    it('shows a mirrored level in an open calculator and preserves an unsubmitted edit', () => {
+        expect(fixture.nativeElement.querySelector('label[for="tnTargetLevel"]').textContent.trim()).toBe('Target level relative to you');
+        component.syncTargetLevelDifference(1);
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('#tnTargetLevel').valueAsNumber).toBe(1);
+        component.apply();
+        expect(close.calls.mostRecent().args[0]!.patch.tnCalculator?.targetLevelDifference).toBeUndefined();
+        expect(close.calls.mostRecent().args[0]!.patch.distance).toBeUndefined();
+        component.setTargetLevelDifference(0);
+        component.syncTargetLevelDifference(-2);
+        component.apply();
+        expect(close.calls.mostRecent().args[0]!.patch.tnCalculator?.targetLevelDifference).toBe(0);
+    });
+
+    it('clears the previous vehicle subtype on the target when the selection changes', () => {
+        component.selectUnitType('vtol-wige');
+        component.vtol.set(true);
+        component.apply();
+        expect(close.calls.mostRecent().args[0]!.patch.tnCalculator?.vtol).toBeTrue();
+        component.selectUnitType('vehicle');
+        component.surfaceVessel.set(true);
+        component.apply();
+        expect(close.calls.mostRecent().args[0]!.patch.tnCalculator).toEqual(jasmine.objectContaining({ vtol: false, surfaceVessel: true }));
+        component.surfaceVessel.set(false);
+        component.apply();
+        expect(close.calls.mostRecent().args[0]!.patch.tnCalculator?.surfaceVessel).toBeFalse();
     });
 
 

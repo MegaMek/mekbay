@@ -579,14 +579,14 @@ export class PageViewerOverlayService {
     async dispatch(member: CBTForceMember, command: CBTUnitCommand, context: UnitEditContext): Promise<UnitEditContext | null> {
         const result = await member.force.dispatchUnitCommand(member.id, command, context);
         if (!result.accepted) {
-            this.rejected();
+            this.rejected(result.message, command.type === 'set-component-mode' ? member.id : undefined);
             return null;
         }
         return result.state ? { owner: context.owner, state: result.state } : null;
     }
 
-    rejected(message = REJECTED_EDIT): void {
-        this.toast.showToast(message, 'error');
+    rejected(message = REJECTED_EDIT, targetingUnitId?: string): void {
+        this.toast.showToast(message, 'error', targetingUnitId ? `sheet-targeting-${targetingUnitId}` : undefined);
     }
 
     /** Edits the person in one crew seat, or lists the reserves for it when nobody is assigned. */
@@ -921,7 +921,7 @@ export class PageViewerOverlayService {
                 ? { kind: 'set-component-selection', componentId: uniqueIds[0], selection }
                 : { kind: 'set-component-selections', componentIds: uniqueIds, selection },
         }, context, registryRevision);
-        if (!result.accepted) this.rejected();
+        if (!result.accepted) this.rejected(result.message, member.id);
     }
 
     private isCurrent(member: CBTForceMember, context: UnitEditContext): boolean {

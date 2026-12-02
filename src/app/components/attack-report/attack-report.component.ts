@@ -31,6 +31,12 @@ export interface AttackReportGroup {
 }
 
 export interface AttackReportWeapon {
+    readonly homingStrike?: true;
+    readonly artillery?: Readonly<{
+        damageRings: readonly number[];
+        effect?: string;
+        scatter?: Readonly<{ distance: number; direction: number; limitedByArc: boolean }>;
+    }>;
     readonly casualtyDice?: readonly number[];
     readonly manualInfantry?: Readonly<{ mechanized: number; armorApplies?: boolean }>;
     readonly collateral?: Readonly<{ damage: number; troopers?: number }>;
@@ -66,7 +72,8 @@ export interface AttackReportWeapon {
  * Which roll of a weapon an edit sets: to-hit, a laser insulator's failure, cluster, heat dice, aim, or a hit-location
  * group by index.
  */
-export type AttackReportRoll = 'to-hit' | 'insulator' | 'cluster' | 'heat' | 'aim' | number | { additionalCluster: number };
+export type AttackReportRoll = 'to-hit' | 'insulator' | 'cluster' | 'heat' | 'aim' | 'scatter-direction'
+    | number | { additionalCluster: number };
 
 /** An aimed shot as the report shows it. */
 export function attackReportAim(aim: AimedShotRoll): NonNullable<AttackReportWeapon['aim']> {
