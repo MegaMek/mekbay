@@ -12,7 +12,7 @@ import { CBTUnitService } from '../services/cbt-unit.service';
 import { ForceCustomDesignsService } from '../services/force-custom-designs.service';
 import { constructionCanUpdateDesign } from '../construction/domain/construction-repairs';
 import type { DataService } from '../services/data.service';
-import { affectedPersonnelUnitIds,planPersonnelCrewEdits } from './cbt-force-personnel';
+import { affectedPersonnelUnitIds, personnelFromProfiles, planPersonnelCrewEdits, rosterWithPersonnelCommanders } from './cbt-force-personnel';
 import { GameSystem } from './common.model';
 import type { CrewMemberRuntimeState } from './crew-member.model';
 import { asCrewPositionId } from './entity/entity-identifiers';
@@ -865,7 +865,7 @@ export class CBTForce extends Force<never> {
                 mutation: targetContext,
                 prepared: Object.freeze({ envelope: targetEnvelope, reused: false }),
                 install: () => target.unitStore.add(targetEnvelope, candidate, destinationScenario),
-                personnel: target.personnelFromProfiles(transferredPersonnel.target, targetEnvelope),
+                personnel: personnelFromProfiles(transferredPersonnel.target, targetEnvelope),
             },
         );
         this.session.prune(new Set(removal.plan.removedInstanceIds ?? [instanceId]));
@@ -1482,7 +1482,7 @@ export class CBTForce extends Force<never> {
                     ...current,
                     forceRevision: nextForceRevision(current.forceRevision),
                     units,
-                    ...(personnel === undefined ? {} : { roster: this.rosterWithPersonnelCommanders(current.roster, personnel) }),
+                    ...(personnel === undefined ? {} : { roster: rosterWithPersonnelCommanders(current.roster, personnel) }),
                     ...(context.typedEncounterState === undefined
                         ? {}
                         : {
@@ -1698,7 +1698,7 @@ export class CBTForce extends Force<never> {
                 const serialized = new Map([...candidates].map(([id, unit]) => [id, unit.serialize()]));
                 const updated: SerializedCBTForceV2 = Object.freeze({ ...envelope,
                     forceRevision: nextForceRevision(envelope.forceRevision),
-                    roster: this.rosterWithPersonnelCommanders(envelope.roster, plan.personnel),
+                    roster: rosterWithPersonnelCommanders(envelope.roster, plan.personnel),
                     units: Object.freeze(envelope.units.map(entry => {
                         const unit = serialized.get(entry.instanceId);
                         return unit ? Object.freeze({ ...entry, unit, stateRevision: unit.stateRevision }) : entry;
@@ -2122,54 +2122,7 @@ export class CBTForce extends Force<never> {
             const live = this.unitStore.unitCrewAssignment(entry.instanceId);
             if (live) profiles.set(entry.instanceId, live);
         }
-        return this.personnelFromProfiles(personnel, next, profiles);
-    }
-
-    private personnelFromProfiles(snapshot: ForcePersonnelSnapshot, envelope: SerializedCBTForceV2, liveProfiles?: ReadonlyMap<string, CrewAssignment>, synchronizeCommanders = true): ForcePersonnelSnapshot {
-        let personnel = snapshot;
-        const commanderUnits = new Set(envelope.roster.groups.flatMap(group => group.members.filter(member => member.commander).map(member => member.instanceId)));
-        for (const entry of envelope.units) {
-            const profiles = (liveProfiles?.get(entry.instanceId) ?? entry.unit.deployment.values.crewAssignment).positions;
-            const retained = new Set(profiles.map(position => position.positionId as string));
-            const assignments = personnel.assignments.filter(assignment => assignment.unitId !== entry.instanceId || retained.has(assignment.positionId));
-            if (assignments.length !== personnel.assignments.length) personnel = Object.freeze({ people: personnel.people, assignments: Object.freeze(assignments) });
-            for (const profile of profiles) {
-                const previous = assignedForcePerson(personnel, entry.instanceId, profile.positionId);
-                const patch = { name: profile.name, gunnery: profile.gunnery, piloting: profile.piloting,
-                    aeroGunnery: profile.aeroGunnery, aeroPiloting: profile.aeroPiloting, health: undefined };
-                if (previous) {
-                    const same = (previous.name ?? '') === profile.name
-                        && (previous.gunnery ?? 4) === profile.gunnery && (previous.piloting ?? 5) === profile.piloting
-                        && (previous.aeroGunnery ?? 4) === (profile.aeroGunnery ?? 4)
-                        && (previous.aeroPiloting ?? 5) === (profile.aeroPiloting ?? 5) && previous.health === undefined;
-                    if (!same) personnel = updateForcePerson(personnel, previous.id, patch);
-                } else {
-                    const person = createForcePerson(patch);
-                    personnel = assignForcePerson(addForcePerson(personnel, person), entry.instanceId, profile.positionId, person.id);
-                }
-            }
-            if (!synchronizeCommanders) continue;
-            const occupants = personnel.assignments.filter(assignment => assignment.unitId === entry.instanceId)
-                .map(assignment => personnel.people.find(person => person.id === assignment.personId)!);
-            const commander = commanderUnits.has(entry.instanceId);
-            if (!commander) {
-                for (const person of occupants) if (person.commander) personnel = updateForcePerson(personnel, person.id, { commander: undefined });
-            } else if (!occupants.some(person => person.commander) && occupants[0]) {
-                personnel = updateForcePerson(personnel, occupants[0].id, { commander: true });
-            }
-        }
-        return personnel;
-    }
-
-    private rosterWithPersonnelCommanders(roster: SerializedCBTForceV2['roster'], personnel: ForcePersonnelSnapshot): SerializedCBTForceV2['roster'] {
-        const commanders = new Set(personnel.people.filter(person => person.commander).map(person => person.id));
-        const commanderUnits = new Set(personnel.assignments.filter(assignment => commanders.has(assignment.personId)).map(assignment => assignment.unitId));
-        return Object.freeze({ ...roster, groups: Object.freeze(roster.groups.map(group => Object.freeze({
-            ...group, members: Object.freeze(group.members.map(member => {
-                const { commander: _commander, ...identity } = member;
-                return Object.freeze({ ...identity, ...(commanderUnits.has(member.instanceId) ? { commander: true as const } : {}) });
-            })),
-        }))) });
+        return personnelFromProfiles(personnel, next, profiles);
     }
 
     protected override async restoreCBTForce(
@@ -2184,7 +2137,7 @@ export class CBTForce extends Force<never> {
                         values: Object.freeze({ ...unit.deployment.values, crewAssignment: forcePersonnelCrewAssignment(suppliedPersonnel, entry.instanceId) }),
                     }) }) as typeof unit });
                 })),
-                roster: this.rosterWithPersonnelCommanders(envelope.roster, suppliedPersonnel),
+                roster: rosterWithPersonnelCommanders(envelope.roster, suppliedPersonnel),
             });
         }
         const restored = await this.unitStore.restore(
@@ -2195,7 +2148,7 @@ export class CBTForce extends Force<never> {
         const unitIds = new Set(restored.envelope.units.map(entry => entry.instanceId));
         const basePersonnel = suppliedPersonnel ?? EMPTY_FORCE_PERSONNEL;
         const removed = new Set(basePersonnel.assignments.filter(assignment => !unitIds.has(assignment.unitId)).map(assignment => assignment.unitId));
-        const personnel = this.personnelFromProfiles(detachForcePersonnel(basePersonnel, removed), restored.envelope, undefined, suppliedPersonnel === undefined);
+        const personnel = personnelFromProfiles(detachForcePersonnel(basePersonnel, removed), restored.envelope, undefined, suppliedPersonnel === undefined);
         return Object.freeze({
             replacement: restored.envelope,
             install: () => {
