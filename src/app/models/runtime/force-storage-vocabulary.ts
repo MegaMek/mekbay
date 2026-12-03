@@ -216,6 +216,8 @@ export const CBT_TURN_FIELD = {
     endTurnCheckpoint: 'p',
     pendingFallConsequences: 'f',
     pendingCriticalEvents: 'q',
+    heatAmmo: 'ha',
+    weaponAttack: 'wa',
     turnStep: 'g',
     joinedStep: 'j',
     consciousnessRollsDue: 'k',

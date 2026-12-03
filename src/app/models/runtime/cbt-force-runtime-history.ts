@@ -159,9 +159,11 @@ function crewRuntimeHistory(
     instanceId: string,
     unit: CBTUnit,
     positionId: CrewPositionId,
-    before: CrewMemberRuntimeState,
-    after: CrewMemberRuntimeState,
+    beforeSnapshot: CBTUnitSnapshot,
+    afterSnapshot: CBTUnitSnapshot,
 ): RuntimeHistoryEventInput {
+    const before = beforeSnapshot.query.crewState(positionId);
+    const after = afterSnapshot.query.crewState(positionId);
     const occurrence = unit.getIndex().crewPositions.get(positionId)?.occurrence ?? 0;
     return unitHistory(
         RUNTIME_HISTORY_MESSAGE.CREW_CHANGED,
@@ -454,6 +456,8 @@ export function unitCommandHistory(
             return unitHistory(RUNTIME_HISTORY_MESSAGE.DAMAGE_CRITICAL, instanceId, command.damageTrackId, command.amount, command.target);
         case 'repair-damage-track':
             return unitHistory(RUNTIME_HISTORY_MESSAGE.REPAIR_CRITICAL, instanceId, command.damageTrackId, command.amount, command.target);
+        case 'resolve-mek-heat-malfunction':
+            return command.slots.map(slot => unitHistory(RUNTIME_HISTORY_MESSAGE.DAMAGE_CRITICAL, instanceId, criticalHistoryTarget(unit, slot), 1, 'committed'));
         case 'hit-critical':
             return unitHistory(RUNTIME_HISTORY_MESSAGE.DAMAGE_CRITICAL, instanceId, criticalHistoryTarget(unit, command.slotId), command.hits, command.target);
         case 'repair-critical':
@@ -526,13 +530,10 @@ export function unitCommandHistory(
                 command.target,
             );
         case 'set-crew-state':
-            return crewRuntimeHistory(
-                instanceId,
-                unit,
-                command.positionId,
-                before.crew.get(command.positionId) ?? { wounds: 0, unconscious: false, ejected: false },
-                after.crew.get(command.positionId) ?? { wounds: 0, unconscious: false, ejected: false },
-            );
+            return crewRuntimeHistory(instanceId, unit, command.positionId, beforeSnapshot, afterSnapshot);
+        case 'settle-mek-crew-hits':
+        case 'resolve-mek-explosion':
+            return command.crew.map(edit => crewRuntimeHistory(instanceId, unit, edit.positionId, beforeSnapshot, afterSnapshot));
         case 'reset-ammo-loadout':
             return ammoLoadoutResetHistory(instanceId, unit, before.ammo, after.ammo);
         case 'configure-ammo-source':

@@ -26,7 +26,7 @@ export interface MekCriticalSlotRow {
 export interface MekCriticalSlotRollOutcome {
     /** False when the roll has no effect and the critical hit is discarded. */
     readonly applies: boolean;
-    readonly slotNumber: number | null;
+    readonly slotNumber: number;
     readonly lines: readonly string[];
 }
 
@@ -38,7 +38,7 @@ export interface MekCriticalSlotRollDialogData {
     readonly queuePosition?: string;
     readonly locationLabel: string;
     readonly remainingHits: number;
-    /** Only explosive slots of a destroyed location can still be hit. */
+    /** Only hits on explosive slots take effect in a destroyed location. */
     readonly locationDestroyed: boolean;
     readonly explosionProtection: MekInstalledExplosionProtection;
     readonly explosionProtectionNote: string | null;
@@ -46,7 +46,8 @@ export interface MekCriticalSlotRollDialogData {
     readonly slots: readonly MekCriticalSlotRow[];
     /** The dice the next roll lands on. */
     readonly roll: () => readonly number[];
-    readonly describe: (results: readonly number[]) => MekCriticalSlotRollOutcome;
+    /** An inapplicable slot returns null so the player can roll again. */
+    readonly describe: (results: readonly number[]) => MekCriticalSlotRollOutcome | null;
 }
 
 /** The dice to apply, or `discard` for a physical roll that hit no explosive slot. */
@@ -79,7 +80,7 @@ interface StagedRoll {
                     }
                     @if (data.locationDestroyed) {
                         <div class="explosion-protection" role="note">
-                            Destroyed location: only hits on explosive components resolve; all others are discarded.
+                            Reroll inapplicable slots. An explosive hit resolves. A hit on any other eligible slot is discarded.
                         </div>
                     }
                     @if (data.explosionProtection !== 'none') {
@@ -196,7 +197,7 @@ interface StagedRoll {
                     @if (data.locationDestroyed && !staged()) {
                         <button class="bt-button critical-non-explosive-action" type="button"
                             [disabled]="isRolling()" (click)="dialogRef.close('discard')">
-                            PHYSICAL ROLL HIT A NON-EXPLOSIVE SLOT · DISCARD CRITICAL
+                            PHYSICAL ROLL HIT AN ELIGIBLE NON-EXPLOSIVE SLOT · DISCARD CRITICAL
                         </button>
                     }
                 </div>
@@ -240,7 +241,8 @@ export class MekCriticalSlotRollDialogComponent {
     }
 
     stage(dice: readonly number[]): void {
-        this.staged.set({ dice, outcome: this.data.describe(dice) });
+        const outcome = this.data.describe(dice);
+        this.staged.set(outcome ? { dice, outcome } : null);
     }
 
     continueWithRoll(): void {

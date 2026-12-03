@@ -18,7 +18,7 @@ import type { UnitConditionKey } from '../unit-condition.model';
 import type { BOMBAST_LASER_CHARGING_STATE } from './component-bombast-laser';
 import type { PPC_CAPACITOR_CHARGING_STATE } from './component-ppc-capacitor';
 import type { MekShieldTrack } from './mek-shield-rules';
-import type { MekPendingFallConsequencesV2,MekTurnStateV2 } from './mek-turn-state-v2';
+import type { MekPendingBreachV2,MekPendingCriticalHitV2,MekPendingCriticalChanceV2,MekPendingFallConsequencesV2,MekTurnStateV2 } from './mek-turn-state-v2';
 import type { MekWeaponFireSelectionV2 } from './mek-weapon-fire-v2';
 import type { C3EmergencyMasterOperatingTurns,MekLocationConditionKey } from './runtime-state';
 
@@ -52,10 +52,20 @@ export function captureUnitCommand(command: CBTUnitCommand): CBTUnitCommand {
 }
 
 /** Authored unit edits. Shared operations have one contract; rules decide applicability. */
+interface MekWeaponAttackStep {
+    readonly next?: import('./mek-weapon-damage').MekPendingWeaponAttack;
+    readonly breach?: MekPendingBreachV2;
+}
+
 export type CBTUnitCommand =
+    | { readonly type: 'resolve-mek-heat-malfunction'; readonly slots: readonly CriticalSlotId[]; readonly roll?: readonly [number, number] }
+    | { readonly type: 'settle-mek-crew-hits'; readonly cause: 'weapon-attack' | 'heat-ammo';
+        readonly crew: readonly Extract<CBTUnitCommand, { type: 'set-crew-state' }>[];
+        readonly deferredConsciousness: readonly CrewPositionId[] }
     | { readonly type: 'acknowledge-artillery'; readonly ids: readonly string[]; readonly battlefieldTurn: number }
     | {
         readonly type: 'damage-armor';
+        readonly attackStep?: MekWeaponAttackStep;
         readonly faceId: ArmorFaceId;
         readonly amount: number;
         readonly target: 'committed' | 'pending';
@@ -68,11 +78,14 @@ export type CBTUnitCommand =
     }
     | {
         readonly type: 'damage-internal';
+        readonly attackStep?: MekWeaponAttackStep;
         readonly locationId: LocationId;
         readonly amount: number;
         readonly target: 'committed' | 'pending';
         /** This same hit already damaged armor and initiated its breach check. */
         readonly armorDamagedBySameHit?: boolean;
+        readonly criticalChance?: MekPendingCriticalChanceV2;
+        readonly breach?: MekPendingBreachV2;
     }
     | {
         readonly type: 'repair-internal';
@@ -94,11 +107,19 @@ export type CBTUnitCommand =
     }
     | {
         readonly type: 'apply-mek-blow-off';
+        readonly chanceId?: string;
         readonly locationId: LocationId;
         readonly target: 'committed' | 'pending';
     }
     | {
         readonly type: 'apply-mek-critical-roll';
+        /** Consume the queued hit in the same edit as its damage, before any secondary explosion reviews. */
+        readonly pendingHit?: Pick<MekPendingCriticalHitV2, 'eventId' | 'remainingHits'>;
+        /** Record the actual explosion's follow-up work in the same unit mutation. */
+        readonly explosionFollowUp?: Readonly<{ eventId: string; checkCriticals: boolean;
+            consciousness?: import('./mek-turn-state-v2').ExplosionConsciousnessProgress }>;
+        readonly heatAmmoBin?: ComponentId;
+        readonly destructionCheck?: true;
         readonly hotLoadExplosion?: import('./mek-critical-hit-v2').HotLoadExplosionRoll;
         /** The 1D6 vent roll of prototype CASE the explosion meets (IO:AE p. 65); absent, it vents as CASE. */
         readonly prototypeCaseRoll?: number;
@@ -111,6 +132,23 @@ export type CBTUnitCommand =
         readonly applyPilotHits?: boolean;
         /** Resolves charged-component explosions now so one reviewed command owns the outcome. */
         readonly settlePendingExplosion?: boolean;
+    }
+    | {
+        readonly type: 'queue-mek-critical-hits';
+        readonly selection?: Readonly<{ roll: readonly number[]; rolledSlotId: CriticalSlotId }>;
+        readonly eventId: string;
+        readonly locationId: LocationId;
+        readonly target: 'pending' | 'committed';
+        readonly count: number;
+        readonly destructionCheck?: true;
+    }
+    | {
+        readonly type: 'resolve-mek-explosion';
+        readonly eventId: string;
+        readonly crew: readonly Extract<CBTUnitCommand, { type: 'set-crew-state' }>[];
+        readonly deferredConsciousness: readonly CrewPositionId[];
+        readonly breaches: readonly MekPendingBreachV2[];
+        readonly chances: readonly MekPendingCriticalChanceV2[];
     }
     | {
         /** Sets the cumulative authored record-sheet system track atomically. */
@@ -284,6 +322,7 @@ export type CBTUnitCommand =
     }
     | {
         readonly type: 'set-heat';
+        readonly heatAmmo?: import('./mek-turn-state-v2').MekHeatAmmoProgress;
         readonly heat: number;
     }
     | {
@@ -299,10 +338,12 @@ export type CBTUnitCommand =
     | {
         /** APPLY HEAT: the player's arrow (NEXT) becomes the unit's heat and settles the turn so far. */
         readonly type: 'apply-heat';
+        readonly heatAmmo?: import('./mek-turn-state-v2').MekHeatAmmoProgress;
     }
     | {
         /** Heat from outside sources such as inferno missiles (TW p. 159), capped per turn. */
         readonly type: 'add-outside-heat';
+        readonly attackStep?: MekWeaponAttackStep;
         /**
          * Where the heat strikes, whose armor reduces it as it strikes (`struckOutsideHeat`); none for heat without a
          * hit location.

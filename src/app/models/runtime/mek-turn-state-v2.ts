@@ -1,14 +1,21 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { MekDamageCursor, MekPendingWeaponAttack, MekWeaponHit } from './mek-weapon-damage';
+import type { DamageSource } from '../rules/armor-damage-rules';
+import type { ArmorType } from '../entity/types';
+import { WEAPON_TYPES, type WeaponType } from '../weapon-types.model';
 import { readArtilleryLaunches, type ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { compareText } from '../../utils/string.util';
 import { ImmutableIndex } from '../entity/immutable-collections';
 import {
+    asComponentId,
     asCrewPositionId,
+    asCriticalSlotId,
     asLocationId,
     type ComponentId,
     type CrewPositionId,
+    type CriticalSlotId,
     type LocationId,
 } from '../entity/entity-identifiers';
 import {
@@ -86,12 +93,53 @@ export type MekPendingCriticalChanceV2 = MekRolledCriticalChanceV2 | MekUnrolled
 /** Exact unresolved slot stage retained while a follow-up review is closed. */
 export interface MekPendingCriticalHitV2 extends MekPendingCriticalEventBaseV2 {
     readonly type: 'critical-hit';
+    /** The record-sheet chance lets the player pick each slot, regardless of automation preferences. */
+    readonly manual?: true;
     readonly remainingHits: number;
     readonly caseIIDiscards: readonly boolean[];
     readonly roll?: readonly number[];
+    /** Physical slot selected by the saved dice. */
+    readonly rolledSlotId?: CriticalSlotId;
+    readonly confirmed?: true;
+    readonly hotLoadExplosion?: import('./mek-critical-hit-v2').HotLoadExplosionRoll;
+    readonly prototypeCaseRoll?: number;
 }
 
-export type MekPendingCriticalEventV2 = MekPendingCriticalChanceV2 | MekPendingCriticalHitV2;
+/** Remaining heat effects after a failed ammunition check. A missing bin means it already detonated. */
+export interface MekHeatAmmoProgress {
+    readonly bin?: ComponentId;
+    readonly shutdown?: boolean;
+    readonly malfunction?: true | readonly [number, number];
+    readonly vent?: number;
+    readonly consciousness?: ExplosionConsciousnessProgress;
+    readonly heatLifeHits?: number;
+    readonly drowningHits?: number;
+}
+
+export interface ExplosionConsciousnessProgress {
+    readonly completedStages: number;
+    readonly failed: readonly CrewPositionId[];
+}
+
+export interface MekPendingBreachV2 extends MekPendingCriticalEventBaseV2 {
+    readonly type: 'breach';
+    /** Depleted armor floods directly. Other underwater hits retain their breach dice. */
+    readonly roll?: readonly [number, number];
+}
+
+/** A committed explosion still owes its crew injury and the checks at the locations it damaged. */
+export interface MekPendingExplosionV2 extends MekPendingCriticalEventBaseV2 {
+    readonly type: 'explosion';
+    readonly pilotHits: number;
+    readonly consciousness?: ExplosionConsciousnessProgress;
+    readonly locations: readonly Readonly<{
+        locationId: LocationId;
+        critical?: 'damaged' | 'destroyed';
+        caseII?: true;
+    }>[];
+}
+
+export type MekPendingCriticalEventV2 = MekPendingCriticalChanceV2 | MekPendingCriticalHitV2 | MekPendingExplosionV2 | MekPendingBreachV2;
 
 /**
  * Unit-owned facts whose lifetime is one CBT turn. Movement, phase damage, and
@@ -120,6 +168,8 @@ export interface MekTurnStateV2 extends TurnHeatLedger {
     readonly joinedStep?: number;
     readonly pendingFallConsequences?: MekPendingFallConsequencesV2;
     readonly pendingCriticalEvents?: readonly MekPendingCriticalEventV2[];
+    readonly heatAmmo?: MekHeatAmmoProgress;
+    readonly weaponAttack?: MekPendingWeaponAttack;
     /**
      * Core p.117: crew members hit by this combat phase's damage, each owing one consciousness roll
      * at the end of the phase. Absent when nobody owes a roll.
@@ -149,6 +199,8 @@ export interface SerializedMekTurnStateV2 {
     readonly joinedStep?: number;
     readonly pendingFallConsequences?: MekPendingFallConsequencesV2;
     readonly pendingCriticalEvents?: readonly MekPendingCriticalEventV2[];
+    readonly heatAmmo?: MekHeatAmmoProgress;
+    readonly weaponAttack?: MekPendingWeaponAttack;
     readonly consciousnessRollsDue?: readonly CrewPositionId[];
 }
 
@@ -174,7 +226,7 @@ const TURN_KEYS = Object.freeze([
     'turnStep',
     'joinedStep',
     'pendingFallConsequences',
-    'pendingCriticalEvents',
+    'pendingCriticalEvents', 'heatAmmo', 'weaponAttack',
     'consciousnessRollsDue',
 ] as const);
 
@@ -185,7 +237,7 @@ const REQUIRED_TURN_KEYS = TURN_KEYS.filter(key =>
     && key !== 'heatDissipationConsumed'
     && key !== 'joinedStep'
     && key !== 'pendingFallConsequences'
-    && key !== 'pendingCriticalEvents'
+    && key !== 'weaponAttack' && key !== 'heatAmmo' && key !== 'pendingCriticalEvents'
     && key !== 'consciousnessRollsDue');
 
 const PRISTINE_MEK_TURN_STATE = freezeMekTurnState({
@@ -205,6 +257,25 @@ export function createPristineMekTurnStateV2(turnCounter = 0): MekTurnStateV2 {
         ...PRISTINE_MEK_TURN_STATE,
         turnCounter: turnNumber(turnCounter, '$.turnCounter'),
     });
+}
+
+/** Consume exactly the hit that was reviewed, keeping any remaining hits and queued checks. */
+export function consumeMekCriticalHit(
+    turn: MekTurnStateV2,
+    expected: Pick<MekPendingCriticalHitV2, 'eventId' | 'remainingHits' | 'locationId' | 'target'>,
+): MekTurnStateV2 | null {
+    const { pendingCriticalEvents, ...rest } = turn;
+    const [hit, ...remaining] = pendingCriticalEvents ?? [];
+    if (hit?.type !== 'critical-hit' || hit.eventId !== expected.eventId || hit.remainingHits !== expected.remainingHits
+        || hit.locationId !== expected.locationId || hit.target !== expected.target) return null;
+    if (hit.remainingHits > 1) {
+        remaining.unshift({
+            ...hit, roll: undefined, rolledSlotId: undefined, confirmed: undefined, hotLoadExplosion: undefined,
+            prototypeCaseRoll: undefined, remainingHits: hit.remainingHits - 1,
+            caseIIDiscards: hit.caseIIDiscards.slice(1),
+        });
+    }
+    return remaining.length ? { ...rest, pendingCriticalEvents: remaining } : rest;
 }
 
 /** Strictly validates and canonicalizes a live runtime value. */
@@ -249,6 +320,8 @@ export function canonicalizeMekTurnStateV2(value: MekTurnStateV2): MekTurnStateV
                     '$.pendingFallConsequences',
                 ),
             }),
+        ...(record['weaponAttack'] === undefined ? {} : { weaponAttack: readWeaponAttack(record['weaponAttack']) }),
+        ...(record['heatAmmo'] === undefined ? {} : { heatAmmo: readHeatAmmo(record['heatAmmo']) }),
         ...(record['pendingCriticalEvents'] === undefined
             ? {}
             : {
@@ -267,6 +340,8 @@ export function serializeMekTurnStateV2(value: MekTurnStateV2): SerializedMekTur
     const turn = canonicalizeMekTurnStateV2(value);
     return Object.freeze({
         ...serializeSharedTurnFacts(turn),
+        ...(turn.heatAmmo && { heatAmmo: turn.heatAmmo }),
+        ...(turn.weaponAttack && { weaponAttack: turn.weaponAttack }),
         ...(turn.pendingFallConsequences === undefined
             ? {}
             : { pendingFallConsequences: turn.pendingFallConsequences }),
@@ -317,6 +392,8 @@ export function deserializeMekTurnStateV2(value: unknown): MekTurnStateV2 {
                     '$.pendingFallConsequences',
                 ),
             }),
+        ...(record['weaponAttack'] === undefined ? {} : { weaponAttack: readWeaponAttack(record['weaponAttack']) }),
+        ...(record['heatAmmo'] === undefined ? {} : { heatAmmo: readHeatAmmo(record['heatAmmo']) }),
         ...(record['pendingCriticalEvents'] === undefined
             ? {}
             : {
@@ -427,7 +504,7 @@ function canonicalPendingCriticalEvent(
 ): MekPendingCriticalEventV2 {
     const record = requireRecord(value, path);
     const type = record['type'];
-    if (type !== 'critical-chance' && type !== 'critical-hit') {
+    if (type !== 'critical-chance' && type !== 'critical-hit' && type !== 'explosion' && type !== 'breach') {
         fail('must be a pending critical event', `${path}.type`);
     }
     const baseKeys = ['type', 'eventId', 'locationId', 'target', 'locationDestroyed'] as const;
@@ -449,8 +526,51 @@ function canonicalPendingCriticalEvent(
         target,
         ...(record['locationDestroyed'] === true ? { locationDestroyed: true as const } : {}),
     };
+    if (type === 'breach') {
+        exactKeys(record, ['type', 'eventId', 'locationId', 'target', 'roll'], path);
+        return Object.freeze({ type, ...base, ...(record['roll'] === undefined ? {} : {
+            roll: canonicalDice(record['roll'], `${path}.roll`, 2, 2) as readonly [number, number],
+        }) });
+    }
+    if (type === 'explosion') {
+        const keys = ['type', 'eventId', 'locationId', 'target', 'pilotHits', 'locations'];
+        exactKeys(record, [...keys, 'consciousness'], path);
+        requireKeys(record, keys, path);
+        const pilotHits = canonicalInteger(record['pilotHits'], `${path}.pilotHits`, 0, 4);
+        let consciousness: ExplosionConsciousnessProgress | undefined;
+        if (record['consciousness'] !== undefined) {
+            const at = `${path}.consciousness`;
+            const progress = requireRecord(record['consciousness'], at);
+            exactKeys(progress, ['completedStages', 'failed'], at);
+            consciousness = Object.freeze({
+                completedStages: canonicalInteger(progress['completedStages'], `${at}.completedStages`, 1, pilotHits),
+                failed: canonicalCrewPositionIds(progress['failed'], `${at}.failed`),
+            });
+        }
+        const seen = new Set<LocationId>();
+        const locations = requireArray(record['locations'], `${path}.locations`).map((value, i) => {
+            const at = `${path}.locations[${i}]`;
+            const row = requireRecord(value, at);
+            exactKeys(row, ['locationId', 'critical', 'caseII'], at);
+            const critical = row['critical'];
+            if (critical !== undefined && critical !== 'damaged' && critical !== 'destroyed') fail('invalid critical check', at);
+            if (row['caseII'] !== undefined && (row['caseII'] !== true || critical === undefined)) fail('invalid CASE II check', at);
+            const locationId = asLocationId(canonicalText(row['locationId'], `${at}.locationId`, MAX_MEK_TURN_TEXT_LENGTH));
+            if (seen.has(locationId)) fail('duplicate damage location', at);
+            seen.add(locationId);
+            return Object.freeze({
+                locationId,
+                ...(critical === undefined ? {} : { critical }),
+                ...(row['caseII'] ? { caseII: true as const } : {}),
+            });
+        });
+        return Object.freeze({ type, ...base, pilotHits, ...(consciousness ? { consciousness } : {}),
+            locations: Object.freeze(locations) });
+    }
     if (type === 'critical-hit') {
-        exactKeys(record, [...baseKeys, 'remainingHits', 'caseIIDiscards', 'roll'], path);
+        exactKeys(record, [...baseKeys, 'remainingHits', 'caseIIDiscards', 'roll', 'rolledSlotId', 'manual',
+            'confirmed', 'hotLoadExplosion', 'prototypeCaseRoll'], path);
+        if (record['manual'] !== undefined && record['manual'] !== true) fail('must be true', `${path}.manual`);
         requireKeys(record, [...baseKeys.filter(key => key !== 'locationDestroyed'),
             'remainingHits', 'caseIIDiscards'], path);
         const remainingHits = canonicalInteger(record['remainingHits'], `${path}.remainingHits`, 1, 4);
@@ -458,14 +578,28 @@ function canonicalPendingCriticalEvent(
         if (caseIIDiscards.length !== remainingHits) {
             fail('must contain one CASE II result per remaining hit', `${path}.caseIIDiscards`);
         }
+        // Only a complete slot selection can be resumed. The hit count is independent of the dice.
+        const selected = record['rolledSlotId'] !== undefined && record['roll'] !== undefined;
+        const hotLoad = selected && record['hotLoadExplosion'] !== undefined
+            ? requireRecord(record['hotLoadExplosion'], `${path}.hotLoadExplosion`) : undefined;
         return Object.freeze({
             type,
             ...base,
             remainingHits,
+            ...(record['manual'] ? { manual: true as const } : {}),
             caseIIDiscards,
-            ...(record['roll'] === undefined
-                ? {}
-                : { roll: canonicalDice(record['roll'], `${path}.roll`, 1, 2) }),
+            ...(selected ? {
+                ...(record['confirmed'] === true ? { confirmed: true as const } : {}),
+                ...(record['prototypeCaseRoll'] === undefined ? {} : { prototypeCaseRoll:
+                    canonicalInteger(record['prototypeCaseRoll'], `${path}.prototypeCaseRoll`, 1, 6) }),
+                ...(hotLoad ? { hotLoadExplosion: Object.freeze({
+                    dice: canonicalDice(hotLoad['dice'], `${path}.hotLoadExplosion.dice`, 2, 2),
+                    ...(hotLoad['ammoComponentId'] === undefined ? {} : { ammoComponentId: asComponentId(
+                        canonicalText(hotLoad['ammoComponentId'], `${path}.hotLoadExplosion.ammoComponentId`, MAX_MEK_TURN_TEXT_LENGTH)) }),
+                }) } : {}),
+                rolledSlotId: asCriticalSlotId(canonicalText(record['rolledSlotId'], `${path}.rolledSlotId`, MAX_MEK_TURN_TEXT_LENGTH)),
+                roll: canonicalDice(record['roll'], `${path}.roll`, 1, 2),
+            } : {}),
         });
     }
     const rolled = record['roll'] !== undefined;
@@ -515,7 +649,95 @@ function canonicalPendingCriticalEvent(
     });
 }
 
+function readWeaponAttack(value: unknown): MekPendingWeaponAttack {
+    const path = '$.weaponAttack';
+    const row = requireRecord(value, path);
+    const target = row['target'];
+    if (target !== 'pending' && target !== 'committed') fail('invalid damage target', path);
+    const points = (n: unknown) => canonicalInteger(n, path, 0, MAX_MEK_TURN_NUMBER);
+    const text = (s: unknown) => canonicalText(s, path, MAX_MEK_TURN_TEXT_LENGTH);
+    if (!Array.isArray(row['hits'])) fail('expected weapon hit groups', path);
+    const hits = row['hits'].map((item): MekWeaponHit => {
+        const hit = requireRecord(item, path);
+        const outsideHeat = hit['outsideHeat'] === undefined ? undefined : points(hit['outsideHeat']);
+        if (hit['location'] === undefined) return Object.freeze({ outsideHeat: points(outsideHeat) });
+        const arc = hit['arc'];
+        if (arc !== 'left' && arc !== 'right' && arc !== 'front' && arc !== 'rear') fail('invalid hit arc', path);
+        const src = requireRecord(hit['source'], path);
+        const kind = src['kind'];
+        let source: DamageSource;
+        if (kind === 'fall') source = { kind };
+        else if (kind === 'physical') {
+            const critical = src['infantryCritical'];
+            if (critical !== undefined && critical !== 'leg-attack' && critical !== 'swarm-damage') fail('invalid infantry critical', path);
+            source = { kind, ...(critical && { infantryCritical: critical }) };
+        } else if (kind === 'weapon') {
+            const types = requireArray(src['types'], path).map(type => {
+                if (!WEAPON_TYPES.includes(type as WeaponType)) fail('invalid weapon type', path);
+                return type as WeaponType;
+            });
+            const ammo = src['ammo'];
+            if (ammo !== undefined && ammo !== 'armor-piercing' && ammo !== 'acid' && ammo !== 'tandem-charge') fail('invalid ammunition', path);
+            source = { kind, types: Object.freeze(types), ...(ammo && { ammo }),
+                ...(src['rifle'] === true && { rifle: true }), ...(src['capitalScale'] === true && { capitalScale: true }),
+                ...(src['reEngineered'] === true && { reEngineered: true }),
+                ...(src['rackSize'] !== undefined && { rackSize: points(src['rackSize']) }) };
+        } else return fail('invalid damage source', path);
+        return Object.freeze({ location: text(hit['location']), rear: requiredBoolean(hit['rear'], path), damage: points(hit['damage']),
+            arc, throughArmorCritical: requiredBoolean(hit['throughArmorCritical'], path), source: Object.freeze(source),
+            ...(hit['floatingCritical'] === true && { floatingCritical: true as const }), ...(outsideHeat && { outsideHeat }) });
+    });
+    const c = row['cursor'] === undefined ? undefined : requireRecord(row['cursor'], path);
+    const piercing = c?.['piercing'] === undefined ? undefined : requireRecord(c['piercing'], path);
+    const cursor: MekDamageCursor | undefined = c && Object.freeze({
+        location: c['location'] === null ? null : text(c['location']), damage: points(c['damage']),
+        ...(c['pastArmor'] === true && { pastArmor: true as const }), ...(c['shared'] === true && { shared: true as const }),
+        ...(c['damaged'] === true && { damaged: true as const }), ...(c['structureDamaged'] === true && { structureDamaged: true as const }),
+        ...(c['tacNegated'] === true && { tacNegated: true as const }), ...(c['criticalCode'] !== undefined && { criticalCode: text(c['criticalCode']) }),
+        ...(typeof c['struckArmor'] === 'string' && { struckArmor: c['struckArmor'] as ArmorType }),
+        ...(piercing && { piercing: Object.freeze({ locationId: asLocationId(text(piercing['locationId'])),
+            modifiers: Object.freeze(requireArray(piercing['modifiers'], path).map(item => {
+                const mod = requireRecord(item, path);
+                return Object.freeze({ label: text(mod['label']), value: canonicalInteger(mod['value'], path, -12, 12) });
+            })) }) }),
+    });
+    return Object.freeze({ target, hits: Object.freeze(hits), ...(cursor && { cursor }),
+        ...(row['headHits'] !== undefined && { headHits: points(row['headHits']) }) });
+}
+
+function readHeatAmmo(value: unknown): MekHeatAmmoProgress {
+    const path = '$.heatAmmo';
+    const row = requireRecord(value, path);
+    exactKeys(row, ['bin', 'vent', 'consciousness', 'heatLifeHits', 'drowningHits', 'shutdown', 'malfunction'], path);
+    const progress = row['consciousness'] === undefined ? undefined : requireRecord(row['consciousness'], path);
+    return Object.freeze({
+        ...(row['shutdown'] === undefined ? {} : { shutdown: requiredBoolean(row['shutdown'], path) }),
+        ...(row['malfunction'] === undefined ? {} : { malfunction: row['malfunction'] === true ? true as const
+            : canonicalDice(row['malfunction'], `${path}.malfunction`, 2, 2) as readonly [number, number] }),
+        ...(row['bin'] === undefined ? {} : { bin: asComponentId(canonicalText(row['bin'], path, MAX_MEK_TURN_TEXT_LENGTH)) }),
+        ...(row['vent'] === undefined ? {} : { vent: canonicalInteger(row['vent'], path, 1, 6) }),
+        ...(progress ? { consciousness: Object.freeze({ completedStages: canonicalInteger(progress['completedStages'], path, 1, 4),
+            failed: canonicalCrewPositionIds(progress['failed'], path) }) } : {}),
+        ...(row['heatLifeHits'] === undefined ? {} : { heatLifeHits: canonicalInteger(row['heatLifeHits'], path, 1, 6) }),
+        ...(row['drowningHits'] === undefined ? {} : { drowningHits: canonicalInteger(row['drowningHits'], path, 1, 6) }),
+    });
+}
+
 function freezePendingCriticalEvent(event: MekPendingCriticalEventV2): MekPendingCriticalEventV2 {
+    if (event.type === 'breach') return Object.freeze({
+        ...event,
+        ...(event.roll ? { roll: Object.freeze([event.roll[0], event.roll[1]] as const) } : {}),
+    });
+    if (event.type === 'explosion') return Object.freeze({
+        ...event,
+        locations: Object.freeze(event.locations.map(location => Object.freeze({ ...location }))),
+        ...(event.consciousness ? {
+            consciousness: Object.freeze({
+                ...event.consciousness,
+                failed: Object.freeze([...event.consciousness.failed]),
+            }),
+        } : {}),
+    });
     if (event.type === 'critical-hit') {
         return Object.freeze({
             ...event,

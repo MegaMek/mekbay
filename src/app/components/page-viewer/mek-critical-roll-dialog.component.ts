@@ -10,24 +10,23 @@ import { getMekLocationLabel } from '../../models/entity/types';
 import type { CBTMekForceMember } from '../../models/force-member.model';
 import {
 mekExplosionProtectionBadge,
+mekCriticalHitApplies,
+rollMekCriticalSlot,
 type MekCriticalMutationTarget,
 type MekCriticalRollPlanV2,
 type MekCriticalRollProfileV2,
 } from '../../models/runtime/mek-critical-hit-v2';
 import { isUnitEditContextCurrent,type UnitEditContext } from '../../models/runtime/unit-edit-context';
 import { ToastService } from '../../services/toast.service';
+import { uuidv4 } from '../../utils/uuid.util';
 import { DiceRollerComponent } from '../dice-roller/dice-roller.component';
 
 export interface MekCriticalRollDialogData {
     readonly member: CBTMekForceMember;
     readonly locationId: LocationId;
-    readonly requiredHits?: number;
+    readonly destructionCheck?: boolean;
     readonly target: MekCriticalMutationTarget;
     readonly context?: UnitEditContext;
-}
-
-export interface MekCriticalRollDialogResult {
-    readonly completed: boolean;
 }
 
 @Component({
@@ -39,18 +38,13 @@ export interface MekCriticalRollDialogResult {
             <div class="header">Critical Roll · {{ locationLabel() }}</div>
             <div class="body">
                 <div class="critical-dialog-body">
-                    @if (data.requiredHits !== undefined) {
-                        <div class="guided-progress">
-                            {{ appliedHits() }} / {{ data.requiredHits }} critical hits applied
-                        </div>
-                    }
                     @if (initialExplosionProtection !== 'none') {
                         <div class="explosion-protection" role="note">
                             <span class="protection-badge">{{ explosionProtectionLabel }}</span>
                             <span class="protection-note">{{ initialExplosionProtectionNote }}</span>
                         </div>
                     }
-                    <dice-roller #roller [diceCount]="profile().diceCount" (finished)="onFinished($event)" />
+                    <dice-roller #roller [diceCount]="profile().diceCount" [showSum]="false" (finished)="onFinished($event)" />
 
                     @if (outcome(); as currentOutcome) {
                         <div class="critical-result" aria-live="polite">
@@ -112,19 +106,14 @@ export interface MekCriticalRollDialogResult {
     ],
 })
 export class MekCriticalRollDialogComponent {
-    private readonly dialogRef = inject(DialogRef<MekCriticalRollDialogResult>);
+    private readonly dialogRef = inject(DialogRef<void>);
     private readonly toast = inject(ToastService);
     readonly data = inject<MekCriticalRollDialogData>(DIALOG_DATA);
     private context = this.data.context ?? this.data.member.force.getUnitSnapshot(this.data.member.id)?.editContext;
     readonly roller = viewChild<DiceRollerComponent>('roller');
     readonly profile = signal(this.readProfile());
-    readonly appliedHits = signal(0);
     readonly outcome = signal<Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }> | null>(null);
-    readonly discarded = signal(false);
     readonly applying = signal(false);
-    readonly complete = computed(() =>
-        this.discarded()
-        || (this.data.requiredHits !== undefined && this.appliedHits() >= this.data.requiredHits));
     readonly hasRollableSlot = computed(() => this.profile().validRolls.length > 0);
     readonly locationLabel = computed(() => {
         const profile = this.profile();
@@ -137,19 +126,13 @@ export class MekCriticalRollDialogComponent {
     readonly explosionProtectionLabel = mekExplosionProtectionBadge(this.initialExplosionProtection);
 
     roll(): void {
-        if (this.complete()) {
-            this.close();
-            return;
-        }
         const validRolls = this.profile().validRolls;
         if (validRolls.length === 0) {
-            this.discarded.set(true);
             this.close();
             return;
         }
         this.outcome.set(null);
-        const roll = validRolls[Math.min(validRolls.length - 1, Math.floor(Math.random() * validRolls.length))]!;
-        this.roller()?.roll(roll);
+        this.roller()?.roll(rollMekCriticalSlot(validRolls));
     }
 
     async onFinished(event: { readonly results: readonly number[] }): Promise<void> {
@@ -160,40 +143,52 @@ export class MekCriticalRollDialogComponent {
             this.close();
             return;
         }
-        const plan = unit.query.mekCriticalRoll(this.data.locationId, event.results, this.data.target);
+        const plan = unit.query.mekCriticalRoll(this.data.locationId, event.results, this.data.target,
+            { destructionCheck: this.data.destructionCheck });
         if (plan.kind !== 'applied') {
             this.refreshProfile();
             this.roll();
             return;
         }
+        if (!mekCriticalHitApplies(plan, this.data.destructionCheck)) {
+            this.outcome.set(plan);
+            return;
+        }
 
         this.applying.set(true);
+        const eventId = uuidv4();
         const result = await this.data.member.force.dispatchUnitCommand(this.data.member.id, {
-            type: 'apply-mek-critical-roll',
+            type: 'queue-mek-critical-hits',
+            eventId, count: 1,
             locationId: this.data.locationId,
-            results: event.results,
+            selection: { roll: event.results, rolledSlotId: plan.slotId },
             target: this.data.target,
+            ...(this.data.destructionCheck ? { destructionCheck: true as const } : {}),
         }, this.context);
         this.applying.set(false);
         if (!result.accepted || !result.state) {
             this.toast.showToast('This critical roll is no longer current, or the force is read-only.', 'error');
             return;
         }
+        if (!result.changed && result.state === this.context.state) return;
         this.context = { owner: this.context.owner, state: result.state };
+        const current = this.data.member.force.getUnitSnapshot(this.data.member.id);
+        if (current && hasMekRuntime(current) && current.state.turn.pendingCriticalEvents?.some(event => event.eventId === eventId)) {
+            this.close();
+            return;
+        }
         this.refreshProfile();
         this.outcome.set(plan);
-        this.appliedHits.update(value => value + 1);
     }
 
     rollButtonLabel(): string {
-        if (this.discarded()) return 'CRITICALS DISCARDED';
-        if (this.complete()) return 'CRITICALS APPLIED';
-        if (!this.hasRollableSlot()) return 'DISCARD REMAINING';
-        if (this.data.requiredHits === undefined) return 'ROLL CRITICAL';
-        return `ROLL CRITICAL (${this.appliedHits() + 1}/${this.data.requiredHits})`;
+        return this.hasRollableSlot() ? 'ROLL CRITICAL' : 'CLOSE';
     }
 
     outcomeLabel(outcome: Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>): string {
+        if (!mekCriticalHitApplies(outcome, this.data.destructionCheck)) {
+            return `Slot ${outcome.slotNumber}: ${outcome.equipment}. Critical hit discarded.`;
+        }
         if (outcome.armoredAbsorption) {
             return `Slot ${outcome.slotNumber}: ${outcome.equipment} — armored slot absorbs the hit.`;
         }
@@ -205,9 +200,7 @@ export class MekCriticalRollDialogComponent {
     }
 
     close(): void {
-        this.dialogRef.close({
-            completed: this.data.requiredHits === undefined || this.complete(),
-        });
+        this.dialogRef.close();
     }
 
     private readProfile(): MekCriticalRollProfileV2 {
@@ -215,14 +208,14 @@ export class MekCriticalRollDialogComponent {
         if (!unit || !hasMekRuntime(unit)) {
             throw new Error(`CBT Mek ${this.data.member.id} is no longer owned`);
         }
-        return unit.query.mekCriticalRollProfile(this.data.locationId, this.data.target);
+        return unit.query.mekCriticalRollProfile(this.data.locationId, this.data.target, this.data.destructionCheck);
     }
 
     private refreshProfile(): void {
         const unit = this.data.member.force.getUnitSnapshot(this.data.member.id);
         if (unit && hasMekRuntime(unit) && this.context
             && isUnitEditContextCurrent(this.context, unit.editContext)) {
-            this.profile.set(unit.query.mekCriticalRollProfile(this.data.locationId, this.data.target));
+            this.profile.set(this.readProfile());
         }
     }
 }

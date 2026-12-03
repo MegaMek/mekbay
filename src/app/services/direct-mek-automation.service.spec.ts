@@ -1,6 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { createComponent, EnvironmentInjector, Injector } from '@angular/core';
+import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
@@ -10,7 +12,19 @@ import { projectRuntimeUnitNotifications } from '../components/unit-notification
 import type { CBTForce } from '../models/cbt-force.model';
 import type { CBTForceUnitCommandDispatch } from '../models/cbt-force.types';
 import { hasMekRuntime, type CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
-import { createMekUnit } from '../models/runtime/cbt-mek-unit';
+import { createMekUnit, restoreMekUnit } from '../models/runtime/cbt-mek-unit';
+import { decodeForceFromStorage, encodeForceForStorage } from '../models/runtime/force-storage-codec';
+import { forceWithUnit } from '../models/runtime/testing/force-with-unit';
+import type { AutomationCheck } from '../models/automation-check.model';
+import type { AutomationReviewEvent } from '../models/automation-review.model';
+import type { SerializedCBTUnitV2 } from '../models/runtime/persistence-v2';
+import { CBTForceUnitCommandDispatcher } from '../models/runtime/cbt-force-unit-command-dispatcher';
+import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
+import { mekLocationId } from '../models/entity/mek-entity-conventions';
+import { parseMtf } from '../models/entity/parsers/mtf-parser';
+import { ParseContext } from '../models/entity/parsers/parse-context';
+import { buildEquipmentRegistry } from './catalogs/equipment-catalog-builder';
+import { asUnitUuid } from './unit-catalog/unit-catalog.types';
 import { attackDamageSource, type DamageSource } from '../models/rules/armor-damage-rules';
 import { riscOverrideKitMalfunction } from '../models/runtime/mek-automation-rules';
 
@@ -26,6 +40,7 @@ createDirectTripodRuntimeFixture,
 type DirectMekRuntimeFixture,
 } from '../models/runtime/testing/direct-mek-runtime-fixture';
 import { MekCriticalChanceDialogComponent } from '../components/page-viewer/mek-critical-chance-dialog.component';
+import { MekCriticalRollDialogComponent } from '../components/page-viewer/mek-critical-roll-dialog.component';
 import type { MekCriticalSlotRollDialogData } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
 import { CBTAutomationCheckService,resolveAutomationChecksAutomatically } from './cbt-automation-check.service';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
@@ -123,8 +138,6 @@ describe('DirectMekAutomationService', () => {
         expect(prepared.command).toEqual(jasmine.objectContaining({
             hotLoadExplosion: { dice: [1, 1], ammoComponentId: ammoId }, applyExplosion: true,
         }));
-        expect(prepared.criticalPlan?.kind).toBe('applied');
-        if (prepared.criticalPlan?.kind === 'applied') expect(prepared.criticalPlan.explosion?.rawDamage).toBe(130);
         expect(resolveAutomation.calls.mostRecent().args[1][0].description)
             .toBe('Apply 130 points of internal explosion damage. Hot-load check: 1 + 1.');
         expect((await harness.dispatch(prepared.command)).changed).toBeTrue();
@@ -148,8 +161,9 @@ describe('DirectMekAutomationService', () => {
         });
 
         expect(prepared.command).toEqual(jasmine.objectContaining({ prototypeCaseRoll: 1, applyExplosion: true }));
-        expect(prepared.criticalPlan?.kind === 'applied' && prepared.criticalPlan.explosion?.locations[0]?.protection)
-            .toBe('none');
+        if (prepared.command.type !== 'apply-mek-critical-roll') throw new Error('Expected a critical roll');
+        const plan = fixture.instance.query().mekCriticalRoll(slot.locationId, prepared.command.results, 'committed', prepared.command);
+        expect(plan.kind === 'applied' && plan.explosion?.locations[0]?.protection).toBe('none');
         expect(resolveAutomation.calls.mostRecent().args[1][0].description)
             .toContain('CASE-P check: 1, it fails to vent the explosion.');
     });
@@ -490,7 +504,7 @@ describe('DirectMekAutomationService', () => {
             expect(await chances(harness, [hit('CT', durability + 1, laser, true)])).toEqual([[], []]);
             const reviews = resolveAutomation.calls.allArgs().filter(args => args[0] === 'criticalHitChanceCheck').map(args => args[1][0]);
             expect(reviews[0].id.endsWith(':' + torso.id)).toBeTrue();
-            expect(reviews[0].effects).toContain('Destroyed location: only critical slots that would explode can be hit.');
+            expect(reviews[0].effects).toContain('Only explosive hits take effect in a destroyed location.');
             expect(reviews[1].id.endsWith(':' + center.id)).toBeTrue();
         });
 
@@ -1696,7 +1710,6 @@ describe('DirectMekAutomationService', () => {
             applyPilotHits: false,
             settlePendingExplosion: true,
         }));
-        expect(prepared.deferredPilotHits).toBeGreaterThan(0);
 
         const pilotId = [...harness.fixture.index.crewPositions.keys()][0]!;
         const result = harness.fixture.instance.dispatch(prepared.command);
@@ -1712,7 +1725,7 @@ describe('DirectMekAutomationService', () => {
         );
 
         expect(harness.fixture.instance.query().crewState(pilotId).wounds)
-            .toBe(prepared.deferredPilotHits);
+            .toBe(2);
         expect(resolveAutomation.calls.allArgs().map(args => args[0])).toContain('internalExplosionsCheck');
         expect(resolveAutomation.calls.allArgs().map(args => args[0]))
             .not.toContain('pilotHitsAndConsciousnessCheck');
@@ -1878,7 +1891,7 @@ describe('DirectMekAutomationService', () => {
             harness.force,
             harness.instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            { command },
             result,
             harness.dispatch,
         )).toBeTrue();
@@ -2452,7 +2465,6 @@ describe('DirectMekAutomationService', () => {
                     type: 'replace-turn-state' as const,
                     turn: { ...harness.fixture.instance.query().turnState(), cover: `underwater-depth-${depth}` as const },
                 },
-                deferredPilotHits: 0,
             });
             expect(await settle(harness, wade(1))).toBeTrue();
             expect(shakeOff).not.toHaveBeenCalled();
@@ -2658,7 +2670,7 @@ describe('DirectMekAutomationService', () => {
             harness.dispatch,
         )).toBeTrue();
         expect(harness.fixture.instance.query().crewState(pilotId)).toEqual(jasmine.objectContaining({
-            wounds: 1 + prepared.deferredPilotHits,
+            wounds: 3,
             unconscious: true,
         }));
     });
@@ -2716,14 +2728,15 @@ describe('DirectMekAutomationService', () => {
             amount: harness.fixture.instance.query().remainingInternal(location.id, 'committed'),
             target: 'committed',
         };
-        const result = harness.fixture.instance.dispatch(command);
+        const prepared = await service.prepareCommand(harness.force, harness.instanceId, command);
+        const result = harness.fixture.instance.dispatch(prepared.command);
         expect(result.accepted).toBeTrue();
 
         await service.afterCommand(
             harness.force,
             harness.instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            prepared,
             result,
             harness.dispatch,
         );
@@ -2747,14 +2760,15 @@ describe('DirectMekAutomationService', () => {
             amount: 1,
             target: 'committed',
         };
-        const result = harness.fixture.instance.dispatch(command);
+        const prepared = await service.prepareCommand(harness.force, harness.instanceId, command);
+        const result = harness.fixture.instance.dispatch(prepared.command);
         expect(result.accepted).toBeTrue();
 
         expect(await service.afterCommand(
             harness.force,
             harness.instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            prepared,
             result,
             harness.dispatch,
         )).toBeTrue();
@@ -2783,13 +2797,14 @@ describe('DirectMekAutomationService', () => {
         const random = spyOn(Math, 'random').and.returnValue(0);
         // The player closes the dialog without rolling.
         createDialog.and.returnValue({ closed: of(undefined) });
-        const result = harness.fixture.instance.dispatch(command);
+        const prepared = await service.prepareCommand(harness.force, harness.instanceId, command);
+        const result = harness.fixture.instance.dispatch(prepared.command);
 
         await service.afterCommand(
             harness.force,
             harness.instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            prepared,
             result,
             harness.dispatch,
         );
@@ -2799,7 +2814,7 @@ describe('DirectMekAutomationService', () => {
             .not.toContain('criticalHitChanceCheck');
         const pending = harness.fixture.instance.query().turnState().pendingCriticalEvents?.[0];
         expect(pending).toEqual(jasmine.objectContaining({ type: 'critical-chance', locationId: location.id }));
-        expect(pending?.roll).toBeUndefined();
+        expect(pending?.type === 'critical-chance' && pending.roll).toBeUndefined();
         expect(projectRuntimeUnitNotifications(harness.snapshot(), {
             pilotSkillCheck: 'ask',
             pilotHitsAndConsciousnessCheck: 'ask',
@@ -2821,8 +2836,7 @@ describe('DirectMekAutomationService', () => {
             slotRolls.push({ remainingHits: data.remainingHits });
             const dice = data.roll();
             expect(data.describe(dice)).toEqual(jasmine.objectContaining({ applies: true }));
-            // The list offers the same slots a roll can land on.
-            expect(data.slots.flatMap(row => row.option ? [row.option.dice] : [])).toContain(dice);
+            expect(data.slots[data.describe(dice)!.slotNumber - 1]?.option).toBeDefined();
             return { closed: of(slotRolls.length === 1 ? dice : undefined) };
         });
         expect(await service.resumePendingAutomation(
@@ -2842,7 +2856,7 @@ describe('DirectMekAutomationService', () => {
             remainingHits: 1,
             caseIIDiscards: [false],
         }));
-        expect(hit?.roll).toBeUndefined();
+        expect(hit?.type === 'critical-hit' && hit.roll).toBeUndefined();
     });
 
     it('numbers the open critical check only while several are queued', async () => {
@@ -2864,12 +2878,13 @@ describe('DirectMekAutomationService', () => {
                 amount: 1,
                 target: 'committed',
             };
-            const result = harness.fixture.instance.dispatch(command);
+            const prepared = await service.prepareCommand(harness.force, harness.instanceId, command);
+            const result = harness.fixture.instance.dispatch(prepared.command);
             await service.afterCommand(
                 harness.force,
                 harness.instanceId,
                 before,
-                { command, deferredPilotHits: 0 },
+                prepared,
                 result,
                 harness.dispatch,
             );
@@ -2910,14 +2925,15 @@ describe('DirectMekAutomationService', () => {
         ) => key === 'criticalHitChanceCheck'
             ? null
             : new Set(events.map(event => event.id)));
-        const result = harness.fixture.instance.dispatch(command);
+        const prepared = await service.prepareCommand(harness.force, harness.instanceId, command);
+        const result = harness.fixture.instance.dispatch(prepared.command);
         expect(result.accepted).toBeTrue();
 
         await service.afterCommand(
             harness.force,
             harness.instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            prepared,
             result,
             harness.dispatch,
         );
@@ -3053,6 +3069,8 @@ describe('DirectMekAutomationService', () => {
         if (critical.type !== 'apply-mek-critical-roll') {
             throw new Error('Expected an explosive critical-roll command');
         }
+        const plan = fixture.instance.query().mekCriticalRoll(critical.locationId, critical.results, critical.target);
+        if (plan.kind !== 'applied') throw new Error('Expected an applicable critical slot');
         expect(fixture.instance.dispatch({
             type: 'replace-turn-state',
             turn: {
@@ -3064,7 +3082,7 @@ describe('DirectMekAutomationService', () => {
                     target: critical.target,
                     remainingHits: 1,
                     caseIIDiscards: [false],
-                    roll: critical.results,
+                    roll: critical.results, rolledSlotId: plan.slotId,
                 }],
             },
         }).accepted).toBeTrue();
@@ -3079,7 +3097,7 @@ describe('DirectMekAutomationService', () => {
             const before = harness.snapshot();
             const prepared: PreparedDirectMekAutomationCommand = automate
                 ? await service.prepareCommand(harness.force, instanceId, command)
-                : { command, deferredPilotHits: 0 };
+                : { command };
             if (prepared.cancelled) throw new Error('Unexpected nested automation cancellation');
             const result = fixture.instance.dispatch(prepared.command);
             if (automate) {
@@ -3121,6 +3139,796 @@ describe('DirectMekAutomationService', () => {
         }));
     });
 
+    describe('Rakshasa MDG-2A ammunition explosions', () => {
+        const uuid = asUnitUuid('019f583e-c8a5-7f90-9ca3-db816664511f');
+        let entity: ReturnType<typeof parseMtf>;
+        let armoredEntity: ReturnType<typeof parseMtf>;
+        let armoredShoulder: ReturnType<typeof parseMtf>;
+
+        beforeAll(async () => {
+            const [mtf, equipment] = await Promise.all([
+                fetch(`/online-assets/generated/units/${uuid}.mtf`).then(response => response.text()),
+                fetch('/online-assets/static/equipment.json').then(response => response.json()),
+            ]);
+            const registry = buildEquipmentRegistry(equipment);
+            entity = parseMtf(mtf, new ParseContext('Rakshasa MDG-2A.mtf', registry));
+            // Replace the six-slot rotary cannon and the following Endo Steel slot with an armored Gauss rifle.
+            const gauss = mtf.replaceAll('\r', '').replace('Rotary AC/5, Left Arm', 'Gauss Rifle, Left Arm')
+                .replace(/(?:ISRotaryAC5\n){6}IS Endo Steel\n/, 'ISGaussRifle (ARMORED)\n'.repeat(7));
+            armoredShoulder = parseMtf(mtf.replaceAll('\r', '').replace('Left Arm:\nShoulder', 'Left Arm:\nShoulder (ARMORED)'),
+                new ParseContext('Armored shoulder.mtf', registry));
+            armoredEntity = parseMtf(gauss, new ParseContext('Armored Gauss.mtf', registry));
+        });
+
+        async function rakshasaHarness(ruleset: 'core-2026' | 'total-warfare', design = entity, saved?: SerializedCBTUnitV2) {
+            const instanceId = 'rakshasa';
+            const options = { profileId: 'pristine', deployment: { id: 'default' }, scenario: { id: 'megamek', ruleset, options: { hotLoadedAmmo: true } } } as const;
+            const identity = asUnitUuid(design.uuid()!);
+            const instance = saved ? await restoreMekUnit(saved, design, identity, options)
+                : await createMekUnit({ uuid: identity, instanceId }, design, identity, options);
+            return createHarnessForFixture({ entity: design, index: instance.getIndex(), instance, identity }, ruleset, instanceId);
+        }
+
+        type Rakshasa = Awaited<ReturnType<typeof rakshasaHarness>>;
+        const ltId = mekLocationId('LT')!;
+
+        function storeForce(h: Rakshasa): string {
+            return JSON.stringify(encodeForceForStorage(forceWithUnit(h.fixture.instance.serialize(), 'saved-game', 'Rakshasa')));
+        }
+
+        function reloadForce(h: Rakshasa, file: string) {
+            const unit = decodeForceFromStorage(JSON.parse(file)).cbt!.units[0]!.unit as SerializedCBTUnitV2;
+            return rakshasaHarness(h.snapshot().ruleset, h.fixture.entity, unit);
+        }
+
+        function gameDispatcher(h: Rakshasa, onChange?: (command: CBTUnitCommand) => void) {
+            return new CBTForceUnitCommandDispatcher(h.force, TestBed.inject(Injector), {
+                readOnly: () => false, instanceIds: () => [h.instanceId], snapshot: h.snapshot,
+                heatPolicy: () => 'automatic', dispatchCore: async (_id, command) => {
+                    const result = h.fixture.instance.dispatch(command);
+                    if (result.changed) onChange?.(command);
+                    return result;
+                },
+                endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
+            });
+        }
+
+        function setOneShot(h: Rakshasa) {
+            const slots = [...h.fixture.index.slots.values()].filter(slot => slot.locationId === ltId);
+            const bin = slots.find(slot => slot.slotIndex === 3)!;
+            const engine = slots.find(slot => slot.slotIndex === 0)!;
+            const ammo = bin.componentIds[0]!;
+            const unit = h.fixture.instance;
+            expect(unit.dispatch({ type: 'configure-ammo-source', componentId: ammo,
+                munitionKey: unit.query().ammoLoadout(ammo).munitionKey, remaining: 1 }).changed).toBeTrue();
+            return { bin, engine };
+        }
+
+
+        async function resumeSaved(h: Rakshasa, file: string) {
+            expect(file).withContext('the tested checkpoint was reached').toBeTruthy();
+            const restored = await reloadForce(h, file);
+            const dispatcher = gameDispatcher(restored);
+            expect(await dispatcher.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+            expect(await dispatcher.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+            return restored;
+        }
+
+        for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+
+            it(`finishes a committed volley when the armor already has pending damage in ${ruleset}`, async () => {
+                const h = await rakshasaHarness(ruleset);
+                const ra = mekLocationId('RA')!, rl = mekLocationId('RL')!;
+                const face = (location: typeof ra) => [...h.fixture.index.armorFaces.values()].find(f => f.locationId === location && f.face === 'front')!.id;
+                const q = () => h.fixture.instance.query();
+                h.fixture.instance.dispatch({ type: 'damage-armor', faceId: face(ra), target: 'pending', amount: 20 });
+                const before = q().remainingArmor(face(rl), 'committed');
+                automationModes['criticalHitChanceCheck'] = 'no';
+                const groups = ['RA', 'RL'].map(location => ({ location, rear: false, arc: 'front' as const,
+                    damage: 5, throughArmorCritical: false, source: { kind: 'weapon' as const, types: ['DE' as const] } }));
+                let file = '';
+                await gameDispatcher(h, cmd => { if (!file && cmd.type === 'damage-armor') file = storeForce(h); })
+                    .applyWeaponHits(h.instanceId, { family: 'mek', groups }, 'committed');
+                const restored = await resumeSaved(h, file);
+                for (const run of [h, restored]) {
+                    const query = run.fixture.instance.query();
+                    expect(query.remainingArmor(face(ra), 'preview')).toBe(0);
+                    expect(query.remainingInternal(ra, 'committed')).toBe(8);
+                    expect(query.remainingArmor(face(rl), 'committed')).toBe(before - 5);
+                    expect(query.turnState().weaponAttack).toBeUndefined();
+                }
+            });
+
+            it(`saves the direct damage, chance and underwater breach together in ${ruleset}`, async () => {
+                const h = await rakshasaHarness(ruleset);
+                const unit = h.fixture.instance;
+                const front = [...h.fixture.index.armorFaces.values()].find(f => f.locationId === ltId && f.face === 'front')!;
+                unit.dispatch({ type: 'damage-armor', faceId: front.id, amount: unit.query().remainingArmor(front.id), target: 'committed' });
+                unit.dispatch({ type: 'replace-turn-state', turn: { ...unit.query().turnState(), cover: 'underwater-depth-2' } });
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                automationModes['breachAndFloodCheck'] = 'yes';
+                createDialog.and.returnValue({ closed: of(undefined) });
+                let file = '';
+                const game = gameDispatcher(h, cmd => { if (cmd.type === 'damage-internal') file = storeForce(h); });
+                await game.dispatch(h.instanceId, { type: 'damage-internal', locationId: ltId, target: 'pending', amount: 17 });
+                expect(file).toBe('');
+                expect(unit.query().turnState().pendingCriticalEvents).toBeUndefined();
+                await game.dispatch(h.instanceId, { type: 'damage-internal', locationId: ltId, target: 'pending', amount: 1 });
+                expect(unit.query().turnState().pendingCriticalEvents?.map(e => e.type)).toEqual(['critical-chance', 'breach']);
+                createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+                const restored = await resumeSaved(h, file);
+                const q = restored.fixture.instance.query();
+                expect(q.remainingInternal(ltId, 'preview')).toBe(15);
+                expect(q.locationCondition(ltId, 'flooded', 'preview')).toBe(1);
+            });
+
+            for (const mode of ['ask', 'yes'] as const) {
+                it(`retains the chance at the initial damage edit and the next attack group in ${ruleset} (${mode})`, async () => {
+                    const h = await rakshasaHarness(ruleset);
+                    const { bin } = setOneShot(h);
+                    const armor = [...h.fixture.index.armorFaces.values()];
+                    const lt = armor.find(row => row.locationId === ltId && row.face === 'front')!;
+                    const ra = armor.find(row => row.locationId === mekLocationId('RA') && row.face === 'front')!;
+                    h.fixture.instance.dispatch({ type: 'damage-armor', faceId: lt.id,
+                        amount: h.fixture.instance.query().remainingArmor(lt.id), target: 'committed' });
+                    automationModes['criticalHitChanceCheck'] = mode;
+                    resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) =>
+                        checks.map(check => ({ id: check.id, outcome: 'success', dice: [6, 6] })));
+                    let playing = h;
+                    const marked = () => playing.fixture.instance.query().criticalHits(bin.id, 'preview');
+                    spyOn(Math, 'random').and.callFake(() => {
+                        const pending = playing.fixture.instance.query().turnState().pendingCriticalEvents?.[0];
+                        if (pending?.type === 'critical-hit') {
+                            const rolls = playing.fixture.instance.query().mekCriticalRollProfile(ltId, 'pending').validRolls;
+                            return (rolls.findIndex(dice => dice[1] === 4) + 0.5) / rolls.length;
+                        }
+                        return marked() ? 0 : d6Random(4);
+                    });
+                    createDialog.and.callFake((component: unknown) => ({ closed: of(component === MekCriticalChanceDialogComponent
+                        ? marked() ? { kind: 'none' } : { kind: 'critical-hits', count: 1 } : [1, 4]) }));
+                    let initial = '', blast = '';
+                    const dispatcher = gameDispatcher(h, cmd => {
+                        if (!initial && cmd.type === 'damage-internal') initial = storeForce(h);
+                        if (!blast && cmd.type === 'apply-mek-critical-roll' && cmd.applyExplosion) blast = storeForce(h);
+                    });
+                    const group = (location: string, damage: number) => ({ location, damage, rear: false, arc: 'front' as const,
+                        throughArmorCritical: false, source: { kind: 'weapon' as const, types: ['DE' as const] } });
+                    expect(await dispatcher.applyWeaponHits(h.instanceId, { family: 'mek', groups: [group('LT', 1), group('RA', 5)] }, 'pending')).toBeTrue();
+                    const outcome = (unit: Rakshasa) => { const q = unit.fixture.instance.query(); return [
+                        q.criticalHits(bin.id, 'preview'), q.remainingArmor(ra.id, 'preview'), q.remainingInternal(ltId, 'preview'),
+                        q.crewState([...unit.fixture.index.crewPositions.keys()][0]!).wounds,
+                    ]; };
+                    expect(outcome(h)).toEqual([1, 16, 10, ruleset === 'core-2026' ? 1 : 2]);
+                    for (const file of [initial, blast]) {
+                        expect(file).toBeTruthy();
+                        playing = await reloadForce(h, file);
+                        const resumed = gameDispatcher(playing);
+                        expect(await resumed.resolvePendingAutomation(playing.instanceId)).toBeTrue();
+                        expect(await resumed.resolvePendingAutomation(playing.instanceId)).toBeTrue();
+                        expect(outcome(playing)).toEqual(outcome(h));
+                        expect(playing.fixture.instance.query().turnState().weaponAttack).toBeUndefined();
+                    }
+                    const cancelled = await reloadForce(h, initial);
+                    const cancelGame = gameDispatcher(cancelled);
+                    await cancelGame.dispatch(cancelled.instanceId, { type: 'cancel-pending' });
+                    expect(await cancelGame.resolvePendingAutomation(cancelled.instanceId)).toBeTrue();
+                    expect(outcome(cancelled)).toEqual([0, 21, 16, 0]);
+                    expect(cancelled.fixture.instance.query().turnState().weaponAttack).toBeUndefined();
+                });
+
+                it(`consumes an armored blow-off in the same edit in ${ruleset} (${mode})`, async () => {
+                    const h = await rakshasaHarness(ruleset, armoredShoulder);
+                    const arm = mekLocationId('LA')!;
+                    const shoulder = [...h.fixture.index.slots.values()].find(slot => slot.locationId === arm && slot.slotIndex === 0)!;
+                    expect(shoulder.armored).toBeTrue();
+                    automationModes['criticalHitChanceCheck'] = mode;
+                    spyOn(Math, 'random').and.returnValue(d6Random(6));
+                    createDialog.and.returnValue({ closed: of({ kind: 'blown-off' }) });
+                    let file = '';
+                    await gameDispatcher(h, cmd => { if (cmd.type === 'apply-mek-blow-off') file = storeForce(h); })
+                        .dispatch(h.instanceId, { type: 'damage-internal', locationId: arm, amount: 1, target: 'pending' });
+                    const restored = await resumeSaved(h, file);
+                    for (const run of [h, restored]) {
+                        const q = run.fixture.instance.query();
+                        expect(q.criticalHits(shoulder.id, 'preview')).toBe(1);
+                        expect(q.locationCondition(arm, 'blown-off', 'preview')).toBe(0);
+                    }
+                });
+
+                for (const special of ['hot-load', 'prototype CASE'] as const) {
+                    it(`preserves the reviewed ${special} dice in ${ruleset} (${mode})`, async () => {
+                        const hot = special === 'hot-load';
+                        const fixture = hot ? createDirectHotLoadedAmmoRuntimeFixture(true, ruleset)
+                            : createDirectExplosionRuntimeFixture(ruleset, { protection: 'prototype' });
+                        const h = await rakshasaHarness(ruleset, fixture.entity);
+                        const weapon = fixture.equipmentComponent(hot ? 'Test Artemis Launcher' : 'Test Explosive Weapon').id;
+                        const slot = [...h.fixture.index.slots.values()].find(row => row.componentIds.includes(weapon))!;
+                        const loc = h.fixture.index.locations.get(slot.locationId)!;
+                        const roll = diceForSlotIndex(loc.code, slot.slotIndex);
+                        if (hot) {
+                            const ammo = fixture.equipmentComponent('Test Artemis Ammo').id;
+                            expect(h.fixture.instance.dispatch({ type: 'configure-ammo-source', componentId: ammo,
+                                munitionKey: 'Test Artemis Ammo', remaining: 12, hotLoaded: true }).changed).toBeTrue();
+                        }
+                        automationModes['criticalHitChanceCheck'] = mode;
+                        h.fixture.instance.dispatch({ type: 'replace-turn-state', turn: { ...h.fixture.instance.query().turnState(),
+                            pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'selected-slot', locationId: loc.id, target: 'pending',
+                                remainingHits: 1, caseIIDiscards: [false], ...(mode === 'ask' && { manual: true }),
+                                rolledSlotId: slot.id, roll }] } });
+                        const random = spyOn(Math, 'random').and.returnValue(0);
+                        const reviews: string[] = [];
+                        let file = '';
+                        resolveAutomation.and.callFake(async (key: string, events: AutomationReviewEvent[]) => {
+                            if (key === 'internalExplosionsCheck') { reviews.push(events[0]!.description!); if (!file) file = storeForce(h); return null; }
+                            return new Set(events.map(e => e.id));
+                        });
+                        await gameDispatcher(h).resolvePendingAutomation(h.instanceId);
+                        random.and.returnValue(0.99);
+                        const restored = await reloadForce(h, file);
+                        await gameDispatcher(restored).resolvePendingAutomation(restored.instanceId);
+                        expect(reviews.length).toBe(2);
+                        expect(reviews[0]).toContain(hot ? '1 + 1' : 'CASE-P check: 1');
+                        expect(reviews[1]).toBe(reviews[0]);
+                    });
+                }
+
+                it(`retains the accepted heat explosion before and after the blast in ${ruleset} (${mode})`, async () => {
+                    const h = await rakshasaHarness(ruleset);
+                    const bins = [...h.fixture.index.slots.values()].filter(slot => slot.locationId === ltId && [3, 4, 5].includes(slot.slotIndex));
+                    for (const bin of bins) {
+                        const id = bin.componentIds[0]!;
+                        h.fixture.instance.dispatch({ type: 'configure-ammo-source', componentId: id,
+                            munitionKey: h.fixture.instance.query().ammoLoadout(id).munitionKey, remaining: 1 });
+                    }
+                    h.fixture.instance.dispatch({ type: 'set-heat', heat: 26 });
+                    automationModes['criticalHitChanceCheck'] = mode;
+                    automationModes['heatEffectsCheck'] = mode;
+                    createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+                    spyOn(Math, 'random').and.returnValue(0);
+                    resolveAutomation.and.callFake(async (key: string, es: AutomationReviewEvent[]) =>
+                        new Set(key === 'heatAndDissipationResolution' ? [] : es.map(e => e.id)));
+                    let appliedHeat = '', crew = '', blast = '', heatRolls = 0;
+                    resolveChecksAutomation.and.callFake(async (key: string, checks: AutomationCheck[]) => {
+                        if (checks.some(c => c.label === 'Consciousness check') && !crew) crew = storeForce(h);
+                        return checks.map(check => {
+                            const bin = check.failureChoices?.[0];
+                            if (key === 'heatEffectsCheck' && bin) heatRolls++;
+                            return { id: check.id, outcome: key === 'heatEffectsCheck' ? 'failed' : 'success', dice: [6, 6], ...(bin && { selectionId: bin.id }) };
+                        });
+                    });
+                    const end = { type: 'end-turn', policy: 'automatic' } as const;
+                    await gameDispatcher(h, cmd => {
+                        if (cmd.type === 'set-heat' || cmd.type === 'apply-heat') appliedHeat = storeForce(h);
+                        if (cmd.type === 'apply-mek-critical-roll' && cmd.applyExplosion) blast = storeForce(h);
+                    }).dispatch(h.instanceId, end);
+                    expect(heatRolls).toBe(1);
+                    const outcome = (run: Rakshasa) => { const q = run.fixture.instance.query(); return [
+                        ...bins.map(b => q.criticalHits(b.id, 'committed')), q.crewState([...run.fixture.index.crewPositions.keys()][0]!).wounds,
+                        q.turnState().turnCounter, q.hasCondition('shutdown'), run.fixture.instance.snapshot().heat.current, q.turnState().endTurnCheckpoint,
+                    ]; };
+                    expect(outcome(h)).toEqual([1, 0, 0, ruleset === 'core-2026' ? 1 : 2, 1, true, 26, undefined]);
+                    for (const file of [appliedHeat, crew, blast]) {
+                        expect(file).toBeTruthy();
+                        const restored = await reloadForce(h, file);
+                        await gameDispatcher(restored).dispatch(restored.instanceId, end);
+                        expect(outcome(restored)).toEqual(outcome(h));
+                        expect(heatRolls).toBe(1);
+                    }
+                });
+            }
+
+            it(`keeps the RISC malfunction dice and applies its engine hits once before heat ammunition explodes in ${ruleset}`, async () => {
+                const design = createDirectExplosionRuntimeFixture(ruleset).entity;
+                design.hasRiscHeatSinkOverrideKit.set(true);
+                const h = await rakshasaHarness(ruleset, design);
+                h.fixture.instance.dispatch({ type: 'set-heat', heat: 25 });
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                automationModes['heatEffectsCheck'] = 'ask';
+                createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+                const random = spyOn(Math, 'random').and.returnValue(d6Random(5));
+                let atReview = '', afterHits = '';
+                const descriptions: string[] = [];
+                resolveAutomation.and.callFake(async (key: string, events: AutomationReviewEvent[]) => {
+                    if (events[0]?.event === 'RISC Override Kit Malfunction') {
+                        descriptions.push(events[0].description!);
+                        if (!atReview) atReview = storeForce(h);
+                    }
+                    return new Set(key === 'heatAndDissipationResolution' ? [] : events.map(e => e.id));
+                });
+                resolveChecksAutomation.and.callFake(async (key: string, checks: AutomationCheck[]) => checks.map(c => ({
+                    id: c.id, dice: key === 'heatEffectsCheck' ? [1, 1] : [6, 6], outcome: key === 'heatEffectsCheck' ? 'failed' : 'success',
+                    ...(c.failureChoices?.length && { selectionId: c.failureChoices[0]!.id }),
+                })));
+                const end = { type: 'end-turn', policy: 'automatic' } as const;
+                await gameDispatcher(h, cmd => {
+                    if (cmd.type === 'resolve-mek-heat-malfunction') {
+                        expect(cmd.slots.length).toBeGreaterThan(1);
+                        afterHits = storeForce(h);
+                    }
+                }).dispatch(h.instanceId, end);
+                const expected = descriptions[0];
+                expect(expected).toContain('5 + 5');
+                const outcome = (run: Rakshasa) => [...run.fixture.index.slots.values()].map(s => run.fixture.instance.query().criticalHits(s.id, 'committed'));
+                random.and.returnValue(0);
+                for (const file of [atReview, afterHits]) {
+                    descriptions.length = 0;
+                    expect(file).toBeTruthy();
+                    const restored = await reloadForce(h, file);
+                    await gameDispatcher(restored).dispatch(restored.instanceId, end);
+                    expect(descriptions).toEqual(file === atReview ? [expected!] : []);
+                    expect(outcome(restored)).toEqual(outcome(h));
+                    expect(restored.fixture.instance.query().turnState().heatAmmo).toBeUndefined();
+                }
+            });
+
+            it(`preserves life-support injury if the selected heat bin was emptied after reload in ${ruleset}`, async () => {
+                const h = await rakshasaHarness(ruleset);
+                const { bin } = setOneShot(h);
+                const id = bin.componentIds[0]!;
+                h.fixture.instance.dispatch({ type: 'replace-turn-state', turn: { ...h.fixture.instance.query().turnState(),
+                    endTurnCheckpoint: 'phase-ended', heatAmmo: { bin: id, heatLifeHits: 1 } } });
+                const restored = await reloadForce(h, storeForce(h));
+                const game = gameDispatcher(restored);
+                await game.dispatch(restored.instanceId, { type: 'configure-ammo-source', componentId: id,
+                    munitionKey: restored.fixture.instance.query().ammoLoadout(id).munitionKey, remaining: 0 });
+                await game.dispatch(restored.instanceId, { type: 'end-turn', policy: 'automatic' });
+                const q = restored.fixture.instance.query();
+                expect(q.criticalHits(bin.id, 'committed')).toBe(0);
+                expect(q.crewState([...restored.fixture.index.crewPositions.keys()][0]!).wounds).toBe(1);
+                expect(q.turnState().heatAmmo).toBeUndefined();
+            });
+
+            for (const standalone of [false, true]) {
+                it(`keeps the confirmed ${standalone ? 'standalone sheet' : 'Ask mode'} slot at explosion review in ${ruleset}`, async () => {
+                    const h = await rakshasaHarness(ruleset);
+                    const { bin } = setOneShot(h);
+                    automationModes['criticalHitChanceCheck'] = 'ask';
+                    createDialog.and.callFake((component: unknown) => ({ closed: of(component === MekCriticalChanceDialogComponent
+                        ? { kind: 'none' } : [1, 4]) }));
+                    let file = '';
+                    resolveAutomation.and.callFake(async (key: string, es: AutomationReviewEvent[]) => {
+                        if (key === 'internalExplosionsCheck') { file = storeForce(h); return null; }
+                        return new Set(es.map(e => e.id));
+                    });
+                    const dispatcher = gameDispatcher(h);
+                    if (standalone) {
+                        h.force.dispatchUnitCommand = (id, cmd, context) => dispatcher.dispatch(id, cmd, context);
+                        const dialog = createComponent(MekCriticalRollDialogComponent, { environmentInjector: TestBed.inject(EnvironmentInjector),
+                            elementInjector: Injector.create({ providers: [
+                                { provide: DIALOG_DATA, useValue: { member: { id: h.instanceId, force: h.force }, locationId: ltId, target: 'pending' } },
+                                { provide: DialogRef, useValue: { close() {} } },
+                            ] }) });
+                        try {
+                            await dialog.instance.onFinished({ results: [1, 4] });
+                            expect(dialog.instance.outcome()).toBeNull();
+                        } finally { dialog.destroy(); }
+                    } else {
+                        h.fixture.instance.dispatch({ type: 'replace-turn-state', turn: { ...h.fixture.instance.query().turnState(),
+                            pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'owed', locationId: ltId, target: 'pending',
+                                remainingHits: 1, caseIIDiscards: [false] }] } });
+                        await dispatcher.resolvePendingAutomation(h.instanceId);
+                    }
+                    resolveAutomation.calls.reset();
+                    resolveAutomation.and.callFake(async (key: string, es: AutomationReviewEvent[]) =>
+                        new Set(key === 'criticalHitChanceCheck' ? [] : es.map(e => e.id)));
+                    const restored = await resumeSaved(h, file);
+                    expect(resolveAutomation.calls.allArgs().map(args => args[0])).not.toContain('criticalHitChanceCheck');
+                    expect(restored.fixture.instance.query().criticalHits(bin.id, 'preview')).toBe(1);
+                    expect(restored.fixture.instance.query().remainingInternal(ltId, 'preview')).toBe(11);
+                });
+            }
+        }
+
+        // Remaining LT structure, CT structure, and CT rear armor after each bin explodes.
+        const cases = [
+            { name: 'stops at two full bins with one hit per check', firstBinShots: 20, destructionHits: 1,
+                chances: ['Left Torso', 'Left Torso', 'Center Torso'], afterBlasts: [[0, 18, 0], [0, 0, 0]] },
+            { name: 'can hit both remaining bins on the LT destruction check', firstBinShots: 20, destructionHits: 2,
+                chances: ['Left Torso', 'Left Torso', 'Center Torso'], afterBlasts: [[0, 18, 0], [0, 0, 0], [0, 0, 0]] },
+            { name: 'can chain three single hits when the first bin holds one shot', firstBinShots: 1, destructionHits: 1,
+                chances: ['Left Torso', 'Left Torso', 'Left Torso', 'Center Torso'], afterBlasts: [[10, 23, 9], [0, 13, 0], [0, 0, 0]] },
+        ];
+        for (const scenario of cases) {
+            it(scenario.name, async () => {
+                const harness = await rakshasaHarness('core-2026');
+                const { instanceId, fixture: { instance, index } } = harness;
+                const lt = mekLocationId('LT')!;
+                const ct = mekLocationId('CT')!;
+                const rear = [...index.armorFaces.values()].find(face => face.locationId === ct && face.face === 'rear')!;
+                const bins = [...index.slots.values()].filter(slot => slot.locationId === lt && [3, 4, 5].includes(slot.slotIndex));
+                const firstBin = bins[0]!.componentIds[0]!;
+                expect(bins.map(bin => instance.query().remainingAmmo(bin.componentIds[0]!))).toEqual([20, 20, 20]);
+                if (scenario.firstBinShots < 20) {
+                    expect(instance.dispatch({ type: 'configure-ammo-source', componentId: firstBin,
+                        munitionKey: instance.query().ammoLoadout(firstBin).munitionKey, remaining: scenario.firstBinShots }).accepted).toBeTrue();
+                }
+                const afterBlasts: number[][] = [];
+                const dispatcher = new CBTForceUnitCommandDispatcher(harness.force, TestBed.inject(Injector), {
+                    readOnly: () => false, instanceIds: () => [instanceId], snapshot: harness.snapshot,
+                    heatPolicy: () => 'automatic',
+                    dispatchCore: async (_id, command) => {
+                        const pending = instance.query().turnState().pendingCriticalEvents?.[0];
+                        const result = instance.dispatch(command);
+                        if (command.type === 'apply-mek-critical-roll' && command.locationId === lt && command.applyExplosion) {
+                            const query = instance.query();
+                            afterBlasts.push([query.remainingInternal(lt, 'preview'), query.remainingInternal(ct, 'preview'),
+                                query.remainingArmor(rear.id, 'preview')]);
+                            // A save at this point must not owe the hit that just detonated the bin.
+                            if (pending?.type !== 'critical-hit') throw new Error('Expected a queued critical hit');
+                            const owed = query.turnState().pendingCriticalEvents?.find(e => e.eventId === pending.eventId);
+                            expect(owed?.type === 'critical-hit' ? owed.remainingHits : 0).toBe(pending.remainingHits - 1);
+                        }
+                        return result;
+                    },
+                    endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
+                });
+                const chances: string[] = [];
+                let nextBin = 4; // LT slots 4, 5 and 6 hold the three RAC/5 bins.
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                createDialog.and.callFake((component: unknown, config: { data: MekCriticalSlotRollDialogData }) => {
+                    const data = config.data;
+                    if (component === MekCriticalChanceDialogComponent) {
+                        chances.push(data.locationLabel);
+                        const destroyedLt = data.locationLabel === 'Left Torso' && instance.query().remainingInternal(lt, 'preview') === 0;
+                        const count = destroyedLt ? scenario.destructionHits : 1;
+                        return { closed: of({ kind: 'critical-hits', count }) };
+                    }
+                    const slot = data.locationLabel === 'Left Torso' ? nextBin++ : 1;
+                    const dice = data.slots[slot - 1]?.option?.dice;
+                    if (!dice) throw new Error(`No critical hit available at ${data.locationLabel} slot ${slot}`);
+                    return { closed: of(dice) };
+                });
+
+                const result = await dispatcher.dispatch(instanceId, {
+                    type: 'damage-internal', locationId: lt, amount: 1, target: 'pending',
+                });
+
+                expect(result.accepted).toBeTrue();
+                expect(chances).toEqual(scenario.chances);
+                expect(afterBlasts).toEqual(scenario.afterBlasts);
+                const detonations = scenario.afterBlasts.length;
+                expect(bins.map(slot => instance.query().criticalHits(slot.id, 'preview'))).toEqual([1, 1, detonations - 2]);
+                expect(instance.query().crewState([...index.crewPositions.keys()][0]!).wounds).toBe(detonations);
+                expect(instance.query().turnState().pendingCriticalEvents).toBeUndefined();
+            });
+        }
+
+        it('restores TW at the second wound check after confirming the first', async () => {
+            const h = await rakshasaHarness('total-warfare');
+            setOneShot(h);
+            automationModes['criticalHitChanceCheck'] = 'no';
+            let file = '';
+            const targets: number[] = [];
+            resolveChecksAutomation.and.callFake(async (_key: string, [check]: AutomationCheck[]) => {
+                if (!check || check.label !== 'Consciousness check') return [];
+                targets.push(check.targetNumber!);
+                if (targets.length === 2) { file = storeForce(h); return null; }
+                return [{ id: check.id, outcome: 'success', dice: [6, 6], automatic: false }];
+            });
+            await gameDispatcher(h).dispatch(h.instanceId, { type: 'apply-mek-critical-roll', target: 'pending', locationId: ltId, results: [1, 4] });
+            expect(targets).toEqual([3, 5]);
+            const restored = await reloadForce(h, file);
+            targets.length = 0;
+            resolveChecksAutomation.and.callFake(async (_key: string, [check]: AutomationCheck[]) => {
+                if (!check || check.label !== 'Consciousness check') return [];
+                targets.push(check.targetNumber!);
+                return [{ id: check.id, outcome: 'failed', dice: [1, 1], automatic: false }];
+            });
+            const resumed = gameDispatcher(restored);
+            expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+            expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+            expect(targets).toEqual([5]);
+            const pilot = [...restored.fixture.index.crewPositions.keys()][0]!;
+            expect(restored.fixture.instance.query().crewState(pilot)).toEqual(jasmine.objectContaining({ wounds: 2, unconscious: true }));
+        });
+
+        it('keeps a failed first TW wound check when the other crew station resumes its second check', async () => {
+            const design = createDirectCommandConsoleRuntimeFixture('total-warfare').entity;
+            const h = await rakshasaHarness('total-warfare', design);
+            const unit = h.fixture.instance;
+            const [pilot, commander] = [...h.fixture.index.crewPositions.keys()];
+            unit.dispatch({ type: 'replace-turn-state', turn: { ...unit.query().turnState(), pendingCriticalEvents: [{
+                type: 'explosion', eventId: 'two-stations', locationId: ltId, target: 'pending', pilotHits: 2, locations: [],
+            }] } });
+            resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => {
+                if (!checks.length) return [];
+                if (checks[0]!.targetNumber === 5) return null;
+                return checks.map(check => ({ id: check.id, outcome: check.failureGroup?.endsWith(`:${pilot}`) ? 'failed' : 'success' }));
+            });
+            expect(await gameDispatcher(h).resolvePendingAutomation(h.instanceId)).toBeFalse();
+            const restored = await reloadForce(h, storeForce(h));
+            const checksAfterReload: AutomationCheck[] = [];
+            resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => {
+                checksAfterReload.push(...checks.filter(check => check.label === 'Consciousness check'));
+                return checks.map(check => ({ id: check.id, outcome: 'success' }));
+            });
+            expect(await gameDispatcher(restored).resolvePendingAutomation(restored.instanceId)).toBeTrue();
+            expect(checksAfterReload.map(check => [check.targetNumber, check.failureGroup]))
+                .toEqual([[5, `two-stations:consciousness:${commander}`]]);
+            const query = restored.fixture.instance.query();
+            expect(query.crewState(pilot!)).toEqual(jasmine.objectContaining({ wounds: 2, unconscious: true }));
+            expect(query.crewState(commander!)).toEqual(jasmine.objectContaining({ wounds: 2, unconscious: false }));
+        });
+
+        for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+            for (const target of ['pending', 'committed'] as const) for (const manual of [false, true]) {
+                it(`resumes hit two after saving during the first ${manual ? 'record-sheet' : 'automatic'} ${target} detonation in ${ruleset}`, async () => {
+                    const h = await rakshasaHarness(ruleset);
+                    const { bin, engine } = setOneShot(h);
+                    const perspective = target === 'pending' ? 'preview' : 'committed';
+                    const damage = { type: 'damage-internal', locationId: ltId, amount: 1, target } as const;
+                    let file = '';
+                    const random = spyOn(Math, 'random').and.returnValue(d6Random(5)); // Automatic chance 5 + 5 grants two hits.
+                    resolveAutomation.and.callFake(async (_key: string, events: readonly AutomationReviewEvent[]) => {
+                        if (file) return null;
+                        if (events[0]!.event === 'Critical Hit Chance') {
+                            const slots = h.fixture.instance.query().mekCriticalRollProfile(ltId, target).validRolls;
+                            random.and.returnValue((slots.findIndex(dice => dice[1] === 4) + 0.5) / slots.length);
+                        }
+                        return new Set(events.map(event => event.id));
+                    });
+                    resolveChecksAutomation.and.resolveTo(null);
+                    createDialog.and.callFake(() => ({ closed: of(file ? undefined : [1, 4]) }));
+                    const dispatcher = gameDispatcher(h, command => {
+                        if (command.type === 'apply-mek-critical-roll' && command.applyExplosion && !file) {
+                            file = storeForce(h);
+                        }
+                    });
+                    if (manual) {
+                        h.fixture.instance.dispatch(damage);
+                        await dispatcher.dispatch(h.instanceId, { type: 'queue-mek-critical-hits', eventId: 'sheet',
+                            locationId: ltId, target, count: 2 });
+                    } else {
+                        await dispatcher.dispatch(h.instanceId, damage);
+                    }
+                    expect(file).toBeTruthy();
+                    const restored = await reloadForce(h, file);
+                    const unit = restored.fixture.instance;
+                    expect(unit.query().turnState().pendingCriticalEvents).toEqual([
+                        jasmine.objectContaining({ type: 'explosion' }),
+                        jasmine.objectContaining({ type: 'critical-hit', remainingHits: 1 }),
+                    ]);
+                    expect(unit.query().criticalHits(bin.id, perspective)).toBe(1);
+                    expect(unit.query().criticalHits(engine.id, perspective)).toBe(0);
+                    const pilot = [...restored.fixture.index.crewPositions.keys()][0]!;
+                    expect(unit.query().crewState(pilot).wounds).toBe(0);
+                    random.and.returnValue(0); // Automatic slot LT1. The separate explosion chance rolls 2.
+                    createDialog.calls.reset();
+                    createDialog.and.returnValue({ closed: of([1, 1]) });
+                    resolveChecksAutomation.and.resolveTo([]);
+                    let childChances = 0;
+                    resolveAutomation.and.callFake(async (_key: string, events: readonly AutomationReviewEvent[]) => {
+                        if (events[0]!.event === 'Critical Hit Chance') {
+                            childChances++;
+                            expect(unit.query().criticalHits(engine.id, perspective)).toBe(1);
+                        }
+                        return new Set(events.map(event => event.id));
+                    });
+                    const resumed = gameDispatcher(restored);
+                    expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                    expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                    expect(createDialog.calls.count()).toBe(manual ? 1 : 0);
+                    expect(childChances).toBe(1);
+                    expect(unit.query().criticalHits(bin.id, perspective)).toBe(1);
+                    expect(unit.query().criticalHits(engine.id, perspective)).toBe(1);
+                    expect(unit.query().remainingInternal(ltId, perspective)).toBe(10);
+                    expect(unit.query().crewState(pilot).wounds).toBe(ruleset === 'core-2026' ? 1 : 2);
+                    expect(unit.query().turnState().pendingCriticalEvents).toBeUndefined();
+                    expect(unit.query().turnState().consciousnessRollsDue ?? []).toEqual(
+                        ruleset === 'core-2026' && target === 'pending' ? [pilot] : []);
+                });
+            }
+
+            for (const bareArmor of [false, true]) {
+                it(`restores an open ${bareArmor ? 'automatic flood' : 'rolled hull breach'} review in ${ruleset}`, async () => {
+                    const h = await rakshasaHarness(ruleset);
+                    setOneShot(h);
+                    const unit = h.fixture.instance;
+                    unit.dispatch({ type: 'replace-turn-state', turn: { ...unit.query().turnState(), cover: 'underwater-depth-2' } });
+                    if (bareArmor) {
+                        const rear = [...h.fixture.index.armorFaces.values()].find(f => f.locationId === ltId && f.face === 'rear')!;
+                        unit.dispatch({ type: 'damage-armor', faceId: rear.id, amount: unit.query().remainingArmor(rear.id), target: 'committed' });
+                    }
+                    const face = ruleset === 'core-2026' ? 1 : 6;
+                    const random = spyOn(Math, 'random').and.returnValue(d6Random(face));
+                    let file = '';
+                    let original: AutomationReviewEvent | undefined;
+                    resolveChecksAutomation.and.resolveTo([]);
+                    automationModes['criticalHitChanceCheck'] = 'no';
+                    resolveAutomation.and.callFake(async (key: string, events: readonly AutomationReviewEvent[]) => {
+                        if (key === 'breachAndFloodCheck') { original = events[0]; file = storeForce(h); return null; }
+                        return new Set(events.map(event => event.id));
+                    });
+                    await gameDispatcher(h).dispatch(h.instanceId, { type: 'apply-mek-critical-roll',
+                        locationId: ltId, target: 'pending', results: [1, 4] });
+                    const restored = await reloadForce(h, file);
+                    random.and.returnValue(d6Random(7 - face)); // A fresh roll would keep the hull intact.
+                    const query = () => restored.fixture.instance.query();
+                    const check = query().turnState().pendingCriticalEvents?.[0];
+                    expect(check?.type === 'breach' && check.roll).toEqual(bareArmor ? undefined : [face, face]);
+                    expect(query().locationCondition(ltId, 'flooded', 'preview')).toBe(0);
+                    resolveAutomation.calls.reset();
+                    resolveAutomation.and.callFake(async (_key: string, events: readonly AutomationReviewEvent[]) => new Set(events.map(e => e.id)));
+                    const resumed = gameDispatcher(restored);
+                    expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                    expect(await resumed.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                    const reviews = resolveAutomation.calls.allArgs().filter(([key]) => key === 'breachAndFloodCheck');
+                    expect(reviews.map(([, events]) => events[0])).toEqual([original]);
+                    expect(query().locationCondition(ltId, 'flooded', 'preview')).toBe(1);
+                    expect(query().turnState().pendingCriticalEvents).toBeUndefined();
+                });
+            }
+
+            it(`retains explosion wounds and the LT check through cancellation and reload in ${ruleset}`, async () => {
+                const harness = await rakshasaHarness(ruleset);
+                const { fixture: { instance, index }, force, instanceId, dispatch } = harness;
+                const lt = mekLocationId('LT')!;
+                const bin = [...index.slots.values()].find(slot => slot.locationId === lt && slot.slotIndex === 3)!;
+                const ammo = bin.componentIds[0]!;
+                instance.dispatch({ type: 'configure-ammo-source', componentId: ammo,
+                    munitionKey: instance.query().ammoLoadout(ammo).munitionKey, remaining: 1 });
+                // Core combat wounds roll at phase end. A committed hit calls for the immediate review.
+                const target = ruleset === 'core-2026' ? 'committed' : 'pending';
+                const pilot = [...index.crewPositions.keys()][0]!;
+                instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(),
+                    pendingCriticalEvents: [{ type: 'critical-hit', locationId: lt, eventId: 'bin', target,
+                        roll: [1, 4], rolledSlotId: bin.id, remainingHits: 1, caseIIDiscards: [false] }] } });
+                const before = harness.snapshot();
+                const prepared = await service.prepareCommand(force, instanceId, { type: 'apply-mek-critical-roll',
+                    locationId: lt, target, results: [1, 4], pendingHit: { eventId: 'bin', remainingHits: 1 } });
+                const result = instance.dispatch(prepared.command);
+                expect(instance.query().remainingInternal(lt, 'preview')).toBe(11);
+                expect(instance.query().turnState().pendingCriticalEvents).toEqual([jasmine.objectContaining({
+                    type: 'explosion', locations: [{ locationId: lt, critical: 'damaged' }],
+                })]);
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                resolveChecksAutomation.and.resolveTo(null);
+                expect(await service.afterCommand(force, instanceId, before, prepared, result, dispatch)).toBeFalse();
+                expect(instance.query().crewState(pilot).wounds).toBe(0);
+                const loaded = await rakshasaHarness(ruleset, entity, JSON.parse(JSON.stringify(instance.serialize())));
+                // Turning automation off after the blast still leaves its already-owed check on the badge.
+                automationModes['criticalHitChanceCheck'] = 'no';
+                resolveChecksAutomation.and.resolveTo([]);
+                createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+                expect(await service.resumePendingAutomation(loaded.force, instanceId, loaded.dispatch)).toBeTrue();
+                expect(await service.resumePendingAutomation(loaded.force, instanceId, loaded.dispatch)).toBeTrue();
+                expect(createDialog.calls.allArgs().map(args => args[1].data.locationLabel)).toEqual(['Left Torso']);
+                const query = loaded.fixture.instance.query();
+                expect(query.remainingInternal(lt, 'preview')).toBe(11);
+                expect(query.criticalHits(bin.id, 'preview')).toBe(1);
+                expect(query.crewState(pilot).wounds).toBe(ruleset === 'core-2026' ? 1 : 2);
+                expect(query.turnState().pendingCriticalEvents).toBeUndefined();
+            });
+
+            it(`applies a saved second hit on an armored Gauss slot exactly once in ${ruleset}`, async () => {
+                const h = await rakshasaHarness(ruleset, armoredEntity);
+                const arm = mekLocationId('LA')!;
+                const { instance, index } = h.fixture;
+                const gauss = [...index.slots.values()].find(slot => slot.locationId === arm && slot.slotIndex === 2)!;
+                instance.dispatch({ type: 'apply-mek-critical-roll', locationId: arm, results: [1, 3], target: 'pending' });
+                instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(),
+                    pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'gauss', locationId: arm, target: 'pending',
+                        remainingHits: 1, caseIIDiscards: [false], roll: [1, 3], rolledSlotId: gauss.id }] } });
+                const restored = await reloadForce(h, storeForce(h));
+                const dispatcher = gameDispatcher(restored);
+                spyOn(Math, 'random').and.returnValue(0);
+                expect(await dispatcher.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                expect(await dispatcher.resolvePendingAutomation(restored.instanceId)).toBeTrue();
+                expect(restored.fixture.instance.query().criticalHits(gauss.id, 'preview')).toBe(2);
+            });
+
+            for (const manual of [false, true]) {
+                it(`resolves the same destroyed-arm slots ${manual ? 'from the sheet' : 'automatically'} in ${ruleset}`, async () => {
+                    const h = await rakshasaHarness(ruleset, armoredEntity);
+                    const { force, instanceId, fixture: { instance, index }, dispatch, snapshot } = h;
+                    const arm = mekLocationId('LA')!;
+                    const target = 'pending';
+                    const damage = { type: 'damage-internal', target, locationId: arm,
+                        amount: instance.query().remainingInternal(arm, 'preview') } as const;
+                    const before = snapshot();
+                    automationModes['criticalHitChanceCheck'] = 'ask';
+                    const prepared = await service.prepareCommand(force, instanceId, damage);
+                    const damaged = instance.dispatch(prepared.command);
+                    createDialog.and.returnValue({ closed: of({ kind: 'none' }) });
+                    await service.afterCommand(force, instanceId, before, prepared, damaged, dispatch);
+                    expect(createDialog.calls.allArgs().map(args => args[1].data.locationLabel)).toEqual(['Left Arm']);
+                    automationModes['criticalHitChanceCheck'] = 'yes';
+                    const profile = instance.query().mekCriticalRollProfile(arm, target, true);
+                    expect(profile.targetLocationId).toBe(arm);
+                    expect(profile.validRolls).toContain([1, 3]); // Armored Gauss, the only explosive component here.
+                    const slot = (i: number) => [...index.slots.values()].find(s => s.locationId === arm && s.slotIndex === i)!.id;
+                    const shoulder = slot(0), gauss = slot(2);
+                    const rolls = [[2, 1], [3, 3], [1, 3]]; // Discard, armor absorbs, then detonate the same slot.
+                    const expected = [[0, 0, 0], [0, 1, 0], [0, 2, ruleset === 'core-2026' ? 1 : 2]];
+                    const pilot = [...index.crewPositions.keys()][0]!;
+                    const game = gameDispatcher(h);
+                    force.dispatchUnitCommand = (id, command, context) => game.dispatch(id, command, context);
+                    if (manual) automationModes['criticalHitChanceCheck'] = 'no';
+                    const random = spyOn(Math, 'random').and.callThrough();
+                    const dialog = manual ? createComponent(MekCriticalRollDialogComponent, {
+                        environmentInjector: TestBed.inject(EnvironmentInjector),
+                        elementInjector: Injector.create({ providers: [
+                            { provide: DIALOG_DATA, useValue: { member: { id: instanceId, force }, locationId: arm,
+                                target, destructionCheck: true } },
+                            { provide: DialogRef, useValue: { close: () => undefined } },
+                        ] }),
+                    }) : undefined;
+                    try {
+                        for (const [i, roll] of rolls.entries()) {
+                            if (dialog) {
+                                await dialog.instance.onFinished({ results: roll });
+                            } else {
+                                const choices = instance.query().mekCriticalRollProfile(arm, target, true).validRolls;
+                                const choice = choices.findIndex(dice => dice[0] === 1 && dice[1] === roll[1]);
+                                expect(choice).toBeGreaterThanOrEqual(0);
+                                random.and.returnValue((choice + 0.5) / choices.length);
+                                instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(),
+                                    pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'arm-' + i, locationId: arm, target,
+                                        locationDestroyed: true, remainingHits: 1, caseIIDiscards: [false] }] } });
+                                expect(await service.resumePendingAutomation(force, instanceId, dispatch)).toBeTrue();
+                            }
+                            const query = instance.query();
+                            expect([query.criticalHits(shoulder, 'preview'), query.criticalHits(gauss, 'preview'),
+                                query.crewState(pilot).wounds]).toEqual(expected[i]!);
+                        }
+                    } finally { dialog?.destroy(); }
+                });
+            }
+
+            it(`rerolls the destroyed LT's inapplicable slots and preserves its two-in-five bin chance in ${ruleset}`, async () => {
+                const { force, instanceId, dispatch, fixture: { instance } } = await rakshasaHarness(ruleset);
+                const lt = mekLocationId('LT')!;
+                expect(instance.dispatch({ type: 'apply-mek-critical-roll', locationId: lt, results: [1, 4],
+                    target: 'pending', applyExplosion: true }).changed).toBeTrue();
+                expect(instance.query().remainingInternal(lt, 'preview')).toBe(0);
+
+                instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(), pendingCriticalEvents: [{
+                    type: 'critical-hit', eventId: 'destroyed-lt', locationId: lt, target: 'pending', locationDestroyed: true,
+                    remainingHits: 1, caseIIDiscards: [false],
+                }] } });
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                const random = spyOn(Math, 'random');
+                createDialog.and.callFake((_component: unknown, { data }: { data: MekCriticalSlotRollDialogData }) => {
+                    const rows = [1, 2, 3, 5, 6]; // Three engine slots, the two remaining ammo bins.
+                    for (const [i, row] of rows.entries()) {
+                        random.and.returnValues((i + 0.5) / rows.length, 0.9);
+                        const roll = data.roll();
+                        expect(roll).toEqual([3, row]);
+                        expect(data.describe(roll)?.applies).toBe(row >= 5);
+                    }
+                    expect(data.describe([1, 4])).toBeNull(); // Already exploded bin.
+                    expect(data.describe([5, 1])).toBeNull(); // Endo Steel.
+                    return { closed: of([3, 5]) };
+                });
+                expect(await service.resumePendingAutomation(force, instanceId, dispatch)).toBeTrue();
+                expect(createDialog).toHaveBeenCalledTimes(1);
+                expect(instance.query().mekCriticalRoll(lt, [1, 5], 'pending')).toEqual(
+                    jasmine.objectContaining({ kind: 'not-applied', reason: 'already-damaged' }));
+                expect(instance.query().turnState().pendingCriticalEvents).toBeUndefined();
+            });
+        }
+
+        it('keeps a destroyed leg’s final check from reaching ammunition in the torso', async () => {
+            const { force, instanceId, dispatch, snapshot, fixture: { instance } } = await rakshasaHarness('core-2026');
+            const leg = mekLocationId('LL')!;
+            const rolls = instance.query().mekCriticalRollProfile(leg, 'committed').validRolls;
+            for (const results of rolls) {
+                instance.dispatch({ type: 'apply-mek-critical-roll', locationId: leg, results, target: 'committed' });
+            }
+            expect(instance.query().mekCriticalRollProfile(leg, 'pending').targetLocationId).toBe(mekLocationId('LT')!);
+            const before = snapshot();
+            const command = { type: 'damage-internal', locationId: leg, target: 'pending',
+                amount: instance.query().remainingInternal(leg, 'preview') } as const;
+            automationModes['criticalHitChanceCheck'] = 'ask';
+            const prepared = await service.prepareCommand(force, instanceId, command);
+            const result = instance.dispatch(prepared.command);
+            expect(result.changed).toBeTrue();
+            await service.afterCommand(force, instanceId, before, prepared, result, dispatch);
+            expect(createDialog).not.toHaveBeenCalled();
+            expect(instance.query().turnState().pendingCriticalEvents).toBeUndefined();
+        });
+    });
+
     it('consumes a destroyed-location critical that rolls a non-explosive slot', async () => {
         const instanceId = 'unit:automation:destroyed-explosive-location';
         const fixture = createDirectExplosionRuntimeFixture('core-2026', {}, instanceId);
@@ -3135,33 +3943,27 @@ describe('DirectMekAutomationService', () => {
             amount: fixture.instance.query().remainingInternal(location.id, 'committed'),
             target: 'committed',
         };
-        const result = fixture.instance.dispatch(command);
-        expect(result.accepted).toBeTrue();
 
-        const rolls = Array.from({ length: 6 }, (_unused, first) =>
-            Array.from({ length: 6 }, (_ignored, second) => [first + 1, second + 1] as const))
-            .flat();
-        const explosive = rolls.filter(dice => {
+        const rolls = fixture.instance.query().mekCriticalRollProfile(location.id, 'committed').validRolls;
+        const inertIndex = rolls.findIndex(dice => {
             const plan = fixture.instance.query().mekCriticalRoll(location.id, dice, 'committed');
-            return plan.kind === 'applied' && (plan.explosion !== undefined || plan.pendingExplosion !== undefined);
+            return plan.kind === 'applied' && !plan.explosion && !plan.pendingExplosion;
         });
-        const inert = rolls.find(dice => {
-            const plan = fixture.instance.query().mekCriticalRoll(location.id, dice, 'committed');
-            return plan.kind !== 'applied' || (plan.explosion === undefined && plan.pendingExplosion === undefined);
-        });
-        expect(explosive.length).toBeGreaterThan(0);
-        expect(inert).toBeDefined();
+        expect(inertIndex).toBeGreaterThanOrEqual(0);
         const criticalHitsBefore = [...fixture.index.slots.values()].map(slot =>
             fixture.instance.query().criticalHits(slot.id, 'committed'));
-        const random = [d6Random(4), d6Random(4), ...inert!.map(d6Random)];
+        const random = [d6Random(4), d6Random(4), (inertIndex + 0.5) / rolls.length, 0];
         let randomIndex = 0;
         spyOn(Math, 'random').and.callFake(() => random[randomIndex++] ?? 0);
 
+        const prepared = await service.prepareCommand(harness.force, instanceId, command);
+        const result = fixture.instance.dispatch(prepared.command);
+        expect(result.accepted).toBeTrue();
         await service.afterCommand(
             harness.force,
             instanceId,
             before,
-            { command, deferredPilotHits: 0 },
+            prepared,
             result,
             harness.dispatch,
         );
@@ -3180,8 +3982,8 @@ function createHarness(ruleset: 'core-2026' | 'total-warfare' = 'core-2026') {
     return createHarnessForFixture(fixture, ruleset, instanceId);
 }
 
-function createHarnessForFixture(
-    fixture: DirectMekRuntimeFixture,
+function createHarnessForFixture<T extends Pick<DirectMekRuntimeFixture, 'entity' | 'index' | 'instance' | 'identity'>>(
+    fixture: T,
     ruleset: 'core-2026' | 'total-warfare',
     instanceId: string,
 ) {

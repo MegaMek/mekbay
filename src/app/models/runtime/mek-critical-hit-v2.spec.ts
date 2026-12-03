@@ -3,6 +3,7 @@
 
 import {
     criticalRollDiceCount,
+    rollMekCriticalSlot,
     projectMekBlowOffV2,
     projectMekCriticalChanceV2,
     projectMekCriticalRollProfileV2,
@@ -93,6 +94,26 @@ describe('direct Mek critical-hit rules', () => {
                 roll,
                 'pending',
             ).kind === 'applied')).toBeTrue();
+    });
+
+    it('gives every applicable torso slot equal odds and displays every block face', () => {
+        // Two upper slots and one lower slot give a 2:1 block split after rerolls.
+        const slots = [[1, 2], [1, 5], [4, 3]];
+        const random = spyOn(Math, 'random');
+        const rolls: (readonly number[])[] = [];
+        for (let slot = 0; slot < slots.length; slot++) {
+            for (let face = 0; face < 3; face++) {
+                random.and.returnValues((slot + 0.5) / slots.length, (face + 0.5) / 3);
+                rolls.push(rollMekCriticalSlot(slots));
+            }
+        }
+        expect(rolls).toEqual([[1, 2], [2, 2], [3, 2], [1, 5], [2, 5], [3, 5], [4, 3], [5, 3], [6, 3]]);
+    });
+
+    it('rolls a single row die for head and leg slots', () => {
+        const random = spyOn(Math, 'random').and.returnValue(0.9);
+        expect(rollMekCriticalSlot([[1], [3], [5]])).toEqual([5]);
+        expect(random).toHaveBeenCalledTimes(1);
     });
 
     it('keeps a one-slot Core autocannon rollable for its second hit', () => {
@@ -412,7 +433,7 @@ describe('direct Mek critical-hit rules', () => {
         const slot = slotForComponent(fixture, fixture.equipmentComponent('Test Explosive Weapon').id);
         const plan = (roll?: number) => projectMekCriticalRollV2(fixture.entity, fixture.index,
             fixture.instance.ruleset(), fixture.instance.query(), slot.locationId, criticalDice(slot.slotIndex),
-            'committed', undefined, roll);
+            'committed', { prototypeCaseRoll: roll });
         const explosion = (roll?: number) => {
             const rolled = plan(roll);
             return rolled.kind === 'applied' ? rolled.explosion : undefined;

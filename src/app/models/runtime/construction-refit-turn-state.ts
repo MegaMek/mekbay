@@ -16,10 +16,15 @@ export function rebaseConstructionMekTurn(
 ): MekTurnStateV2 {
   const fall = turn.pendingFallConsequences;
   if (fall && [...fall.seatbeltPositionIds, ...fall.seatbeltFailures ?? []].some(id => !next.crewPositions.has(id))) throw pendingError();
-  for (const event of turn.pendingCriticalEvents ?? []) {
-    if (!next.locations.has(event.locationId)) throw pendingError();
-    const previousSlots = [...original.slots.values()].filter(slot => slot.locationId === event.locationId);
-    const nextSlots = [...next.slots.values()].filter(slot => slot.locationId === event.locationId);
+  const pendingLocations = new Set((turn.pendingCriticalEvents ?? []).flatMap(event => {
+    if (event.type !== 'explosion') return [event.locationId];
+    if (event.consciousness?.failed.some(id => !next.crewPositions.has(id))) throw pendingError();
+    return [event.locationId, ...event.locations.map(row => row.locationId)];
+  }));
+  for (const locationId of pendingLocations) {
+    if (!next.locations.has(locationId)) throw pendingError();
+    const previousSlots = [...original.slots.values()].filter(slot => slot.locationId === locationId);
+    const nextSlots = [...next.slots.values()].filter(slot => slot.locationId === locationId);
     if (previousSlots.length !== nextSlots.length || previousSlots.some(previous => {
       const target = next.slots.get(previous.id);
       return !target || target.armored !== previous.armored || previous.componentIds.length !== target.componentIds.length
@@ -31,6 +36,11 @@ export function rebaseConstructionMekTurn(
     if (!target) throw pendingError();
     return target;
   };
+  const heatAmmo = turn.heatAmmo?.bin ? { ...turn.heatAmmo, bin: component(turn.heatAmmo.bin) } : turn.heatAmmo;
+  const pendingCriticalEvents = turn.pendingCriticalEvents?.map(event => {
+    if (event.type !== 'critical-hit' || !event.hotLoadExplosion?.ammoComponentId) return event;
+    return { ...event, hotLoadExplosion: { ...event.hotLoadExplosion, ammoComponentId: component(event.hotLoadExplosion.ammoComponentId) } };
+  });
   const settledHeat = new Map<string, number>();
   for (const [source, heat] of turn.settledHeat) {
     const target = rekeyMekHeatSourceId(source, component);
@@ -41,6 +51,6 @@ export function rebaseConstructionMekTurn(
   const { firedWeapons: fired, amsEngagements: engagements, ...rest } = turn;
   const amsEngagements = engagements?.flatMap(id => components.get(id) ?? []).sort();
   const firedWeapons = withFiredWeapons(undefined, (fired ?? []).flatMap(id => components.get(id) ?? []));
-  return canonicalizeMekTurnStateV2({ ...rest, settledHeat, ...(firedWeapons === undefined ? {} : { firedWeapons }),
+  return canonicalizeMekTurnStateV2({ ...rest, heatAmmo, pendingCriticalEvents, settledHeat, ...(firedWeapons === undefined ? {} : { firedWeapons }),
     ...(amsEngagements?.length ? { amsEngagements } : {}) });
 }

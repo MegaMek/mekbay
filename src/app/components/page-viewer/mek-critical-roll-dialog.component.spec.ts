@@ -47,10 +47,12 @@ describe('MekCriticalRollDialogComponent', () => {
             slotNumber: 1,
             equipment: 'Medium Laser',
             armoredAbsorption: false,
+            explosiveSlot: false,
         };
         force = jasmine.createSpyObj<CBTForce>('CBTForce', ['getUnitSnapshot', 'dispatchUnitCommand']);
         force.getUnitSnapshot.and.callFake((() => ({
             entity: { entityType: 'Mek' },
+            state: { turn: {} },
             editContext: editContext(stateRevision),
             query: {
                 get stateRevision() { return stateRevision; },
@@ -77,7 +79,7 @@ describe('MekCriticalRollDialogComponent', () => {
                 { provide: ToastService, useValue: jasmine.createSpyObj('ToastService', ['showToast']) },
                 {
                     provide: DIALOG_DATA,
-                    useValue: { member, locationId: LOCATION_ID, requiredHits: 1, target: 'pending' },
+                    useValue: { member, locationId: LOCATION_ID, target: 'pending' },
                 },
             ],
         }).compileComponents();
@@ -101,25 +103,26 @@ describe('MekCriticalRollDialogComponent', () => {
     });
 
     it('animates to dice faces for a valid V2 critical slot', () => {
-        spyOn(Math, 'random').and.returnValue(0);
+        spyOn(Math, 'random').and.returnValue(0.99);
         const roller = fixture.componentInstance.roller()!;
         const roll = spyOn(roller, 'roll');
 
         fixture.componentInstance.roll();
 
-        expect(roll).toHaveBeenCalledOnceWith([1, 1]);
+        expect(roll).toHaveBeenCalledOnceWith([3, 1]);
+        expect(roller.showSum()).toBeFalse();
     });
 
-    it('dispatches the atomic V2 critical command', async () => {
+    it('queues the selected slot before opening its explosion review', async () => {
         const context = editContext(stateRevision);
         await fixture.componentInstance.onFinished({ results: [1, 1] });
 
         expect(force.dispatchUnitCommand).toHaveBeenCalledOnceWith(
             UNIT_ID,
             jasmine.objectContaining({
-                type: 'apply-mek-critical-roll',
-                locationId: LOCATION_ID,
-                results: [1, 1],
+                type: 'queue-mek-critical-hits',
+                locationId: LOCATION_ID, count: 1,
+                selection: { roll: [1, 1], rolledSlotId: SLOT_ID },
                 target: 'pending',
             }),
             context,
@@ -127,15 +130,13 @@ describe('MekCriticalRollDialogComponent', () => {
         expect(fixture.componentInstance.outcome()).toBe(
             plan as Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>,
         );
-        expect(fixture.componentInstance.appliedHits()).toBe(1);
     });
 
     it('discards a dice result after same-revision owner replacement', async () => {
         editContext = createUnitEditContextFixture();
         await fixture.componentInstance.onFinished({ results: [1, 1] });
         expect(force.dispatchUnitCommand).not.toHaveBeenCalled();
-        expect(fixture.componentInstance.appliedHits()).toBe(0);
-        expect(dialogRef.close).toHaveBeenCalledOnceWith({ completed: false });
+        expect(dialogRef.close).toHaveBeenCalledOnceWith();
     });
 
     it('keeps subsequent rolls tied to its accepted state', async () => {
@@ -143,7 +144,7 @@ describe('MekCriticalRollDialogComponent', () => {
         const context = editContext(stateRevision);
         await fixture.componentInstance.onFinished({ results: [1, 1] });
         expect(force.dispatchUnitCommand.calls.mostRecent().args[2]).toEqual(context);
-        expect(fixture.componentInstance.appliedHits()).toBe(2);
+        expect(force.dispatchUnitCommand).toHaveBeenCalledTimes(2);
     });
 
     it('automatically retries when the selected slot is no longer applicable', async () => {
@@ -164,28 +165,15 @@ describe('MekCriticalRollDialogComponent', () => {
         expect(roll).toHaveBeenCalledTimes(1);
     });
 
-    it('discards and dismisses when no valid slot remains', () => {
+    it('dismisses when no valid slot remains', () => {
         profile = { ...profile, validRolls: [] };
         fixture.componentInstance.profile.set(profile);
         fixture.detectChanges();
 
-        expect(fixture.componentInstance.rollButtonLabel()).toBe('DISCARD REMAINING');
+        expect(fixture.componentInstance.rollButtonLabel()).toBe('CLOSE');
         const primaryButton = fixture.nativeElement.querySelector('.bt-button.primary') as HTMLButtonElement;
         primaryButton.click();
 
-        expect(fixture.componentInstance.discarded()).toBeTrue();
-        expect(dialogRef.close).toHaveBeenCalledOnceWith({ completed: true });
-    });
-
-    it('uses the completed primary-button state as a dismiss action', () => {
-        fixture.componentInstance.appliedHits.set(1);
-        fixture.detectChanges();
-        const primaryButton = fixture.nativeElement.querySelector('.bt-button.primary') as HTMLButtonElement;
-
-        expect(primaryButton.textContent).toContain('CRITICALS APPLIED');
-        expect(primaryButton.disabled).toBeFalse();
-        primaryButton.click();
-
-        expect(dialogRef.close).toHaveBeenCalledOnceWith({ completed: true });
+        expect(dialogRef.close).toHaveBeenCalledOnceWith();
     });
 });

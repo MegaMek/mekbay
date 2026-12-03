@@ -84,7 +84,7 @@ import { combatVehiclePaperdollAsset, navalPaperdollAsset } from '../utils/sheet
 import { roll2D6, rollD6 } from '../models/runtime/mek-automation-rules';
 import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
 import type { WeaponHits } from '../models/runtime/cbt-force-unit-command-dispatcher';
-import type { MekLocationlessHeat, MekWeaponHit } from './direct-mek-automation.service';
+import type { MekLocationlessHeat, MekWeaponHit } from '../models/runtime/mek-weapon-damage';
 import { attackDeclarationOpen, TURN_STEPS } from '../models/rules/turn-sequence';
 import { isUnitWaterDepth, type ShelteringBuilding } from '../models/unit-cover.model';
 import { resolveTnTargetWaterState, type TnAttackDirection } from '../models/target-number-calculator.model';

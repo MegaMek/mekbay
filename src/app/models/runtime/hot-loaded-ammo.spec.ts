@@ -109,13 +109,13 @@ describe('hot-loaded ammo', () => {
             expect(plan.explosion?.destroyComponentIds).toContain(f.launcher);
             expect(plan.hotLoadAmmoIds).toEqual(f.bins);
             const chain = f.instance.query().mekCriticalRoll(f.slot.locationId, f.dice, 'pending', {
-                dice: [2, 3], ammoComponentId: f.bins[1],
+                hotLoadExplosion: { dice: [2, 3], ammoComponentId: f.bins[1] },
             });
             expect(chain.kind).toBe('applied');
             if (chain.kind !== 'applied') return;
             expect(chain.explosion?.rawDamage).toBe(130);
             expect(chain.explosion?.destroyComponentIds).toEqual([f.launcher, f.bins[1]]);
-            const safe = f.instance.query().mekCriticalRoll(f.slot.locationId, f.dice, 'committed', { dice: [3, 3] });
+            const safe = f.instance.query().mekCriticalRoll(f.slot.locationId, f.dice, 'committed', { hotLoadExplosion: { dice: [3, 3] } });
             if (safe.kind === 'applied') expect(safe.explosion?.rawDamage).toBe(10);
             expect(f.instance.dispatch({ type: 'apply-mek-critical-roll', locationId: f.slot.locationId,
                 results: f.dice, target: 'committed', hotLoadExplosion: { dice: [3, 3] } }).changed).toBeTrue();

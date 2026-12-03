@@ -15,7 +15,7 @@ import { CBTForceUnitCommandDispatcher,type CBTForceUnitCommandBoundary } from '
 describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
     it('continues a second critical roll from the state reached by nested automatic crew effects', async () => {
         const harness = createHarness({
-            prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+            prepareCommand: async (_force, _instanceId, command) => ({ command }),
             afterCommand: async (_force, _instanceId, before, prepared, _result, dispatch) => {
                 if (prepared.command.type === 'apply-mek-critical-roll') {
                     const positionId = before!.crewAssignment.positions[0]!.positionId;
@@ -68,7 +68,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
             const gate = new Promise<void>(resolve => release = resolve);
             let effectAccepted: boolean | undefined;
             const harness = createHarness({
-                prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+                prepareCommand: async (_force, _instanceId, command) => ({ command }),
                 afterCommand: async (_force, _instanceId, _before, _prepared, _result, dispatch) => {
                     if (editTiming === 'before-effects') { started(); await gate; }
                     effectAccepted = (await dispatch({ type: 'set-heat', heat: 2 }, false)).accepted;
@@ -99,7 +99,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const reviewing = new Promise<void>(resolve => started = resolve);
         const gate = new Promise<void>(resolve => release = resolve);
         const harness = createHarness({
-            prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+            prepareCommand: async (_force, _instanceId, command) => ({ command }),
             settleBeforeCommand: async (_force, _instanceId, prepared) => {
                 if (prepared.command.type === 'set-heat' && prepared.command.heat === 2) {
                     started(); await gate;
@@ -134,7 +134,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
             const gate = new Promise<void>(resolve => release = resolve);
             let generatedAccepted: boolean | undefined;
             const harness = createHarness({
-                prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+                prepareCommand: async (_force, _instanceId, command) => ({ command }),
                 afterCommand: async () => true,
                 resumePendingAutomation: async (_force, _instanceId, dispatch) => {
                     started(); await gate;
@@ -166,7 +166,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
             }),
             afterCommand: async () => true,
         });
@@ -190,7 +189,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(command.type === 'end-turn' ? { cancelled: true as const } : {}),
             }),
             afterCommand: async () => true,
@@ -217,7 +215,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(command.type === 'end-turn' && ++endTurnReviews === 1
                     ? { cancelled: true as const }
                     : {}),
@@ -251,7 +248,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(command.type === 'end-turn' && ++endTurnReviews === 1
                     ? { cancelled: true as const }
                     : {}),
@@ -345,7 +341,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(command.type === 'end-turn' && ++endTurnReviews === 1
                     ? { cancelled: true as const }
                     : {}),
@@ -379,7 +374,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const prepareCommand = jasmine.createSpy('prepareCommand')
             .and.callFake(async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
             }));
         let settlementAttempts = 0;
         const settleBeforeCommand = jasmine.createSpy('settleBeforeCommand')
@@ -418,7 +412,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 cancelled: true as const,
             }),
             afterCommand: async () => true,
@@ -461,7 +454,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
                     instanceId: request.instanceId,
                     prepared: Object.freeze({
                         command: request.command,
-                        deferredPilotHits: 0,
                     }),
                 })));
             });
@@ -473,7 +465,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
             }),
             prepareEndPhaseCommands,
             settleBeforeCommand,
@@ -508,7 +499,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const prepareCommand = jasmine.createSpy('prepareCommand')
             .and.callFake(async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0 as const,
             }));
         const prepareEndTurnCommands = jasmine.createSpy('prepareEndTurnCommands');
         const harness = createBatchHarness({
@@ -537,7 +527,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(++reviewed === 2 ? { cancelled: true as const } : {}),
             }),
             afterCommand: async () => true,
@@ -577,7 +566,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
             }),
             settleBeforeCommand,
             afterCommand: async () => true,
@@ -599,7 +587,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
             .and.resolveTo(null);
         const harness = createBatchHarness({
             prepareCommand: async (_force: CBTForce, _instanceId: typeof ids[number], command: CBTUnitCommand) =>
-                Object.freeze({ command, deferredPilotHits: 0 }),
+                Object.freeze({ command }),
             afterCommand: async () => true,
             prepareEndTurnCommands,
         });
@@ -626,11 +614,11 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
                 readonly command: Extract<CBTUnitCommand, { readonly type: 'end-turn' }>;
             }[]) => ++attempts === 1 ? null : Object.freeze(requests.map(request => Object.freeze({
                 instanceId: request.instanceId,
-                prepared: Object.freeze({ command: request.command, deferredPilotHits: 0 as const }),
+                prepared: Object.freeze({ command: request.command }),
             }))));
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) =>
-                Object.freeze({ command, deferredPilotHits: 0 }),
+                Object.freeze({ command }),
             afterCommand: async () => true,
             prepareEndTurnCommands,
         });
@@ -663,7 +651,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
                 readonly command: Extract<CBTUnitCommand, { readonly type: 'end-turn' }>;
             }[]) => Object.freeze(requests.map(request => Object.freeze({
                 instanceId: request.instanceId,
-                prepared: Object.freeze({ command: request.command, deferredPilotHits: 0 as const }),
+                prepared: Object.freeze({ command: request.command }),
             }))));
         let rightAttempts = 0;
         const settleBeforeCommand = jasmine.createSpy('settleBeforeCommand')
@@ -673,7 +661,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
             });
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) =>
-                Object.freeze({ command, deferredPilotHits: 0 }),
+                Object.freeze({ command }),
             prepareEndTurnCommands,
             settleBeforeCommand,
             afterCommand: async () => true,
@@ -703,7 +691,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
                 ...(command.type === 'end-phase' && ++phaseReview === 2
                     ? { cancelled: true as const }
                     : {}),
@@ -728,7 +715,6 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
     it('serializes duplicate force end turns and skips turns already committed by the first request', async () => {
         let releaseFirstPhase!: (prepared: Readonly<{
             readonly command: CBTUnitCommand;
-            readonly deferredPilotHits: 0;
         }>) => void;
         let delayed = true;
         const prepareCommand = jasmine.createSpy('prepareCommand')
@@ -737,10 +723,9 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
                     delayed = false;
                     return new Promise<Readonly<{
                         readonly command: CBTUnitCommand;
-                        readonly deferredPilotHits: 0;
                     }>>(resolve => releaseFirstPhase = resolve);
                 }
-                return Object.freeze({ command, deferredPilotHits: 0 as const });
+                return Object.freeze({ command });
             });
         const prepareEndTurnCommands = jasmine.createSpy('prepareEndTurnCommands')
             .and.callFake(async (_force: CBTForce, requests: readonly {
@@ -748,7 +733,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
                 readonly command: Extract<CBTUnitCommand, { readonly type: 'end-turn' }>;
             }[]) => Object.freeze(requests.map(request => Object.freeze({
                 instanceId: request.instanceId,
-                prepared: Object.freeze({ command: request.command, deferredPilotHits: 0 as const }),
+                prepared: Object.freeze({ command: request.command }),
             }))));
         const harness = createBatchHarness({
             prepareCommand,
@@ -766,7 +751,7 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         expect(harness.dispatchCore).not.toHaveBeenCalled();
 
         const delayedCommand = prepareCommand.calls.first().args[2] as CBTUnitCommand;
-        releaseFirstPhase(Object.freeze({ command: delayedCommand, deferredPilotHits: 0 }));
+        releaseFirstPhase(Object.freeze({ command: delayedCommand }));
         const [firstResult, duplicateResult] = await Promise.all([first, duplicate]);
 
         expect(firstResult.accepted).toBeTrue();
@@ -789,13 +774,12 @@ describe('CBTForceUnitCommandDispatcher automation boundaries', () => {
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => Object.freeze({
                 command,
-                deferredPilotHits: 0,
             }),
             afterCommand: async () => true,
             prepareEndTurnCommands: async (_force, requests) => Object.freeze(requests.map(request =>
                 Object.freeze({
                     instanceId: request.instanceId,
-                    prepared: Object.freeze({ command: request.command, deferredPilotHits: 0 }),
+                    prepared: Object.freeze({ command: request.command }),
                 }))),
         });
 
@@ -833,7 +817,7 @@ describe('CBTForceUnitCommandDispatcher owner fences', () => {
         const harness = createHarness({
             prepareCommand: async (_force, _instanceId, command) => {
                 started(); await gate;
-                return { command, deferredPilotHits: 0 };
+                return { command };
             },
             afterCommand: async () => true,
         });
@@ -855,10 +839,10 @@ describe('CBTForceUnitCommandDispatcher owner fences', () => {
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => {
                 if (first) { first = false; started(); await gate; }
-                return { command, deferredPilotHits: 0 };
+                return { command };
             },
             prepareEndTurnCommands: async (_force, requests) => requests.map(request => ({
-                instanceId: request.instanceId, prepared: { command: request.command, deferredPilotHits: 0 },
+                instanceId: request.instanceId, prepared: { command: request.command },
             })),
             afterCommand: async () => true,
         });
@@ -880,7 +864,7 @@ describe('CBTForceUnitCommandDispatcher owner fences', () => {
         const harness = createBatchHarness({
             prepareCommand: async (_force, _instanceId, command) => {
                 started(); await gate;
-                return { command, deferredPilotHits: 0 };
+                return { command };
             },
             prepareEndTurnCommands: async () => [],
             afterCommand: async () => true,
@@ -899,11 +883,11 @@ describe('CBTForceUnitCommandDispatcher owner fences', () => {
         const reviewing = new Promise<void>(resolve => started = resolve);
         const gate = new Promise<void>(resolve => release = resolve);
         const harness = createBatchHarness({
-            prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+            prepareCommand: async (_force, _instanceId, command) => ({ command }),
             prepareEndTurnCommands: async (_force, requests) => {
                 started(); await gate;
                 return requests.map(request => ({ instanceId: request.instanceId,
-                    prepared: { command: request.command, deferredPilotHits: 0 } }));
+                    prepared: { command: request.command } }));
             },
             afterCommand: async () => true,
         });
@@ -923,7 +907,7 @@ describe('CBTForceUnitCommandDispatcher owner fences', () => {
         const gate = new Promise<void>(resolve => release = resolve);
         let attempted: { accepted: boolean } | undefined;
         const harness = createBatchHarness({
-            prepareCommand: async (_force, _instanceId, command) => ({ command, deferredPilotHits: 0 }),
+            prepareCommand: async (_force, _instanceId, command) => ({ command }),
             prepareEndTurnCommands: async () => [],
             afterCommand: async () => true,
             settleBeforeCommand: async (_force, _instanceId, prepared, dispatch) => {

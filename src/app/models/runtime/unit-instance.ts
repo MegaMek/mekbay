@@ -6,7 +6,7 @@ import { isMekConvertedModeCondition, mekChoosesAirborne, mekConversionModes, me
 import { withAmmoConfiguration,withAmmoShotsSpent,withComponentJammed,withComponentMode,withComponentStatuses,withPendingComponentStatuses } from './component-state-change';
 import { mekBoundRules } from './mek-mechanics-context-v2';
 import type { BoundOptionalRules } from './bound-optional-rules';
-import type { HotLoadExplosionRoll } from './mek-critical-hit-v2';
+import { mekCriticalHitApplies, type MekCriticalRollOptions } from './mek-critical-hit-v2';
 
 import type { CBTUnitAttackerTargetingReconciliationPlan } from './attacker-targeting-state';
 import type { HeatAutomationPolicy } from './cbt-unit-runtime';
@@ -65,7 +65,7 @@ import { GAUSS_POWERED_UP,isSparseMekGaussPowerState,nextGaussPowerState,settled
 import { isMekLocationPhysicallyDestroyed,isMekLocationPhysicallyDestroyedFromView,mekLocationDestructionParentId } from './mek-location-state-kernel';
 import type { MekShieldTrack } from './mek-shield-rules';
 import { isUnitBuildingLevel,isUnitWaterDepth,unitWaterDepthNumber } from '../unit-cover.model';
-import { canonicalizeMekTurnStateV2,createPristineMekTurnStateV2,MAX_MEK_TURN_NUMBER,mekTurnStatesEqualV2,type MekTurnStateV2 } from './mek-turn-state-v2';
+import { canonicalizeMekTurnStateV2,consumeMekCriticalHit,createPristineMekTurnStateV2,MAX_MEK_TURN_NUMBER,mekTurnStatesEqualV2,type MekTurnStateV2 } from './mek-turn-state-v2';
 import { applyMekWeaponFirePlanV2,planMekWeaponFireV2,type MekWeaponFireSelectionV2 } from './mek-weapon-fire-v2';
 import { freezeRuntimeState,isMekLocationConditionKey,MAX_MEK_LOCATION_CONDITION_VALUE,type BombastLaserRuntimeState,type C3EmergencyMasterOperatingTurns,type C3EmergencyMasterRuntimeState,type ComponentRuntimeState,type EscalatingFailureRuntimeState,type LocationRuntimeState,type MekLocationConditionKey,type MekShieldDamageRuntimeState,type MekUnitRuntimeState,type PendingCombatOverlay,type PpcCapacitorRuntimeState } from './runtime-state';
 import type { CBTUnitCommand } from './unit-command';
@@ -128,13 +128,13 @@ export interface MekUnitQueryPort extends CBTUnitQueryPort {
     mekCriticalRollProfile(
         locationId: LocationId,
         target: 'committed' | 'pending',
+        destructionCheck?: boolean,
     ): MekCriticalRollProfileV2;
     mekCriticalRoll(
         locationId: LocationId,
         results: readonly number[],
         target: 'committed' | 'pending',
-        hotLoadExplosion?: HotLoadExplosionRoll,
-        prototypeCaseRoll?: number,
+        options?: MekCriticalRollOptions,
     ): MekCriticalRollPlanV2;
     mekDestruction(): MekDestructionProjectionResultV2;
     mekRuleCheck(key: MekRuleCheckKeyV2): MekRuleCheckStateV2 | undefined;
@@ -514,6 +514,7 @@ class MekRuntimeQuery {
             mekCriticalRollProfile: (
                 locationId: LocationId,
                 target: 'committed' | 'pending',
+                destructionCheck = false,
             ) => projectMekCriticalRollProfileV2(
                 unit.entity,
                 unit.index,
@@ -521,13 +522,13 @@ class MekRuntimeQuery {
                 criticalView(),
                 locationId,
                 target,
+                destructionCheck,
             ),
             mekCriticalRoll: (
                 locationId: LocationId,
                 results: readonly number[],
                 target: 'committed' | 'pending',
-                hotLoadExplosion?: HotLoadExplosionRoll,
-                prototypeCaseRoll?: number,
+                options?: MekCriticalRollOptions,
             ) => projectMekCriticalRollV2(
                 unit.entity,
                 unit.index,
@@ -536,8 +537,7 @@ class MekRuntimeQuery {
                 locationId,
                 results,
                 target,
-                hotLoadExplosion,
-                prototypeCaseRoll,
+                options,
             ),
             mekDestruction: mechanicsProjection,
             mekRuleCheck: (key: MekRuleCheckKeyV2) => {
@@ -1150,6 +1150,12 @@ function reduce(
                     unit,
                     withLocationInternalDamage(state, command.locationId, command.amount),
                 );
+            if (command.criticalChance || command.breach) {
+                const pending = [...changed.turn.pendingCriticalEvents ?? []];
+                if (command.criticalChance) pending.push(command.criticalChance);
+                if (command.breach) pending.push(command.breach);
+                changed = { ...changed, turn: { ...changed.turn, pendingCriticalEvents: pending } };
+            }
             break;
         }
         case 'repair-internal': {
@@ -1222,7 +1228,15 @@ function reduce(
                 command.locationId,
                 command.target,
             );
+            const [chance, ...remaining] = state.turn.pendingCriticalEvents ?? [];
+            if (command.chanceId && (chance?.type !== 'critical-chance' || chance.eventId !== command.chanceId
+                || chance.locationId !== command.locationId || chance.target !== command.target)) return unchanged(state);
             changed = applyMekBlowOffPlan(unit, state, plan, command.target);
+            if (command.chanceId) {
+                const current = changed ?? state;
+                const { pendingCriticalEvents, ...turn } = current.turn;
+                changed = { ...current, turn: remaining.length ? { ...turn, pendingCriticalEvents: remaining } : turn };
+            }
             break;
         }
         case 'apply-mek-critical-roll': {
@@ -1237,27 +1251,98 @@ function reduce(
                 command.locationId,
                 command.results,
                 command.target,
-                command.hotLoadExplosion,
-                command.prototypeCaseRoll,
+                command,
             );
-            if (plan.kind === 'invalid') return unchanged(state);
-            if (plan.kind === 'not-applied') return unchanged(state);
+            if (plan.kind !== 'applied' || !mekCriticalHitApplies(plan, command.destructionCheck)) return unchanged(state);
             if ((command.applyExplosion !== undefined && typeof command.applyExplosion !== 'boolean')
                 || (command.applyPilotHits !== undefined && typeof command.applyPilotHits !== 'boolean')
                 || (command.settlePendingExplosion !== undefined
                     && typeof command.settlePendingExplosion !== 'boolean')) {
                 return unchanged(state);
             }
+            let turn = state.turn;
+            if (command.heatAmmoBin) {
+                if (turn.heatAmmo?.bin !== command.heatAmmoBin) return unchanged(state);
+                const { bin, vent, consciousness, ...lifeSupport } = turn.heatAmmo;
+                turn = { ...turn, heatAmmo: lifeSupport };
+            }
+            if (command.pendingHit) {
+                const advanced = consumeMekCriticalHit(turn, {
+                    ...command.pendingHit, locationId: command.locationId, target: command.target,
+                });
+                if (!advanced) return unchanged(state);
+                turn = advanced;
+            }
             changed = applyMekCriticalRollPlan(
                 unit,
-                state,
+                turn === state.turn ? state : { ...state, turn },
                 plan,
                 command.target,
                 command.applyExplosion ?? true,
                 command.applyPilotHits ?? true,
                 command.settlePendingExplosion ?? false,
                 statusTopology,
+                command.explosionFollowUp,
             );
+            break;
+        }
+        case 'queue-mek-critical-hits': {
+            if (!index.locations.has(command.locationId) || !isStateMutationTarget(command.target)
+                || !Number.isInteger(command.count) || command.count < 1 || command.count > 4) return unchanged(state);
+            const queue = state.turn.pendingCriticalEvents ?? [];
+            if (queue.some(event => event.eventId === command.eventId)) return unchanged(state);
+            changed = { ...state, turn: canonicalizeMekTurnStateV2({ ...state.turn, pendingCriticalEvents: [...queue, {
+                type: 'critical-hit', eventId: command.eventId, locationId: command.locationId, target: command.target,
+                ...(command.destructionCheck ? { locationDestroyed: true } : {}), manual: true,
+                remainingHits: command.count, caseIIDiscards: Array.from({ length: command.count }, () => false),
+                ...(command.selection ? { ...command.selection, confirmed: true } : {}),
+            }] }) };
+            break;
+        }
+        case 'resolve-mek-heat-malfunction': {
+            const heatAmmo = state.turn.heatAmmo;
+            if (command.roll) {
+                const roll = heatAmmo?.malfunction;
+                if (!roll || roll === true || roll[0] !== command.roll[0] || roll[1] !== command.roll[1]) return unchanged(state);
+            }
+            changed = state;
+            for (const id of command.slots) {
+                const slot = index.slots.get(id);
+                if (!slot || criticalHits(changed, id, 'preview') >= mekCriticalSlotMaximumHits(index, ruleset, slot)) return unchanged(state);
+                changed = withCriticalHits(changed, slot, 1);
+            }
+            if (command.roll) changed = { ...changed, turn: { ...changed.turn, heatAmmo: { ...heatAmmo, malfunction: undefined } } };
+            break;
+        }
+        case 'settle-mek-crew-hits':
+        case 'resolve-mek-explosion': {
+            const [explosion, ...remaining] = state.turn.pendingCriticalEvents ?? [];
+            if (command.type === 'resolve-mek-explosion' && (explosion?.type !== 'explosion' || explosion.eventId !== command.eventId)) return unchanged(state);
+            if (command.type === 'settle-mek-crew-hits' && (command.cause === 'weapon-attack'
+                ? !state.turn.weaponAttack || state.turn.weaponAttack.hits.length : !state.turn.heatAmmo || state.turn.heatAmmo.bin)) return unchanged(state);
+            changed = state;
+            for (const edit of command.crew) {
+                if (!index.crewPositions.has(edit.positionId)) return unchanged(state);
+                changed = withCrewEdit(changed, edit.positionId, edit) ?? changed;
+            }
+            const { pendingCriticalEvents: _settled, consciousnessRollsDue, ...rest } = changed.turn;
+            const crew = changed.crew;
+            const due = [...new Set([...(consciousnessRollsDue ?? []), ...command.deferredConsciousness])].filter(id => {
+                const member = CrewMember.from(crew.get(id));
+                return member.isAliveAboard() && !member.unconscious;
+            });
+            if (command.type === 'resolve-mek-explosion') {
+                remaining.unshift(...command.breaches);
+                remaining.push(...command.chances);
+            } else {
+                if (explosion) remaining.unshift(explosion);
+                if (command.cause === 'weapon-attack') delete rest.weaponAttack;
+                else rest.heatAmmo = {};
+            }
+            changed = { ...changed, turn: canonicalizeMekTurnStateV2({ ...rest,
+                ...(remaining.length ? { pendingCriticalEvents: remaining } : {}),
+                ...(due.length ? { consciousnessRollsDue: due } : {}),
+            }) };
             break;
         }
         case 'set-system-critical-level': {
@@ -1771,7 +1856,7 @@ function reduce(
             const heat = struckOutsideHeat(unit, command.amount, command.location ?? null,
                 face => face.maximumPoints - armorDamage(state, face.id, perspective),
                 locationId => runtimeLocationStatus(unit, state, locationId, perspective) === 'destroyed', command.source);
-            if (heat === 0) return unchanged(state);
+            if (heat === 0) break;
             // Heat from a pending attack waits with its damage: committed with it, cancelled with it until APPLY HEAT
             // applies it; the player applied and confirmed that heat, so it stays.
             if (command.target === 'pending') {
@@ -2276,7 +2361,7 @@ function reduce(
                     ...state,
                     turn: canonicalizeMekTurnStateV2({
                         ...state.turn,
-                        endTurnCheckpoint: 'heat-staged',
+                        endTurnCheckpoint: 'heat-staged', heatAmmo: undefined,
                     }),
                 };
             }
@@ -2293,14 +2378,32 @@ function reduce(
         case 'commit-pending':
             changed = commitPending(unit, entity, index, state);
             break;
-        case 'cancel-pending':
-            changed = hasPending(state.pendingCombat) ? { ...state, pendingCombat: emptyPending() } : null;
+        case 'cancel-pending': {
+            const { pendingCriticalEvents, weaponAttack, ...turn } = state.turn;
+            const remaining = pendingCriticalEvents?.filter(event => event.target === 'committed');
+            if (hasPending(state.pendingCombat) || weaponAttack?.target === 'pending' || remaining?.length !== pendingCriticalEvents?.length) {
+                changed = { ...state, pendingCombat: emptyPending(), turn: { ...turn,
+                    ...(weaponAttack?.target === 'committed' ? { weaponAttack } : {}),
+                    ...(remaining?.length ? { pendingCriticalEvents: remaining } : {}) } };
+            }
             break;
+        }
     }
     // End Phase is also the history/undo separator, so it remains meaningful
     // without damage to commit. Movement reconciliation still blocks pending
     // checks and settles resolved evidence atomically.
     if (!changed && movementBoundaryNeedsEvaluation(state, command.type)) changed = state;
+    if ((command.type === 'set-heat' || command.type === 'apply-heat') && command.heatAmmo) {
+        const current = changed ?? state;
+        changed = { ...current, turn: { ...current.turn, heatAmmo: command.heatAmmo } };
+    }
+    if ('attackStep' in command && command.attackStep && state.turn.weaponAttack) {
+        const current = changed ?? state;
+        const turn = current.turn;
+        const breach = command.attackStep.breach;
+        changed = { ...current, turn: canonicalizeMekTurnStateV2({ ...turn, weaponAttack: command.attackStep.next,
+            ...(breach ? { pendingCriticalEvents: [...turn.pendingCriticalEvents ?? [], breach] } : {}) }) };
+    }
     if (!changed) return unchanged(state);
     if (command.type === 'reset-turn-state' || changed.turn.turnCounter !== state.turn.turnCounter) {
         changed = { ...changed, attackerTargeting: expireSpotterTagDesignations(changed.attackerTargeting) };
@@ -3367,6 +3470,7 @@ function applyMekCriticalRollPlan(
     applyPilotHits: boolean,
     settlePendingExplosion: boolean,
     statusTopology: RuntimeEquipmentStatusTopology,
+    followUp?: Extract<CBTUnitCommand, { type: 'apply-mek-critical-roll' }>['explosionFollowUp'],
 ): MekUnitRuntimeState {
     const slot = unit.index.slots.get(plan.slotId);
     if (!slot) throw new Error(`Unknown critical slot ${plan.slotId}`);
@@ -3381,8 +3485,9 @@ function applyMekCriticalRollPlan(
         }
         return next;
     }
+    const event = followUp && { ...followUp, locationId: plan.targetLocationId };
     if (plan.explosion) {
-        return applyMekEquipmentExplosionPlan(unit, next, plan.explosion, target, applyPilotHits);
+        return applyMekEquipmentExplosionPlan(unit, next, plan.explosion, target, applyPilotHits, event);
     }
     if (plan.pendingExplosion && settlePendingExplosion) {
         const pending = projectPendingMekCriticalExplosionV2(
@@ -3393,7 +3498,7 @@ function applyMekCriticalRollPlan(
             new Set<string>(),
         );
         return pending
-            ? applyMekEquipmentExplosionPlan(unit, next, pending.explosion, target, applyPilotHits)
+            ? applyMekEquipmentExplosionPlan(unit, next, pending.explosion, target, applyPilotHits, event)
             : next;
     }
     return next;
@@ -3405,6 +3510,8 @@ function applyMekEquipmentExplosionPlan(
     explosion: MekEquipmentExplosionPlanV2,
     target: 'committed' | 'pending',
     applyPilotHits = true,
+    event?: Readonly<{ eventId: string; locationId: LocationId; checkCriticals: boolean;
+        consciousness?: import('./mek-turn-state-v2').ExplosionConsciousnessProgress }>,
 ): MekUnitRuntimeState {
     let next = state;
     for (const componentId of explosion.destroyComponentIds) {
@@ -3422,7 +3529,21 @@ function applyMekEquipmentExplosionPlan(
                 : withLocationInternalDamage(next, damage.locationId, damage.internalDamage);
         }
     }
-    if (applyPilotHits && explosion.pilotHits > 0) {
+    if (event) {
+        const perspective = target === 'pending' ? 'preview' : 'committed';
+        const locations = explosion.locations.filter(row => row.internalDamage > 0 || row.armorDamage > 0).map(row => {
+            const destroyed = internalDamage(next, row.locationId, perspective) >= unit.index.locations.get(row.locationId)!.internalPoints;
+            return { locationId: row.locationId,
+                ...(event.checkCriticals && row.internalDamage ? { critical: destroyed ? 'destroyed' as const : 'damaged' as const } : {}),
+                ...(event.checkCriticals && row.internalDamage && row.protection === 'case-ii' ? { caseII: true as const } : {}),
+            };
+        });
+        next = { ...next, turn: { ...next.turn, pendingCriticalEvents: [
+            { type: 'explosion', eventId: event.eventId, locationId: event.locationId, target, pilotHits: explosion.pilotHits, locations,
+                ...(event.consciousness ? { consciousness: event.consciousness } : {}) },
+            ...(next.turn.pendingCriticalEvents ?? []),
+        ] } };
+    } else if (applyPilotHits && explosion.pilotHits > 0) {
         const pilot = [...unit.index.crewPositions.values()]
             .sort((left, right) => left.occurrence - right.occurrence)[0];
         if (pilot) {

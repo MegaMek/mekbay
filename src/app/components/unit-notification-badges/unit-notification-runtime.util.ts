@@ -105,11 +105,24 @@ function projectMekNotifications(
         }));
     }
 
+    if (snapshot.state.turn.weaponAttack && !snapshot.state.turn.pendingCriticalEvents?.length) {
+        pendingEvents.push({ kind: 'critical-hit', count: 1, tooltip: [{ label: 'Weapon damage', value: 'Continue resolving this attack' }] });
+    }
     for (const critical of snapshot.state.turn.pendingCriticalEvents ?? []) {
         const location = snapshot.index.locations.get(critical.locationId);
         const locationLabel = location
             ? getMekLocationLabel(location.code) ?? location.code
             : critical.locationId;
+        if (critical.type === 'breach') {
+            pendingEvents.push({ kind: 'critical-hit', count: 1,
+                tooltip: [{ label: `Breach and Flooding: ${locationLabel}`, value: 'Review pending' }] });
+            continue;
+        }
+        if (critical.type === 'explosion') {
+            pendingEvents.push({ kind: 'critical-hit', count: 1,
+                tooltip: [{ label: `Internal explosion: ${locationLabel}`, value: 'Resolve crew injury and damage checks' }] });
+            continue;
+        }
         pendingEvents.push(Object.freeze({
             kind: critical.type,
             count: critical.type === 'critical-hit' ? critical.remainingHits : 1,

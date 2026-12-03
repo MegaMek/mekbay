@@ -14,6 +14,7 @@ export function commandMayChangeOperationalC3(command: CBTUnitCommand): boolean 
         case 'set-component-status':
         case 'set-component-statuses':
         case 'hit-components':
+        case 'resolve-mek-heat-malfunction':
         case 'set-destroyed':
         case 'set-internal-damage':
         case 'damage-track':
@@ -65,6 +66,7 @@ export function commandMayChangeBaseBattleValue(command: CBTUnitCommand): boolea
         case 'set-location-condition':
             return command.target === 'committed' && (command.condition === 'blown-off' || command.condition === 'flooded');
         case 'configure-ammo-source':
+        case 'resolve-mek-heat-malfunction':
         case 'set-destroyed':
         case 'set-internal-damage':
         case 'set-armor-damage':
@@ -113,6 +115,9 @@ export function commandMayChangeBaseBattleValue(command: CBTUnitCommand): boolea
         case 'set-mek-shutdown-state':
         case 'resolve-mek-rule-check':
         case 'set-crew-state':
+        case 'queue-mek-critical-hits':
+        case 'settle-mek-crew-hits':
+        case 'resolve-mek-explosion':
         case 'declare-mek-movement':
         case 'clear-mek-movement':
         case 'declare-mek-action':

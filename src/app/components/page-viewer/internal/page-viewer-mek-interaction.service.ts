@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { uuidv4 } from '../../../utils/uuid.util';
 import { inject,Injectable } from '@angular/core';
 import { outputToObservable } from '@angular/core/rxjs-interop';
 import { firstValueFrom,takeUntil } from 'rxjs';
@@ -692,6 +693,11 @@ export class PageViewerMekInteractionService {
         const unit = this.currentMekUnit(member, context);
         if (!unit || !hasMekRuntime(unit)) return;
         const target = this.criticalMutationTarget();
+        const destructionCheck = unit.query.remainingInternal(locationId, target === 'pending' ? 'preview' : 'committed') === 0;
+        if (destructionCheck && !unit.query.mekCriticalRollProfile(locationId, target, true).validRolls.length) {
+            this.toast.showToast('No explosive critical slots remain in this location.', 'info');
+            return;
+        }
         const profile = unit.query.mekCriticalChance(locationId, target);
         const ref = this.dialogs.createDialog<MekCriticalChanceResult | undefined>(
             MekCriticalChanceDialogComponent,
@@ -710,7 +716,10 @@ export class PageViewerMekInteractionService {
                 void this.applyMekBlowOff(member, locationId, target, context);
                 return;
             }
-            this.openMekCriticalRollDialog(member, locationId, context, result.count, target);
+            void this.dispatchCommand(member, {
+                type: 'queue-mek-critical-hits', eventId: uuidv4(), locationId, target, count: result.count,
+                ...(destructionCheck ? { destructionCheck: true } : {}),
+            }, context);
         });
     }
 
@@ -742,17 +751,17 @@ export class PageViewerMekInteractionService {
         member: CBTMekForceMember,
         locationId: LocationId,
         context: UnitEditContext,
-        requiredHits?: number,
-        target = this.criticalMutationTarget(),
     ): void {
-        if (!this.currentMekUnit(member, context)) return;
+        const target = this.criticalMutationTarget();
+        const unit = this.currentMekUnit(member, context);
+        if (!unit || !hasMekRuntime(unit)) return;
         this.dialogs.createDialog(MekCriticalRollDialogComponent, {
             data: {
                 member,
                 locationId,
                 context,
-                ...(requiredHits === undefined ? {} : { requiredHits }),
                 target,
+                destructionCheck: unit.query.remainingInternal(locationId, target === 'pending' ? 'preview' : 'committed') === 0,
             } satisfies MekCriticalRollDialogData,
         });
     }

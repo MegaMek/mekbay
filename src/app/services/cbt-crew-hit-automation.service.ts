@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { ExplosionConsciousnessProgress } from '../models/runtime/mek-turn-state-v2';
 import { inject, Injectable } from '@angular/core';
 
 import type {
@@ -58,6 +59,8 @@ export interface ResolvedCrewHits {
 }
 
 export interface CrewHitAutomationOptions {
+    readonly progress?: ExplosionConsciousnessProgress;
+    readonly saveProgress?: (progress: ExplosionConsciousnessProgress) => Promise<boolean>;
     /** Badge-driven parent work keeps every resulting consciousness stage interactive. */
     readonly interactive?: boolean;
 }
@@ -301,7 +304,7 @@ export class CBTCrewHitAutomationService {
                     options.projected?.get(position.id),
                 )];
             }),
-            { interactive: options.interactive },
+            options,
         );
     }
 
@@ -350,12 +353,20 @@ export class CBTCrewHitAutomationService {
         resolved: readonly ResolvedCrewHits[],
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<boolean> {
+        for (const edit of this.resolvedCrewEdits(initial, resolved)) {
+            if (!(await dispatch(edit, false)).accepted) return false;
+        }
+        return true;
+    }
+
+    resolvedCrewEdits(initial: CBTUnitSnapshot, resolved: readonly ResolvedCrewHits[]): readonly CrewStateCommand[] {
+        const edits: CrewStateCommand[] = [];
         for (const position of orderedCrewPositions(initial)) {
             const plan = resolved.find(candidate => candidate.id === position.id);
             const state = initial.query.crewState(position.id);
             if (!plan || !state.isAboard()
                 || plan.wounds === state.wounds && plan.unconscious === state.unconscious) continue;
-            const result = await dispatch({
+            edits.push({
                 type: 'set-crew-state',
                 positionId: position.id,
                 wounds: plan.wounds,
@@ -364,10 +375,9 @@ export class CBTCrewHitAutomationService {
                 ...(plan.unconscious && !state.unconscious
                     ? { recoveryReadyTurn: this.recoveryReadyTurn(initial.state.turn.turnCounter) }
                     : {}),
-            }, false);
-            if (!result.accepted) return false;
+            });
         }
-        return true;
+        return edits;
     }
 
     showConsciousnessToasts(
@@ -427,18 +437,16 @@ export class CBTCrewHitAutomationService {
         const resolutionById = new Map<string, AutomationCheckResolution>();
         const ownerByCheckId = new Map(planned.flatMap(plan =>
             plan.checks.map(row => [row.id, plan.recipient.id] as const)));
-        const unconscious = new Set(planned
-            .filter(plan => plan.recipient.unconscious)
-            .map(plan => plan.recipient.id));
         const stageCount = planned.reduce((highest, plan) =>
             Math.max(highest, plan.checks.length), 0);
-        for (let stage = 0; stage < stageCount; stage += 1) {
+        const failed = new Set<string>(options.progress?.failed);
+        for (let stage = options.progress?.completedStages ?? 0; stage < stageCount; stage += 1) {
             // Origin/next exposes only the next TW consciousness roll for each
             // crew member. A failure ends that member's sequence instead of
             // displaying invented automatic failures for later wound levels.
             const stageChecks = planned.flatMap(plan => {
                 const row = plan.checks[stage];
-                return row && !unconscious.has(plan.recipient.id) ? [row.check] : [];
+                return row && !failed.has(plan.recipient.id) ? [row.check] : [];
             });
             if (stageChecks.length === 0) continue;
             const resolutions = await this.automationChecks.resolve(
@@ -451,8 +459,11 @@ export class CBTCrewHitAutomationService {
                 resolutionById.set(resolution.id, resolution);
                 if (resolution.outcome !== 'failed') continue;
                 const ownerId = ownerByCheckId.get(resolution.id);
-                if (ownerId) unconscious.add(ownerId);
+                if (ownerId) failed.add(ownerId);
             }
+            if (stage + 1 < stageCount && options.saveProgress && !await options.saveProgress({
+                completedStages: stage + 1, failed: [...failed].sort() as CrewPositionId[],
+            })) return null;
         }
         return Object.freeze(planned.map(plan => {
             const resolvedChecks = plan.checks.flatMap(row => {
@@ -464,8 +475,7 @@ export class CBTCrewHitAutomationService {
             return Object.freeze({
                 id: plan.recipient.id,
                 wounds: plan.wounds,
-                unconscious: plan.recipient.unconscious
-                    || resolvedChecks.some(row => row.resolution.outcome === 'failed'),
+                unconscious: plan.recipient.unconscious || failed.has(plan.recipient.id),
                 checks: Object.freeze(resolvedChecks),
                 ...(plan.recipient.consciousness === 'deferred' ? { consciousness: 'deferred' as const } : {}),
             });

@@ -55,9 +55,9 @@ describe('construction refit Mek turn facts', () => {
 
   it('does not redirect an already-rolled critical hit onto newly installed equipment', () => {
     const { oldIndex, nextIndex, components, oldId } = fixture();
-    const locationId = [...oldIndex.slots.values()].find(slot => slot.componentIds.includes(oldId))!.locationId;
+    const slot = [...oldIndex.slots.values()].find(row => row.componentIds.includes(oldId))!;
     const turn = { ...createPristineMekTurnStateV2(), pendingCriticalEvents: [{ eventId: 'critical:1', type: 'critical-hit' as const,
-      locationId, target: 'committed' as const, remainingHits: 1, caseIIDiscards: [false], roll: [1, 1] }] };
+      locationId: slot.locationId, target: 'committed' as const, remainingHits: 1, caseIIDiscards: [false], roll: [1, 1], rolledSlotId: slot.id }] };
     expect(() => rebaseConstructionMekTurn(turn, oldIndex, nextIndex, components)).toThrowError(/pending combat/);
   });
 

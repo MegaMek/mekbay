@@ -174,16 +174,18 @@ function withoutEquipmentState<T extends SerializedCBTUnitV2 | SerializedNonMekU
         pendingCombat, turn, movementPsr, ...rest } = mek;
     const { slotHits: _slotHits, componentStatus: _status, shieldDamage: _shield, modularArmorDamage: _modular,
         ...locationPending } = pendingCombat ?? {};
-    const { pendingCriticalEvents, ...turnRest } = withoutEquipmentTurn(turn);
+    const { pendingCriticalEvents, heatAmmo, ...turnRest } = withoutEquipmentTurn(turn);
     return {
         ...rest,
         ...(Object.keys(locationPending).length === 0 ? {} : { pendingCombat: locationPending }),
         turn: {
             ...turnRest,
+            ...(heatAmmo && { heatAmmo: { heatLifeHits: heatAmmo.heatLifeHits, drowningHits: heatAmmo.drowningHits } }),
             ...(pendingCriticalEvents === undefined ? {} : {
                 pendingCriticalEvents: pendingCriticalEvents.map(event => {
                     if (event.type !== 'critical-hit') return event;
-                    const { roll: _roll, ...owed } = event;
+                    const { roll: _roll, rolledSlotId: _slot, confirmed: _confirmed, hotLoadExplosion: _hotLoad,
+                        prototypeCaseRoll: _vent, ...owed } = event;
                     return owed;
                 }),
             }),

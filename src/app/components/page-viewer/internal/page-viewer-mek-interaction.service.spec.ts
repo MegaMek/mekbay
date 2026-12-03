@@ -28,7 +28,6 @@ import { PickerFactoryService } from '../../../services/picker-factory.service';
 import { ToastService } from '../../../services/toast.service';
 import { asUnitUuid } from '../../../services/unit-catalog/unit-catalog.types';
 import { MekCriticalChanceDialogComponent } from '../mek-critical-chance-dialog.component';
-import { MekCriticalRollDialogComponent } from '../mek-critical-roll-dialog.component';
 import { PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { UnitStateDropdownComponent } from '../unit-state-dropdown.component';
 import { PageViewerMekInteractionService } from './page-viewer-mek-interaction.service';
@@ -102,6 +101,8 @@ describe('PageViewerMekInteractionService', () => {
                     ?? { wounds: 0, unconscious: false, ejected: false },
                 hasCondition: (condition: UnitConditionKey) => currentSnapshot.conditions.includes(condition),
                 heatState: () => currentSnapshot.heat,
+                remainingInternal: () => 0,
+                mekCriticalRollProfile: () => ({ validRolls: [[1, 1]] }),
                 locationCondition: (locationId: string, condition: MekLocationConditionKey, perspective: string) => {
                     const row = currentSnapshot.locations.find(location => location.locationId === locationId)
                         ?.conditions.find(candidate => candidate.condition === condition);
@@ -426,17 +427,10 @@ describe('PageViewerMekInteractionService', () => {
                 data: jasmine.objectContaining({ locationLabel: 'Center Torso', canBlowOff: false }),
             }),
         ]);
-        expect(dialogs.createDialog.calls.argsFor(1)).toEqual([
-            MekCriticalRollDialogComponent,
-            jasmine.objectContaining({
-                data: jasmine.objectContaining({
-                    member,
-                    locationId: 'loc-ct',
-                    requiredHits: 2,
-                    target: 'pending',
-                }),
-            }),
-        ]);
+        expect(force.dispatchUnitCommand).toHaveBeenCalledOnceWith(member.id, {
+            type: 'queue-mek-critical-hits', eventId: jasmine.any(String), locationId: 'loc-ct',
+            count: 2, target: 'pending', destructionCheck: true,
+        }, editContext(1));
     });
 
     it('ports every production Mek condition-menu control of its Core unit (no skidding) through direct sparse state', () => {

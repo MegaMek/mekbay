@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { asComponentId, asCrewPositionId, asLocationId } from '../entity/entity-identifiers';
+import { asComponentId, asCrewPositionId, asCriticalSlotId, asLocationId } from '../entity/entity-identifiers';
 import {
     MAX_MEK_TURN_COLLECTION_ENTRIES,
     MekTurnStateValidationError,
@@ -120,7 +120,7 @@ describe('Mek V2 turn state', () => {
                 locationDestroyed: true,
                 remainingHits: 2,
                 caseIIDiscards: [false, true],
-                roll: [4, 2],
+                roll: [4, 2], rolledSlotId: asCriticalSlotId('critical:mek:location:CT:7'),
             }, {
                 // "Ask" automation: the player still owes this roll.
                 type: 'critical-chance',
@@ -141,7 +141,17 @@ describe('Mek V2 turn state', () => {
         expect(Object.isFrozen(restored.pendingCriticalEvents?.[0])).toBeTrue();
         expect(restored.pendingCriticalEvents?.every(event =>
             !('caseIIDiscards' in event) || Object.isFrozen(event.caseIIDiscards))).toBeTrue();
-        expect(Object.isFrozen(restored.pendingCriticalEvents?.[1]?.roll)).toBeTrue();
+        const hit = restored.pendingCriticalEvents?.[1];
+        expect(hit?.type === 'critical-hit' && Object.isFrozen(hit.roll)).toBeTrue();
+    });
+
+    it('keeps the outstanding hits when a saved slot selection is incomplete', () => {
+        const hit = { type: 'critical-hit', eventId: 'owed', locationId: asLocationId('mek:location:LT'), target: 'pending',
+            remainingHits: 2, caseIIDiscards: [false, false] } as const;
+        for (const selection of [{ roll: [1, 4] }, { rolledSlotId: 'critical:mek:location:LT:3' }]) {
+            const saved = deserializeMekTurnStateV2({ pendingCriticalEvents: [{ ...hit, ...selection }] });
+            expect(serializeMekTurnStateV2(saved).pendingCriticalEvents).toEqual([hit]);
+        }
     });
 
     it('round-trips sparse production cover without adding a parallel UI state', () => {

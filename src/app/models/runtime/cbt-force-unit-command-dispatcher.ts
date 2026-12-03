@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import type { MekWeaponHit } from './mek-weapon-damage';
 // Author: Drake
 
 import type { HeatAutomationPolicy } from './cbt-unit-runtime';
@@ -9,7 +10,6 @@ import {
 DirectMekAutomationService,
 type DirectMekEndPhaseAutomationRequest,
 type DirectMekEndTurnAutomationRequest,
-type MekWeaponHit,
 type PreparedDirectMekAutomationCommand,
 } from '../../services/direct-mek-automation.service';
 import {

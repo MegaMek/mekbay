@@ -93,6 +93,12 @@ export interface HotLoadExplosionRoll {
     readonly ammoComponentId?: ComponentId;
 }
 
+export interface MekCriticalRollOptions {
+    readonly hotLoadExplosion?: HotLoadExplosionRoll;
+    readonly prototypeCaseRoll?: number;
+    readonly destructionCheck?: boolean;
+}
+
 export type MekCriticalChanceResult =
     | Readonly<{ kind: 'none' }>
     | Readonly<{ kind: 'critical-hits'; count: 1 | 2 | 3 | 4 }>
@@ -182,6 +188,7 @@ export type MekCriticalRollPlanV2 =
         slotNumber: number;
         equipment: string;
         armoredAbsorption: boolean;
+        explosiveSlot: boolean;
         explosion?: MekEquipmentExplosionPlanV2;
         hotLoadAmmoIds?: readonly ComponentId[];
         pendingExplosion?: MekPendingEquipmentExplosionV2;
@@ -193,9 +200,15 @@ export interface MekCriticalRollProfileV2 {
     readonly sourceLocationCode: string;
     readonly targetLocationCode: string;
     readonly diceCount: 1 | 2;
+    /** One choice per applicable slot. For split blocks the first face is the block minimum (1 or 4). */
     readonly validRolls: readonly (readonly number[])[];
     readonly explosionProtection: MekInstalledExplosionProtection;
     readonly explosionProtectionNote: string | null;
+}
+
+/** Destruction checks discard eligible non-explosive hits (Core p. 91, TW p. 123). */
+export function mekCriticalHitApplies(plan: Extract<MekCriticalRollPlanV2, { kind: 'applied' }>, destructionCheck = false): boolean {
+    return !destructionCheck || plan.explosiveSlot;
 }
 
 export interface MekPendingCriticalExplosionV2 {
@@ -308,13 +321,16 @@ export function projectMekCriticalRollProfileV2(
     runtime: MekCriticalRuntimeViewV2,
     sourceLocationId: LocationId,
     target: MekCriticalMutationTarget,
+    destructionCheck = false,
 ): MekCriticalRollProfileV2 {
     const source = requireLocation(index, sourceLocationId);
-    const targetLocationId = criticalRollLocation(index, ruleset, runtime, sourceLocationId, target);
+    const targetLocationId = criticalRollLocation(index, ruleset, runtime, sourceLocationId, destructionCheck);
     const targetLocation = requireLocation(index, targetLocationId);
     const diceCount = criticalRollDiceCount(targetLocation.code);
-    const validRolls = rollableSlotIndexes(index, ruleset, runtime, targetLocationId, target)
-        .map(slotIndex => Object.freeze(diceForSlotIndex(targetLocation.code, slotIndex)));
+    const slots = rollableSlotIndexes(index, ruleset, runtime, targetLocationId, target);
+    const requiresRoll = !destructionCheck || slots.some(slotIndex =>
+        criticalExplosionSource(entity, index, ruleset, runtime, slotAt(index, targetLocationId, slotIndex)!, target) !== null);
+    const validRolls = requiresRoll ? slots.map(slotIndex => Object.freeze(diceForSlotIndex(targetLocation.code, slotIndex))) : [];
     const protection = mekExplosionProtection(entity, index, ruleset, runtime, targetLocationId, target);
     const caseNote = gameRulesFor(ruleset).getMekExplosionProtectionNote(protection === 'case-p' ? 'case' : protection);
     return Object.freeze({
@@ -339,15 +355,14 @@ export function projectMekCriticalRollV2(
     sourceLocationId: LocationId,
     results: readonly number[],
     target: MekCriticalMutationTarget,
-    hotLoadExplosion?: HotLoadExplosionRoll,
-    prototypeCaseRoll?: number,
+    { hotLoadExplosion, prototypeCaseRoll, destructionCheck = false }: MekCriticalRollOptions = {},
 ): MekCriticalRollPlanV2 {
     const source = index.locations.get(sourceLocationId);
     if (!source) return Object.freeze({ kind: 'invalid', reason: 'unknown-location' });
     if (prototypeCaseRoll !== undefined && !isD6(prototypeCaseRoll)) {
         return Object.freeze({ kind: 'invalid', reason: 'invalid-dice' });
     }
-    const targetLocationId = criticalRollLocation(index, ruleset, runtime, sourceLocationId, target);
+    const targetLocationId = criticalRollLocation(index, ruleset, runtime, sourceLocationId, destructionCheck);
     const targetLocation = requireLocation(index, targetLocationId);
     const slotIndex = criticalSlotIndexForRoll(targetLocation.code, results);
     if (slotIndex === null) return Object.freeze({ kind: 'invalid', reason: 'invalid-dice' });
@@ -366,9 +381,8 @@ export function projectMekCriticalRollV2(
 
     const currentHits = runtime.criticalHits(slot.id, criticalPerspective(target));
     const directHitApplied = currentHits + 1 >= mekCriticalSlotDirectHitThreshold(slot);
-    const sourceExplosion = directHitApplied
-        ? criticalExplosionSource(entity, index, ruleset, runtime, slot, target)
-        : null;
+    const slotExplosion = criticalExplosionSource(entity, index, ruleset, runtime, slot, target);
+    const sourceExplosion = directHitApplied ? slotExplosion : null;
     const pendingExplosion = sourceExplosion !== null && target === 'pending'
         && isDelayedCriticalExplosion(sourceExplosion)
         ? Object.freeze({ equipment: sourceExplosion.equipment, rawDamage: sourceExplosion.rawDamage })
@@ -443,6 +457,7 @@ export function projectMekCriticalRollV2(
         slotNumber: slotIndex + 1,
         equipment: criticalSlotLabel(entity, index, slot) ?? 'System',
         armoredAbsorption: !directHitApplied,
+        explosiveSlot: slotExplosion !== null,
         ...(explosion === undefined ? {} : { explosion }),
         ...(pendingExplosion === undefined ? {} : { pendingExplosion }),
         ...(hotLoadAmmoIds === undefined ? {} : { hotLoadAmmoIds }),
@@ -526,14 +541,15 @@ function criticalRollLocation(
     ruleset: CBTRuleset,
     runtime: MekCriticalRuntimeViewV2,
     sourceLocationId: LocationId,
-    target: MekCriticalMutationTarget,
+    destructionCheck: boolean,
 ): LocationId {
+    if (destructionCheck) return sourceLocationId;
     const visited = new Set<LocationId>();
     let current = sourceLocationId;
     while (!visited.has(current)) {
         const location = requireLocation(index, current);
         if (location.code === 'HD' || location.code === 'CT'
-            || locationHadApplicableSlotAtPhaseStart(index, ruleset, runtime, current, target)) break;
+            || locationHadApplicableSlotAtPhaseStart(index, ruleset, runtime, current)) break;
         visited.add(current);
         const next = index.damageTransferLocationIdByLocation.get(current) ?? null;
         if (next === null) break;
@@ -547,7 +563,6 @@ function locationHadApplicableSlotAtPhaseStart(
     ruleset: CBTRuleset,
     runtime: MekCriticalRuntimeViewV2,
     locationId: LocationId,
-    _target: MekCriticalMutationTarget,
 ): boolean {
     return slotIndexesForLocation(index, locationId).some(slotIndex => {
         const slot = slotAt(index, locationId, slotIndex);
@@ -577,11 +592,12 @@ function criticalSlotRollability(
 ): 'rollable' | 'empty' | 'unhittable' | 'already-damaged' {
     if (!slot) return 'empty';
     if (!mekCriticalSlotHittable(index, slot)) return 'unhittable';
-    if (target === 'pending'
-        && runtime.criticalHits(slot.id, 'preview') !== runtime.criticalHits(slot.id, 'committed')) {
+    const hits = runtime.criticalHits(slot.id, criticalPerspective(target));
+    // The first mark on armored equipment is on its armor circle. The slot can still receive a hit.
+    if (target === 'pending' && hits >= mekCriticalSlotDirectHitThreshold(slot)
+        && hits !== runtime.criticalHits(slot.id, 'committed')) {
         return 'already-damaged';
     }
-    const hits = runtime.criticalHits(slot.id, criticalPerspective(target));
     return hits < mekCriticalSlotMaximumHits(index, ruleset, slot)
         ? 'rollable'
         : 'already-damaged';
@@ -1018,6 +1034,16 @@ function criticalSlotLabel(entity: MekEntity, index: MekRuntimeIndex, slot: MekI
 export function diceForSlotIndex(locationCode: MekLocation, slotIndex: number): number[] {
     if (criticalRollDiceCount(locationCode) === 1) return [slotIndex + 1];
     return [slotIndex < 6 ? 1 : 4, slotIndex % 6 + 1];
+}
+
+/**
+ * Pick from a nonempty list of applicable slots. Rerolling both dice gives each slot equal odds
+ * and each slot in a split block has three equally likely first-die faces (Core p. 92, TW p. 124).
+ */
+export function rollMekCriticalSlot(validRolls: MekCriticalRollProfileV2['validRolls']): readonly number[] {
+    const slot = validRolls[Math.floor(Math.random() * validRolls.length)]!;
+    if (slot.length === 1) return slot;
+    return [slot[0]! + Math.floor(Math.random() * 3), slot[1]!];
 }
 
 function isD6(value: number | undefined): value is number {

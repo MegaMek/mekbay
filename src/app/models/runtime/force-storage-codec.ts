@@ -1962,6 +1962,44 @@ function unpackMekMovementDeclaration(value: unknown, path: string): unknown {
     };
 }
 
+function packWeaponAttack(attack: NonNullable<SerializedMekTurnStateV2['weaponAttack']>): readonly unknown[] {
+    // A volley often has dozens of hit groups from the same weapon. Store its damage source once.
+    const sources: unknown[] = [];
+    const sourceIndexes = new Map<string, number>();
+    const groups = attack.hits.map(hit => {
+        if (!('location' in hit)) return hit.outsideHeat;
+        const key = JSON.stringify(hit.source);
+        let source = sourceIndexes.get(key);
+        if (source === undefined) {
+            source = sources.length;
+            sourceIndexes.set(key, source);
+            sources.push(clone(hit.source));
+        }
+        const flags = (hit.rear ? 1 : 0) | (hit.throughArmorCritical ? 2 : 0) | (hit.floatingCritical ? 4 : 0);
+        return tuple(hit.location, hit.damage, source || undefined, flags || undefined,
+            hit.arc === 'front' ? undefined : hit.arc, hit.outsideHeat || undefined);
+    });
+    return tuple(attack.target === 'pending' ? 1 : 0, groups, sources.length ? sources : undefined, attack.headHits, attack.cursor && clone(attack.cursor));
+}
+
+function unpackWeaponAttack(value: unknown, path: string): SerializedMekTurnStateV2['weaponAttack'] {
+    const row = array(value, path);
+    const sources = row[2] == null ? [] : array(row[2], path);
+    if (row[0] !== 1 && row[0] !== 0) throw new Error(`${path}: invalid damage target`);
+    return {
+        target: row[0] === 1 ? 'pending' : 'committed',
+        hits: array(row[1], path).map(value => {
+            if (typeof value === 'number') return { outsideHeat: value };
+            const group = array(value, path);
+            const flags = group[3] == null ? 0 : integer(group[3], path);
+            return { location: group[0], damage: group[1], source: sources[group[2] == null ? 0 : integer(group[2], path)],
+                rear: !!(flags & 1), throughArmorCritical: !!(flags & 2), ...(flags & 4 ? { floatingCritical: true } : {}),
+                arc: group[4] ?? 'front', ...(group[5] == null ? {} : { outsideHeat: group[5] }) };
+        }),
+        ...(row[3] == null ? {} : { headHits: row[3] }), ...(row[4] == null ? {} : { cursor: row[4] }),
+    } as NonNullable<SerializedMekTurnStateV2['weaponAttack']>;
+}
+
 function packTurn(value: SerializedMekTurnStateV2): unknown {
     const compact = compactObject({
         [CBT_TURN_FIELD.turnCounter]: value.turnCounter,
@@ -1990,6 +2028,8 @@ function packTurn(value: SerializedMekTurnStateV2): unknown {
                     : value.pendingFallConsequences.stage === 'seatbelts' ? 1 : 2,
                 value.pendingFallConsequences.seatbeltFailures?.slice(),
             ),
+        [CBT_TURN_FIELD.heatAmmo]: value.heatAmmo && clone(value.heatAmmo),
+        [CBT_TURN_FIELD.weaponAttack]: value.weaponAttack && packWeaponAttack(value.weaponAttack),
         [CBT_TURN_FIELD.pendingCriticalEvents]: value.pendingCriticalEvents === undefined
             ? undefined
             : clone(value.pendingCriticalEvents),
@@ -2057,6 +2097,9 @@ function unpackTurn(value: unknown, path: string): SerializedMekTurnStateV2 {
                 turn[CBT_TURN_FIELD.pendingFallConsequences],
                 `${path}.${CBT_TURN_FIELD.pendingFallConsequences}`,
             ),
+        heatAmmo: turn[CBT_TURN_FIELD.heatAmmo] === undefined ? undefined : clone(turn[CBT_TURN_FIELD.heatAmmo]) as SerializedMekTurnStateV2['heatAmmo'],
+        weaponAttack: turn[CBT_TURN_FIELD.weaponAttack] === undefined ? undefined
+            : unpackWeaponAttack(turn[CBT_TURN_FIELD.weaponAttack], `${path}.${CBT_TURN_FIELD.weaponAttack}`),
         pendingCriticalEvents: turn[CBT_TURN_FIELD.pendingCriticalEvents] === undefined
             ? undefined
             : clone(

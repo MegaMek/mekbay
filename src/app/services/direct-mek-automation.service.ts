@@ -12,6 +12,7 @@ MekCriticalSlotRollDialogComponent,
 type MekCriticalSlotRollDialogData,
 type MekCriticalSlotRollDialogResult,
 } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
+import type { MekDamageGroup, MekPendingWeaponAttack, MekWeaponHit } from '../models/runtime/mek-weapon-damage';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import { prototypeCaseFails } from '../models/case-equipment.model';
 
@@ -46,8 +47,9 @@ import {
 diceForSlotIndex,
 HARDENED_CRITICAL_MODIFIER,
 mekCriticalChanceTotal,
-mekExplosionProtection,
 resolveMekCriticalChance,
+rollMekCriticalSlot,
+mekCriticalHitApplies,
 type MekCriticalChanceModifier,
 type MekCriticalChanceResult,
 type MekCriticalRollPlanV2,
@@ -66,15 +68,18 @@ compositeStructurePipCarries,
 import { mekHeadHitPilotHits, projectMekLifeSupportPilotDamage } from '../models/runtime/mek-life-support';
 import type { MekRuntimeIndex } from '../models/runtime/mek-runtime-index';
 import { resolveMekUnitWaterState } from '../models/runtime/mek-targeting-rules';
-import type {
-MekPendingCriticalChanceResultV2,
-MekPendingCriticalChanceV2,
-MekPendingCriticalEventV2,
-MekPendingCriticalHitV2,
-MekPendingFallConsequencesV2,
+import {
+consumeMekCriticalHit,
+type MekPendingCriticalChanceResultV2,
+type MekPendingCriticalChanceV2,
+type MekPendingCriticalEventV2,
+type MekPendingCriticalHitV2,
+type MekPendingExplosionV2,
+type MekPendingBreachV2,
+type MekPendingFallConsequencesV2,
 } from '../models/runtime/mek-turn-state-v2';
 import type { MekUnitRuntimeState } from '../models/runtime/runtime-state';
-import type { MekHitArcV2,MekUnitQueryPort } from '../models/runtime/unit-instance';
+import type { MekUnitQueryPort } from '../models/runtime/unit-instance';
 import { mekHitLocationTable } from '../utils/record-sheet-reference-table';
 import {
     ABLATION_CRITICAL_MODIFIER,
@@ -86,7 +91,6 @@ import {
     resolveArmorDamage,
     rifleHitDamage,
     swarmCriticalModifier,
-    type DamageSource,
 } from '../models/rules/armor-damage-rules';
 import { uuidv4 } from '../utils/uuid.util';
 import type { SwarmShakeOffCause } from '../models/rules/anti-mek-attack-rules';
@@ -128,9 +132,7 @@ type MekSnapshot = Omit<CBTUnitSnapshot, 'entity' | 'index' | 'state' | 'query'>
 
 export interface PreparedDirectMekAutomationCommand {
     readonly command: CBTUnitCommand;
-    readonly deferredPilotHits: number;
     readonly cancelled?: true;
-    readonly criticalPlan?: Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>;
     readonly heatEffects?: PreparedEndTurnHeatEffects<StagedMekHeatEffects>;
     readonly phaseBoundary?: PreparedMekPhaseBoundary;
     readonly pilotCheckFall?: PreparedMekFall;
@@ -138,26 +140,7 @@ export interface PreparedDirectMekAutomationCommand {
     readonly shookOffSwarm?: true;
 }
 
-/** One damage group read on the Mek's hit-location table: where it lands, how much, and what dealt it. */
-export interface MekDamageGroup {
-    readonly location: string;
-    readonly rear: boolean;
-    readonly damage: number;
-    readonly arc: MekHitArcV2;
-    readonly throughArmorCritical: boolean;
-    /** The floating-critical location has already been rolled for this group (Core p.95; TO:AR p.75). */
-    readonly floatingCritical?: true;
-    readonly source: DamageSource;
-    /** Outside heat this hit delivers where it strikes; a heat-only hit carries no damage. */
-    readonly outsideHeat?: number;
-}
 
-/** Outside heat that strikes no location (a Core inferno), taken at its place in the attack. */
-export interface MekLocationlessHeat {
-    readonly outsideHeat: number;
-}
-
-export type MekWeaponHit = MekDamageGroup | MekLocationlessHeat;
 
 export interface DirectMekEndTurnAutomationRequest {
     readonly instanceId: string;
@@ -289,7 +272,7 @@ export class DirectMekAutomationService {
      * Override kit malfunctions by their shutdown row of a prepared End Turn: a resumed settlement replays the same
      * rows, so the dice stay fixed across a closed review and applied hits are never applied again.
      */
-    private readonly overrideKitMalfunctions = new WeakMap<RolledHeatCheck, Readonly<{
+    private readonly overrideKitMalfunctions = new WeakMap<object, Readonly<{
         roll: readonly [number, number];
         effect?: string;
     }>>();
@@ -320,22 +303,30 @@ export class DirectMekAutomationService {
         command: CBTUnitCommand,
     ): Promise<PreparedDirectMekAutomationCommand> {
         const snapshot = this.snapshot(force, instanceId);
-        if (!snapshot) return Object.freeze({ command, deferredPilotHits: 0 });
+        if (!snapshot) return Object.freeze({ command });
+        if (command.type === 'damage-internal') {
+            if (!snapshot.index.locations.has(command.locationId) || !Number.isSafeInteger(command.amount) || command.amount <= 0
+                || command.amount > snapshot.query.remainingInternal(command.locationId, 'preview')) return { command };
+            const remaining = snapshot.query.remainingInternal(command.locationId, command.target === 'pending' ? 'preview' : 'committed');
+            const criticalChance = this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no' ? undefined
+                : this.createCriticalChance(snapshot, command.locationId, command.target, { locationDestroyed: remaining === command.amount });
+            const breach = command.armorDamagedBySameHit ? undefined : this.prepareBreach(snapshot, command.locationId, command.target);
+            return { command: { ...command, ...(criticalChance && { criticalChance }), ...(breach && { breach }) } };
+        }
         if (command.type === 'set-crew-state') {
             return Object.freeze({
                 command: this.crewHitAutomation.withRecoveryReadyTurn(snapshot, command),
-                deferredPilotHits: 0,
             });
         }
         if (command.type === 'end-turn') {
             const batch = await this.prepareEndTurnCommands(force, [{ instanceId, command }]);
             return batch?.[0]?.prepared
-                ?? Object.freeze({ command, deferredPilotHits: 0, cancelled: true });
+                ?? Object.freeze({ command, cancelled: true });
         }
         if (command.type === 'end-phase') {
             const batch = await this.prepareEndPhaseCommands(force, [{ instanceId, command }]);
             return batch?.[0]?.prepared
-                ?? Object.freeze({ command, deferredPilotHits: 0, cancelled: true });
+                ?? Object.freeze({ command, cancelled: true });
         }
         // A failed attempt to stand falls again and takes falling damage (TW p. 50; Core p. 51).
         if (command.type === 'resolve-mek-stand-attempt' && command.evidence !== undefined) {
@@ -344,11 +335,11 @@ export class DirectMekAutomationService {
             const failed = movement.kind === 'supported' && movement.standing.requiresPilotCheck
                 && dice.length === 2 && dice.every(die => Number.isSafeInteger(die) && die >= 1 && die <= 6)
                 && twoD6Total(dice) < movement.standing.targetNumber - (command.carefulStand ? 2 : 0);
-            if (!failed) return Object.freeze({ command, deferredPilotHits: 0 });
+            if (!failed) return Object.freeze({ command });
             const fall = await this.prepareFall(snapshot, 'Getting up', true);
             return fall === null
-                ? Object.freeze({ command, deferredPilotHits: 0, cancelled: true })
-                : Object.freeze({ command, deferredPilotHits: 0, pilotCheckFall: fall });
+                ? Object.freeze({ command, cancelled: true })
+                : Object.freeze({ command, pilotCheckFall: fall });
         }
         // A swarmed 'Mech's jump is harder to shake magnetic claws off with (TW p. 222).
         if (command.type === 'declare-mek-movement' && command.declaration.mode === 'jump'
@@ -356,7 +347,7 @@ export class DirectMekAutomationService {
             const member = force.getCBTMembers().find(candidate => candidate.id === instanceId);
             const claws = member !== undefined && (await loadSwarmService(this.injector)).removalModifier(member) > 0;
             return Object.freeze({
-                command: claws ? { ...command, swarmerMagneticClaws: true as const } : command, deferredPilotHits: 0,
+                command: claws ? { ...command, swarmerMagneticClaws: true as const } : command,
             });
         }
         if (command.type === 'set-condition' && command.condition === 'prone' && command.active
@@ -374,17 +365,17 @@ export class DirectMekAutomationService {
             // Shaking swarming infantry off with a jump: failing leaves it on and the 'Mech standing (TW p. 222).
             if (check?.source.triggerKind === SHAKE_OFF_JUMP) {
                 return Object.freeze({
-                    command, deferredPilotHits: 0, ...(rolled && !failed ? { shookOffSwarm: true as const } : {}),
+                    command, ...(rolled && !failed ? { shookOffSwarm: true as const } : {}),
                 });
             }
             if (!failed || (snapshot.query.hasCondition('prone') && !thrashFailureFalls(check.source.triggerKind))) {
-                return Object.freeze({ command, deferredPilotHits: 0 });
+                return Object.freeze({ command });
             }
             const fall = await this.prepareFall(snapshot, check.reason, true, false, false, false,
                 check.source.triggerKind === 'jump-into-water');
             return fall === null
-                ? Object.freeze({ command, deferredPilotHits: 0, cancelled: true })
-                : Object.freeze({ command, deferredPilotHits: 0, pilotCheckFall: fall });
+                ? Object.freeze({ command, cancelled: true })
+                : Object.freeze({ command, pilotCheckFall: fall });
         }
         if (command.type === 'hit-critical' && command.hits === 1) {
             const slot = snapshot.index.slots.get(command.slotId);
@@ -399,28 +390,12 @@ export class DirectMekAutomationService {
             }
         }
         if (command.type !== 'apply-mek-critical-roll') {
-            return Object.freeze({ command, deferredPilotHits: 0 });
+            return Object.freeze({ command });
         }
 
-        let hotLoadExplosion = command.hotLoadExplosion;
-        let plan = snapshot.query.mekCriticalRoll(
-            command.locationId,
-            command.results,
-            command.target,
-            hotLoadExplosion,
-        );
-        if (plan.kind === 'applied' && plan.hotLoadAmmoIds?.length && !hotLoadExplosion) {
-            const dice = [rollD6(), rollD6()];
-            const ammoComponentId = dice[0] + dice[1] <= 5
-                ? plan.hotLoadAmmoIds[randomIndex(plan.hotLoadAmmoIds.length)] : undefined;
-            hotLoadExplosion = { dice, ...(ammoComponentId ? { ammoComponentId } : {}) };
-            plan = snapshot.query.mekCriticalRoll(command.locationId, command.results, command.target, hotLoadExplosion);
-        }
-        const prototypeCase = withPrototypeCaseRoll(plan, command.prototypeCaseRoll, roll =>
-            snapshot.query.mekCriticalRoll(command.locationId, command.results, command.target, hotLoadExplosion, roll));
-        plan = prototypeCase.plan;
+        const { plan, hotLoadExplosion, prototypeCaseRoll } = rolledExplosionPlan(snapshot, command);
         if (plan.kind !== 'applied' || (!plan.explosion && !plan.pendingExplosion)) {
-            return Object.freeze({ command, deferredPilotHits: 0 });
+            return Object.freeze({ command });
         }
         const rawDamage = plan.explosion?.rawDamage ?? plan.pendingExplosion?.rawDamage ?? 0;
         const reviewId = uuidv4();
@@ -430,7 +405,7 @@ export class DirectMekAutomationService {
             event: `${plan.equipment} Explosion`,
             description: `Apply ${rawDamage} points of internal explosion damage.`
                 + (hotLoadExplosion ? ` Hot-load check: ${hotLoadExplosion.dice.join(' + ')}.` : '')
-                + prototypeCaseDescription(prototypeCase.roll),
+                + prototypeCaseDescription(prototypeCaseRoll),
             delta: rawDamage,
             effects: Object.freeze(plan.explosion?.locations.map(location =>
                 `${getMekLocationLabel(location.locationCode) ?? location.locationCode}: `
@@ -442,27 +417,20 @@ export class DirectMekAutomationService {
             { title: 'Review Internal Explosion', allowCancel: true },
         );
         if (explosionAccepted === null) {
-            return Object.freeze({ command, deferredPilotHits: 0, cancelled: true });
+            return Object.freeze({ command, cancelled: true });
         }
         const applyExplosion = explosionAccepted.has(event.id);
-        const potentialPilotHits = plan.explosion?.pilotHits
-            ?? gameRulesFor(snapshot.ruleset).getMekInternalExplosionPilotHits();
-        // origin/next treats the explosion decision as the authority for its
-        // intrinsic pilot hits. The pilot-hit setting controls the resulting
-        // consciousness checks, not whether an accepted explosion wounds the
-        // crew in the first place.
-        const reviewedPilotHits = applyExplosion ? potentialPilotHits : 0;
         return Object.freeze({
             command: {
                 ...command,
                 applyExplosion,
+                ...(applyExplosion ? { explosionFollowUp: { eventId: reviewId,
+                    checkCriticals: this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no' } } : {}),
                 applyPilotHits: false,
                 settlePendingExplosion: true,
                 ...(hotLoadExplosion === undefined ? {} : { hotLoadExplosion }),
-                ...(prototypeCase.roll === undefined ? {} : { prototypeCaseRoll: prototypeCase.roll }),
+                ...(prototypeCaseRoll === undefined ? {} : { prototypeCaseRoll }),
             },
-            deferredPilotHits: reviewedPilotHits,
-            criticalPlan: plan,
         });
     }
 
@@ -472,16 +440,10 @@ export class DirectMekAutomationService {
         requests: readonly DirectMekEndTurnAutomationRequest[],
         review: DirectMekAutomationReviewOptions = {},
     ): Promise<readonly PreparedDirectMekEndTurnAutomation[] | null> {
-        const rows = await this.endTurnHeat.prepare(
-            this.endTurnHeatAdapter,
-            force,
-            requests,
-            review.interactive,
-        );
-        return rows && Object.freeze(rows.map(row => Object.freeze({
-            instanceId: row.instanceId,
-            prepared: Object.freeze({ ...row.prepared, deferredPilotHits: 0 }),
-        })));
+        const fresh = requests.filter(row => !this.snapshot(force, row.instanceId)?.state.turn.heatAmmo);
+        const prepared = fresh.length ? await this.endTurnHeat.prepare(this.endTurnHeatAdapter, force, fresh, review.interactive) : [];
+        return prepared && requests.map(row => prepared.find(result => result.instanceId === row.instanceId)
+            ?? { instanceId: row.instanceId, prepared: { command: row.command } });
     }
 
     /** Applies the reviewed heat/consequence chain before the turn reset. */
@@ -491,6 +453,8 @@ export class DirectMekAutomationService {
         prepared: PreparedDirectMekAutomationCommand,
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<PreparedDirectMekAutomationCommand | null> {
+        // Record the player's entire chance before asking about any other outstanding roll.
+        if (prepared.command.type === 'queue-mek-critical-hits' || prepared.command.type === 'cancel-pending') return prepared;
         const resumedFall = await this.resumePendingFallConsequences(
             force,
             instanceId,
@@ -526,7 +490,28 @@ export class DirectMekAutomationService {
                 phaseBoundary: undefined,
             });
         }
-        return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, dispatch);
+        const heatAmmo = this.snapshot(force, instanceId)?.state.turn.heatAmmo;
+        if (prepared.command.type === 'end-turn' && heatAmmo) {
+            if (heatAmmo.shutdown !== undefined && !await this.applyHeatShutdown(force, instanceId, heatAmmo.shutdown, dispatch, false)) return null;
+            if (heatAmmo.malfunction && await this.resolveOverrideKitMalfunction(force, instanceId, heatAmmo, dispatch, false) === null) return null;
+            if (heatAmmo.bin && await this.explodeAmmo(force, instanceId, heatAmmo.bin, dispatch) === null) return null;
+            if ((heatAmmo.heatLifeHits || heatAmmo.drowningHits) && !await this.applyLifeSupportHits(force, instanceId,
+                { heatLifeHits: heatAmmo.heatLifeHits ?? 0, drowningHits: heatAmmo.drowningHits ?? 0 }, dispatch)) return null;
+            return { ...prepared, command: { ...prepared.command, policy: 'manual' } };
+        }
+        const effects = prepared.heatEffects;
+        const bin = effects?.applyEffects && effects.staged.ammo?.componentId;
+        if (!bin || !effects.staged.checks.some(row => row.check.kind === 'ammo-explosion' && row.outcome === 'failed')) {
+            return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, dispatch);
+        }
+        const control = effects.staged.checks.find(row => row.check.kind === 'shutdown' || row.check.kind === 'startup');
+        const receipt = { bin, shutdown: control && heatShutdown(control),
+            malfunction: control?.check.overrideKit && control.total === 2 ? true as const : undefined,
+            heatLifeHits: effects.applyPilotHits && effects.staged.heatLifeHits || undefined,
+            drowningHits: effects.applyPilotHits && effects.staged.drowningHits || undefined };
+        // The selected bin becomes durable with the already-reviewed heat, before shutdown or crew can pause settlement.
+        return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, (command, automate) =>
+            dispatch(command.type === 'set-heat' || command.type === 'apply-heat' ? { ...command, heatAmmo: receipt } : command, automate));
     }
 
     async afterCommand(
@@ -542,16 +527,6 @@ export class DirectMekAutomationService {
             && !await this.rollDueConsciousness(force, instanceId, dispatch)) return false;
         if (!result.accepted || !result.changed) return true;
         const command = prepared.command;
-        if (prepared.deferredPilotHits > 0) {
-            if (!await this.applyPilotHits(
-                force,
-                instanceId,
-                prepared.deferredPilotHits,
-                dispatch,
-                false,
-                'target' in command && command.target === 'pending' ? 'pending' : 'committed',
-            )) return false;
-        }
         if (prepared.pilotCheckFall?.accepted
             && !await this.applyPreparedFall(
                 force,
@@ -568,42 +543,12 @@ export class DirectMekAutomationService {
             && coverWaterDepth(before?.state.turn.cover ?? null) < 2
             && !await this.releaseSwarm(force, instanceId, deepWaterShakeOff, dispatch)) return false;
         if (command.type === 'damage-internal') {
-            const after = this.snapshot(force, instanceId);
-            const perspective = command.target === 'pending' ? 'preview' as const : 'committed' as const;
-            await this.resolveCriticalChance(
-                force,
-                instanceId,
-                command.locationId,
-                command.target,
-                {
-                    locationDestroyed: after?.query.remainingInternal(
-                        command.locationId,
-                        perspective,
-                    ) === 0,
-                },
-                dispatch,
-            );
-            if (!command.armorDamagedBySameHit) {
-                await this.resolveBreachOrFloodLocation(
-                    force, instanceId, command.locationId, command.target, dispatch,
-                );
-            }
+            if (command.criticalChance || command.breach) return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
         } else if (command.type === 'damage-armor') {
             await this.resolveBreachOrFlood(force, instanceId, command, dispatch);
-        } else if (command.type === 'apply-mek-critical-roll'
-            && prepared.criticalPlan
-            && before
-            && hasMekRuntime(before)
-            && command.applyExplosion !== false) {
-            await this.resolveExplosionConsequences(
-                force,
-                instanceId,
-                before as MekSnapshot,
-                prepared.criticalPlan,
-                command.target,
-                dispatch,
-                this.resolvingCriticalEvents.get(force)?.get(instanceId) === true,
-            );
+        } else if (command.type === 'queue-mek-critical-hits'
+            || (command.type === 'apply-mek-critical-roll' && command.explosionFollowUp)) {
+            return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
         }
         return true;
     }
@@ -750,13 +695,12 @@ export class DirectMekAutomationService {
             const { request, staged } = row;
             if (!staged) return Object.freeze({
                 instanceId: request.instanceId,
-                prepared: Object.freeze({ command: request.command, deferredPilotHits: 0 }),
+                prepared: Object.freeze({ command: request.command }),
             });
             return Object.freeze({
                 instanceId: request.instanceId,
                 prepared: Object.freeze({
                     command: request.command,
-                    deferredPilotHits: 0,
                     phaseBoundary: Object.freeze({
                         work: phaseWork,
                         checks: Object.freeze((includePilotChecks ? staged.checks : []).map(check => {
@@ -997,17 +941,21 @@ export class DirectMekAutomationService {
         dispatch: CBTForceUnitCommandDispatch,
         interactive = false,
     ): Promise<void> {
-        // Match origin/next's queue boundary: disabling critical automation
-        // prevents rules-generated chances from becoming pending work at all.
-        // A chance that was already persisted is still manually resumable via
-        // resumePendingCriticalChance (for example after changing the option).
-        const mode = this.options.cbtAutomationMode('criticalHitChanceCheck');
-        if (mode === 'no') return;
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return;
+        if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') return;
+        const pending = this.createCriticalChance(snapshot, locationId, target, context);
+        if (pending && await this.appendPendingCriticalEvent(force, instanceId, pending, dispatch)) {
+            await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive);
+        }
+    }
+
+    private createCriticalChance(
+        snapshot: MekSnapshot, locationId: LocationId, target: 'committed' | 'pending', context: DirectCriticalChanceContext,
+    ): MekPendingCriticalChanceV2 | undefined {
+        const mode = this.options.cbtAutomationMode('criticalHitChanceCheck');
         const profile = snapshot.query.mekCriticalChance(locationId, target);
-        if (context.locationDestroyed
-            && explosiveCriticalRolls(snapshot, locationId, target).length === 0) return;
+        if (context.locationDestroyed && !snapshot.query.mekCriticalRollProfile(locationId, target, true).validRolls.length) return;
         const modifiers: MekCriticalChanceModifier[] = profile.modifiers.filter(row => row.label !== HARDENED_CRITICAL_MODIFIER.label);
         if (snapshot.ruleset === 'core-2026' && context.explosionProtection === 'case-ii') {
             modifiers.push(Object.freeze({ label: 'CASE II internal explosion', value: -1 }));
@@ -1018,7 +966,7 @@ export class DirectMekAutomationService {
         const caseII = snapshot.ruleset === 'total-warfare' && context.explosionProtection === 'case-ii';
         const chance = {
             type: 'critical-chance' as const,
-            eventId: `critical:${instanceId}:${snapshot.query.stateRevision}:${locationId}`,
+            eventId: `critical:${snapshot.instanceId}:${snapshot.query.stateRevision}:${locationId}`,
             locationId,
             target,
             ...(context.locationDestroyed ? { locationDestroyed: true as const } : {}),
@@ -1028,7 +976,7 @@ export class DirectMekAutomationService {
                 .map(row => Object.freeze({ label: row.label, value: row.value }))),
         };
         let pending: MekPendingCriticalChanceV2;
-        if (mode === 'ask') {
+        if (mode !== 'yes') {
             // The player rolls this chance in the critical chance dialog.
             pending = Object.freeze({ ...chance, ...(caseII ? { caseII: true as const } : {}) });
         } else {
@@ -1050,8 +998,7 @@ export class DirectMekAutomationService {
                 caseIIDiscards: caseIIDiscards(hits, caseIIChecks),
             });
         }
-        if (!await this.appendPendingCriticalEvent(force, instanceId, pending, dispatch)) return;
-        await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive);
+        return pending;
     }
 
     /** Resumes the ordered durable critical chain advertised by the unit badge. */
@@ -1095,9 +1042,24 @@ export class DirectMekAutomationService {
         try {
             let resolved = 0;
             while (true) {
-                const queue = this.snapshot(force, instanceId)?.state.turn.pendingCriticalEvents ?? [];
+                const snapshot = this.snapshot(force, instanceId);
+                const queue = snapshot?.state.turn.pendingCriticalEvents ?? [];
                 const pending = queue[0];
-                if (!pending) return true;
+                if (!pending) {
+                    if (!snapshot?.state.turn.weaponAttack) return true;
+                    if (!await this.advanceWeaponAttack(force, instanceId, snapshot, snapshot.state.turn.weaponAttack, dispatch, interactive)) return false;
+                    continue;
+                }
+                if (pending.type === 'explosion') {
+                    if (!await this.resolvePendingExplosion(force, instanceId, pending, dispatch)) return false;
+                    continue;
+                }
+                if (pending.type === 'breach') {
+                    const snapshot = this.snapshot(force, instanceId);
+                    if (!snapshot || !await this.reviewBreach(snapshot, pending, dispatch)
+                        || !await this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch)) return false;
+                    continue;
+                }
                 // A lone check needs no place in the queue.
                 const total = resolved + queue.length;
                 const queuePosition = total > 1 ? `${resolved + 1}/${total}` : undefined;
@@ -1209,12 +1171,11 @@ export class DirectMekAutomationService {
         }
         if (result === 'blown-off') {
             const blownOff = await dispatch({
-                type: 'apply-mek-blow-off',
+                type: 'apply-mek-blow-off', chanceId: pending.eventId,
                 locationId: pending.locationId,
                 target: pending.target,
             }, false);
-            return blownOff.accepted
-                && this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch);
+            return blownOff.accepted && blownOff.changed;
         }
         const hit: MekPendingCriticalHitV2 = Object.freeze({
             type: 'critical-hit',
@@ -1241,22 +1202,16 @@ export class DirectMekAutomationService {
         }
         let snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return false;
-        const rollProfile = snapshot.query.mekCriticalRollProfile(pending.locationId, pending.target);
+        const rollProfile = snapshot.query.mekCriticalRollProfile(pending.locationId, pending.target, pending.locationDestroyed);
         if (rollProfile.validRolls.length === 0) {
             return this.consumePendingCriticalHit(force, instanceId, pending, dispatch);
         }
-        const rollDice = (): readonly number[] => pending.locationDestroyed
-            ? Object.freeze(Array.from({ length: rollProfile.diceCount }, () => rollD6()))
-            : rollProfile.validRolls[randomIndex(rollProfile.validRolls.length)]!;
+        const rollDice = () => rollMekCriticalSlot(rollProfile.validRolls);
         const slotRoll = (dice: readonly number[]) =>
-            snapshot!.query.mekCriticalRoll(pending.locationId, dice, pending.target);
-        /** A destroyed location's roll only resolves on a slot that explodes. */
-        const hits = (plan: MekCriticalRollPlanV2): plan is Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }> =>
-            plan.kind === 'applied'
-            && (!pending.locationDestroyed || !!plan.explosion || !!plan.pendingExplosion);
+            snapshot!.query.mekCriticalRoll(pending.locationId, dice, pending.target, { destructionCheck: pending.locationDestroyed });
         let results = pending.roll;
-        const playerRolls = !results && this.options.cbtAutomationMode('criticalHitChanceCheck') === 'ask';
-        if (playerRolls) {
+        const playerRolls = pending.manual || (!results && this.options.cbtAutomationMode('criticalHitChanceCheck') === 'ask');
+        if (playerRolls && !results) {
             // The player rolls or picks the slot and applies it from the dialog, so no review follows.
             const targetCode = snapshot.index.locations.get(rollProfile.targetLocationId)!.code;
             const source = getMekLocationLabel(rollProfile.sourceLocationCode) ?? rollProfile.sourceLocationCode;
@@ -1277,12 +1232,12 @@ export class DirectMekAutomationService {
                         slots: Array.from({ length: rollProfile.diceCount * 6 }, (_, slotIndex) => {
                             const dice = diceForSlotIndex(targetCode, slotIndex);
                             const plan = slotRoll(dice);
-                            return hits(plan)
+                            return plan.kind === 'applied'
                                 ? {
                                     option: {
                                         dice,
                                         label: plan.equipment,
-                                        explosive: !!plan.explosion || !!plan.pendingExplosion,
+                                        explosive: plan.explosiveSlot,
                                     },
                                     destroyed: false,
                                 }
@@ -1291,10 +1246,14 @@ export class DirectMekAutomationService {
                         roll: rollDice,
                         describe: dice => {
                             const plan = slotRoll(dice);
-                            const slotNumber = plan.kind === 'invalid' ? null : plan.slotNumber;
-                            return hits(plan)
-                                ? { applies: true, slotNumber, lines: [`Slot ${plan.slotNumber}: ${plan.equipment}`, ...criticalHitEffects(plan)] }
-                                : { applies: false, slotNumber, lines: ['Not an explosive slot: the critical hit is discarded'] };
+                            if (plan.kind !== 'applied') return null;
+                            const applies = mekCriticalHitApplies(plan, pending.locationDestroyed);
+                            return {
+                                applies,
+                                slotNumber: plan.slotNumber,
+                                lines: [`Slot ${plan.slotNumber}: ${plan.equipment}`,
+                                    ...(applies ? criticalHitEffects(plan) : ['This critical hit is discarded.'])],
+                            };
                         },
                     } satisfies MekCriticalSlotRollDialogData,
                 },
@@ -1306,21 +1265,20 @@ export class DirectMekAutomationService {
             results = rolled;
         } else if (!results) {
             results = rollDice();
-            if (!await this.replacePendingCriticalEvent(
-                force,
-                instanceId,
-                Object.freeze({ ...pending, roll: Object.freeze([...results]) }),
-                dispatch,
-            )) return false;
+        }
+        const chosen = slotRoll(results);
+        if (!pending.roll && chosen.kind === 'applied') {
+            pending = { ...pending, roll: results, rolledSlotId: chosen.slotId, ...(playerRolls ? { confirmed: true } : {}) };
+            if (!await this.replacePendingCriticalEvent(force, instanceId, pending, dispatch)) return false;
             snapshot = this.snapshot(force, instanceId);
             if (!snapshot) return false;
         }
         const plan = slotRoll(results);
-        if (!hits(plan)) {
-            return this.consumePendingCriticalHit(force, instanceId, {
-                ...pending,
-                roll: results,
-            }, dispatch);
+        if (plan.kind !== 'applied' || (pending.rolledSlotId && pending.rolledSlotId !== plan.slotId)) {
+            return this.replacePendingCriticalEvent(force, instanceId, { ...pending, roll: undefined, rolledSlotId: undefined }, dispatch);
+        }
+        if (!mekCriticalHitApplies(plan, pending.locationDestroyed)) {
+            return this.consumePendingCriticalHit(force, instanceId, pending, dispatch);
         }
         const targetLabel = getMekLocationLabel(plan.targetLocationCode)
             ?? plan.targetLocationCode;
@@ -1331,7 +1289,7 @@ export class DirectMekAutomationService {
             description: `${targetLabel} · roll ${results.join(', ')} · slot ${plan.slotNumber}: ${plan.equipment}`,
             effects: criticalHitEffects(plan),
         });
-        if (!playerRolls) {
+        if (!playerRolls && !pending.confirmed) {
             const accepted = await this.automation.resolve(
                 'criticalHitChanceCheck',
                 [event],
@@ -1347,23 +1305,29 @@ export class DirectMekAutomationService {
             // only this hit so a multi-hit sequence can continue in order.
             if (accepted === null) return false;
             if (!accepted.has(event.id)) {
-                return this.consumePendingCriticalHit(force, instanceId, {
-                    ...pending,
-                    roll: results,
-                }, dispatch);
+                return this.consumePendingCriticalHit(force, instanceId, pending, dispatch);
             }
         }
-        const result = await dispatch({
-            type: 'apply-mek-critical-roll',
+        const command = {
+            type: 'apply-mek-critical-roll' as const,
             locationId: pending.locationId,
             results,
             target: pending.target,
-        }, true);
-        if (!result.accepted || !result.changed) return false;
-        return this.consumePendingCriticalHit(force, instanceId, {
-            ...pending,
-            roll: results,
-        }, dispatch);
+            pendingHit: { eventId: pending.eventId, remainingHits: pending.remainingHits },
+            ...(pending.locationDestroyed ? { destructionCheck: true as const } : {}),
+            hotLoadExplosion: pending.hotLoadExplosion, prototypeCaseRoll: pending.prototypeCaseRoll,
+        };
+        const explosion = rolledExplosionPlan(snapshot, command);
+        if (explosion.plan.kind === 'applied' && (explosion.plan.explosion || explosion.plan.pendingExplosion)
+            && (!pending.confirmed || explosion.hotLoadExplosion !== pending.hotLoadExplosion
+                || explosion.prototypeCaseRoll !== pending.prototypeCaseRoll)) {
+            if (!await this.replacePendingCriticalEvent(force, instanceId, { ...pending, roll: results,
+                rolledSlotId: plan.slotId, confirmed: true, hotLoadExplosion: explosion.hotLoadExplosion,
+                prototypeCaseRoll: explosion.prototypeCaseRoll }, dispatch)) return false;
+        }
+        const result = await dispatch({ ...command, hotLoadExplosion: explosion.hotLoadExplosion,
+            prototypeCaseRoll: explosion.prototypeCaseRoll }, true);
+        return result.accepted && result.changed;
     }
 
     private async appendPendingCriticalEvent(
@@ -1397,15 +1361,9 @@ export class DirectMekAutomationService {
         pending: MekPendingCriticalHitV2,
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<boolean> {
-        if (pending.remainingHits <= 1) {
-            return this.discardPendingCriticalEvent(force, instanceId, pending.eventId, dispatch);
-        }
-        return this.replacePendingCriticalEvent(force, instanceId, Object.freeze({
-            ...pending,
-            remainingHits: pending.remainingHits - 1,
-            caseIIDiscards: Object.freeze(pending.caseIIDiscards.slice(1)),
-            roll: undefined,
-        }), dispatch);
+        const snapshot = this.snapshot(force, instanceId);
+        const turn = snapshot && consumeMekCriticalHit(snapshot.state.turn, pending);
+        return !!turn && (await dispatch({ type: 'replace-turn-state', turn }, false)).accepted;
     }
 
     private async discardPendingCriticalEvent(
@@ -1441,7 +1399,7 @@ export class DirectMekAutomationService {
                     pendingCriticalEvents: Object.freeze(events),
                 }),
         }, false);
-        return result.accepted;
+        return result.accepted && result.changed;
     }
 
     private async resolveBreachOrFlood(
@@ -1472,32 +1430,53 @@ export class DirectMekAutomationService {
         target: 'committed' | 'pending',
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<void> {
-        // Disabled breach automation must not even consume a hidden dice roll;
-        // origin/next leaves the whole check to the tabletop workflow.
-        if (this.options.cbtAutomationMode('breachAndFloodCheck') === 'no') return;
         const snapshot = this.snapshot(force, instanceId);
-        const location = snapshot?.index.locations.get(locationId);
-        if (!snapshot || !location || !this.locationUnderwater(snapshot, location.code)) return;
+        if (!snapshot) return;
+        const check = this.prepareBreach(snapshot, locationId, target);
+        if (check) await this.reviewBreach(snapshot, check, dispatch);
+    }
+
+    private prepareBreach(
+        snapshot: MekSnapshot, locationId: LocationId, target: 'committed' | 'pending',
+        hit?: { faceId: string; damage: number },
+    ): MekPendingBreachV2 | undefined {
+        if (this.options.cbtAutomationMode('breachAndFloodCheck') === 'no') return;
+        const location = snapshot.index.locations.get(locationId);
+        if (!location || !this.locationUnderwater(snapshot, location.code)) return;
         const perspective = target === 'pending' ? 'preview' as const : 'committed' as const;
         if (snapshot.query.locationCondition(location.id, 'flooded', perspective) > 0
             || snapshot.query.locationCondition(location.id, 'blown-off', perspective) > 0) return;
         const remainingByFacing = location.armorFaceIds.map(faceId =>
-            snapshot.query.remainingArmor(faceId, perspective));
+            snapshot.query.remainingArmor(faceId, perspective) - (faceId === hit?.faceId ? hit.damage : 0));
         const armorDepleted = remainingByFacing.length === 0
             || remainingByFacing.some(remaining => remaining === 0);
+        return {
+            type: 'breach', eventId: `breach:${snapshot.instanceId}:${snapshot.query.stateRevision}:${locationId}`,
+            locationId, target, ...(armorDepleted ? {} : { roll: roll2D6() }),
+        };
+    }
+
+    private async reviewBreach(
+        snapshot: MekSnapshot, check: MekPendingBreachV2, dispatch: CBTForceUnitCommandDispatch,
+    ): Promise<boolean> {
+        const { locationId, target } = check;
+        const perspective = target === 'pending' ? 'preview' : 'committed';
+        const location = snapshot.index.locations.get(locationId);
+        if (!location || snapshot.query.locationCondition(locationId, 'flooded', perspective) > 0
+            || snapshot.query.locationCondition(locationId, 'blown-off', perspective) > 0) return true;
         const rules = gameRulesFor(snapshot.ruleset);
-        const dice = armorDepleted ? null : roll2D6();
-        const total = dice ? twoD6Total(dice) : null;
-        const breached = total !== null && rules.hullBreachCheckSucceeds(total);
+        const armorDepleted = !check.roll;
+        const total = check.roll ? twoD6Total(check.roll) : null;
+        const floods = total === null || rules.hullBreachCheckSucceeds(total);
         const event: AutomationReviewEvent = Object.freeze({
-            id: `breach:${instanceId}:${snapshot.query.stateRevision}:${location.id}`,
+            id: check.eventId,
             subject: this.subject(snapshot),
             event: armorDepleted ? 'Flood Location' : 'Hull Breach Check',
             description: armorDepleted
                 ? `${getMekLocationLabel(location.code) ?? location.code} armor is depleted underwater.`
                 : `Rolled ${total} (${rules.getHullBreachCheckRangeLabel()} breaches).`,
             effects: Object.freeze([
-                armorDepleted || breached ? 'Location floods' : 'Hull remains intact',
+                floods ? 'Location floods' : 'Hull remains intact',
             ]),
         });
         const accepted = await this.automation.resolve(
@@ -1505,77 +1484,48 @@ export class DirectMekAutomationService {
             [event],
             { title: 'Review Breach and Flooding' },
         );
-        if (!accepted?.has(event.id) || (!armorDepleted && !breached)) return;
-        await dispatch({
+        if (accepted === null) return false;
+        if (!accepted.has(event.id) || !floods) return true;
+        return (await dispatch({
             type: 'set-location-condition',
             locationId: location.id,
             condition: 'flooded',
             value: 1,
             target,
-        }, false);
+        }, false)).accepted;
     }
 
-    private async resolveExplosionConsequences(
-        force: CBTForce,
-        instanceId: string,
-        before: MekSnapshot,
-        plan: Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>,
-        target: 'committed' | 'pending',
-        dispatch: CBTForceUnitCommandDispatch,
-        interactive = false,
-    ): Promise<void> {
-        const after = this.snapshot(force, instanceId);
-        if (!after) return;
-        const perspective = target === 'pending' ? 'preview' as const : 'committed' as const;
-        const armorDamagedLocations = new Set<LocationId>();
-        for (const face of before.index.armorFaces.values()) {
-            if (before.query.remainingArmor(face.id, perspective)
-                <= after.query.remainingArmor(face.id, perspective)) continue;
-            armorDamagedLocations.add(face.locationId);
-        }
-        for (const locationId of armorDamagedLocations) {
-            await this.resolveBreachOrFloodLocation(force, instanceId, locationId, target, dispatch);
-        }
-
-        const internalDamageLocations = [...before.index.locations.values()].filter(location =>
-            before.query.remainingInternal(location.id, perspective)
-                > after.query.remainingInternal(location.id, perspective));
-        for (const location of internalDamageLocations) {
-            const planned = plan.explosion?.locations.find(candidate =>
-                candidate.locationId === location.id);
-            const directHitSlot = location.id === plan.targetLocationId
-                ? before.index.slots.get(plan.slotId)
-                : undefined;
-            const protection = planned?.protection ?? mekExplosionProtection(
-                before.entity,
-                before.index,
-                before.ruleset,
-                before.query,
-                location.id,
-                target,
-                directHitSlot,
-            );
-            await this.resolveCriticalChance(
-                force,
-                instanceId,
-                location.id,
-                target,
-                {
-                    explosionProtection: protection,
-                    locationDestroyed: after.query.remainingInternal(
-                        location.id,
-                        perspective,
-                    ) === 0,
-                },
-                dispatch,
-                interactive,
-            );
-            if (!armorDamagedLocations.has(location.id)) {
-                await this.resolveBreachOrFloodLocation(
-                    force, instanceId, location.id, target, dispatch,
-                );
-            }
-        }
+    private async resolvePendingExplosion(
+        force: CBTForce, instanceId: string, event: MekPendingExplosionV2,
+        dispatch: CBTForceUnitCommandDispatch, preflightedCrew?: readonly ResolvedCrewHits[],
+    ): Promise<boolean> {
+        const snapshot = this.snapshot(force, instanceId);
+        if (!snapshot) return false;
+        const crew = preflightedCrew ?? await this.crewHitAutomation.resolveUnitHits(snapshot, event.pilotHits,
+            event.eventId, { interactive: false, combatPhase: event.target === 'pending',
+                consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue),
+                progress: event.consciousness,
+                saveProgress: consciousness => this.replacePendingCriticalEvent(force, instanceId, { ...event, consciousness }, dispatch),
+            });
+        if (crew === null) return false;
+        const chances = event.locations.flatMap(location => {
+            if (!location.critical) return [];
+            const chance = this.createCriticalChance(snapshot, location.locationId, event.target, {
+                locationDestroyed: location.critical === 'destroyed',
+                explosionProtection: location.caseII ? 'case-ii' : 'none',
+            });
+            return chance ? [chance] : [];
+        });
+        const result = await dispatch({
+            type: 'resolve-mek-explosion', eventId: event.eventId,
+            crew: this.crewHitAutomation.resolvedCrewEdits(snapshot, crew),
+            deferredConsciousness: crew.filter(row => row.consciousness === 'deferred').map(row => row.id as CrewPositionId),
+            breaches: event.locations.flatMap(location => this.prepareBreach(snapshot, location.locationId, event.target) ?? []),
+            chances,
+        }, false);
+        if (!result.accepted || !result.changed) return false;
+        this.crewHitAutomation.showConsciousnessToasts(snapshot, crew);
+        return true;
     }
 
     private stageMekHeatEffects(
@@ -1616,26 +1566,9 @@ export class DirectMekAutomationService {
         if (!prepared.applyEffects) return true;
         for (const row of prepared.staged.checks) {
             let appliedEffect: string | undefined;
-            if (row.check.kind === 'shutdown' && row.outcome === 'failed') {
-                const wasShutdown = snapshot.query.hasCondition('shutdown');
-                if (!wasShutdown && snapshot.ruleset === 'total-warfare'
-                    && !await this.resolveShutdownFall(
-                        force,
-                        instanceId,
-                        dispatch,
-                        prepared.interactive,
-                    )) {
-                    return false;
-                }
-                const result = await dispatch({
-                    type: 'set-mek-shutdown-state', shutdown: true,
-                }, false);
-                if (!result.accepted) return false;
-            } else if (row.check.kind === 'startup' && row.outcome === 'success') {
-                const result = await dispatch({
-                    type: 'set-mek-shutdown-state', shutdown: false,
-                }, false);
-                if (!result.accepted) return false;
+            const shutdown = heatShutdown(row);
+            if (shutdown !== undefined) {
+                if (!await this.applyHeatShutdown(force, instanceId, shutdown, dispatch, prepared.interactive)) return false;
             } else if (row.check.kind === 'ammo-explosion' && row.outcome === 'failed'
                 && prepared.staged.ammo) {
                 const explosion = await this.explodeAmmo(
@@ -1711,23 +1644,26 @@ export class DirectMekAutomationService {
     private async resolveOverrideKitMalfunction(
         force: CBTForce,
         instanceId: string,
-        shutdownRow: RolledHeatCheck,
+        shutdownRow: object,
         dispatch: CBTForceUnitCommandDispatch,
         interactive: boolean,
     ): Promise<string | null> {
-        if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') {
-            return 'RISC override kit malfunction: resolve its engine critical hits manually';
-        }
-        const previous = this.overrideKitMalfunctions.get(shutdownRow);
-        if (previous?.effect !== undefined) return previous.effect;
-        const roll = previous?.roll ?? roll2D6();
-        const settle = (effect: string): string => {
-            this.overrideKitMalfunctions.set(shutdownRow, Object.freeze({ roll, effect }));
-            return effect;
-        };
-        this.overrideKitMalfunctions.set(shutdownRow, Object.freeze({ roll }));
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return null;
+        const receipt = snapshot.state.turn.heatAmmo;
+        const pending = receipt?.malfunction;
+        if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') {
+            if (pending && !(await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
+                heatAmmo: { ...receipt, malfunction: undefined } } }, false)).changed) return null;
+            return 'RISC override kit malfunction: resolve its engine critical hits manually';
+        }
+        const previous = receipt ? undefined : this.overrideKitMalfunctions.get(shutdownRow);
+        if (previous?.effect !== undefined) return previous.effect;
+        const roll = pending && pending !== true ? pending : previous?.roll ?? roll2D6();
+        if (receipt && pending === true) {
+            if (!(await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
+                heatAmmo: { ...receipt, malfunction: roll } } }, false)).changed) return null;
+        } else if (!receipt) this.overrideKitMalfunctions.set(shutdownRow, { roll });
         const malfunction = riscOverrideKitMalfunction(snapshot, roll);
         const modifier = malfunction.modifiers.reduce((total, row) => total + row.value, 0);
         const excess = malfunction.hits - malfunction.slotIds.length;
@@ -1752,14 +1688,25 @@ export class DirectMekAutomationService {
             { title: 'Review Override Kit Malfunction', interactive },
         );
         if (accepted === null) return null;
-        if (!accepted.has(event.id)) return settle('RISC override kit malfunction skipped');
-        let applied = 0;
-        for (const slotId of malfunction.slotIds) {
-            const result = await dispatch({ type: 'hit-critical', slotId, hits: 1, target: 'committed' }, false);
-            if (!result.accepted) return null;
-            if (result.changed) applied++;
+        const apply = accepted.has(event.id);
+        const slots = apply ? malfunction.slotIds : [];
+        if (slots.length || pending) {
+            const result = await dispatch({ type: 'resolve-mek-heat-malfunction', slots, ...(pending ? { roll } : {}) }, false);
+            if (!result.accepted || !result.changed) return null;
         }
-        return settle(`RISC override kit malfunction: ${applied} engine critical hit${applied === 1 ? '' : 's'}`);
+        const effect = apply ? `RISC override kit malfunction: ${slots.length} engine critical hit${slots.length === 1 ? '' : 's'}`
+            : 'RISC override kit malfunction skipped';
+        if (!receipt) this.overrideKitMalfunctions.set(shutdownRow, { roll, effect });
+        return effect;
+    }
+
+    private async applyHeatShutdown(force: CBTForce, instanceId: string, shutdown: boolean,
+        dispatch: CBTForceUnitCommandDispatch, interactive: boolean): Promise<boolean> {
+        const snapshot = this.snapshot(force, instanceId);
+        if (!snapshot) return false;
+        if (shutdown && !snapshot.query.hasCondition('shutdown') && snapshot.ruleset === 'total-warfare'
+            && !await this.resolveShutdownFall(force, instanceId, dispatch, interactive)) return false;
+        return (await dispatch({ type: 'set-mek-shutdown-state', shutdown }, false)).accepted;
     }
 
     private async resolveShutdownFall(
@@ -1826,8 +1773,8 @@ export class DirectMekAutomationService {
         snapshot: MekSnapshot,
         command: CBTUnitCommand,
     ): Promise<PreparedDirectMekAutomationCommand> {
-        const prone = Object.freeze({ command, deferredPilotHits: 0 });
-        const cancelled = Object.freeze({ command, deferredPilotHits: 0, cancelled: true as const });
+        const prone = Object.freeze({ command });
+        const cancelled = Object.freeze({ command, cancelled: true as const });
         const movement = snapshot.query.mekMovementPsr();
         const member = force.getCBTMembers().find(candidate => candidate.id === snapshot.instanceId);
         if (movement.kind !== 'supported' || !member) return prone;
@@ -1868,7 +1815,7 @@ export class DirectMekAutomationService {
         }
         if (resolution.outcome === 'failed') return prone;
         const fall = await this.prepareFall(snapshot, 'Dropped prone hard', true);
-        return fall === null ? cancelled : Object.freeze({ command, deferredPilotHits: 0, pilotCheckFall: fall });
+        return fall === null ? cancelled : Object.freeze({ command, pilotCheckFall: fall });
     }
 
     /**
@@ -2170,28 +2117,54 @@ export class DirectMekAutomationService {
         target: 'committed' | 'pending',
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<boolean> {
-        const addHeat = async (amount: number, located?: Readonly<{ location: Readonly<{ code: string; rear: boolean }>; source: DamageSource }>) =>
-            amount <= 0 || (await dispatch({ type: 'add-outside-heat', amount, target, ...located }, false)).accepted;
-        const initial = this.snapshot(force, instanceId);
-        if (!initial) return false;
-        let headHits = 0;
-        for (const group of hits) {
-            // Heat strikes past the locations the attack's earlier hits destroyed, as MegaMek resolves attacks in turn.
-            if (!('location' in group)) {
-                if (!await addHeat(group.outsideHeat)) return false;
-                continue;
-            }
-            const hit = this.floatHit(initial.entity, group);
-            if (hit.outsideHeat && !await addHeat(hit.outsideHeat,
-                { location: { code: hit.location, rear: hit.rear }, source: hit.source })) return false;
-            if (hit.damage > 0) headHits += await this.applyDamageGroup(force, instanceId, hit, target, dispatch, true);
-        }
         const snapshot = this.snapshot(force, instanceId);
-        if (!snapshot) return false;
-        const pilotHits = await this.reviewPilotHits(snapshot, headHits,
-            `weapon-hits:${instanceId}:${snapshot.query.stateRevision}:head`, false, true);
-        // A declined review leaves the pilot unhurt; the damage itself is already applied.
-        return !pilotHits || this.applyPilotHits(force, instanceId, pilotHits, dispatch, true, target);
+        if (!snapshot || snapshot.state.turn.weaponAttack) return false;
+        if (!hits.length) return true;
+        const saved = await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
+            weaponAttack: { target, hits } } }, false);
+        if (!saved.accepted || !saved.changed) return false;
+        // Closing a review leaves the accepted attack on the unit. Its caller must not submit it again.
+        await this.resumePendingCriticalEvents(force, instanceId, dispatch, true);
+        return this.snapshot(force, instanceId)?.editContext.owner === snapshot.editContext.owner;
+    }
+
+    /** Advance one damage edit, then let any critical or breach it caused resolve before the next edit. */
+    private async advanceWeaponAttack(force: CBTForce, instanceId: string, snapshot: MekSnapshot,
+        attack: MekPendingWeaponAttack, dispatch: CBTForceUnitCommandDispatch, interactive: boolean): Promise<boolean> {
+        const [first, ...rest] = attack.hits;
+        if (!first) {
+            const hits = await this.reviewPilotHits(snapshot, attack.headHits ?? 0,
+                `weapon-hits:${instanceId}:${snapshot.query.stateRevision}:head`, false, interactive);
+            const crew = hits ? await this.crewHitAutomation.resolveUnitHits(snapshot, hits, 'weapon-head-hit',
+                { interactive, combatPhase: attack.target === 'pending',
+                    consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue) }) : [];
+            if (crew === null) return false;
+            const result = await dispatch({ type: 'settle-mek-crew-hits', cause: 'weapon-attack',
+                crew: this.crewHitAutomation.resolvedCrewEdits(snapshot, crew),
+                deferredConsciousness: crew.filter(row => row.consciousness === 'deferred').map(row => row.id as CrewPositionId) }, false);
+            if (result.accepted) this.crewHitAutomation.showConsciousnessToasts(snapshot, crew);
+            return result.accepted && result.changed;
+        }
+        const hit = 'location' in first && !attack.cursor ? this.floatHit(snapshot.entity, first) : first;
+        if (hit.outsideHeat && hit.outsideHeat > 0) {
+            const located = 'location' in hit;
+            const remaining = located && hit.damage ? [{ ...hit, outsideHeat: undefined }, ...rest] : rest;
+            const next = remaining.length || attack.headHits ? { ...attack, hits: remaining } : undefined;
+            const result = await dispatch({ type: 'add-outside-heat', amount: hit.outsideHeat, target: attack.target,
+                ...(located ? { location: { code: hit.location, rear: hit.rear }, source: hit.source } : {}), attackStep: { next } }, false);
+            return result.accepted && result.changed;
+        }
+        if (!('location' in hit)) return this.storeAttackStep(snapshot, { ...attack, hits: rest }, [], dispatch);
+        return (await this.applyDamageGroup(force, instanceId, hit, attack.target, dispatch, interactive,
+            { ...attack, hits: [hit, ...rest] })) >= 0;
+    }
+
+    private async storeAttackStep(snapshot: MekSnapshot, next: MekPendingWeaponAttack,
+        chances: readonly MekPendingCriticalChanceV2[], dispatch: CBTForceUnitCommandDispatch): Promise<boolean> {
+        const turn = snapshot.state.turn;
+        return (await dispatch({ type: 'replace-turn-state', turn: { ...turn,
+            weaponAttack: next.hits.length || next.headHits ? next : undefined,
+            ...(chances.length ? { pendingCriticalEvents: [...turn.pendingCriticalEvents ?? [], ...chances] } : {}) } }, false)).changed;
     }
 
     /**
@@ -2205,34 +2178,53 @@ export class DirectMekAutomationService {
         target: 'committed' | 'pending',
         dispatch: CBTForceUnitCommandDispatch,
         interactive = false,
+        attack?: MekPendingWeaponAttack,
     ): Promise<number> {
+        const cursor = attack?.cursor;
         const { location: sourceCode, rear: rearArc, damage: incomingDamage, throughArmorCritical } = group;
         const perspective = target === 'pending' ? 'preview' : 'committed';
-        let damage = incomingDamage;
-        let code: string | null = sourceCode;
-        let groupDamaged = false;
-        let sharedCompositePip = false;
+        // A committed mark must also fit beside any damage already pending on the sheet.
+        const available = (read: (view: 'preview' | 'committed') => number) => target === 'pending'
+            ? read('preview') : Math.min(read('preview'), read('committed'));
+        let damage = cursor?.damage ?? incomingDamage;
+        let code: string | null = cursor ? cursor.location : sourceCode;
+        let groupDamaged: boolean = !!cursor?.damaged;
+        let sharedCompositePip: boolean = !!cursor?.shared;
         const initial = this.snapshot(force, instanceId);
         if (!initial) return 0;
         const floatingCore = group.floatingCritical && initial.ruleset === 'core-2026';
         const topology = getTopologyFor([...initial.index.locations.values()].map(location => location.code));
         // A rifle hit loses 3 points against the armor where it strikes (`rifleHitDamage`).
-        if (group.source.kind === 'weapon' && group.source.rifle) {
+        if (!cursor && group.source.kind === 'weapon' && group.source.rifle) {
             const location = [...initial.index.locations.values()].find(row => row.code === sourceCode);
             const face = location && struckArmorFace(initial.index, location.id, rearArc && MEK_TORSO_LOCATIONS.has(sourceCode));
-            const armor = face ? initial.query.remainingArmor(face.id, perspective) : 0;
+            const armor = face ? available(view => initial.query.remainingArmor(face.id, view)) : 0;
             damage = rifleHitDamage(initial.ruleset, damage, { entity: initial.entity, location: sourceCode, armor });
         }
         // A tandem-charge warhead checks the armor it reaches through an already missing limb (TO:AUE p.184).
         // AP autocannon rounds do so only under Core (Core p.191, errata; TW p.140).
-        let armorPiercingCheck: Readonly<{
-            locationId: LocationId;
-            modifiers: readonly Readonly<{ label: string; value: number }>[];
-        }> | null = null;
-        let structureDamaged = false;
-        let criticalCode = sourceCode;
-        let struckArmor: ArmorType | null = null;
-        let tacNegated = false;
+        let armorPiercingCheck = cursor?.piercing;
+        let structureDamaged: boolean = !!cursor?.structureDamaged;
+        let criticalCode = cursor?.criticalCode ?? sourceCode;
+        let struckArmor: ArmorType | null = cursor?.struckArmor ?? null;
+        let tacNegated: boolean = !!cursor?.tacNegated;
+        const specialCritical = throughArmorCritical || (group.source.kind === 'physical' && !!group.source.infantryCritical);
+        const piercingAmmo = group.source.kind === 'weapon' && (group.source.ammo === 'armor-piercing' || group.source.ammo === 'tandem-charge');
+        const headHits = () => (attack?.headHits ?? 0) + (groupDamaged && sourceCode === 'HD' ? mekHeadHitPilotHits(initial.entity) : 0);
+        const finish = (): MekPendingWeaponAttack => ({ target, hits: attack!.hits.slice(1), headHits: headHits() || undefined });
+        const progress = (location: string | null, points: number, pastArmor = false): MekPendingWeaponAttack | undefined => {
+            if ((!location || (!points && !sharedCompositePip)) && !specialCritical && (!armorPiercingCheck || structureDamaged)) {
+                const next = finish();
+                return next.hits.length || next.headHits ? next : undefined;
+            }
+            return { ...attack!, cursor: { location, damage: points,
+                pastArmor: pastArmor || undefined, shared: sharedCompositePip || undefined,
+                damaged: (specialCritical || sourceCode === 'HD') && groupDamaged || undefined,
+                structureDamaged: piercingAmmo && structureDamaged || undefined,
+                criticalCode: specialCritical && criticalCode !== sourceCode ? criticalCode : undefined,
+                struckArmor: specialCritical && (struckArmor === 'HARDENED' || struckArmor === 'ANTI_PENETRATIVE_ABLATION') ? struckArmor : undefined,
+                tacNegated: tacNegated || undefined, piercing: structureDamaged ? undefined : armorPiercingCheck } };
+        };
         const visited = new Set<string>();
         while (code && (damage > 0 || sharedCompositePip) && !visited.has(code)) {
             visited.add(code);
@@ -2250,11 +2242,12 @@ export class DirectMekAutomationService {
             const face = struckArmorFace(snapshot.index, location.id, rear);
             if (!face) break;
             let modularDamage = 0;
-            if (damage > 0) {
-                modularDamage = Math.min(damage, modularArmorAt(snapshot, location.id, perspective));
+            const pastArmor = cursor?.pastArmor && code === cursor.location;
+            if (damage > 0 && !pastArmor) {
+                modularDamage = Math.min(damage, available(view => modularArmorAt(snapshot!, location.id, view)));
                 damage -= modularDamage;
             }
-            const remainingArmor = snapshot.query.remainingArmor(face.id, perspective);
+            const remainingArmor = available(view => snapshot!.query.remainingArmor(face.id, view));
             const armor = resolveArmorDamage(
                 snapshot.ruleset,
                 damage,
@@ -2263,34 +2256,35 @@ export class DirectMekAutomationService {
                 group.source,
                 snapshot.entity,
             );
-            const armorPips = modularDamage + armor.armorDamage;
+            const armorPips = pastArmor ? 0 : modularDamage + armor.armorDamage;
             if (armorPips > 0) {
-                const armorCommand: CBTUnitCommand = {
-                    type: 'damage-armor', faceId: face.id, amount: armorPips, target,
-                };
+                const armorCommand = { type: 'damage-armor' as const, faceId: face.id, amount: armorPips, target };
+                const criticalArmor = armorForCriticalCheck(snapshot.ruleset, location.armor.type, remainingArmor, armor.armorDamage);
+                if (code === criticalCode) {
+                    struckArmor = ignoresSpecialArmor(snapshot.ruleset, criticalArmor, group.source)
+                        ? null : criticalArmor;
+                    // Core p.91: ablation negates the TAC as the hit lands, including one whose damage transfers.
+                    tacNegated ||= throughArmorCritical && snapshot.ruleset === 'core-2026'
+                        && struckArmor === 'ANTI_PENETRATIVE_ABLATION';
+                }
+                const modifiers = code === sourceCode || armorPiercingCheckPassesDestroyedLocation(snapshot.ruleset, group.source)
+                    ? armorPiercingCheckModifiers(snapshot.ruleset, criticalArmor, group.source,
+                        snapshot.entity.isIndustrial() && location.armor.armor.bar < 10)
+                    : null;
+                armorPiercingCheck = modifiers ? { locationId: location.id, modifiers } : undefined;
+                if (attack) {
+                    groupDamaged = true;
+                    const breach = this.prepareBreach(snapshot, location.id, target, { faceId: face.id, damage: armor.armorDamage });
+                    return (await dispatch({ ...armorCommand, attackStep: { next: progress(code, armor.remainingDamage, true), breach } }, false)).changed ? 0 : -1;
+                }
                 const result = await dispatch(armorCommand, false);
                 groupDamaged ||= result.accepted;
-                if (result.accepted) {
-                    const criticalArmor = armorForCriticalCheck(snapshot.ruleset, location.armor.type, remainingArmor, armor.armorDamage);
-                    if (code === criticalCode) {
-                        struckArmor = ignoresSpecialArmor(snapshot.ruleset, criticalArmor, group.source)
-                            ? null : criticalArmor;
-                        // Core p.91: ablation negates the TAC as the hit lands, including one whose damage transfers.
-                        tacNegated ||= throughArmorCritical && snapshot.ruleset === 'core-2026'
-                            && struckArmor === 'ANTI_PENETRATIVE_ABLATION';
-                    }
-                    const modifiers = code === sourceCode || armorPiercingCheckPassesDestroyedLocation(snapshot.ruleset, group.source)
-                        ? armorPiercingCheckModifiers(snapshot.ruleset, criticalArmor, group.source,
-                            snapshot.entity.isIndustrial() && location.armor.armor.bar < 10)
-                        : null;
-                    armorPiercingCheck = modifiers && { locationId: location.id, modifiers };
-                    await this.resolveBreachOrFlood(force, instanceId, { faceId: face.id, target }, dispatch);
-                }
+                if (result.accepted) await this.resolveBreachOrFlood(force, instanceId, { faceId: face.id, target }, dispatch);
             }
-            damage = armor.remainingDamage;
+            if (!pastArmor) damage = armor.remainingDamage;
             snapshot = this.snapshot(force, instanceId);
             if (!snapshot) break;
-            const remainingInternal = snapshot.query.remainingInternal(location.id, perspective);
+            const remainingInternal = available(view => snapshot!.query.remainingInternal(location.id, view));
             const receivedSharedCompositePip: boolean = sharedCompositePip;
             const sharedInternalDamage: number = receivedSharedCompositePip && remainingInternal > 0 ? 1 : 0;
             sharedCompositePip = false;
@@ -2299,27 +2293,27 @@ export class DirectMekAutomationService {
             const structureIncomingDamage = damage;
             const structure = resolveMekStructureDamage(damage, Math.max(0, remainingInternal - sharedInternalDamage), kind);
             const internalDamage: number = sharedInternalDamage + structure.internalDamage;
+            const internalCommand = { type: 'damage-internal' as const, locationId: location.id, amount: internalDamage,
+                target, armorDamagedBySameHit: armorPips > 0 || !!pastArmor };
             if (internalDamage > 0) {
-                const result = await dispatch({
-                    type: 'damage-internal',
-                    locationId: location.id,
-                    amount: internalDamage,
-                    target,
-                    armorDamagedBySameHit: armorPips > 0,
-                }, false);
-                groupDamaged ||= result.accepted;
-                structureDamaged ||= result.accepted;
-                if (result.accepted) {
-                    await this.resolveCriticalChance(
-                        force,
-                        instanceId,
-                        location.id,
-                        target,
-                        { locationDestroyed: floatingCore
-                            && this.snapshot(force, instanceId)?.query.remainingInternal(location.id, perspective) === 0 },
-                        dispatch,
-                        interactive,
-                    );
+                if (attack) {
+                    groupDamaged = structureDamaged = true;
+                } else {
+                    const result = await dispatch(internalCommand, false);
+                    groupDamaged ||= result.accepted;
+                    structureDamaged ||= result.accepted;
+                    if (result.accepted) {
+                        await this.resolveCriticalChance(
+                            force,
+                            instanceId,
+                            location.id,
+                            target,
+                            { locationDestroyed: floatingCore
+                                && this.snapshot(force, instanceId)?.query.remainingInternal(location.id, perspective) === 0 },
+                            dispatch,
+                            interactive,
+                        );
+                    }
                 }
             }
             damage = structure.overflowDamage;
@@ -2333,8 +2327,21 @@ export class DirectMekAutomationService {
                 criticalCode = nextCode;
                 struckArmor = null;
             }
+            if (attack && internalDamage > 0) {
+                const chance = this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no' ? undefined
+                    : this.createCriticalChance(snapshot, location.id, target, { locationDestroyed: floatingCore && internalDamage === remainingInternal });
+                return (await dispatch({ ...internalCommand, criticalChance: chance, attackStep: { next: progress(nextCode, damage) } }, false)).changed ? 0 : -1;
+            }
             code = nextCode;
         }
+        const chances: MekPendingCriticalChanceV2[] = [];
+        const check = async (locationId: LocationId, context: DirectCriticalChanceContext) => {
+            if (!attack) return this.resolveCriticalChance(force, instanceId, locationId, target, context, dispatch, interactive);
+            if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') return;
+            const chance = this.createCriticalChance(initial, locationId, target, context);
+            if (chance) chances.push(chances.some(row => row.eventId === chance.eventId)
+                ? { ...chance, eventId: `${uuidv4()}:${locationId}` } : chance);
+        };
         const infantry = group.source.kind === 'physical' ? group.source.infantryCritical : undefined;
         if ((throughArmorCritical || infantry) && groupDamaged && !tacNegated) {
             const latest = this.snapshot(force, instanceId);
@@ -2344,25 +2351,18 @@ export class DirectMekAutomationService {
             if (location) {
                 const hardened = (throughArmorCritical && struckArmor === 'HARDENED')
                     || swarmCriticalModifier(initial.ruleset, struckArmor, group.source) === -2;
-                await this.resolveCriticalChance(force, instanceId, location.id, target, {
+                await check(location.id, {
                     causeModifiers: hardened ? [HARDENED_CRITICAL_MODIFIER] : ablation ? [ABLATION_CRITICAL_MODIFIER] : [],
                     locationDestroyed: floatingCore
                         && latest.query.remainingInternal(location.id, perspective) === 0,
-                }, dispatch, interactive);
+                });
             }
         }
         // Core p.191 stacks it with a TAC; TW p.140 and Core make only the standard check once structure is damaged.
         if (armorPiercingCheck && !structureDamaged) {
-            await this.resolveCriticalChance(
-                force,
-                instanceId,
-                armorPiercingCheck.locationId,
-                target,
-                { causeModifiers: armorPiercingCheck.modifiers },
-                dispatch,
-                interactive,
-            );
+            await check(armorPiercingCheck.locationId, { causeModifiers: armorPiercingCheck.modifiers });
         }
+        if (attack) return await this.storeAttackStep(initial, finish(), chances, dispatch) ? 0 : -1;
         return groupDamaged && sourceCode === 'HD' ? mekHeadHitPilotHits(initial.entity) : 0;
     }
 
@@ -2442,7 +2442,7 @@ export class DirectMekAutomationService {
     private async applyLifeSupportHits(
         force: CBTForce,
         instanceId: string,
-        staged: StagedMekHeatEffects,
+        staged: Pick<StagedMekHeatEffects, 'heatLifeHits' | 'drowningHits'>,
         dispatch: CBTForceUnitCommandDispatch,
         interactive = false,
     ): Promise<readonly AppliedMekLifeSupportDamage[] | null> {
@@ -2488,11 +2488,11 @@ export class DirectMekAutomationService {
             })]));
         }
         const finalPlans = resolvedGroups.at(-1)?.resolved ?? [];
-        if (!await this.crewHitAutomation.applyResolvedHits(
-            initial,
-            finalPlans,
-            dispatch,
-        )) return null;
+        if (initial.state.turn.heatAmmo) {
+            const settled = await dispatch({ type: 'settle-mek-crew-hits', cause: 'heat-ammo',
+                crew: this.crewHitAutomation.resolvedCrewEdits(initial, finalPlans), deferredConsciousness: [] }, false);
+            if (!settled.changed) return null;
+        } else if (!await this.crewHitAutomation.applyResolvedHits(initial, finalPlans, dispatch)) return null;
         this.crewHitAutomation.showConsciousnessToasts(
             initial,
             resolvedGroups.flatMap(group => group.resolved),
@@ -2554,20 +2554,27 @@ export class DirectMekAutomationService {
     ): Promise<string | null> {
         const initial = this.snapshot(force, instanceId);
         if (!initial) return null;
+        const saved = initial.state.turn.heatAmmo;
+        if (!saved || saved.bin !== componentId) return null;
+        const skipUnavailableBin = async () => {
+            const { heatLifeHits, drowningHits } = saved;
+            const result = await dispatch({ type: 'replace-turn-state', turn: { ...initial.state.turn,
+                heatAmmo: { heatLifeHits, drowningHits } } }, false);
+            return result.changed ? 'no eligible ammunition remains; no explosion applied' : null;
+        };
         const slot = [...initial.index.slots.values()].find(candidate =>
             candidate.componentIds.includes(componentId));
-        if (!slot) return 'no eligible ammunition remains; no explosion applied';
+        if (!slot || initial.query.remainingAmmo(componentId) === 0) return skipUnavailableBin();
         const profile = initial.query.mekCriticalRollProfile(slot.locationId, 'committed');
         const results = profile.validRolls.find(dice => {
             const plan = initial.query.mekCriticalRoll(slot.locationId, dice, 'committed');
             return plan.kind === 'applied' && plan.slotId === slot.id;
         });
-        if (!results) return 'no eligible ammunition remains; no explosion applied';
-        const { plan, roll: prototypeCaseRoll } = withPrototypeCaseRoll(
-            initial.query.mekCriticalRoll(slot.locationId, results, 'committed'), undefined,
-            roll => initial.query.mekCriticalRoll(slot.locationId, results, 'committed', undefined, roll));
+        if (!results) return skipUnavailableBin();
+        const { plan, prototypeCaseRoll } = rolledExplosionPlan(initial, { type: 'apply-mek-critical-roll',
+            locationId: slot.locationId, results, target: 'committed', prototypeCaseRoll: saved?.vent });
         if (plan.kind !== 'applied' || (!plan.explosion && !plan.pendingExplosion)) {
-            return 'no ammunition explosion applied';
+            return skipUnavailableBin();
         }
 
         // The heat check is the explosion gate. Preflight its unavoidable crew injury,
@@ -2575,40 +2582,39 @@ export class DirectMekAutomationService {
         // open a second internal-explosion review for the same ammunition bin.
         const pilotHits = plan.explosion?.pilotHits
             ?? gameRulesFor(initial.ruleset).getMekInternalExplosionPilotHits();
+        const { shutdown, malfunction, ...remaining } = saved;
+        const heatAmmo = { ...remaining, vent: prototypeCaseRoll };
+        const save = (progress: typeof heatAmmo) => {
+            const current = this.snapshot(force, instanceId);
+            return current ? dispatch({ type: 'replace-turn-state', turn: { ...current.state.turn, heatAmmo: progress } }, false)
+                .then(result => result.accepted) : Promise.resolve(false);
+        };
+        if ((shutdown !== undefined || malfunction || saved.vent !== prototypeCaseRoll) && !await save(heatAmmo)) return null;
         const resolvedCrew = await this.crewHitAutomation.resolveUnitHits(
-            initial,
-            pilotHits,
-            `heat-ammo:${instanceId}:${initial.query.stateRevision}`,
-            { interactive },
+            initial, pilotHits, `heat-ammo:${instanceId}:${componentId}`,
+            { interactive, progress: heatAmmo.consciousness, saveProgress: consciousness => save({ ...heatAmmo, consciousness }) },
         );
         if (resolvedCrew === null) return null;
 
+        const eventId = uuidv4();
         const result = await dispatch({
             type: 'apply-mek-critical-roll',
             locationId: slot.locationId,
             results,
             target: 'committed',
             applyExplosion: true,
+            heatAmmoBin: componentId,
+            explosionFollowUp: { eventId, checkCriticals: this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no',
+                ...(pilotHits ? { consciousness: { completedStages: pilotHits,
+                    failed: resolvedCrew.filter(row => row.unconscious).map(row => row.id as CrewPositionId).sort() } } : {}) },
             applyPilotHits: false,
             settlePendingExplosion: true,
             ...(prototypeCaseRoll === undefined ? {} : { prototypeCaseRoll }),
         }, false);
-        if (!result.accepted) return null;
-        if (!await this.crewHitAutomation.applyResolvedHits(
-            initial,
-            resolvedCrew,
-            dispatch,
-        )) return null;
-        this.crewHitAutomation.showConsciousnessToasts(initial, resolvedCrew);
-        await this.resolveExplosionConsequences(
-            force,
-            instanceId,
-            initial,
-            plan,
-            'committed',
-            dispatch,
-            interactive,
-        );
+        const owed = this.snapshot(force, instanceId)?.state.turn.pendingCriticalEvents?.[0];
+        if (!result.accepted || owed?.type !== 'explosion' || owed.eventId !== eventId) return null;
+        if (!await this.resolvePendingExplosion(force, instanceId, owed, dispatch, resolvedCrew)) return null;
+        if (!await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive)) return null;
 
         const explosion = plan.explosion;
         const rawDamage = explosion?.rawDamage ?? plan.pendingExplosion?.rawDamage ?? 0;
@@ -2669,7 +2675,7 @@ export class DirectMekAutomationService {
     }
 }
 
-const DESTROYED_LOCATION_CRITICAL_NOTE = 'Destroyed location: only critical slots that would explode can be hit.';
+const DESTROYED_LOCATION_CRITICAL_NOTE = 'Only explosive hits take effect in a destroyed location.';
 
 function criticalHitEffects(plan: Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>): readonly string[] {
     return Object.freeze([
@@ -2789,16 +2795,6 @@ function randomIndex(length: number): number {
     return Math.max(0, Math.min(length - 1, Math.floor(Math.random() * length)));
 }
 
-function explosiveCriticalRolls(
-    snapshot: MekSnapshot,
-    locationId: LocationId,
-    target: 'committed' | 'pending',
-): readonly (readonly number[])[] {
-    return snapshot.query.mekCriticalRollProfile(locationId, target).validRolls.filter(results => {
-        const plan = snapshot.query.mekCriticalRoll(locationId, results, target);
-        return plan.kind === 'applied' && (plan.explosion !== undefined || plan.pendingExplosion !== undefined);
-    });
-}
 
 /**
  * An explosion meeting prototype CASE rolls 1D6 for its vent (IO:AE p. 65); the plan is made again with that roll. A
@@ -2814,6 +2810,29 @@ function withPrototypeCaseRoll(
     }
     const rolled = rollD6();
     return Object.freeze({ plan: project(rolled), roll: rolled });
+}
+
+function rolledExplosionPlan(snapshot: MekSnapshot, command: Extract<CBTUnitCommand, { type: 'apply-mek-critical-roll' }>) {
+    let hotLoadExplosion = command.hotLoadExplosion;
+    const project = (caseRoll?: number) => snapshot.query.mekCriticalRoll(
+        command.locationId, command.results, command.target,
+        { hotLoadExplosion, prototypeCaseRoll: caseRoll, destructionCheck: command.destructionCheck });
+    let plan = project(command.prototypeCaseRoll);
+    if (plan.kind === 'applied' && plan.hotLoadAmmoIds?.length && !hotLoadExplosion) {
+        const dice = [rollD6(), rollD6()];
+        const ammoComponentId = dice[0] + dice[1] <= 5
+            ? plan.hotLoadAmmoIds[randomIndex(plan.hotLoadAmmoIds.length)] : undefined;
+        hotLoadExplosion = { dice, ...(ammoComponentId ? { ammoComponentId } : {}) };
+        plan = project(command.prototypeCaseRoll);
+    }
+    const prototypeCase = withPrototypeCaseRoll(plan, command.prototypeCaseRoll, project);
+    return { plan: prototypeCase.plan, hotLoadExplosion, prototypeCaseRoll: prototypeCase.roll };
+}
+
+function heatShutdown(row: RolledHeatCheck): boolean | undefined {
+    if (row.check.kind === 'shutdown' && row.outcome === 'failed') return true;
+    if (row.check.kind === 'startup' && row.outcome === 'success') return false;
+    return undefined;
 }
 
 function prototypeCaseDescription(roll: number | undefined): string {

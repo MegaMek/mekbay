@@ -3,15 +3,12 @@
 
 import { GameSystem } from '../common.model';
 import { MAX_EMBEDDED_CUSTOM_DESIGNS, CustomDesignCapacityError, decompressEmbeddedCustomDesigns } from '../custom-design-policy';
-import { canonicalizeForcePersonnel,type ForcePersonnelSnapshot } from '../force-personnel';
+import { forceWithUnit, personnelForUnits } from './testing/force-with-unit';
 import type { ASSerializedForce,SerializedCBTForce,SerializedForce } from '../force-serialization';
 import { createMekUnit,restoreMekUnit } from './cbt-mek-unit';
 import { createNonMekUnit,restoreNonMekUnit } from './cbt-non-mek-unit';
 import {
-asForceId,
-emptyRuntimeHistory,
 validateSerializedCBTForceV2,
-type SerializedCBTForceV2,
 type SerializedCBTUnitV2,
 } from './persistence-v2';
 import { componentIdForMount } from './unit-runtime-index';
@@ -49,6 +46,32 @@ DEFAULT_MEK_INITIAL_STATE_PROFILE_ID,
 } from './unit-state-initializer';
 
 describe('force storage codec', () => {
+    it('stores an unfinished volley as remaining groups sharing one damage source', () => {
+        const unit = createDirectMekRuntimeFixture('total-warfare').instance.serialize();
+        const save = (turn: SerializedCBTUnitV2['turn']) => JSON.stringify(encodeForceForStorage(
+            forceWithUnit({ ...unit, turn }, 'volley', 'Volley')));
+        const hit = { location: 'LT', rear: false, damage: 2, arc: 'front', throughArmorCritical: false,
+            source: { kind: 'weapon', types: ['DE'] } } as const;
+        const attack = { target: 'pending', hits: Array.from({ length: 20 }, () => hit) } as const;
+        const baseline = save(unit.turn);
+        const file = save({ ...unit.turn, weaponAttack: attack });
+        const restored = decodeForceFromStorage(JSON.parse(file)).cbt!.units;
+        expect(restored.length).toBe(1);
+        expect((restored[0]!.unit as SerializedCBTUnitV2).turn.weaponAttack).toEqual(attack);
+        expect(file.match(/"kind":"weapon"/g)?.length).toBe(1);
+        expect(file.length - baseline.length).toBeLessThan(260);
+        expect(baseline).not.toContain('"wa"');
+        const sources: import('../rules/armor-damage-rules').DamageSource[] = [
+            { kind: 'fall' }, { kind: 'physical' }, { kind: 'physical', infantryCritical: 'leg-attack' },
+            { kind: 'physical', infantryCritical: 'swarm-damage' },
+            { kind: 'weapon', types: ['DB'], rifle: true, capitalScale: true, rackSize: 10, ammo: 'armor-piercing' },
+            { kind: 'weapon', types: ['M'], ammo: 'tandem-charge' }, { kind: 'weapon', types: ['DE'], reEngineered: true, ammo: 'acid' },
+        ];
+        const mixed = { ...attack, hits: sources.map(source => ({ ...hit, source })) };
+        const copy = decodeForceFromStorage(JSON.parse(save({ ...unit.turn, weaponAttack: mixed }))).cbt!.units[0]!.unit as SerializedCBTUnitV2;
+        expect(copy.turn.weaponAttack).toEqual(mixed);
+    });
+
     it('stores a converted unit\u2019s mode as one field and nothing for BattleMech mode', () => {
         const fixture = createDirectMekRuntimeFixture('total-warfare');
         const battleMek = fixture.instance.serialize() as SerializedCBTUnitV2;
@@ -1440,56 +1463,8 @@ function damagedForce(): SerializedCBTForce {
     return forceWithUnit(unit, 'force:compact-storage', 'Compact storage', { x: 203, y: 392 });
 }
 
-function forceWithUnit(
-    unit: SerializedCBTUnitV2 | SerializedNonMekUnit,
-    forceIdText: string,
-    name: string,
-    c3Position?: Readonly<{ x: number; y: number }>,
-): SerializedCBTForce {
-    const forceId = asForceId(forceIdText);
-    const cbt: SerializedCBTForceV2 = {
-        forceId,
-        forceRevision: unit.stateRevision,
-        history: emptyRuntimeHistory(),
-        units: [{ instanceId: unit.instanceId, stateRevision: unit.stateRevision, unit }],
-        roster: {
-            groups: [{
-                groupId: `group:${forceIdText}`,
-                order: 0,
-                members: [{ instanceId: unit.instanceId, order: 0 }],
-            }],
-        },
-        encounter: {
-            networks: [],
-            ...(c3Position === undefined ? {} : {
-                c3Positions: [{ unitId: unit.instanceId, ...c3Position }],
-            }),
-        },
-    };
-    return {
-        version: 2,
-        timestamp: '2026-08-23T00:00:00.000Z',
-        instanceId: forceId,
-        type: GameSystem.CBT,
-        name,
-        cbt,
-        personnel: personnelForUnits([unit]),
-    };
-}
-
 function byteLength(value: unknown): number {
     return new TextEncoder().encode(JSON.stringify(value)).length;
-}
-
-function personnelForUnits(units: readonly (SerializedCBTUnitV2 | SerializedNonMekUnit)[], commanders = new Set<string>()): ForcePersonnelSnapshot {
-    const rows = units.flatMap(unit => unit.deployment.values.crewAssignment.positions.map((position, index) => ({
-        unitId: unit.instanceId, position, personId: `person:${unit.instanceId}:${index}`, commander: index === 0 && commanders.has(unit.instanceId),
-    })));
-    return canonicalizeForcePersonnel({
-        people: rows.map(({ position, personId, commander }) => ({ id: personId, name: position.name,
-            gunnery: position.gunnery, piloting: position.piloting, ...(commander ? { commander: true } : {}) })),
-        assignments: rows.map(({ unitId, position, personId }) => ({ unitId, positionId: position.positionId, personId })),
-    });
 }
 
 function storedPerson(stored: Readonly<Record<string, unknown>>, index = 0): Record<string, unknown> {

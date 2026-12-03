@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OptionsService } from './options.service';
@@ -110,7 +111,7 @@ describe('CBTUnitService restore warnings', () => {
             const service = TestBed.inject(CBTUnitService);
             const scenario: ScenarioRules = { id: 'megamek', ruleset: 'core-2026' };
             const created = await service.create({ uuid: entity.uuid(), instanceId: `unit:${format}-reset`, deployment: { id: 'default' }, scenario });
-            const locationId = [...created.getIndex().locations.keys()][0]!;
+            const locationId = format === 'mtf' ? mek.index.slots.get(weaponSlot)!.locationId : [...created.getIndex().locations.keys()][0]!;
             expect(created.dispatch({ type: 'damage-internal', locationId, amount: 1, target: 'committed' }).accepted).toBeTrue();
             expect(created.dispatch({ type: 'set-component-status', componentId: asComponentId(componentId), status: 'destroyed',
                 target: 'committed' }).accepted).toBeTrue();
@@ -130,7 +131,7 @@ describe('CBTUnitService restore warnings', () => {
                 expect(created.query().mekPilotChecks().map(check => check.source.triggerKind).sort())
                     .toEqual(['gyro-hit', 'kicked']);
                 expect(created.dispatch({ type: 'replace-turn-state', turn: { ...created.snapshot().turn,
-                    pendingCriticalEvents: [{ ...owed, roll: [3, 4] }] } }).accepted).toBeTrue();
+                    pendingCriticalEvents: [{ ...owed, roll: diceForSlotIndex(mek.index.locations.get(locationId)!.code, mek.index.slots.get(weaponSlot)!.slotIndex), rolledSlotId: weaponSlot }] } }).accepted).toBeTrue();
             }
             const saved = created.serialize();
             expect(saved.componentState?.length).toBe(1);
