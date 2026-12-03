@@ -9,7 +9,7 @@ const repositoryRoot = resolve(__dirname, '..');
 const appRoot = join(repositoryRoot, 'src', 'app');
 const runtimeRoot = join(appRoot, 'models', 'runtime');
 const handlersRoot = join(appRoot, 'equipment-handlers');
-const equipmentDialogRoot = join(appRoot, 'components', 'equipment-dialog');
+const unitEquipmentRoot = join(appRoot, 'components', 'unit-equipment');
 const kernelPath = join(runtimeRoot, 'equipment-status-kernel.ts');
 const sharedStatusPath = join(appRoot, 'models', 'equipment-status.model.ts');
 const equipmentRegistryPath = join(appRoot, 'services', 'equipment-interaction-registry.service.ts');
@@ -47,7 +47,7 @@ const deletedPaths = [
   join(appRoot, 'models', 'cbt-force-unit.model.ts'),
   join(appRoot, 'models', 'legacy-component-mode-adapter.ts'),
   join(appRoot, 'utils', 'ammo-interaction.util.ts'),
-  join(equipmentDialogRoot, 'legacy-equipment-dialog-context.adapter.ts'),
+  join(unitEquipmentRoot, 'legacy-equipment-dialog-context.adapter.ts'),
 ];
 for (const path of deletedPaths) {
   assert.equal(existsSync(path), false, `${display(path)} must stay deleted`);
@@ -144,11 +144,11 @@ assert.deepEqual(
   'generic production code must consume equipment semantics instead of exported flag constants',
 );
 
-for (const path of filesBelow(equipmentDialogRoot).filter(isProduction)) {
+for (const path of filesBelow(unitEquipmentRoot).filter(isProduction)) {
   assert.doesNotMatch(
     source(path),
     discardedRuntimeImport,
-    `${display(path)} must consume the ComponentId dialog boundary`,
+    `${display(path)} must consume the ComponentId equipment boundary`,
   );
 }
 

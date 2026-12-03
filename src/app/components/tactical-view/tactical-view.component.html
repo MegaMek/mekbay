@@ -155,14 +155,14 @@
                     @if (ammoLoadoutExpanded()) {
                         <div class="tactical-ammo-loadout"><ammo-loadout-panel [runtime]="runtime" /></div>
                     }
-                    <weapons-equipment-panel [runtime]="runtime" [tactical]="true" />
+                    <weapons-equipment-panel [runtime]="runtime" />
                 }
             </section>
 
             @if (mekSnapshot() || nonMekSnapshot()?.heat?.tracked) {
                 <tactical-heat-scale [mek]="mekSnapshot()" [entity]="nonMekSnapshot()" [readOnly]="readOnly()"
                     [summaryRows]="turnTracker()?.heatRows() ?? []"
-                    [selectedHeat]="weaponsPanel()?.hasSelectedRows() ? weaponsPanel()?.selectedHeatProjection()?.final ?? null : null"
+                    [selectedHeat]="equipmentRuntime()?.hasSelections() ? equipmentRuntime()?.selectedHeatProjection()?.final ?? null : null"
                     (heatChange)="setHeat($event)" (applyHeat)="applyHeat()" />
             }
             </div>

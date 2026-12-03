@@ -33,7 +33,7 @@ import { OverlayManagerService } from '../../../services/overlay-manager.service
 import { PickerFactoryService, type PickerModesConfig } from '../../../services/picker-factory.service';
 import { ToastService } from '../../../services/toast.service';
 import { ClusterTableDialogComponent } from '../../cluster-table-dialog/cluster-table-dialog.component';
-import { WeaponTargetChoiceMenuComponent } from '../../equipment-dialog/weapon-target-choice-menu.component';
+import { WeaponTargetChoiceMenuComponent } from '../../unit-equipment/weapon-target-choice-menu.component';
 import { InputDialogComponent } from '../../input-dialog/input-dialog.component';
 import { isChoicePickerInstance, type PickerChoice, type PickerInstance, type PickerTargetType } from '../../picker/picker.interface';
 import { recordSheetEventPosition } from '../mek-record-sheet-interaction.util';
@@ -285,8 +285,8 @@ export class PageViewerOverlayService {
         });
     }
 
-    openEquipment(unitId: string, event: Event, tab: 'weapons' | 'ammo'): void {
-        this.interactionOverlayRefs.get(unitId)?.instance.openWeaponEquipmentDialog(event, tab);
+    openAmmoLoadoutDialog(unitId: string, event: Event): void {
+        this.interactionOverlayRefs.get(unitId)?.instance.openAmmoLoadoutDialog(event);
     }
 
     getCanvasOverlayElements(unitIds: readonly string[]): HTMLElement[] {

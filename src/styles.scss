@@ -1325,7 +1325,7 @@ details:not([open]) > summary .chevron {
   }
 }
 
-// specific for inventory dialog, to make the input fields smaller and more compact
+// Compact fields in the tactical weapons panel.
 .weapons-equipment-panel {
   display: flex;
   flex-direction: column;

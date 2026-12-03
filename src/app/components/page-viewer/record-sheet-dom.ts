@@ -201,16 +201,13 @@ export function bindRecordSheetRandomHit(
         () => Object.freeze({ kind: 'random-hit', element, context: context() }), 'press'));
 }
 
-/** The ammo profile and the weapon openers open the equipment dialog on their tab. */
-export function bindRecordSheetEquipmentOpeners(
+export function bindRecordSheetAmmoProfile(
     svg: SVGSVGElement,
     bind: RecordSheetBind,
     context: () => UnitEditContext,
 ): void {
-    const open = (tab: 'weapons' | 'ammo') => () => Object.freeze({ kind: 'open-equipment' as const, tab, context: context() });
-    svg.querySelectorAll<SVGElement>('#ammoProfile').forEach(element => bind(element, open('ammo'), 'control'));
-    svg.querySelectorAll<SVGElement>('[data-mekbay-open-equipment="weapons"]')
-        .forEach(element => bind(element, open('weapons'), 'control'));
+    svg.querySelectorAll<SVGElement>('#ammoProfile').forEach(element =>
+        bind(element, () => Object.freeze({ kind: 'open-ammo-loadout', context: context() }), 'control'));
 }
 
 export function renderRecordSheetPips(

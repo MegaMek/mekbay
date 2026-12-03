@@ -155,7 +155,7 @@ async function main(): Promise<void> {
         ));
         results.push(await measure(
             profileFixture.label,
-            'equipment-dialog row projection',
+            'equipment panel row projection',
             refreshIterations,
             profileFixture.topology.components.size,
             () => dialogProjection(profileFixture),

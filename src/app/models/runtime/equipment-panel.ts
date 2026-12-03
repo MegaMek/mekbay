@@ -371,7 +371,7 @@ export interface WeaponTargetPresentation {
 
 /**
  * The attacking unit's facts every target number for its weapons shares, wherever it is shown: the record sheet, its
- * target menus and the equipment dialog.
+ * target menus and the tactical weapons panel.
  */
 export interface WeaponAttackContext {
     readonly gunnery: number;

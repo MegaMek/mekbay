@@ -162,7 +162,7 @@ documented in [STYLES.md](STYLES.md).
 identical weapons on one inventory row under a `#` column: `enabled` on every
 sheet, `previews` (the default) only on the unit details sheet preview
 (`svg-viewer-lite` `previewGrouping`), `disabled` nowhere. It is a record-sheet
-presentation only; the equipment dialog and tactical view keep a row per weapon.
+presentation only; Tactical View keeps a row per weapon.
 `record-sheet-weapon-grouping.ts` owns it:
 
 - `groupRecordSheetWeaponRows` merges rows with the same `mountKey` (equipment,

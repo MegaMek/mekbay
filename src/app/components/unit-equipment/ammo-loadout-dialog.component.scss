@@ -1,0 +1,269 @@
+.ammo-loadout-dialog {
+    max-width: 1100px;
+    width: 100%;
+    align-items: stretch;
+    gap: 6px;
+    min-height: 0;
+    padding-left: 0px;
+    padding-right: 0px;
+}
+
+.ammo-loadout-dialog-title-row {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding-inline: 52px;
+    margin: 0;
+    text-align: center;
+}
+
+@media (max-height: 600px) {
+    .ammo-loadout-dialog {
+        gap: 0px;
+    }
+
+    .ammo-loadout-dialog-title-row {
+        min-height: 26px;
+    }
+}
+
+.ammo-loadout-dialog-title-row h2 {
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.title-buttons {
+    position: absolute;
+    top: -2px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    flex-direction: row;
+    gap: 8px;
+}
+
+@media (max-width: 480px) or (max-height: 480px) {
+    .title-buttons {
+        transform: scale(0.8);
+        transform-origin: top right;
+    }
+}
+
+.ammo-loadout-dialog-title-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    box-sizing: border-box;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--text-color-secondary);
+    cursor: pointer;
+    opacity: 0.85;
+    transition: color 0.2s, opacity 0.2s;
+
+    svg {
+        display: block;
+        width: 36px;
+        height: 36px;
+    }
+
+    &:hover,
+    &:focus-visible {
+        color: #fff;
+        opacity: 1;
+    }
+}
+
+ammo-loadout-panel {
+    box-sizing: border-box;
+    min-width: min(400px, 100%);
+    padding-inline: 16px;
+    padding-top: 8px;
+
+    @media (max-width: 600px) {
+        min-width: 0;
+        width: 100%;
+        padding-inline: 8px;
+    }
+}
+
+.loadout-swipe-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    touch-action: pan-y pinch-zoom;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.loadout-swipe-container {
+    position: relative;
+    flex: 1 1 auto;
+    width: 100%;
+    min-height: 100%;
+    overflow: visible;
+}
+
+.loadout-swipe-panel {
+    display: flex;
+    justify-content: center;
+    box-sizing: border-box;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+    touch-action: pan-y;
+    min-height: 180px;
+}
+
+.loadout-swipe-container.swiping .loadout-swipe-panel,
+.loadout-swipe-container.animating .loadout-swipe-panel {
+    overflow-y: hidden;
+}
+
+.loadout-swipe-container.swiping .loadout-swipe-panel.current-panel,
+.loadout-swipe-container.animating .loadout-swipe-panel.current-panel {
+    transform: translateX(var(--current-offset, 0));
+    will-change: transform;
+}
+
+.loadout-swipe-panel.incoming-panel {
+    position: absolute;
+    inset: 0;
+    transform: translateX(var(--incoming-offset, 100%));
+    will-change: transform;
+    background: transparent;
+}
+
+.loadout-swipe-container.animating .loadout-swipe-panel {
+    transition: transform 300ms ease-out;
+}
+
+.loadout-swipe-container.animating {
+    pointer-events: none;
+}
+
+.ammo-loadout-dialog-footer {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
+    align-items: flex-end;
+    gap: 12px;
+    width: 100%;
+    min-height: 34px;
+    padding-left: 16px;
+    padding-right: 16px;
+    box-sizing: border-box;
+}
+
+.ammo-loadout-dialog-footer-center {
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 8px;
+    min-width: max-content;
+    padding-inline: 4px;
+    flex-wrap: wrap;
+}
+
+.footer-nav {
+    background-color: transparent;
+    color: gray;
+    border: none;
+    cursor: pointer;
+    transition: color 0.2s;
+    outline: none;
+    padding: 0px 6px;
+    pointer-events: auto;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    font: inherit;
+}
+
+.footer-nav-left {
+    justify-self: start;
+    text-align: left;
+}
+
+.footer-nav-right {
+    justify-self: end;
+    text-align: right;
+}
+
+.footer-nav:hover {
+    color: var(--text-color);
+}
+
+.footer-nav.hidden {
+    visibility: hidden;
+    pointer-events: none;
+}
+
+.nav-arrow-symbol {
+    --chevron-size: 24px;
+}
+
+.nav-unit-name {
+    color: var(--text-color-secondary);
+    font-size: 0.85rem;
+    font-weight: 600;
+    max-width: 20ch;
+    min-width: 0;
+    overflow: hidden;
+    line-height: 1.1;
+}
+
+.nav-unit-model,
+.nav-unit-chassis {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.nav-unit-model {
+    color: var(--text-color-tertiary);
+    font-size: 0.78rem;
+}
+
+.footer-nav:hover .nav-unit-name {
+    color: var(--text-color);
+}
+
+.footer-nav:hover .nav-unit-model {
+    color: var(--text-color-secondary);
+}
+
+@container (max-width: 760px) {
+    .ammo-loadout-dialog-title-row {
+        text-align: left;
+        justify-content: start;
+        padding-right: 52px;
+        padding-left: 16px;
+    }
+
+    .nav-unit-name {
+        display: none;
+    }
+}
+
+@container (max-width: 600px) {
+    .ammo-loadout-dialog-footer {
+        gap: 4px;
+    }
+
+    .ammo-loadout-dialog-footer-center {
+        gap: 4px;
+    }
+
+    .footer-nav {
+        padding: 0px 2px;
+    }
+}

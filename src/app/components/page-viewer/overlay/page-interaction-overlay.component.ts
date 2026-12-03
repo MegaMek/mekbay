@@ -29,9 +29,8 @@ import { heatAutomationPolicy, OptionsService } from '../../../services/options.
 import { OverlayManagerService } from '../../../services/overlay-manager.service';
 import { ToastService } from '../../../services/toast.service';
 import { mekTurnMovementIndicator, nonMekTurnMovementIndicator } from '../../../utils/turn-movement-indicator.util';
-import { EquipmentDialogComponent } from '../../equipment-dialog/equipment-dialog.component';
-import type { EquipmentDialogData } from '../../equipment-dialog/equipment-dialog.model';
-import { WeaponTargetsOverlayController } from '../../equipment-dialog/weapon-targets-overlay.controller';
+import { AmmoLoadoutDialogComponent, type AmmoLoadoutDialogData } from '../../unit-equipment/ammo-loadout-dialog.component';
+import { WeaponTargetsOverlayController } from '../../unit-equipment/weapon-targets-overlay.controller';
 import {
 UnitNotificationBadgesComponent,
 type UnitNotificationActivation,
@@ -152,7 +151,7 @@ export class PageInteractionOverlayComponent {
     readonly movementIndicator = computed(() =>
         mekTurnMovementIndicator(this.turn()) ?? nonMekTurnMovementIndicator(this.entityTurn()));
 
-    turnTrackerVisible = computed(() => !this.pageViewerState.inventoryDialogOpen());
+    turnTrackerVisible = computed(() => !this.pageViewerState.ammoLoadoutDialogOpen());
 
     constructor() {
         effect(() => {
@@ -176,7 +175,7 @@ export class PageInteractionOverlayComponent {
             onCleanup(() => subscription.unsubscribe());
         });
         effect(() => {
-            if (this.pageViewerState.inventoryDialogOpen()) {
+            if (this.pageViewerState.ammoLoadoutDialogOpen()) {
                 this.closeAllOverlays();
             }
         });
@@ -294,7 +293,7 @@ export class PageInteractionOverlayComponent {
         );
     }
 
-    openWeaponEquipmentDialog(event: Event, initialTab: 'weapons' | 'ammo' = 'weapons'): void {
+    openAmmoLoadoutDialog(event: Event): void {
         event.stopPropagation();
         if (!this.turnTrackerVisible()) return;
 
@@ -302,16 +301,16 @@ export class PageInteractionOverlayComponent {
         if (!member) return;
 
         this.closeAllOverlays();
-        this.pageViewerState.beginInventoryDialog();
-        const ref = this.dialogsService.createDialog<void>(EquipmentDialogComponent, {
+        this.pageViewerState.beginAmmoLoadoutDialog();
+        const ref = this.dialogsService.createDialog<void>(AmmoLoadoutDialogComponent, {
+            ariaLabel: 'Ammo Loadout',
             panelClass: 'fullscreen-dialog',
             data: {
                 member,
-                initialTab,
                 onMemberChange: selected => this.forceWorkspace.selectUnit(selected),
-            } satisfies EquipmentDialogData,
+            } satisfies AmmoLoadoutDialogData,
         });
-        ref.closed.subscribe(() => this.pageViewerState.endInventoryDialog());
+        ref.closed.subscribe(() => this.pageViewerState.endAmmoLoadoutDialog());
     }
 
     private targetsOverlayKey(unitId: string): string {

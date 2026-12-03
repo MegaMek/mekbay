@@ -50,7 +50,7 @@ writeMekCriticalSlotLines,
 } from '../../utils/sheets/mek-critical-slot-rendering';
 import {
 attributeValue,
-bindRecordSheetEquipmentOpeners,
+bindRecordSheetAmmoProfile,
 bindRecordSheetRandomHit,
 createRecordSheetBind,
 recordSheetDamageTargets,
@@ -257,13 +257,13 @@ export function bindMekRecordSheet(
             onInteraction !== undefined, inventoryLayout);
         refreshMapsheetRangeFootnote(svg);
         if (onInteraction || onPresentationInteraction) bindEquipmentHover(svg, abort.signal);
-        renderRecordSheetAmmoProfile(svg, snapshot.equipment, onInteraction !== undefined);
+        renderRecordSheetAmmoProfile(svg, snapshot.equipment, onPresentationInteraction !== undefined);
         renderHeat(svg, snapshot, bindHeat);
         renderLifeSupportPilotDamage(svg, snapshot);
         bindRecordSheetHeatControls(svg, bind, context);
         renderMovement(svg, snapshot);
         renderMovementSelection(snapshot.movementSelection);
-        bindRecordSheetEquipmentOpeners(svg, bind, context);
+        bindRecordSheetAmmoProfile(svg, bindPresentation, context);
         bindRecordSheetRandomHit(svg, bindPresentation, context);
         bindReferenceTable(svg, onPresentationInteraction, abort.signal, context);
         renderRecordSheetDestroyed(svg, snapshot.destroyed);

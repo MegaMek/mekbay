@@ -161,8 +161,8 @@ export class PageViewerNonMekRuntimeService {
             void this.selectMovement(member, interaction, snapshot);
             return;
         }
-        if (interaction.kind === 'open-equipment') {
-            this.overlays.openEquipment(member.id, event, interaction.tab);
+        if (interaction.kind === 'open-ammo-loadout') {
+            this.overlays.openAmmoLoadoutDialog(member.id, event);
             return;
         }
         if (interaction.kind === 'random-hit') {

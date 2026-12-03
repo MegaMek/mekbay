@@ -28,6 +28,7 @@ import { canonicalOptionalClanName } from './fluff-image-resolver';
 import { calculateUnitSustainedDamage } from './unit-sustained-damage';
 import { buildUnitRulesRefs } from './unit-rules-ref-builder';
 import { validateConstruction } from '../construction/domain/construction-rules';
+import { projectEquipmentSearch } from './unit-equipment-search-projection';
 
 export interface UnitSummaryBuildContext {
   readonly entryKey: CatalogEntryKey;
@@ -47,10 +48,15 @@ export class UnitSummaryBuilder {
   /** Build the entity-derived base. Sheets are composed separately without reparsing. */
   build(entity: BaseEntity, context: UnitSummaryBuildContext): UnitSummary {
     const uuid = validateIdentityAndSource(entity, context);
-    if (entity instanceof StaticEmplacementEntity) {
-      return this.buildStaticEmplacement(entity, context, uuid);
-    }
+    const summary = entity instanceof StaticEmplacementEntity
+      ? this.buildStaticEmplacement(entity, context, uuid)
+      : this.buildUnit(entity, context, uuid);
+    const search = projectEquipmentSearch(entity, summary);
+    if (search) summary.equipmentSearch = search;
+    return summary;
+  }
 
+  private buildUnit(entity: BaseEntity, context: UnitSummaryBuildContext, uuid: UnitUuid): UnitSummary {
     const metadata = this.metadataBuilder.build(entity, context.ruleset);
     const components = cloneComponents(metadata.comp);
 

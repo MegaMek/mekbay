@@ -15,7 +15,7 @@ import { EquipmentCatalogService } from '../../services/catalogs/equipment-catal
 import { AmmoValidityUtil } from '../../utils/ammo-validity.util';
 import { SetAmmoDialogComponent, type SetAmmoDialogData } from '../set-ammo-dialog/set-ammo.dialog.component';
 import { AmmoLoadoutPanelComponent } from './ammo-loadout-panel.component';
-import type { EquipmentDialogRuntimeController } from './equipment-dialog-runtime.controller';
+import type { EquipmentPanelRuntimeController } from './equipment-panel-runtime.controller';
 import { BOUND_OPTIONAL_RULE_DEFAULTS } from '../../models/runtime/bound-optional-rules';
 
 function ammoRow(
@@ -89,7 +89,7 @@ function createComponent(
         changeAmmo,
         configureAmmo,
         setBombsSpent,
-    } as unknown as EquipmentDialogRuntimeController;
+    } as unknown as EquipmentPanelRuntimeController;
     TestBed.configureTestingModule({
         imports: [AmmoLoadoutPanelComponent],
         providers: [

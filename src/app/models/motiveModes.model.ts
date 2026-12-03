@@ -46,6 +46,11 @@ export function canChangeAirborneGround(unit: MotiveModeUnitFacts): boolean {
     return unit.moveType === 'VTOL' || unit.moveType === 'WiGE' || unit.subtype === 'Land-Air BattleMek';
 }
 
+/** A VTOL suit spends Ground MP on foot and its separate VTOL allowance in flight (TW pp. 54, 214). */
+export function battleArmorVtolMoveMode(subtype: UnitSubtype, moveType: string, airborne: boolean): 'walk' | 'VTOL' | null {
+    return subtype === 'Battle Armor' && moveType === 'VTOL' ? (airborne ? 'VTOL' : 'walk') : null;
+}
+
 export function getMotiveModeLabel(mode: MotiveModes, unit: MotiveModeUnitFacts, airborne: boolean = false): string {
     if (unit.type === 'Aero') {
         if (mode === 'walk') return 'Safe Thrust';
@@ -111,6 +116,8 @@ function canVTOL(unit: MotiveModeUnitFacts, airborne: boolean = false): boolean 
 export function getMotiveModesByUnit(unit: MotiveModeUnitFacts, airborne: boolean = false): MotiveModes[] {
     if ((unit.type === 'Handheld Weapon')) return [];
     if (unit.type === 'Aero') return ['stationary', 'walk', 'run'];
+    const suitMode = battleArmorVtolMoveMode(unit.subtype, unit.moveType, airborne);
+    if (suitMode) return ['stationary', suitMode];
     const modes: MotiveModes[] = [];
     if (canStationary(unit, airborne)) {
         modes.push('stationary');

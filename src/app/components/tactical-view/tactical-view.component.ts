@@ -78,8 +78,8 @@ mekCriticalLocationMatrix,
 mekCriticalTableRowCount,
 mekDamageLocationOrder,
 } from '../../utils/mek-location-layout.util';
-import { EquipmentDialogRuntimeController } from '../equipment-dialog/equipment-dialog-runtime.controller';
-import { WeaponTargetsOverlayController } from '../equipment-dialog/weapon-targets-overlay.controller';
+import { EquipmentPanelRuntimeController } from '../unit-equipment/equipment-panel-runtime.controller';
+import { WeaponTargetsOverlayController } from '../unit-equipment/weapon-targets-overlay.controller';
 import { PageViewerMekInteractionService } from '../page-viewer/internal/page-viewer-mek-interaction.service';
 import { PageViewerNonMekRuntimeService } from '../page-viewer/internal/page-viewer-non-mek-runtime.service';
 import { PageViewerOverlayService } from '../page-viewer/internal/page-viewer-overlay.service';
@@ -90,8 +90,8 @@ import { mekPsrDisplayModifiers } from '../page-viewer/overlay/page-turn-summary
 import { PageViewerZoomPanService } from '../page-viewer/page-viewer-zoom-pan.service';
 import type { TooltipLine } from '../tooltip/tooltip.component';
 import { UnitIconComponent } from '../unit-icon/unit-icon.component';
-import { WeaponsEquipmentPanelComponent } from '../equipment-dialog/weapons-equipment-panel.component';
-import { AmmoLoadoutPanelComponent } from '../equipment-dialog/ammo-loadout-panel.component';
+import { WeaponsEquipmentPanelComponent } from '../unit-equipment/weapons-equipment-panel.component';
+import { AmmoLoadoutPanelComponent } from '../unit-equipment/ammo-loadout-panel.component';
 import { TacticalArmorLayoutDirective } from './tactical-armor-layout.directive';
 import { TacticalPipMatrixDirective } from './tactical-pip-matrix.directive';
 import { TacticalHeatScaleComponent } from './tactical-heat-scale.component';
@@ -222,7 +222,7 @@ export class TacticalViewComponent {
             : null;
     });
     protected readonly pendingDamage = computed(() => this.options.options().trackPhaseAndTurn);
-    protected readonly equipmentRuntime = signal<EquipmentDialogRuntimeController | null>(null);
+    protected readonly equipmentRuntime = signal<EquipmentPanelRuntimeController | null>(null);
     protected readonly artilleryArrival = computed(() => {
         const runtime = this.equipmentRuntime();
         if (!runtime) return null;
@@ -455,7 +455,7 @@ export class TacticalViewComponent {
             }
             // Only another unit rebuilds the runtime: reading its first snapshot here must not tie this effect,
             // which closes the targets window, to every change of the force.
-            const runtime = untracked(() => new EquipmentDialogRuntimeController(
+            const runtime = untracked(() => new EquipmentPanelRuntimeController(
                 member,
                 this.options,
                 this.toast,
@@ -492,7 +492,7 @@ export class TacticalViewComponent {
         return remaining === 0 ? 'Due this turn' : 'Overdue';
     }
 
-    protected async resolveArtillery(runtime: EquipmentDialogRuntimeController): Promise<void> {
+    protected async resolveArtillery(runtime: EquipmentPanelRuntimeController): Promise<void> {
         if (runtime.busy() || runtime.member.force.readOnly()) return;
         runtime.busy.set(true);
         try {

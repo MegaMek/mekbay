@@ -9,7 +9,7 @@ import { type Faction } from '../models/factions.model';
 import type { Era } from '../models/eras.model';
 import { removeAccents } from '../utils/string.util';
 import { compareUnitsByName, naturalCompare } from '../utils/sort.util';
-import { getMergedTags, getUnitSourceFilterValues } from '../utils/unit-search-shared.util';
+import { getMergedTags, getUnitComponentData, getUnitSourceFilterValues } from '../utils/unit-search-shared.util';
 import { calculateWeightedMaxRange, getMaxRangeFromComponents } from '../utils/unit-range.util';
 import {
   EMPTY_UNIT_BUCKET_STATS,
@@ -749,12 +749,7 @@ export class UnitSearchIndexService {
       }
     };
 
-    for (const component of unit.comp) {
-      this.addSearchIndexValue('componentName', component.n, unitUuid);
-    }
-    for (const name of this.getSyntheticComponentNames(unit)) {
-      this.addSearchIndexValue('componentName', name, unitUuid);
-    }
+    this.addSearchIndexValues('componentName', getUnitComponentData(unit).displayNames, unitUuid);
 
     addWeaponTypes(unit.comp);
     unit._weaponTypeCounts = counts;
@@ -790,16 +785,6 @@ export class UnitSearchIndexService {
     }
 
     return type;
-  }
-
-  private getSyntheticComponentNames(unit: UnitSummary): string[] {
-    const names: string[] = [];
-    if (unit.armorType) names.push(unit.armorType.endsWith(' Armor') ? unit.armorType : `${unit.armorType} Armor`);
-    if (unit.structureType) {
-      names.push(unit.structureType.endsWith(' Structure') ? unit.structureType : `${unit.structureType} Structure`);
-    }
-    if (unit.engine) names.push(unit.engine.endsWith(' Engine') ? unit.engine : `${unit.engine} Engine`);
-    return names;
   }
 
   private sumWeaponDamageNoPhysical(unit: UnitSummary, components: UnitComponent[], ignoreOneshots = false): number {

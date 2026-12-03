@@ -8,10 +8,10 @@ import { createEmptyUnit } from '../testing/unit-test-helpers';
 import { parseSemanticQueryAST } from './semantic-filter-ast.util';
 import { executeUnitSearch } from './unit-search-executor.util';
 import { parseASSpecials } from './as-special-filter.util';
-import { applyFilterStateToUnits } from './unit-filter-kernel.util';
+import { applyFilterStateToUnits, type UnitFilterKernelDependencies } from './unit-filter-kernel.util';
 import { getProperty } from './unit-search-shared.util';
 import { filterStateToSemanticText, tokensToFilterState } from './semantic-filter.util';
-import { DROPDOWN_FILTERS, RANGE_FILTERS, SORT_OPTIONS, type FilterState } from '../services/unit-search-filters.model';
+import { ADVANCED_FILTERS, DROPDOWN_FILTERS, RANGE_FILTERS, SORT_OPTIONS, type FilterState } from '../services/unit-search-filters.model';
 import { createConstructionEntity } from '../construction/domain/construction-factory';
 import { STANDARD_ARMOR_EQUIPMENT } from '../models/entity/components/armor';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
@@ -20,6 +20,19 @@ import { UnitSummaryBuilder } from './unit-summary-builder';
 import { UnitSearchIndexService } from '../services/unit-search-index.service';
 import { collectConstrainedMultistateAvailabilityNames } from './unit-search-constrained-options.util';
 import { buildUnitSearchQueryParameters, parseAndValidateCompactFiltersFromUrl } from './unit-search-url-filters.util';
+import { buildUnitSearchAdvOptions } from './unit-search-adv-options-builder.util';
+
+const kernelDependencies: UnitFilterKernelDependencies = {
+  getProperty,
+  getAdjustedBV: unit => unit.bv,
+  getAdjustedPV: unit => unit.as.PV,
+  getUnitIdsForExternalFilters: () => null,
+  getPositiveFactionNames: () => [],
+  unitMatchesAvailabilityFrom: () => false,
+  unitMatchesAvailabilityRarity: () => false,
+  getForcePackLookupSet: () => undefined,
+  getAvailabilityLookupKey: unit => unit.uuid,
+};
 
 function createUnit(overrides: Pick<UnitSummary, 'name' | 'chassis' | 'model' | 'tons'>): UnitSummary {
   return createEmptyUnit(overrides);
@@ -78,6 +91,77 @@ function executeQuery(
 }
 
 describe('unit-search-executor', () => {
+  it('uses installed counts, nested bay weapons and aliases in every equipment search', () => {
+    const ship = createEmptyUnit({
+      name: 'Test ship',
+      engine: null,
+      comp: [{
+        id: 'Bay', n: 'Gauss Bay', q: 1, t: 'B', p: 0, l: 'Nose',
+        bay: [{ id: 'Gauss', n: 'Gauss Rifle', q: 3, t: 'B', p: 0, l: 'Nose' }],
+      }],
+      equipmentSearch: {
+        counts: { 'BAR: 5 Armor': 1, 'Double Heat Sink': 30 },
+        aliases: { 'BAR 5 Armor': 'BAR: 5 Armor' },
+      },
+    });
+    const other = createEmptyUnit({ name: 'Other', engine: 'Fusion', comp: [] });
+    const units = [ship, other];
+    const index = new UnitSearchIndexService();
+    index.rebuildIndexes(units, [], []);
+    const cases: [string, UnitSummary[]][] = [
+      ['equipment="BAR: 5 Armor"', [ship]],
+      ['equipment="BAR: 5 Armor:1"', [ship]],
+      ['equipment="BAR*Armor:2"', []],
+      ['equipment="Gauss*:4"', [ship]],
+      ['equipment="Gauss*:=4"', [ship]],
+      ['equipment="Gauss*:>4"', []],
+      ['equipment&="Gauss*:3-4","BAR*Armor:=1"', [ship]],
+      ['equipment!="Gauss*:4"', [other]],
+      ['equipment="Gauss*:4","Fusion Engine"', [other, ship]],
+      ['equipment="Gauss*:4" equipment="Fusion Engine"', []],
+      ['equipment=="Gauss*:4"', []],
+      ['equipment="Gauss Rifle:3-4"', [ship]],
+      ['equipment!="Double Heat Sink:30"', [other]],
+      ['equipment="Double Heat Sink:>30"', []],
+      ['equipment=="Gauss*","BAR 5 Armor","Double Heat Sink"', [ship]],
+      ['equipment="Fusion Engine"', [other]],
+    ];
+    for (const [query, expected] of cases) {
+      for (const activeIndex of [undefined, index]) {
+        const results = executeQuery(units, query, GameSystem.CBT, activeIndex);
+        expect(new Set(results.map(unit => unit.uuid))).withContext(query).toEqual(new Set(expected.map(unit => unit.uuid)));
+      }
+      const state = tokensToFilterState(parseSemanticQueryAST(query, GameSystem.CBT).tokens, GameSystem.CBT, {});
+      if (state['componentName'].countableTokens) {
+        expect(filterStateToSemanticText(state, '', GameSystem.CBT, {})).toBe(query);
+      }
+      const facetUnits = applyFilterStateToUnits({ units, state, dependencies: kernelDependencies });
+      expect(new Set(facetUnits.map(unit => unit.uuid))).withContext(query).toEqual(new Set(expected.map(unit => unit.uuid)));
+    }
+    expect(Array.from(index.getIndexedUnitIds('componentName', 'Gauss Rifle') ?? [])).toEqual([ship.uuid]);
+    const requireThree = { name: 'Gauss Rifle', state: 'and' as const, count: 3, countOperator: '=' as const };
+    const available = (count: number) => collectConstrainedMultistateAvailabilityNames(
+      'componentName', units, { 'Gauss Rifle': { ...requireThree, count } }, true, index,
+    );
+    expect(available(3)?.has('bar 5 armor')).toBeTrue();
+    expect(available(2)?.size).toBe(0);
+    const componentFilter = ADVANCED_FILTERS.find(filter => filter.key === 'componentName')!;
+    for (const [operator, hasArmor, hasFusion] of [['&=', true, false], ['!=', false, true], ['=', true, true]] as const) {
+      const query = 'equipment' + operator + '"Gauss*:4"';
+      const state = tokensToFilterState(parseSemanticQueryAST(query, GameSystem.CBT).tokens, GameSystem.CBT, {});
+      const { options } = buildUnitSearchAdvOptions({
+        advancedFilters: [componentFilter], units, state, queryText: query,
+        textSearch: '', isComplexQuery: false, totalRanges: {}, dynamicInternalLabel: 'Internal', gameSystem: GameSystem.CBT,
+        getUnitFilterKernelDependencies: () => kernelDependencies,
+        buildIndexedDropdownOptions: () => index.getDropdownOptionUniverse('componentName').map(option => ({ name: option.name })),
+        buildForcePackDropdownOptions: () => [], collectConstrainedMultistateAvailabilityNames: () => null,
+        getAvailableRangeForUnits: () => [0, 0], getDisplayName: () => undefined,
+      });
+      expect(options['componentName'].options).withContext(query).toContain(jasmine.objectContaining({ name: 'BAR 5 Armor', available: hasArmor }));
+      expect(options['componentName'].options).withContext(query).toContain(jasmine.objectContaining({ name: 'Fusion Engine', available: hasFusion }));
+    }
+  });
+
   it('filters arc damage through semantic queries and dropdown minima with or without the index', () => {
     const zero = { dmgS: '0', dmgM: '0', dmgL: '0', dmgE: '0' };
     const tiamat = createEmptyUnit({

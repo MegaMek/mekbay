@@ -13,7 +13,7 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 34 as const;
+export const UNIT_SUMMARY_VERSION = 36 as const;
 
 /** One distinct parse or validation issue, with how many times the unit has it. */
 export interface UnitIssue {
@@ -158,6 +158,29 @@ export type UnitSummaryComponent = Omit<UnitComponent, 'bay'> & {
   bay?: UnitSummaryComponent[];
 };
 
+/** Physical equipment quantities that differ from the record-sheet inventory. */
+export interface UnitEquipmentSearchFacts {
+  counts?: Record<string, number>;
+  /** Alternative equipment label to its counted inventory name. */
+  aliases?: Record<string, string>;
+}
+
+export function* flattenComponents(components: readonly UnitComponent[]): Generator<UnitComponent> {
+  for (const component of components) {
+    yield component;
+    if (component.bay) yield* flattenComponents(component.bay);
+  }
+}
+
+/** Bay quantities count containers, and each nested row counts its own weapons. */
+export function countComponentNames(components: readonly UnitComponent[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { n, q } of flattenComponents(components)) {
+    if (q > 0) counts.set(n, (counts.get(n) ?? 0) + q);
+  }
+  return counts;
+}
+
 /** Canonical MegaMek material code and technology base at one unit location. */
 export interface UnitMaterialLayoutEntry {
   readonly type: number;
@@ -248,6 +271,7 @@ export interface UnitSummary {
   c3: string;
   dpt: number;
   comp: UnitSummaryComponent[];
+  equipmentSearch?: UnitEquipmentSearchFacts;
   su: number;
   crewSize: number;
   /** Applicable quirks for display and search. */

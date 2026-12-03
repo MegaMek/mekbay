@@ -47,7 +47,7 @@ import { conventionalInfantryRangeWeapon, isDisposableWeaponMount, platoonHeatOr
 import type { EquipmentStatus } from '../equipment-status.model';
 import { AmmoEquipment,WeaponEquipment,type Equipment } from '../equipment.model';
 import { locksOnTarget } from '../rules/weapon-attack-resolution';
-import type { MotiveModes } from '../motiveModes.model';
+import { battleArmorVtolMoveMode, type MotiveModes } from '../motiveModes.model';
 import { projectAeroRuntimeRules,type AeroRuntimeRulesProjection } from '../rules/aero-runtime-rules';
 import { gameRulesFor, resolveCoreExplosionDamage, type MekExplosionProtection } from '../rules/game-rules';
 import { addOutsideHeat, MAX_OUTSIDE_HEAT_PER_TURN, outsideHeatThisTurn } from '../rules/inferno-rules';
@@ -2969,6 +2969,12 @@ function entityMovementMaximum(
     if (mode === 'stationary') return 0;
     if (immobile) return 0;
     const movement = nonMekMovementCalculation(state);
+    const suitMode = battleArmorVtolMoveMode(entity.unitSubtype(), entity.motiveType(), state.turn.airborne === true);
+    if (suitMode) {
+        if (mode !== suitMode) return 0;
+        // The BLK jumpingMP field supplies the suit's non-ground propulsion allowance.
+        if (suitMode === 'VTOL') return Math.max(0, entity.computeJumpMP(movement));
+    }
     const proto = protoMek && isProtoMekEntity(entity)
         ? protoMekMovement(entity, protoMek.criticalHits, entity.computeWalkMP(movement),
             entity.computeJumpMP(STANDARD_MOVEMENT_CALCULATION), !boosted)

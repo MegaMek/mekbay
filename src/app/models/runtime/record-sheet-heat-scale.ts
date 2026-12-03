@@ -64,7 +64,7 @@ export function recordSheetHeatScale(
         projected: projection.projected,
         generatesHeat: projection.sources.some(source => source.value > 0),
     });
-    // The same selection the equipment dialog fires: its weapons and its heat-making physical attacks.
+    // The same selection the tactical weapons panel fires: its weapons and its heat-making physical attacks.
     const fire = selectedWeaponHeat({
         components: snapshot.equipment,
         physicalAttacks: snapshot.physicalAttacks?.kind === 'supported' ? snapshot.physicalAttacks.attacks : [],

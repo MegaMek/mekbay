@@ -6,7 +6,7 @@ import type {
   MultiStateOption,
   MultiStateSelection,
 } from '../components/multi-select-dropdown/multi-select-dropdown.component';
-import type { UnitSummary } from '../models/unit-summary.model';
+import { countComponentNames, type UnitSummary } from '../models/unit-summary.model';
 import { AS_MOVEMENT_MODE_DISPLAY_NAMES, type SearchTelemetryStage } from '../services/unit-search-filters.model';
 import { getASSpecialFilterValues } from './as-special-filter.util';
 
@@ -15,7 +15,12 @@ export interface UnitComponentData {
   counts: Map<string, number>;
 }
 
-const unitComponentCache = new WeakMap<UnitSummary, UnitComponentData>();
+interface SearchableEquipment extends UnitComponentData {
+  displayNames: string[];
+  aliases?: Map<string, string>;
+}
+
+const unitComponentCache = new WeakMap<UnitSummary, SearchableEquipment>();
 
 export function getMergedTags(unit: UnitSummary): string[] {
   const merged = new Set<string>();
@@ -304,19 +309,43 @@ export function isCommittedSemanticToken(token: { rawText: string; operator: str
   return !hasUnclosedQuote(rawValueText);
 }
 
-export function getUnitComponentData(unit: UnitSummary): UnitComponentData {
+export function getUnitComponentData(unit: UnitSummary): SearchableEquipment {
   let cached = unitComponentCache.get(unit);
   if (!cached) {
-    const names = new Set<string>();
-    const counts = new Map<string, number>();
-
-    for (const component of unit.comp) {
-      const name = component.n.toLowerCase();
-      names.add(name);
-      counts.set(name, (counts.get(name) || 0) + component.q);
+    const inventory = countComponentNames(unit.comp);
+    if (unit.engine && unit.engine !== 'None') {
+      const name = unit.engine.endsWith(' Engine') ? unit.engine : unit.engine + ' Engine';
+      inventory.set(name, 1);
     }
-
-    cached = { names, counts };
+    if (unit.capital) {
+      const { dropshipCapacity, lifeBoats, escapePods, gravDecks, sailIntegrity } = unit.capital;
+      if (dropshipCapacity > 0) inventory.set('Docking Collar', dropshipCapacity);
+      if (lifeBoats > 0) inventory.set('Lifeboat', lifeBoats);
+      if (escapePods > 0) inventory.set('Escape Pod', escapePods);
+      if (gravDecks.length) inventory.set('Gravity Deck', gravDecks.length);
+      if (sailIntegrity > 0) inventory.set('Solar Sail', 1);
+    }
+    for (const [name, quantity] of Object.entries(unit.equipmentSearch?.counts ?? {})) {
+      if (quantity > 0) inventory.set(name, quantity);
+      else inventory.delete(name);
+    }
+    const counts = new Map<string, number>();
+    const displayNames = [...inventory.keys()];
+    for (const [name, quantity] of inventory) {
+      const key = name.toLowerCase();
+      counts.set(key, (counts.get(key) ?? 0) + quantity);
+    }
+    let aliases: Map<string, string> | undefined;
+    for (const [label, canonical] of Object.entries(unit.equipmentSearch?.aliases ?? {})) {
+      const key = label.toLowerCase();
+      const target = canonical.toLowerCase();
+      const quantity = counts.get(target);
+      if (quantity === undefined || counts.has(key)) continue;
+      (aliases ??= new Map()).set(key, target);
+      counts.set(key, quantity);
+      displayNames.push(label);
+    }
+    cached = { names: new Set(counts.keys()), counts, displayNames, aliases };
     unitComponentCache.set(unit, cached);
   }
 
@@ -347,6 +376,11 @@ export function getUnitCountableFilterData(unit: UnitSummary, filterKey: string)
 
   return { names, counts };
 }
+
+export const countableSearchContext = {
+  getCountableValues: (unit: UnitSummary, key: string) => getUnitCountableFilterData(unit, key)?.counts ?? null,
+  getCountableAliases: (unit: UnitSummary, key: string) => key === 'componentName' ? getUnitComponentData(unit).aliases : undefined,
+};
 
 export function checkQuantityConstraint(
   unitCount: number,

@@ -59,11 +59,11 @@ import type { ToastService } from '../../services/toast.service';
 import { formatEquipmentLocationCodes } from '../../utils/equipment-location-display.util';
 
 /**
- * Runtime adapter for the established equipment-dialog panels. It owns no
+ * Runtime adapter for the weapons and ammo panels. It owns no
  * presentation and exposes only detached Entity + runtime rows and
  * typed force commands.
  */
-export class EquipmentDialogRuntimeController {
+export class EquipmentPanelRuntimeController {
     public readonly busy = signal(false);
     public readonly member: CBTForceMember;
     public readonly snapshot: WritableSignal<EquipmentPanelSnapshot>;
@@ -86,17 +86,7 @@ export class EquipmentDialogRuntimeController {
             || this.snapshot().physicalAttacks.some(row => row.selection !== undefined);
     }
 
-    public selectedHeatProjection(): Readonly<{
-        current: number;
-        sources: number;
-        selection: number;
-        pending: number;
-        dissipation: number;
-        final: number;
-        pendingWidth: number;
-        dissipationWidth: number;
-        retainedWidth: number;
-    }> | null {
+    public selectedHeatProjection(): Readonly<{ selection: number; final: number }> | null {
         if (!this.snapshot().tracksHeat) return null;
         // From the committed heat, like PROJECTED: the turn's heat already counts here, so starting from the player's
         // arrow would count it twice.
@@ -105,22 +95,7 @@ export class EquipmentDialogRuntimeController {
         const selection = selectedWeaponHeat(this.snapshot()).value;
         const fired = projectTurnHeatIfFired(basis, selection,
             new Set(selectedWeaponRows(this.snapshot().components).map(row => row.componentId)));
-        const current = basis.current;
-        const sources = fired.generated - selection;
-        const dissipation = fired.dissipated;
-        const final = fired.projected;
-        const percent = (value: number): number => Math.max(0, Math.min(100, value / 30 * 100));
-        return Object.freeze({
-            current,
-            sources,
-            selection,
-            pending: current + sources + selection,
-            dissipation,
-            final,
-            pendingWidth: percent(current + sources + selection),
-            dissipationWidth: percent(dissipation),
-            retainedWidth: percent(final),
-        });
+        return { selection, final: fired.projected };
     }
 
     public constructor(
@@ -152,7 +127,7 @@ export class EquipmentDialogRuntimeController {
             .subscribe(() => this.refresh());
     }
 
-    /** Releases the one force subscription owned by this dialog adapter. */
+    /** Releases the one force subscription owned by this controller. */
     public dispose(): void {
         this.forceChanges.unsubscribe();
     }
@@ -598,10 +573,6 @@ export class EquipmentDialogRuntimeController {
 
     public supportsMekTurnTools(): boolean {
         return isCBTMekForceMember(this.member);
-    }
-
-    public supportsTargetingTools(): boolean {
-        return this.member.force.getAttackerTargeting(this.member.id) !== null;
     }
 
     /** What the button does: FIRE rolls and resolves the attacks; FIRED only books the heat and ammunition spent. */

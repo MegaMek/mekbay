@@ -248,7 +248,7 @@ describe('bindNonMekRecordSheet', () => {
         const binding = bindNonMekRecordSheet(svg, ammoSnapshot([]), interaction => interactions.push(interaction));
         binding.render(base);
         profile.querySelector('rect')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        expect(interactions).toEqual([{ kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision)}]);
+        expect(interactions).toEqual([{ kind: 'open-ammo-loadout', context: editContext(base.stateRevision)}]);
 
         const next = { ...ammoSnapshot([['Arrow IV ADA Ammo', 5], ['Arrow IV Fuel-Air Ammo', 5]]), stateRevision: 8, editContext: editContext(8) };
         binding.render(next);
@@ -257,18 +257,26 @@ describe('bindNonMekRecordSheet', () => {
         profile.querySelectorAll('text')[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         profile.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
         expect(interactions.slice(1)).toEqual([
-            { kind: 'open-equipment', tab: 'ammo', context: editContext(8)},
-            { kind: 'open-equipment', tab: 'ammo', context: editContext(8)},
+            { kind: 'open-ammo-loadout', context: editContext(8)},
+            { kind: 'open-ammo-loadout', context: editContext(8)},
         ]);
 
         binding.render(ammoSnapshot([]));
         expect(profile.childElementCount).toBe(0);
         binding.render(base);
         profile.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        expect(interactions.at(-1)).toEqual({ kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision)});
+        expect(interactions.at(-1)).toEqual({ kind: 'open-ammo-loadout', context: editContext(base.stateRevision)});
         binding.destroy();
         profile.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(interactions.length).toBe(4);
+        const viewLoadout = jasmine.createSpy('viewLoadout');
+        const readOnlyBinding = bindNonMekRecordSheet(svg, base, undefined, viewLoadout);
+        profile.querySelector('rect')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(viewLoadout).toHaveBeenCalledOnceWith(
+            { kind: 'open-ammo-loadout', context: base.editContext }, jasmine.any(MouseEvent),
+        );
+        readOnlyBinding.destroy();
+
         const printBinding = bindNonMekRecordSheet(svg, base);
         expect(profile.querySelector('rect')).toBeNull();
         expect(profile.hasAttribute('tabindex')).toBeFalse();
@@ -361,7 +369,7 @@ describe('bindNonMekRecordSheet', () => {
         expect(bombKey(svg)).toEqual(['HE - High Explosive', 'AIVH - Arrow IV Homing']);
 
         boxes[9]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        expect(interactions).toEqual([{ kind: 'open-equipment', tab: 'ammo', context: snapshot.editContext }]);
+        expect(interactions).toEqual([{ kind: 'open-ammo-loadout', context: snapshot.editContext }]);
 
         binding.render({ ...snapshot, bombs: [] });
         expect(marked('bombLoaded').length + marked('bombTaken').length).toBe(0);

@@ -3,22 +3,33 @@
 // Author: Drake
 
 import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-emplacement-entity';
+import type { BaseEntity } from '../models/entity/base-entity';
+import { buildingLocationName } from '../models/entity/types/building';
 import { STANDARD_ARMOR_EQUIPMENT } from '../models/entity/components/armor';
 import {
   TestBipedMekEntity as BipedMekEntity,
   TestTankEntity,
   TestAeroSpaceFighterEntity,
   TestConvFighterEntity,
+  TestDropShipEntity,
+  TestSmallCraftEntity,
+  TestJumpShipEntity,
+  TestProtoMekEntity,
+  TestBattleArmorEntity,
+  TestInfantryEntity,
 } from '../models/entity/testing/test-entities';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
-import { ArmorEquipment } from '../models/equipment.model';
+import { addTestEquipment } from '../models/entity/testing/test-mounted-equipment';
+import { ArmorEquipment, MiscEquipment, WeaponEquipment } from '../models/equipment.model';
 import {
+  CUSTOM_UNIT_PROVIDER_ID,
   MM_DATA_UNIT_PROVIDER_ID,
   asSourceHash,
   asUnitUuid,
   type CatalogEntryKey,
 } from '../services/unit-catalog/unit-catalog.types';
 import { UnitSummaryBuilder } from './unit-summary-builder';
+import { getUnitComponentData } from './unit-search-shared.util';
 import { CORE_2026_RULESET } from '../models/cbt-ruleset.model';
 
 describe('UnitSummaryBuilder', () => {
@@ -34,6 +45,13 @@ describe('UnitSummaryBuilder', () => {
     const entity = new BipedMekEntity();
     entity.uuid.set(uuid);
     return entity;
+  }
+
+  function equipmentCounts(entity: BaseEntity, key = entryKey) {
+    entity.uuid.set(uuid);
+    return getUnitComponentData(new UnitSummaryBuilder().build(entity, {
+      entryKey: key, ruleset: CORE_2026_RULESET, format: entity.entityType === 'Mek' ? 'mtf' : 'blk',
+    })).counts;
   }
 
   function staticEntity() {
@@ -99,6 +117,142 @@ describe('UnitSummaryBuilder', () => {
       expect(summary.dissipation).withContext(entity.entityType).toBe(tracksHeat ? entity.heatDissipation() : null);
       expect(JSON.parse(JSON.stringify(summary)).heat).toBe(summary.heat);
     }
+  });
+
+  it('projects bulk cooling and optional construction equipment for core and custom designs', () => {
+    const fighter = new TestAeroSpaceFighterEntity();
+    const conventional = new TestConvFighterEntity();
+    const proto = new TestProtoMekEntity();
+    fighter.heatSinkCount.set(30);
+    fighter.heatSinkType.set('Double');
+    fighter.cockpitType.set('Small');
+    conventional.heatSinkCount.set(0);
+    conventional.vstol.set(true);
+    proto.interfaceCockpit.set(true);
+    const customKey: CatalogEntryKey = { origin: 'user', design: { provider: CUSTOM_UNIT_PROVIDER_ID, uuid }, sourceRevision: '1' };
+    for (const key of [entryKey, customKey]) {
+      const fighterCounts = equipmentCounts(fighter, key);
+      const conventionalCounts = equipmentCounts(conventional, key);
+      expect(fighterCounts.get('double heat sink')).toBe(30);
+      expect(fighterCounts.get('small cockpit')).toBe(1);
+      expect(conventionalCounts.has('heat sink')).toBeFalse();
+      expect(conventionalCounts.get('vstol equipment')).toBe(1);
+      expect(equipmentCounts(proto, key).get('interface cockpit')).toBe(1);
+    }
+  });
+
+  it('counts infantry weapons by assigned troopers and battle armor equipment by equipped suits', () => {
+    const infantry = new TestInfantryEntity();
+    infantry.squadCount.set(4);
+    infantry.squadSize.set(7);
+    infantry.secondaryCount.set(2);
+    for (const role of ['primary', 'secondary', 'disposable'] as const) {
+      const weapon = new WeaponEquipment({ id: role, name: role, type: 'weapon', flags: ['F_INFANTRY'], infantry: {} });
+      if (!weapon.isInfantryWeapon()) throw new Error('Expected infantry weapon');
+      infantry.setPlatoonWeapon(role, weapon);
+    }
+    const weapons = equipmentCounts(infantry);
+    expect(weapons.get('primary')).toBe(20);
+    expect(weapons.get('secondary')).toBe(8);
+    expect(weapons.get('disposable')).toBe(28);
+
+    const armor = new TestBattleArmorEntity();
+    armor.trooperCount.set(4);
+    armor.motiveType.set('Jump');
+    armor.propulsionMP.set(2);
+    const jet = new MiscEquipment({ id: 'BAJumpJet', name: 'Suit jump jet', type: 'misc' });
+    const sensor = new MiscEquipment({ id: 'sensor', name: 'Sensor', type: 'misc' });
+    addTestEquipment(armor, jet, { location: 'None' });
+    addTestEquipment(armor, jet, { location: 'None' });
+    addTestEquipment(armor, sensor, { location: 'Squad', isSSWM: true });
+    const gear = equipmentCounts(armor);
+    expect(gear.get('suit jump jet')).toBe(4);
+    expect(gear.get('sensor')).toBe(1);
+    armor.propulsionMP.set(0);
+    expect(equipmentCounts(armor).has('suit jump jet')).toBeFalse();
+  });
+
+  it('counts explicitly installed spacecraft hardware and respects historical collar settings', () => {
+    const transport = new TestDropShipEntity();
+    const capital = new TestJumpShipEntity();
+    expect(equipmentCounts(new TestSmallCraftEntity()).get('fusion engine')).toBe(1);
+    expect(equipmentCounts(transport).get('fusion engine')).toBe(1);
+    transport.year.set(2423);
+    expect(equipmentCounts(transport).has('docking collar')).toBeFalse();
+    transport.year.set(2458);
+    transport.collarType.set('Prototype');
+    expect(equipmentCounts(transport).get('k-f boom')).toBe(1);
+    transport.year.set(2470);
+    transport.collarType.set('Unspecified');
+    expect(equipmentCounts(transport).get('docking collar')).toBe(1);
+    transport.collarType.set('No Boom');
+    expect(equipmentCounts(transport).has('k-f boom')).toBeFalse();
+    capital.lithiumFusion.set(true);
+    capital.hpg.set(true);
+    capital.escapePods.set(4);
+    const fleetEquipment = equipmentCounts(capital);
+    expect(fleetEquipment.get('lf battery')).toBe(1);
+    expect(fleetEquipment.get('mobile hpg')).toBe(1);
+    expect(fleetEquipment.get('jump sail')).toBe(1);
+    expect(fleetEquipment.get('escape pod')).toBe(4);
+  });
+
+  it('counts suit turrets and integral Clan HarJel per equipped trooper', () => {
+    const squad = new TestBattleArmorEntity();
+    squad.chassisType.set('Quad');
+    squad.trooperCount.set(4);
+    squad.turretConfig.set('Modular:6');
+    const fenrir = equipmentCounts(squad);
+    expect(fenrir.get('configurable turret mount')).toBe(4);
+    expect(fenrir.get('turret')).toBe(4);
+    expect(fenrir.has('harjel')).toBeFalse();
+    squad.turretConfig.set('Standard:3');
+    expect(equipmentCounts(squad).get('standard turret mount')).toBe(4);
+    squad.turretConfig.set('');
+    squad.techBase.set('Clan');
+    squad.trooperCount.set(5);
+    expect(equipmentCounts(squad).has('turret')).toBeFalse();
+    expect(equipmentCounts(squad).get('harjel')).toBe(5);
+    squad.declaredWeightClass.set('Ultra Light');
+    expect(equipmentCounts(squad).has('harjel')).toBeFalse();
+    squad.isExoskeleton.set(true);
+    expect(equipmentCounts(squad).get('harjel')).toBe(5);
+    squad.clanExoWithoutHarJel.set(true);
+    expect(equipmentCounts(squad).has('harjel')).toBeFalse();
+  });
+
+  it('counts one roof turret per occupied hex and reads the mobile power plant', () => {
+    const weapon = new WeaponEquipment({ id: 'gun', name: 'Gun', type: 'weapon', stats: { tonnage: 1 } });
+    const building = staticEntity();
+    const mobile = new StaticEmplacementEntity(building.getEquipmentRegistry(), 'MobileStructure');
+    const hexes = [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 0, r: 1 }];
+    for (const entity of [building, mobile]) {
+      entity.coordinates.set(hexes);
+      for (const hex of [hexes[0], hexes[0], hexes[1]]) {
+        addTestEquipment(entity, weapon, { location: buildingLocationName(hex, 0), turretType: 'sponson' });
+      }
+      addTestEquipment(entity, weapon, { location: buildingLocationName(hexes[2], 0), turretType: 'pintle' });
+      const counts = equipmentCounts(entity);
+      expect(counts.get('roof turret')).toBe(2);
+      expect(counts.get('turret')).toBe(2);
+      expect(counts.has('fusion engine')).toBe(entity.isMobile());
+    }
+    mobile.mobilePowerSystem.set('FISSION');
+    expect(equipmentCounts(mobile).get('fission engine')).toBe(1);
+    expect(equipmentCounts(mobile).has('fusion engine')).toBeFalse();
+  });
+
+  it('indexes allocated armor, including rear plating, and preserves infantry armor kits', () => {
+    const unit = mek();
+    unit.armorValues.set(new Map());
+    expect(equipmentCounts(unit).has('standard armor')).toBeFalse();
+    unit.setArmorValue('CT', 'rear', 1);
+    expect(equipmentCounts(unit).get('standard armor')).toBe(1);
+    const infantry = new TestInfantryEntity();
+    addTestEquipment(infantry, new MiscEquipment({
+      id: 'kit', name: 'Infantry Armor Kit', type: 'misc', flags: ['F_ARMOR_KIT'],
+    }), { location: 'Infantry' });
+    expect(equipmentCounts(infantry).get('infantry armor kit')).toBe(1);
   });
 
   it('persists optional per-location material layouts', () => {

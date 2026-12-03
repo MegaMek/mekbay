@@ -24,7 +24,7 @@ import {
     naturalCompare,
 } from './sort.util';
 import { removeAccents, wildcardToRegex } from './string.util';
-import { getNowMs, getProperty, getUnitCountableFilterData, isCommittedSemanticToken, measureStage } from './unit-search-shared.util';
+import { countableSearchContext, getNowMs, getProperty, isCommittedSemanticToken, measureStage } from './unit-search-shared.util';
 import { applyFilterStateToUnits, type UnitFilterKernelDependencies } from './unit-filter-kernel.util';
 import { findBvNormalizationMatch } from './bv-normalization.util';
 import { findPvNormalizationMatch } from './pv-normalization.util';
@@ -218,15 +218,7 @@ export function executeUnitSearch(request: UnitSearchExecutionRequest): UnitSear
                 || removeAccents(`${unit.chassis ?? ''} ${unit.model ?? ''}`.toLowerCase());
             return getSearchMatcher(text)(searchableText, unit._searchKeyAlphanumeric);
         },
-        getCountableValues: (unit: UnitSummary, filterKey: string) => {
-            switch (filterKey) {
-                case 'componentName':
-                case 'weaponType':
-                    return getUnitCountableFilterData(unit, filterKey)?.counts ?? null;
-                default:
-                    return null;
-            }
-        },
+        ...countableSearchContext,
         unitBelongsToEra: request.unitBelongsToEra,
         unitBelongsToFaction: request.unitBelongsToFaction,
         unitMatchesAvailabilityFrom: request.unitMatchesAvailabilityFrom,

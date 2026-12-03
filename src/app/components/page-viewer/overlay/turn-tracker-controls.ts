@@ -252,9 +252,12 @@ export abstract class TurnTrackerControls {
         this.entityControlRoll()?.shortLabel ?? 'PSR');
     readonly controlRollFullLabel = computed(() =>
         this.entityControlRoll()?.fullLabel ?? 'Piloting Skill Rolls');
-    readonly currentMoveMode = computed(() => this.runtime()?.currentMovement()?.mode
-        ?? this.entitySnapshot()?.state.turn.movement?.mode
-        ?? null);
+    readonly currentMoveMode = computed(() => {
+        const runtime = this.runtime();
+        if (runtime) return runtime.currentMovement()?.mode ?? null;
+        const mode = this.entitySnapshot()?.state.turn.movement?.mode;
+        return mode && this.moveModes().some(option => option.mode === mode) ? mode : null;
+    });
     readonly prone = computed(() => this.runtime()?.snapshot().conditions.includes('prone')
         ?? this.entitySnapshot()?.state.conditions.has('prone')
         ?? false);
@@ -631,12 +634,11 @@ export abstract class TurnTrackerControls {
     }
 
     isMoveModeDisabled(mode: MotiveModes): boolean {
-        if (mode === 'VTOL') return true;
         if (this.prone() && (mode === 'jump' || mode === 'sprint')) return true;
         if (this.currentMoveMode() === mode) return this.immediatePilotCheckPending();
         const runtime = this.runtime();
         return runtime
-            ? runtime.movementAction(mode)?.legal !== true
+            ? mode === 'VTOL' || runtime.movementAction(mode)?.legal !== true
             : !this.moveModes().some(candidate => candidate.mode === mode);
     }
 

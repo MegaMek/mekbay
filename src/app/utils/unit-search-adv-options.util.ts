@@ -66,10 +66,10 @@ function ensureSnapshotFilterNames(
     if (isComponentFilter) {
         const originalNamesByNormalized = new Map<string, string>();
         for (const unit of units) {
-            for (const component of unit.comp) {
-                const normalizedName = component.n.toLowerCase();
+            for (const name of getUnitComponentData(unit).displayNames) {
+                const normalizedName = name.toLowerCase();
                 if (!originalNamesByNormalized.has(normalizedName)) {
-                    originalNamesByNormalized.set(normalizedName, component.n);
+                    originalNamesByNormalized.set(normalizedName, name);
                 }
             }
         }

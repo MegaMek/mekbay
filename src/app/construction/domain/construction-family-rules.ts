@@ -7,6 +7,7 @@ import type { EquipmentFlag } from '../../models/equipment-flags.type';
 import { AeroEntity, BattleArmorEntity, InfantryEntity, JumpShipEntity, MekEntity, SmallCraftEntity, VehicleEntity } from '../../models/entity/entities';
 import { EntityMountedEquipment, type EntityType, type EntityValidationMessage } from '../../models/entity/types';
 import { calculateBattleArmorWeightBreakdown } from '../../models/entity/utils/weight/battle-armor-weight';
+import { parseBattleArmorTurret } from '../../models/battle-armor-equipment.model';
 import { getNumCriticalSlots } from '../../models/entity/utils/equipment-helpers';
 import { getEquipmentTonnage } from '../../models/entity/utils/equipment-tonnage';
 import { isImprovedJumpJetEquipment } from '../../models/jump-equipment.model';
@@ -184,10 +185,10 @@ export function battleArmorSuitMassCapacity(entity: BattleArmorEntity): number {
 export function battleArmorMountCapacity(entity: BattleArmorEntity, location: string): number {
   const quad = entity.chassisType() === 'Quad';
   const index = ['Ultra Light', 'Light', 'Medium', 'Heavy', 'Assault'].indexOf(entity.weightClass());
-  const turret = /^(Standard|Modular|Configurable):(\d+)$/i.exec(entity.turretConfig());
-  if (location === 'Turret') return turret ? Number(turret[2]) : 0;
+  const turret = parseBattleArmorTurret(entity.turretConfig());
+  if (location === 'Turret') return turret?.slots ?? 0;
   if (location === 'LA' || location === 'RA') return quad ? 0 : [2, 2, 3, 3, 4][index] ?? 0;
-  if (quad) return ([0, 5, 7, 9, 11][index] ?? 0) - (turret ? /^Standard$/i.test(turret[1]) ? 1 : 2 : 0);
+  if (quad) return ([0, 5, 7, 9, 11][index] ?? 0) - (turret ? turret.configurable ? 2 : 1 : 0);
   return [2, 4, 4, 6, 6][index] ?? 0;
 }
 
@@ -285,8 +286,8 @@ export function constructionFamilyMessages(entity: BaseEntity): EntityValidation
     const classes = ['Ultra Light', 'Light', 'Medium', 'Heavy', 'Assault'];
     const index = classes.indexOf(entity.weightClass());
     const quad = entity.chassisType() === 'Quad';
-    const turret = /^(Standard|Modular|Configurable):(\d+)$/i.exec(entity.turretConfig());
-    if (entity.turretConfig() && (!turret || !quad || Number(turret[2]) < 1 || Number(turret[2]) > (/^Standard$/i.test(turret[1]) ? 10 : 9))) add('BA_TURRET_CONFIGURATION', 'Battle armor turrets require a quad chassis and 1–10 standard or 1–9 modular slots.', 'structure');
+    const turret = parseBattleArmorTurret(entity.turretConfig());
+    if (entity.turretConfig() && (!turret || !quad || turret.slots < 1 || turret.slots > (turret.configurable ? 9 : 10))) add('BA_TURRET_CONFIGURATION', 'Battle armor turrets require a quad chassis and 1–10 standard or 1–9 modular slots.', 'structure');
     if (!['Leg', 'Jump', 'UMU', 'VTOL'].includes(entity.motiveType()) || quad && entity.motiveType() !== 'Leg'
       || ['Heavy', 'Assault'].includes(entity.weightClass()) && entity.motiveType() === 'VTOL') add('BA_MOTIVE_CONFIGURATION', 'The selected propulsion system is incompatible with this battle armor chassis.', 'movement');
     if (entity.motiveType() === 'Leg' && entity.propulsionMP() > 0) add('BA_PROPULSION_REQUIRED', 'Select a propulsion system to allocate propulsion MP.', 'movement');

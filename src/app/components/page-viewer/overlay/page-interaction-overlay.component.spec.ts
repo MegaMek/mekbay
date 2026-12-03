@@ -4,6 +4,8 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Overlay } from '@angular/cdk/overlay';
+import { Subject } from 'rxjs';
+import { AmmoLoadoutDialogComponent } from '../../unit-equipment/ammo-loadout-dialog.component';
 import { TestBipedMekEntity,TestTankEntity } from '../../../models/entity/testing/test-entities';
 import type { CBTForceMember,CBTMekForceMember } from '../../../models/force-member.model';
 import type { CBTUnitViewMode } from '../../../models/options.model';
@@ -59,7 +61,8 @@ describe('PageInteractionOverlay phase controls', () => {
             fixture.componentRef.setInput('mode', mode);
             fixture.componentRef.setInput('showTopRightControls', true);
             fixture.detectChanges();
-            expect(element.querySelector('.top-right-controls')).not.toBeNull();
+            expect(element.querySelector('button[aria-label="Open tactical view"]')).not.toBeNull();
+            expect(element.querySelector('button[aria-label="Weapons and equipment"]')).toBeNull();
             fixture.componentRef.setInput('showTopRightControls', false);
             fixture.detectChanges();
             expect(element.querySelector('.top-right-controls')).toBeNull();
@@ -67,10 +70,29 @@ describe('PageInteractionOverlay phase controls', () => {
         }
 
         fixture.componentRef.setInput('showTopRightControls', true);
-        TestBed.inject(PageViewerStateService).beginInventoryDialog();
+        TestBed.inject(PageViewerStateService).beginAmmoLoadoutDialog();
         fixture.detectChanges();
         expect(element.querySelector('.top-right-controls')).toBeNull();
         expect(element.querySelector('.end-phase-button')).toBeNull();
+    });
+
+    it('opens one ammo loadout for the sheet unit and restores the sheet controls when it closes', () => {
+        const closed = new Subject<void>();
+        const createDialog = jasmine.createSpy('createDialog').and.returnValue({ closed });
+        TestBed.overrideProvider(DialogsService, { useValue: { createDialog } });
+        const fixture = TestBed.createComponent(PageInteractionOverlayComponent);
+        const member = { id: 'ammo-unit' } as CBTForceMember;
+        fixture.componentRef.setInput('member', member);
+        const event = new MouseEvent('click');
+
+        fixture.componentInstance.openAmmoLoadoutDialog(event);
+        fixture.componentInstance.openAmmoLoadoutDialog(event);
+        expect(createDialog).toHaveBeenCalledOnceWith(AmmoLoadoutDialogComponent, jasmine.objectContaining({
+            data: jasmine.objectContaining({ member }),
+        }));
+        expect(fixture.componentInstance.turnTrackerVisible()).toBeFalse();
+        closed.next();
+        expect(fixture.componentInstance.turnTrackerVisible()).toBeTrue();
     });
 
     it('keeps the card, overlay and turn summary aligned for non-Mek movement edits and End Phase', () => {

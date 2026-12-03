@@ -6,6 +6,7 @@ import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../../../equipmen
 import type { BattleArmorEntity } from '../../entities/infantry/battle-armor-entity';
 import type { EntityMountedEquipment } from '../../types/equipment';
 import { isConstructionSystemEquipment } from '../../../construction-equipment.model';
+import { parseBattleArmorTurret } from '../../../battle-armor-equipment.model';
 
 const WEIGHT_CLASS_INDEX = {
   'Ultra Light': 0, Light: 1, Medium: 2, Heavy: 3, Assault: 4,
@@ -85,11 +86,9 @@ export function calculateBattleArmorStructureWeight(entity: BattleArmorEntity): 
 }
 
 export function calculateTurretWeight(config: string): number {
-  const match = /^(Standard|Modular|Configurable):(\d+)$/i.exec(config.trim());
-  if (!match) return 0;
-  const capacity = Number(match[2]);
-  if (capacity <= 0) return 0;
-  return capacity * 0.01 + 0.03 + (/^(Modular|Configurable)$/i.test(match[1]) ? 0.02 : 0);
+  const turret = parseBattleArmorTurret(config);
+  if (!turret || turret.slots === 0) return 0;
+  return turret.slots * 0.01 + 0.03 + (turret.configurable ? 0.02 : 0);
 }
 
 function requireTonnage(entity: BattleArmorEntity, mount: EntityMountedEquipment): number {

@@ -291,7 +291,7 @@ function addImplicitSmallCraftEcm(
   components.set(`${ecm.id}_NOS_C`, baseComponent(ecm, 1, 0, 'NOS', 'C', criticals(ecm, entity)));
 }
 
-function withMaterialSuffix(name: string, suffix: 'Armor' | 'Structure'): string {
+export function withMaterialSuffix(name: string, suffix: 'Armor' | 'Structure'): string {
   return name.endsWith(suffix) ? name : `${name} ${suffix}`;
 }
 

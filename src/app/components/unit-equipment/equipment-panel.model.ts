@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { CBTForceMember } from '../../models/force-member.model';
 import type { CBTEquipmentChoiceCommand } from '../../models/cbt-force.types';
 import type { EquipmentInteractionKind } from '../../models/runtime/equipment-interaction';
 import type {
@@ -13,9 +12,7 @@ import type {
 } from '../picker/picker.interface';
 import type { TooltipType } from '../tooltip/tooltip.component';
 
-export type EquipmentDialogTab = 'weapons' | 'ammo';
-
-export interface EquipmentDialogDropdownChoice {
+export interface EquipmentPanelDropdownChoice {
     readonly label: string;
     readonly value: PickerValue;
     readonly command?: CBTEquipmentChoiceCommand;
@@ -23,7 +20,7 @@ export interface EquipmentDialogDropdownChoice {
 }
 
 /** Detached presentation choice projected from one runtime interaction. */
-export interface EquipmentDialogChoice {
+export interface EquipmentPanelChoice {
     readonly command?: CBTEquipmentChoiceCommand;
     readonly interactionKind?: EquipmentInteractionKind;
     readonly label: string;
@@ -35,14 +32,7 @@ export interface EquipmentDialogChoice {
     readonly colors?: Readonly<PickerChoiceColors>;
     readonly keepOpen?: boolean;
     readonly displayType?: PickerDisplayType;
-    readonly choices?: readonly EquipmentDialogDropdownChoice[];
+    readonly choices?: readonly EquipmentPanelDropdownChoice[];
     readonly tooltipType?: TooltipType;
     readonly failureTarget?: number;
-}
-
-/** The equipment dialog has one authority: an admitted Entity + runtime member. */
-export interface EquipmentDialogData {
-    readonly member: CBTForceMember;
-    readonly initialTab?: EquipmentDialogTab;
-    readonly onMemberChange?: (member: CBTForceMember, index: number) => void;
 }

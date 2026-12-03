@@ -172,7 +172,7 @@ export function calculateMekEquipmentWeightDetails(entity: MekEntity) {
   });
 }
 
-function calculateMekPowerAmplifierWeight(entity: MekEntity): number {
+export function calculateMekPowerAmplifierWeight(entity: MekEntity): number {
   const engine = entity.mountedEngine();
   if (engine.installed && !engine.isICE && engine.type() !== 'Fuel Cell') return 0;
   const poweredWeight = entity.equipment().reduce((total, mount) => {

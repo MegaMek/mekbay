@@ -117,7 +117,7 @@ interface NonMekAmmoSourceCandidate {
 }
 
 /**
- * Equipment-dialog projection for non-Mek entities. The entity supplies the
+ * Equipment panel projection for non-Mek entities. The entity supplies the
  * installed definitions; the sparse runtime supplies only mutable state.
  */
 export function projectNonMekEquipmentPanel(

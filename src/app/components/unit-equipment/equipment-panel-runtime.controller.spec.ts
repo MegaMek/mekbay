@@ -18,7 +18,7 @@ BOOBY_TRAP_DETONATED_MODE,
 import type { EquipmentPanelComponent,EquipmentPanelSnapshot,MekPhysicalAttackRow } from '../../models/runtime/equipment-panel';
 import type { OptionsService } from '../../services/options.service';
 import type { ToastService } from '../../services/toast.service';
-import { EquipmentDialogRuntimeController, type AttackResolutionPort } from './equipment-dialog-runtime.controller';
+import { EquipmentPanelRuntimeController, type AttackResolutionPort } from './equipment-panel-runtime.controller';
 import { createUnitEditContextFixture } from '../../models/runtime/testing/unit-edit-context-fixture';
 
 function snapshot(displayName: string): EquipmentPanelSnapshot {
@@ -36,7 +36,7 @@ function snapshot(displayName: string): EquipmentPanelSnapshot {
     } as unknown as EquipmentPanelSnapshot;
 }
 
-describe('EquipmentDialogRuntimeController', () => {
+describe('EquipmentPanelRuntimeController', () => {
     describe('ammo loadout reset', () => {
         function createResetController(mek: boolean) {
             const ammo = {
@@ -80,7 +80,7 @@ describe('EquipmentDialogRuntimeController', () => {
                 requestConfirmation: jasmine.createSpy('requestConfirmation').and.resolveTo(false),
                 showNoticeHtml: jasmine.createSpy('showNoticeHtml'),
             };
-            const controller = new EquipmentDialogRuntimeController(
+            const controller = new EquipmentPanelRuntimeController(
                 {
                     kind: 'cbt', id: 'unit:ammo-reset', force,
                     entity: mek ? new TestBipedMekEntity() : new TestTankEntity(),
@@ -196,7 +196,7 @@ describe('EquipmentDialogRuntimeController', () => {
         const member = {
             kind: 'cbt', id: 'mek-1', force, entity: new TestBipedMekEntity(),
         } as unknown as CBTMekForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             {
                 options: () => ({}),
@@ -265,7 +265,7 @@ describe('EquipmentDialogRuntimeController', () => {
         const member = {
             kind: 'cbt', id: 'mek-1', force, entity: new TestBipedMekEntity(),
         } as unknown as CBTMekForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             { options: () => ({}) } as unknown as OptionsService,
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,
@@ -344,7 +344,7 @@ describe('EquipmentDialogRuntimeController', () => {
             force,
             entity: new TestTankEntity(),
         } as unknown as CBTForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             {
                 options: () => ({
@@ -415,7 +415,7 @@ describe('EquipmentDialogRuntimeController', () => {
             getEquipmentInteractions: getInteractions,
             dispatchEquipmentChoice: dispatch,
         };
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             { kind: 'cbt', id: 'tank-1', force, entity } as unknown as CBTForceMember,
             { options: () => ({}) } as unknown as OptionsService,
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,
@@ -480,7 +480,7 @@ describe('EquipmentDialogRuntimeController', () => {
             requestConfirmation: jasmine.createSpy('requestConfirmation').and.resolveTo(false),
             showNoticeHtml: jasmine.createSpy('showNoticeHtml').and.resolveTo(),
         };
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             { options: () => ({}) } as unknown as OptionsService,
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,
@@ -592,7 +592,7 @@ describe('EquipmentDialogRuntimeController', () => {
             force,
             entity: new TestTankEntity(),
         } as unknown as CBTForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             {
                 options: () => ({}),
@@ -601,7 +601,6 @@ describe('EquipmentDialogRuntimeController', () => {
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,
         );
 
-        expect(controller.supportsTargetingTools()).toBeTrue();
         expect(controller.supportsMekTurnTools()).toBeFalse();
         expect(controller.canFireSelectedWeapons()).toBeTrue();
         await controller.selectTarget([weapon], 'target:b');
@@ -685,7 +684,7 @@ describe('EquipmentDialogRuntimeController', () => {
             dispatchAttackerTargeting: dispatchTargeting,
             dispatchUnitCommand: dispatchUnit,
         };
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             {
                 kind: 'cbt', id: 'dropship-1', force, entity: new TestTankEntity(),
             } as unknown as CBTForceMember,
@@ -738,7 +737,7 @@ describe('EquipmentDialogRuntimeController', () => {
             getEquipmentInteractions: () => [],
             dispatchAttackerTargeting: dispatchTargeting,
         };
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             { kind: 'cbt', id: 'tank-1', force, entity: new TestTankEntity() } as unknown as CBTForceMember,
             { options: () => ({}) } as unknown as OptionsService,
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,
@@ -807,7 +806,7 @@ describe('EquipmentDialogRuntimeController', () => {
             kind: 'cbt', id: 'mek-1', force, entity: new TestBipedMekEntity(),
         } as unknown as CBTMekForceMember;
         spyOn(Math, 'random').and.returnValue(5 / 6);
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             { cbtAutomationMode: () => 'no', options: () => ({ realPhases: false }) } as unknown as OptionsService,
             toast,
@@ -857,7 +856,7 @@ describe('EquipmentDialogRuntimeController', () => {
             },
             entity: new TestTankEntity(),
         } as unknown as CBTForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             { cbtAutomationMode: () => 'no', options: () => ({ realPhases: false }) } as unknown as OptionsService,
             jasmine.createSpyObj<ToastService>('ToastService', ['showToast']),
@@ -904,7 +903,7 @@ describe('EquipmentDialogRuntimeController', () => {
         const member = {
             kind: 'cbt', id: 'mek-1', force, entity: new TestBipedMekEntity(),
         } as unknown as CBTMekForceMember;
-        const controller = new EquipmentDialogRuntimeController(
+        const controller = new EquipmentPanelRuntimeController(
             member,
             { options: () => ({}) } as unknown as OptionsService,
             { showToast: jasmine.createSpy('showToast') } as unknown as ToastService,

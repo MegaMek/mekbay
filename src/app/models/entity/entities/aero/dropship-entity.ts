@@ -16,7 +16,7 @@ import {
 } from '../../types';
 import { SmallCraftEntity } from './small-craft-entity';
 import type { TechRatingSource } from '../../types';
-import { getDropshipConstructionTech } from '../../components';
+import { DROPSHIP_COLLAR_TECH, getDropshipConstructionTech } from '../../components';
 import {
   isPrintableLargeCraftMisc,
   largeCraftMiscFeatureName,
@@ -57,6 +57,10 @@ export class DropShipEntity extends SmallCraftEntity {
 
   // ── DropShip-specific signals ──
   collarType = signal<DropShipCollarType>('Unspecified');
+  /** IO: Alternate Eras p. 113. Pre-production installations must be specified by the design. */
+  readonly hasDockingCollar = computed(() => this.collarType() === 'Unspecified'
+    ? this.year() >= DROPSHIP_COLLAR_TECH.dates.production
+    : this.collarType() !== 'No Boom');
   /** Duplicate native compatibility field, derived from the editable collar. */
   readonly kfBoomAttached = computed(() => this.collarType() !== 'No Boom');
 

@@ -210,7 +210,7 @@ describe('PageViewerMekInteractionService', () => {
         } as ReturnType<OverlayManagerService['createManagedOverlay']>);
         service = TestBed.inject(PageViewerMekInteractionService);
         const overlays = TestBed.inject(PageViewerOverlayService);
-        spyOn(overlays, 'openEquipment');
+        spyOn(overlays, 'openAmmoLoadoutDialog');
     });
 
     afterEach(() => dropdownFixture.destroy());
@@ -371,7 +371,7 @@ describe('PageViewerMekInteractionService', () => {
                 data: jasmine.objectContaining({ era, originalAmmo: ammo, currentAmmo: ammo, originalTotalAmmo: intrinsic ? 1 : 5,
                     quantity: intrinsic ? 1 : 3, maxQuantity: intrinsic ? 1 : 5, ammoOptions: jasmine.arrayContaining([ammo, flak]) }),
             });
-            expect(TestBed.inject(PageViewerOverlayService).openEquipment).not.toHaveBeenCalled();
+            expect(TestBed.inject(PageViewerOverlayService).openAmmoLoadoutDialog).not.toHaveBeenCalled();
             if (outcome === 'stale') revision++;
             closed.next(outcome === 'cancelled' ? null : { name: flak.id, quantity: intrinsic ? 1 : 2 });
             closed.complete();

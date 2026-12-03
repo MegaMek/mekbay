@@ -62,6 +62,13 @@ export const BATTLE_ARMOR_PROPULSION_EQUIPMENT: Readonly<Record<string, string>>
   UMU: 'BAUMU',
 });
 
+/** BLKs use both Modular and Configurable for the configurable turret mount. */
+export function parseBattleArmorTurret(config: string): { configurable: boolean; slots: number } | undefined {
+  const match = /^(Standard|Modular|Configurable):(\d+)$/i.exec(config.trim());
+  if (match) return { configurable: match[1].toLowerCase() !== 'standard', slots: Number(match[2]) };
+  return undefined;
+}
+
 export function isBattleArmorVtolEquipment(equipment: Equipment | null | undefined): boolean {
   return equipment?.hasFlag('F_BA_VTOL') === true;
 }

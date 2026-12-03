@@ -18,7 +18,7 @@ import {
 } from '../../models/runtime/component-inventory-mode';
 import { LayoutService } from '../../services/layout.service';
 import { MultilineDropdownComponent, type MultilineDropdownOption } from '../multiline-dropdown/multiline-dropdown.component';
-import { WeaponTargetChoiceMenuComponent } from '../equipment-dialog/weapon-target-choice-menu.component';
+import { WeaponTargetChoiceMenuComponent } from '../unit-equipment/weapon-target-choice-menu.component';
 import type { EncounterTargetId } from '../../models/runtime/encounter-runtime';
 import type { TargetingTarget } from '../../models/runtime/targeting-target';
 import { TooltipDirective } from '../../directives/tooltip.directive';
@@ -28,8 +28,8 @@ import {
     formatPhysicalHitModifier,
     type InventoryTargetRangeSelection,
 } from '../../utils/inventory-target-number.util';
-import type { EquipmentDialogChoice } from './equipment-dialog.model';
-import type { EquipmentDialogRuntimeController } from './equipment-dialog-runtime.controller';
+import type { EquipmentPanelChoice } from './equipment-panel.model';
+import type { EquipmentPanelRuntimeController } from './equipment-panel-runtime.controller';
 import type {
     EquipmentPanelAmmoSource,
     EquipmentPanelComponent,
@@ -112,19 +112,6 @@ interface EquipmentPanelModifier {
     readonly status?: 'destroyed' | 'disabled' | 'warning' | 'fired';
 }
 
-interface SelectedHeatProjection {
-    current: number;
-    base: number;
-    sources: number;
-    selection: number;
-    pending: number;
-    dissipation: number;
-    final: number;
-    pendingWidth: number;
-    dissipationWidth: number;
-    retainedWidth: number;
-}
-
 interface TargetNumberBreakdown {
     total: number;
     lines: TooltipLine[];
@@ -200,7 +187,6 @@ interface EquipmentPanelRow {
         readonly showMinimum: boolean;
         readonly values: Readonly<Record<InventoryRangeDisplayKey, string>>;
     };
-    readonly firingHeat: number | null;
     readonly heatWeakened: boolean;
     readonly modifiers: readonly EquipmentPanelModifier[];
     readonly selectedMode: string | null;
@@ -217,6 +203,7 @@ interface EquipmentPanelGroup {
     readonly title: string;
     readonly sortable: boolean;
     readonly rows: EquipmentPanelRow[];
+    readonly rangeFootnote?: string;
 }
 
 
@@ -235,8 +222,7 @@ export class WeaponsEquipmentPanelComponent {
     private readonly destroyRef = inject(DestroyRef);
     readonly outOfRangeTooltip: TooltipLine[] = [{ value: 'OUT OF RANGE', isHeader: true }];
     readonly invalidTargetTypeTooltip: TooltipLine[] = [{ value: 'INVALID TARGET', isHeader: true }];
-    readonly runtime = input.required<EquipmentDialogRuntimeController>();
-    readonly tactical = input(false);
+    readonly runtime = input.required<EquipmentPanelRuntimeController>();
     readonly expandedControls = signal<ReadonlySet<string>>(new Set());
 
     toggleControls(row: EquipmentPanelRow): void {
@@ -249,7 +235,7 @@ export class WeaponsEquipmentPanelComponent {
     }
 
     activateRow(event: MouseEvent, row: EquipmentPanelRow): void {
-        if (!this.tactical() || !this.isSelectable(row) || this.readOnly()) return;
+        if (!this.isSelectable(row) || this.readOnly()) return;
         const target = event.target as HTMLElement;
         if (target.closest('button, input, select, multiline-dropdown, [data-tooltip-host]')) return;
         // The target menu opens beside the row's selector, wherever the row is clicked
@@ -277,9 +263,6 @@ export class WeaponsEquipmentPanelComponent {
         value: this.runtime().snapshot().crew.piloting.toString(),
     }));
     readonly groups = computed<EquipmentPanelGroup[]>(() => this.buildGroups(this.runtime()));
-    readonly rangeFootnote = computed(() => this.groups().some(group =>
-        group.rows.some(row => isMapsheetRange(row.rangePresentation.values.long)))
-        ? mapsheetRangeFootnote(this.runtime().snapshot().ruleset) : '');
 
     sectionSkill(group: EquipmentPanelGroup): SectionSkillDisplay | null {
         if (group.id === 'ranged') return this.gunnerySkillDisplay();
@@ -296,23 +279,14 @@ export class WeaponsEquipmentPanelComponent {
     readonly hasControlsColumn = computed(() => this.groups().some(group => this.groupHasControls(group)));
     readonly hasActionsColumn = computed(() => this.groups().some(group => this.groupHasActions(group)));
     readonly tracksHeat = computed(() => this.runtime().snapshot().tracksHeat);
-    readonly selectedRows = computed(() => this.groups().flatMap(group => group.rows)
-        .filter(row => row.component?.weapon?.selection !== undefined));
     readonly fireInFlight = signal(false);
-    readonly selectedHeatTotal = computed(() => this.selectedRows()
-        .reduce((total, row) => total + this.heatValue(row), 0));
-    readonly selectedHeatProjection = computed<SelectedHeatProjection | null>(() => {
-        const projection = this.runtime().selectedHeatProjection();
-        return projection ? { ...projection, base: projection.current } : null;
-    });
-
     constructor() {
         this.destroyRef.onDestroy(() => {
             this.overlayManager.closeManagedOverlay(WEAPON_TARGET_CHOICE_OVERLAY_KEY);
         });
     }
 
-    private buildGroups(runtime: EquipmentDialogRuntimeController): EquipmentPanelGroup[] {
+    private buildGroups(runtime: EquipmentPanelRuntimeController): EquipmentPanelGroup[] {
         const snapshot = runtime.snapshot();
         // Without a saved order the weapons take the record sheet's default order
         const defaultPosition = new Map(recordSheetInventoryWeaponMounts(runtime.member.entity)
@@ -329,7 +303,11 @@ export class WeaponsEquipmentPanelComponent {
         );
         const equipment = runtime.equipment().map((row, index) => this.componentRow(row, 'equipment', index));
         return [
-            { id: 'ranged' as const, title: 'Ranged Weapons', sortable: true, rows: ranged },
+            {
+                id: 'ranged' as const, title: 'Ranged Weapons', sortable: true, rows: ranged,
+                rangeFootnote: ranged.some(row => isMapsheetRange(row.rangePresentation.values.long))
+                    ? mapsheetRangeFootnote(snapshot.ruleset) : undefined,
+            },
             {
                 id: 'physical' as const,
                 title: this.physicalSkillLabel() === 'Piloting' ? 'Physical Weapons' : "Anti-'Mech Attacks",
@@ -386,7 +364,6 @@ export class WeaponsEquipmentPanelComponent {
                     extreme: rangeValues?.[3] ?? ranges[3]?.toString() ?? '—',
                 },
             },
-            firingHeat: weapon?.firingHeat ?? null,
             heatWeakened: row.heatWeakened === true,
             modifiers: [
                 ...(row.modifiers ?? []),
@@ -468,7 +445,6 @@ export class WeaponsEquipmentPanelComponent {
                 showMinimum: false,
                 values: { short: '—', medium: '—', long: '—', extreme: '—' },
             },
-            firingHeat: null,
             heatWeakened: false,
             modifiers: [],
             selectedMode: null,
@@ -728,14 +704,6 @@ export class WeaponsEquipmentPanelComponent {
         const selected = !this.groupAllSelectableRowsSelected(group);
         const rows = selected ? this.groupActiveSelectableRows(group) : this.groupSelectableRows(group);
         void this.runtime().selectTarget(rows.flatMap(row => row.component ?? []), selected ? 'selected' : '');
-    }
-
-    resetSelections(): void {
-        void this.runtime().resetSelections();
-    }
-
-    hasSelectedRows(): boolean {
-        return this.runtime().hasSelections();
     }
 
     canSelectRange(row: EquipmentPanelRow, range: InventoryRangeDisplayKey, state = this.targetState(row)): boolean {
@@ -1062,10 +1030,6 @@ export class WeaponsEquipmentPanelComponent {
         return selection?.kind === 'target' ? selection.targetId : null;
     }
 
-    private heatValue(row: EquipmentPanelRow): number {
-        return row.firingHeat ?? 0;
-    }
-
     private groupSelectableRows(group: EquipmentPanelGroup): EquipmentPanelRow[] {
         return group.rows.filter(row => this.isSelectable(row));
     }
@@ -1216,26 +1180,26 @@ export class WeaponsEquipmentPanelComponent {
         );
     }
 
-    handlerChoices(row: EquipmentPanelRow): readonly EquipmentDialogChoice[] {
+    handlerChoices(row: EquipmentPanelRow): readonly EquipmentPanelChoice[] {
         return this.getHandlerChoices(row)
             .filter(choice => !this.isModeChoice(choice));
     }
 
-    isEscalatingFailureSequenceChoice(choice: EquipmentDialogChoice): boolean {
+    isEscalatingFailureSequenceChoice(choice: EquipmentPanelChoice): boolean {
         return choice.interactionKind === 'escalating-failure' && choice.failureTarget !== undefined;
     }
 
-    modeChoice(row: EquipmentPanelRow): EquipmentDialogChoice | undefined {
+    modeChoice(row: EquipmentPanelRow): EquipmentPanelChoice | undefined {
         return this.getHandlerChoices(row).find(choice => this.isModeChoice(choice));
     }
 
-    modeText(row: EquipmentPanelRow, choice: EquipmentDialogChoice): string {
+    modeText(row: EquipmentPanelRow, choice: EquipmentPanelChoice): string {
         const option = choice.choices?.find(candidate => candidate.value === choice.value);
         if (option) return option.label;
         return row.component?.mode ?? String(choice.value);
     }
 
-    handlerDropdownOptions(choice: EquipmentDialogChoice): MultilineDropdownOption[] {
+    handlerDropdownOptions(choice: EquipmentPanelChoice): MultilineDropdownOption[] {
         return choice.choices?.map(option => ({
             value: String(option.value),
             label: option.label,
@@ -1243,11 +1207,11 @@ export class WeaponsEquipmentPanelComponent {
         })) ?? [];
     }
 
-    handlerDropdownValue(choice: EquipmentDialogChoice): string {
+    handlerDropdownValue(choice: EquipmentPanelChoice): string {
         return String(choice.value);
     }
 
-    async selectHandlerDropdown(row: EquipmentPanelRow, choice: EquipmentDialogChoice, value: string): Promise<void> {
+    async selectHandlerDropdown(row: EquipmentPanelRow, choice: EquipmentPanelChoice, value: string): Promise<void> {
         const option = choice.choices?.find(candidate => String(candidate.value) === value);
         if (!option) return;
         await this.handleChoice(row, {
@@ -1259,7 +1223,7 @@ export class WeaponsEquipmentPanelComponent {
         });
     }
 
-    async handleChoice(row: EquipmentPanelRow, choice: EquipmentDialogChoice): Promise<void> {
+    async handleChoice(row: EquipmentPanelRow, choice: EquipmentPanelChoice): Promise<void> {
         if (this.readOnly() || choice.disabled) return;
         const interaction = row.component ? this.runtime().interaction(row.component) : undefined;
         if (interaction && choice.command) {
@@ -1267,10 +1231,10 @@ export class WeaponsEquipmentPanelComponent {
         }
     }
 
-    private getHandlerChoices(row: EquipmentPanelRow): readonly EquipmentDialogChoice[] {
+    private getHandlerChoices(row: EquipmentPanelRow): readonly EquipmentPanelChoice[] {
         const interaction = row.component ? this.runtime().interaction(row.component) : undefined;
         const choices = interaction?.choices ?? [];
-        const result: EquipmentDialogChoice[] = [];
+        const result: EquipmentPanelChoice[] = [];
         const emittedDropdowns = new Set<string>();
         for (const choice of choices) {
             if (choice.displayType === 'dropdown') {
@@ -1323,7 +1287,7 @@ export class WeaponsEquipmentPanelComponent {
         return result;
     }
 
-    private isModeChoice(choice: EquipmentDialogChoice): boolean {
+    private isModeChoice(choice: EquipmentPanelChoice): boolean {
         return choice.command?.handlerId === INVENTORY_MODE_HANDLER_ID
             || (choice.label === INVENTORY_MODE_CHOICE_LABEL && choice.displayType === 'dropdown');
     }

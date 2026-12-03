@@ -82,7 +82,7 @@
       }
     }
 
-    // A hit modifier worsened by damage, red as in the equipment dialog.
+    // A hit modifier worsened by damage, red as in the tactical weapons panel.
     .inventoryEntry.weakenedHitMod > .hitMod-rect {
       fill: var(--damage-color) !important;
     }

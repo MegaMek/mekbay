@@ -177,7 +177,7 @@ describe('Mek record-sheet binder', () => {
             interaction => interactions.push(interaction));
         binding.render(base);
         profile.querySelector('rect')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        expect(interactions).toEqual([{ kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision)}]);
+        expect(interactions).toEqual([{ kind: 'open-ammo-loadout', context: editContext(base.stateRevision)}]);
 
         binding.render({
             ...base,
@@ -193,8 +193,8 @@ describe('Mek record-sheet binder', () => {
         profile.querySelectorAll('text')[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         profile.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         expect(interactions.slice(1)).toEqual([
-            { kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision + 1)},
-            { kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision + 1)},
+            { kind: 'open-ammo-loadout', context: editContext(base.stateRevision + 1)},
+            { kind: 'open-ammo-loadout', context: editContext(base.stateRevision + 1)},
         ]);
 
         binding.render({ ...base, equipment: [] });
@@ -202,10 +202,18 @@ describe('Mek record-sheet binder', () => {
         binding.render(base);
         expect(profile.querySelector('rect')!.getAttribute('height')).toBe('10');
         profile.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-        expect(interactions.at(-1)).toEqual({ kind: 'open-equipment', tab: 'ammo', context: editContext(base.stateRevision)});
+        expect(interactions.at(-1)).toEqual({ kind: 'open-ammo-loadout', context: editContext(base.stateRevision)});
         binding.destroy();
         profile.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         expect(interactions.length).toBe(4);
+
+        const viewLoadout = jasmine.createSpy('viewLoadout');
+        const readOnlyBinding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, base, undefined, viewLoadout);
+        profile.querySelector('rect')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(viewLoadout).toHaveBeenCalledOnceWith(
+            { kind: 'open-ammo-loadout', context: base.editContext }, jasmine.any(MouseEvent),
+        );
+        readOnlyBinding.destroy();
 
         const printBinding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, base);
         expect(profile.querySelector('rect')).toBeNull();
@@ -754,7 +762,7 @@ describe('Mek record-sheet binder', () => {
         expect(interactions[4]).toEqual(jasmine.objectContaining({
             kind: 'crew-state-menu', positionId: 'crew-0',
         }));
-        expect(interactions[5]).toEqual(jasmine.objectContaining({ kind: 'open-equipment', tab: 'ammo' }));
+        expect(interactions[5]).toEqual(jasmine.objectContaining({ kind: 'open-ammo-loadout' }));
         expect(interactions[6]).toEqual(jasmine.objectContaining({ kind: 'heat-sinks-off' }));
         expect(interactions[7]).toEqual(jasmine.objectContaining({ kind: 'condition', condition: 'immobile' }));
         expect(interactions[8]).toEqual(jasmine.objectContaining({ kind: 'shutdown' }));
@@ -860,11 +868,11 @@ describe('Mek record-sheet binder', () => {
         expect(svg.querySelector('.critSlot')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('.crewHit')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('.crewSkillButton')?.classList.contains('interactive')).toBeFalse();
-        expect(svg.querySelector('#ammoProfile')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('#heatScale .heat')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('#mpWalk')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('.inventoryEntry')?.classList.contains('interactive')).toBeFalse();
         expect(svg.querySelector('.unitConditionButton')?.classList.contains('edit-only')).toBeTrue();
+        expect(svg.querySelector('#ammoProfile')?.classList).toContain('interactive');
         const randomHit = svg.querySelector<SVGElement>('[data-mekbay-random-hit="1"]')!;
         expect(randomHit.classList).toContain('interactive');
         randomHit.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -1709,7 +1717,7 @@ describe('Mek record-sheet binder', () => {
         binding.destroy();
     });
 
-    it('turns a damage-worsened hit modifier red like the equipment dialog', () => {
+    it('turns a damage-worsened hit modifier red like the tactical weapons panel', () => {
         const svg = sheet();
         svg.querySelector('.inventoryEntry')?.insertAdjacentHTML('beforeend', `
             <rect class="hitMod-rect" display="none"></rect><text class="hitMod-text" display="none"></text>`);
@@ -1968,7 +1976,6 @@ describe('Mek record-sheet binder', () => {
             <g class="unitConditionButton" condition="shutdown"><rect></rect><text></text></g>
             <g class="locationConditionControl" data-loc="CT"><rect></rect></g>
             <rect id="applyHeatButton"></rect>
-            <rect data-mekbay-open-equipment="weapons"></rect>
             <g class="referenceTable"><rect></rect></g>
         `);
         svg.querySelector('#heatScale')!.insertAdjacentHTML('beforeend', `
@@ -2008,7 +2015,6 @@ describe('Mek record-sheet binder', () => {
         activate('.alternativeMode .medButton');
         activate('#applyHeatButton');
         activate('.overflowButton');
-        activate('[data-mekbay-open-equipment="weapons"]');
         activate('.referenceTable');
 
         expect(interactions).toContain(jasmine.objectContaining({
@@ -2027,7 +2033,6 @@ describe('Mek record-sheet binder', () => {
         expect(interactions).toContain(jasmine.objectContaining({ kind: 'inventory-selection', mode: 'Pulse', range: 'medium' }) as unknown as RecordSheetInteraction);
         expect(interactions).toContain(jasmine.objectContaining({ kind: 'apply-heat' }) as unknown as RecordSheetInteraction);
         expect(interactions).toContain(jasmine.objectContaining({ kind: 'heat-overflow' }) as unknown as RecordSheetInteraction);
-        expect(interactions).toContain(jasmine.objectContaining({ kind: 'open-equipment', tab: 'weapons' }) as unknown as RecordSheetInteraction);
         expect(interactions).toContain(jasmine.objectContaining({ kind: 'reference-table' }) as unknown as RecordSheetInteraction);
         expect(svg.querySelector('#mpWalk')?.classList).not.toContain('interactive');
         expect(svg.querySelector('.unitLocation.armor')?.classList).toContain('selectable');

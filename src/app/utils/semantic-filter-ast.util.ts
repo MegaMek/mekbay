@@ -1075,6 +1075,7 @@ export interface EvaluatorContext<TUnit extends object = object> {
     matchesText?: (unit: TUnit, text: string) => boolean;
     /** Get item counts for a countable filter (e.g., equipment). Returns name -> count mapping. */
     getCountableValues?: (unit: TUnit, filterKey: string) => Map<string, number> | null;
+    getCountableAliases?: (unit: TUnit, filterKey: string) => ReadonlyMap<string, string> | undefined;
     /** Check if a unit belongs to a specific era (external filter) */
     unitBelongsToEra?: (unit: TUnit, eraName: string, scope?: AvailabilityFilterScope) => boolean;
     /** Check if a unit belongs to a specific faction (external filter) */
@@ -1132,6 +1133,7 @@ const AS_DAMAGE_RANGE_VALUE_PATTERN = /^(0\*|-?\d+(?:\.\d+)?)[-~](0\*|-?\d+(?:\.
 const FILTER_CONFIGS_BY_SEMANTIC_KEY = new Map<string, AdvFilterConfig[]>();
 const sortedFilterConfigsCache = new WeakMap<object, Map<string, readonly AdvFilterConfig[]>>();
 const parsedRangeValuesCache = new WeakMap<SemanticToken, ParsedRangeValue[]>();
+const parsedQuantityValuesCache = new WeakMap<readonly string[], ReturnType<typeof parseValueWithQuantity>[]>();
 const compiledASSpecialQueriesCache = new WeakMap<readonly string[], readonly CompiledASSpecialQuery[]>();
 
 for (const filterConfig of ADVANCED_FILTERS) {
@@ -1215,6 +1217,16 @@ function getParsedRangeValues(filter: SemanticToken): ParsedRangeValue[] {
         parsedRangeValuesCache.set(filter, cached);
     }
     return cached;
+}
+
+/** Both the posting lookup and each candidate use the same query values. */
+function getParsedQuantityValues(values: readonly string[]): ReturnType<typeof parseValueWithQuantity>[] {
+    let parsed = parsedQuantityValuesCache.get(values);
+    if (!parsed) {
+        parsed = values.map(parseValueWithQuantity);
+        parsedQuantityValuesCache.set(values, parsed);
+    }
+    return parsed;
 }
 
 interface ExternalFilterRuntimeCache {
@@ -1702,7 +1714,7 @@ function evaluateBooleanFilter(
  * For filters with duplicate semantic keys (e.g., 'type' for both CLASSIC and ALPHA_STRIKE),
  * this checks ALL matching configs and returns true if ANY match.
  */
-function evaluateFilter<TUnit extends object>(
+export function matchesSemanticFilter<TUnit extends object>(
     filter: SemanticToken,
     unit: TUnit,
     context: EvaluatorContext<TUnit>,
@@ -1898,9 +1910,8 @@ function buildIndexedCountableCandidateSet<TUnit extends object>(
         return null;
     }
 
-    const candidatesForValue = (value: string): Set<string> => {
-        const parsed = parseValueWithQuantity(value);
-        const normalizedName = conf.valueNormalizer?.(parsed.name) ?? parsed.name;
+    const candidatesForValue = (name: string): Set<string> => {
+        const normalizedName = conf.valueNormalizer?.(name) ?? name;
         const candidates = new Set<string>();
         for (const storedValue of matchIndexedStoredValues(conf.key, normalizedName, context)) {
             for (const unitId of context.getIndexedUnitIds?.(conf.key, storedValue, activeScope) ?? []) {
@@ -1910,10 +1921,11 @@ function buildIndexedCountableCandidateSet<TUnit extends object>(
         return candidates;
     };
 
+    const queries = getParsedQuantityValues(values);
     if (operator === '&=') {
         let candidates: Set<string> | null = null;
-        for (const value of values) {
-            const valueCandidates = candidatesForValue(value);
+        for (const { name } of queries) {
+            const valueCandidates = candidatesForValue(name);
             if (candidates === null) {
                 candidates = valueCandidates;
                 continue;
@@ -1926,8 +1938,8 @@ function buildIndexedCountableCandidateSet<TUnit extends object>(
     }
 
     const candidates = new Set<string>();
-    for (const value of values) {
-        for (const unitId of candidatesForValue(value)) candidates.add(unitId);
+    for (const { name } of queries) {
+        for (const unitId of candidatesForValue(name)) candidates.add(unitId);
     }
     return candidates;
 }
@@ -2368,10 +2380,16 @@ function evaluateDropdownFilter<TUnit extends object>(
     
     // Normalize unit value(s) to array
     const unitValues = Array.isArray(unitValue) ? unitValue : [unitValue];
-    const unitEntries = unitValues.map(v => {
+    const aliases = conf.countable ? context.getCountableAliases?.(unit, conf.key) : undefined;
+    const unitEntries = unitValues.filter(v => !aliases?.has(String(v).toLowerCase())).map(v => {
         const raw = String(v);
         const rawLower = raw.toLowerCase();
         const candidates = new Set<string>([rawLower]);
+        if (aliases) {
+            for (const [alias, target] of aliases) {
+                if (target === rawLower) candidates.add(alias);
+            }
+        }
 
         if (context.getDisplayName) {
             const displayName = context.getDisplayName(conf.key, raw);
@@ -2411,88 +2429,24 @@ function evaluateDropdownFilter<TUnit extends object>(
         return matchedEntries.reduce((total, entry) => total + (countableValues.get(entry.rawLower) || 0), 0);
     };
     
-    // For &= (AND) operator, ALL values must match
-    if (operator === '&=') {
-        for (const val of values) {
-            // Only parse quantity for countable filters to avoid misinterpreting colons in values
-            const { name, constraint } = needsQuantityCounting 
-                ? parseValueWithQuantity(val) 
-                : { name: val, constraint: null };
-            const normalizedName = normalizeValue(name);
-            const matchedEntries = getMatchedEntries(normalizedName);
-            const matchFound = matchedEntries.length > 0;
-            const matchCount = getMatchCount(matchedEntries);
-            
-            if (!matchFound) return false; // AND requires all to be present
-            
-            // Check quantity constraint if we have counts
-            if (needsQuantityCounting && constraint) {
-                if (!checkQuantityConstraint(matchCount, constraint)) {
-                    return false;
-                }
-            }
-        }
-        return true; // All AND values matched
-    }
+    const quantities = needsQuantityCounting ? getParsedQuantityValues(values) : undefined;
+    const exclusiveMatches = operator === '==' ? new Set<string>() : undefined;
+    for (let i = 0; i < values.length; i++) {
+        const query = quantities?.[i];
+        const entries = getMatchedEntries(normalizeValue(query?.name ?? values[i]));
+        const matches = entries.length > 0
+            && (!quantities || checkQuantityConstraint(getMatchCount(entries), query?.constraint ?? null));
 
-    if (operator === '==') {
-        const matchedEntryNames = new Set<string>();
-
-        for (const val of values) {
-            const { name, constraint } = needsQuantityCounting
-                ? parseValueWithQuantity(val)
-                : { name: val, constraint: null };
-            const normalizedName = normalizeValue(name);
-            const matchedEntries = getMatchedEntries(normalizedName);
-            const matchFound = matchedEntries.length > 0;
-            const matchCount = getMatchCount(matchedEntries);
-
-            let quantityMatch = true;
-            if (needsQuantityCounting && matchFound) {
-                const effectiveConstraint = constraint ?? { operator: '>=', count: 1 } as QuantityConstraint;
-                quantityMatch = checkQuantityConstraint(matchCount, effectiveConstraint);
-            }
-
-            if (matchFound && quantityMatch) {
-                for (const entry of matchedEntries) {
-                    matchedEntryNames.add(entry.rawLower);
-                }
-            }
-        }
-
-        return matchedEntryNames.size > 0 && unitEntries.every(entry => matchedEntryNames.has(entry.rawLower));
-    }
-    
-    // For = (OR) and != operators
-    for (const val of values) {
-        // Only parse quantity for countable filters to avoid misinterpreting colons in values
-        const { name, constraint } = needsQuantityCounting 
-            ? parseValueWithQuantity(val) 
-            : { name: val, constraint: null };
-        const normalizedName = normalizeValue(name);
-        const matchedEntries = getMatchedEntries(normalizedName);
-        const matchFound = matchedEntries.length > 0;
-        const matchCount = getMatchCount(matchedEntries);
-        
-        // Handle quantity constraint
-        let quantityMatch = true;
-        if (needsQuantityCounting && matchFound) {
-            // If no explicit constraint, default to "at least 1"
-            const effectiveConstraint = constraint ?? { operator: '>=', count: 1 } as QuantityConstraint;
-            quantityMatch = checkQuantityConstraint(matchCount, effectiveConstraint);
-        }
-        
-        if (operator === '!=') {
-            // Exclude if name matches AND quantity constraint is satisfied
-            if (matchFound && quantityMatch) return false;
-        } else {
-            // Include if name matches AND quantity constraint is satisfied
-            if (matchFound && quantityMatch) return true;
+        if (operator === '&=' && !matches) return false;
+        if (operator === '!=' && matches) return false;
+        if (exclusiveMatches && matches) {
+            for (const entry of entries) exclusiveMatches.add(entry.rawLower);
+        } else if (matches && operator !== '&=' && operator !== '!=') {
+            return true;
         }
     }
-    
-    // For = operator, return false if no match; for != return true
-    return operator === '!=';
+    if (exclusiveMatches) return exclusiveMatches.size > 0 && unitEntries.every(entry => exclusiveMatches.has(entry.rawLower));
+    return operator === '&=' || operator === '!=';
 }
 
 /**
@@ -2551,7 +2505,7 @@ function prepareASTNode<TUnit extends object>(
     }
     if (node.type === 'filter') {
         return {
-            matches: unit => evaluateFilter(node.token, unit, context, activeScope),
+            matches: unit => matchesSemanticFilter(node.token, unit, context, activeScope),
             matchingText: () => [],
         };
     }

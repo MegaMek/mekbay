@@ -278,8 +278,8 @@ const motiveModes = source(join(app, 'models', 'motiveModes.model.ts'));
 const equipmentRuntimeController = source(join(
     app,
     'components',
-    'equipment-dialog',
-    'equipment-dialog-runtime.controller.ts',
+    'unit-equipment',
+    'equipment-panel-runtime.controller.ts',
 ));
 const turnSummary = source(join(
     app,

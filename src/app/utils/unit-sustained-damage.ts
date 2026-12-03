@@ -8,7 +8,7 @@ import { AeroEntity } from '../models/entity/entities/aero/aero-entity';
 import { BattleArmorEntity } from '../models/entity/entities/infantry/battle-armor-entity';
 import { InfantryEntity } from '../models/entity/entities/infantry/infantry-entity';
 import type { EntityMountedWeapon } from '../models/entity/types';
-import type { UnitComponent } from '../models/unit-summary.model';
+import { flattenComponents, type UnitComponent } from '../models/unit-summary.model';
 import {
   calculateSustainedDamageFromFacts,
   expectedClusterHits,
@@ -118,11 +118,4 @@ function calculateFireFraction(entity: BaseEntity, weapons: readonly EntityMount
   const weaponHeat = weapons.reduce((sum, mount) => sum + mount.equipment.heat, 0);
   const totalHeat = Math.max(weaponHeat, entity.heatGeneration());
   return totalHeat > dissipation && totalHeat > 0 ? dissipation / totalHeat : 1;
-}
-
-function* flattenComponents(components: readonly UnitComponent[]): Generator<UnitComponent> {
-  for (const component of components) {
-    yield component;
-    if (component.bay) yield* flattenComponents(component.bay);
-  }
 }

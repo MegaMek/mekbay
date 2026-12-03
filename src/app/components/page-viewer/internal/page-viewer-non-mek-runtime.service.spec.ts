@@ -210,8 +210,8 @@ describe('PageViewerNonMekRuntimeService sheet interactivity', () => {
 });
 
 describe('PageViewerNonMekRuntimeService ammo loadout navigation', () => {
-    it('routes the current sheet ammo interaction to its member and the ammo tab', () => {
-        const overlays = jasmine.createSpyObj<PageViewerOverlayService>('PageViewerOverlayService', ['openEquipment']);
+    it('opens the ammo loadout for the current sheet and rejects a stale interaction', () => {
+        const overlays = jasmine.createSpyObj<PageViewerOverlayService>('PageViewerOverlayService', ['openAmmoLoadoutDialog']);
         TestBed.configureTestingModule({ providers: [
             PageViewerNonMekRuntimeService,
             { provide: PageViewerOverlayService, useValue: overlays },
@@ -228,10 +228,10 @@ describe('PageViewerNonMekRuntimeService ammo loadout navigation', () => {
         } as unknown as CBTForceMember;
         const event = new MouseEvent('click');
 
-        service.handle(member, { kind: 'open-equipment', tab: 'ammo', context }, event);
-        expect(overlays.openEquipment).toHaveBeenCalledOnceWith('tank-1', event, 'ammo');
-        service.handle(member, { kind: 'open-equipment', tab: 'ammo', context: { ...context, owner: {} } }, event);
-        expect(overlays.openEquipment).toHaveBeenCalledTimes(1);
+        service.handle(member, { kind: 'open-ammo-loadout', context }, event);
+        expect(overlays.openAmmoLoadoutDialog).toHaveBeenCalledOnceWith('tank-1', event);
+        service.handle(member, { kind: 'open-ammo-loadout', context: { ...context, owner: {} } }, event);
+        expect(overlays.openAmmoLoadoutDialog).toHaveBeenCalledTimes(1);
     });
 });
 

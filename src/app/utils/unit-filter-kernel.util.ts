@@ -16,10 +16,14 @@ import {
     getBooleanFilterUnitValue,
     normalizeTriStateBooleanFilterValue,
 } from '../services/unit-search-filters.model';
-import type { WildcardPattern } from './semantic-filter.util';
+import { GameSystem } from '../models/common.model';
+import { matchesSemanticFilter } from './semantic-filter-ast.util';
+import type { SemanticToken, WildcardPattern } from './semantic-filter.util';
 import { wildcardToRegex } from './string.util';
 import {
     checkQuantityConstraint,
+    countableSearchContext,
+    getProperty,
     getSelectedPositiveDropdownNames,
     getUnitCountableFilterData,
     normalizeMultiStateSelection,
@@ -62,6 +66,17 @@ interface ApplyUnitFilterStateRequest {
 }
 
 const ADVANCED_FILTER_CONFIG_BY_KEY = new Map(ADVANCED_FILTERS.map(conf => [conf.key, conf]));
+
+export function filterUnitsByCountableTokens(units: UnitSummary[], conf: AdvFilterConfig, tokens: SemanticToken[]): UnitSummary[] {
+    const context = {
+        ...countableSearchContext,
+        getProperty,
+        getUnitId: (unit: UnitSummary) => unit.uuid,
+        getDisplayName: (_key: string, value: string) => conf.displayNameFn?.(value),
+        gameSystem: conf.game ?? GameSystem.CBT,
+    };
+    return units.filter(unit => tokens.every(token => matchesSemanticFilter(token, unit, context)));
+}
 
 function filterUnitsByMultiState(
     units: UnitSummary[],
@@ -309,6 +324,10 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
         }
 
         if (conf.type === AdvFilterType.DROPDOWN && conf.multistate) {
+            if (filterState.countableTokens) {
+                results = filterUnitsByCountableTokens(results, conf, filterState.countableTokens);
+                continue;
+            }
             const selection = normalizeMultiStateSelection(val);
             if (conf.key === 'as.specials') {
                 const specialSelections = [

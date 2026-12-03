@@ -1,4 +1,4 @@
-// The panel owns its query container so the dialog and the tactical view lay out identically by width.
+// Size the weapon rows to the available panel width.
 :host {
     display: block;
     width: 100%;
@@ -9,8 +9,8 @@
 .weapons-equipment-panel {
     --weapon-equipment-title-height: 30px;
     --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(4, var(--equipment-range-column, 42px)) var(--equipment-action-column, fit-content(420px));
-    --weapon-equipment-columns: minmax(0, 1fr) var(--weapon-equipment-content-columns) minmax(0, 1fr);
-    max-width: 1100px;
+    --equipment-name-column: minmax(140px, 1fr);
+    --weapon-equipment-columns: 0px var(--weapon-equipment-content-columns) 0px;
     width: 100%;
     margin-inline: auto;
     align-items: center;
@@ -64,7 +64,8 @@
 }
 
 .range-footnote {
-    grid-column: 1 / -1;
+    grid-column: 2 / -2;
+    padding: 4px 8px;
 }
 
 .weapon-equipment-header,
@@ -836,11 +837,7 @@
     margin-left: -4px;
 }
 
-// The tactical view uses the same interactions with a denser, container-aware layout.
-.tactical-inventory {
-    --equipment-name-column: minmax(140px, 1fr);
-    --weapon-equipment-columns: 0px var(--weapon-equipment-content-columns) 0px;
-    max-width: none;
+.weapons-equipment-panel {
     .weapon-equipment-list { margin-top: 0; }
     .weapon-equipment-header { font-size: .72rem; }
     .weapon-equipment-row { cursor: pointer; }
@@ -857,7 +854,7 @@
 }
 
 @container weapons-panel (max-width: 1050px) {
-    .tactical-inventory {
+    .weapons-equipment-panel {
         --equipment-action-column: 0px;
         .secondary-controls-toggle { display: inline-flex; max-width: 100%; }
         .name-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -877,7 +874,7 @@
 }
 
 /*
- * Phones: a two-line card per row, shared by the dialog and the tactical view. Identity on top;
+ * Phones: a two-line card per row, with the weapon name on top and,
  * below, a stat strip with small captions over the values and the range boxes pushed right.
  * Each row wraps its range boxes onto their own line only when they don't fit beside its stats.
  */
@@ -939,16 +936,8 @@
     .ammo-cell > .grouped-cells { flex-wrap: nowrap; gap: 4px; }
 }
 
-/* The dialog has no compact controls toggle, so its ammo and controls row stays visible. */
-@container weapons-panel (max-width: 760px) {
-    .weapons-equipment-panel:not(.tactical-inventory) {
-        @include card-layout;
-        .tn-cell:empty { display: none; }
-    }
-}
-
 @container weapons-panel (max-width: 600px) {
-    .tactical-inventory {
+    .weapons-equipment-panel {
         @include card-layout;
         // Cards are tall: a pinned section title would cost a phone too much of its view.
         .weapon-equipment-section h3 { position: static; }
@@ -962,7 +951,7 @@
  * HIT/mode buttons after them, land on the same x in every row.
  */
 @container weapons-panel (min-width: 1051px) {
-    .tactical-inventory {
+    .weapons-equipment-panel {
         .actions-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; }
         .ammo-cell { grid-column: 1; display: flex; width: 100%; }
         .ammo-choice, .ammo-choice-static { flex: 1 1 auto; }
@@ -974,7 +963,7 @@
 /* Mouse-driven tables can be denser than the touch targets phones need. */
 @container weapons-panel (min-width: 601px) {
     @media (pointer: fine) {
-        .tactical-inventory {
+        .weapons-equipment-panel {
             .weapon-equipment-row { padding-block: 2px; }
             .range-cell { height: 24px; }
             .secondary-controls-toggle { min-height: 22px; }
@@ -983,14 +972,14 @@
 }
 
 @media (pointer: coarse) {
-    .tactical-inventory {
+    .weapons-equipment-panel {
         .controls-expanded .ammo-stepper-button { flex-basis: 44px; width: 44px; }
         .controls-expanded .ammo-choice, .controls-expanded .ammo-stepper-button, .controls-expanded .controls-cell .bt-button { min-height: 44px; }
     }
 }
 
 @container weapons-panel (min-width: 601px) and (max-width: 850px) {
-    .tactical-inventory {
+    .weapons-equipment-panel {
         --equipment-drag-column: 16px;
         --equipment-selection-column: 24px;
         --equipment-target-column: 30px;

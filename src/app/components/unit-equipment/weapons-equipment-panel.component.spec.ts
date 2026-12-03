@@ -11,7 +11,7 @@ import { TestBipedMekEntity } from '../../models/entity/testing/test-entities';
 import { asEncounterTargetId } from '../../models/runtime/encounter-runtime';
 import type { CBTEquipmentInteraction } from '../../models/cbt-force.types';
 import type { EquipmentPanelComponent, MekPhysicalAttackRow } from '../../models/runtime/equipment-panel';
-import type { EquipmentDialogRuntimeController } from './equipment-dialog-runtime.controller';
+import type { EquipmentPanelRuntimeController } from './equipment-panel-runtime.controller';
 import { WeaponsEquipmentPanelComponent } from './weapons-equipment-panel.component';
 import { asUnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
@@ -192,7 +192,7 @@ function createRuntime() {
         hasSelections: () => false,
         fire,
         reorderEquipmentRows,
-    } as unknown as EquipmentDialogRuntimeController;
+    } as unknown as EquipmentPanelRuntimeController;
     return {
         runtime, weaponRow, ammoRow, physicalRow, selectTarget, selectPhysicalTarget,
         configureAmmo, changeStatus, chooseInteraction, fire, reorderEquipmentRows,
@@ -278,11 +278,11 @@ function createMachineGunArrayRuntime(
         interactions: () => [],
         interaction: () => undefined,
         locations: () => 'LT',
-    } as unknown as EquipmentDialogRuntimeController;
+    } as unknown as EquipmentPanelRuntimeController;
     return { runtime, controller, memberRows };
 }
 
-function createComponent(runtime: EquipmentDialogRuntimeController) {
+function createComponent(runtime: EquipmentPanelRuntimeController) {
     TestBed.configureTestingModule({ imports: [WeaponsEquipmentPanelComponent] });
     const fixture = TestBed.createComponent(WeaponsEquipmentPanelComponent);
     fixture.componentRef.setInput('runtime', runtime);
@@ -297,17 +297,26 @@ describe('WeaponsEquipmentPanelComponent', () => {
         const panel = fixture.nativeElement as HTMLElement;
         expect(panel.querySelector('.range-footnote')).toBeNull();
         const artillery = ArtilleryRange.fromWeapon('ARROW_IV', 8)!;
-        for (const [ruleset, range, note] of [
-            ['core-2026', artillery, '‡ distance in mapsheets. See Core p. 182 (Artillery) and p. 63 (To-hit).'],
-            ['total-warfare', artillery, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).'],
-            ['total-warfare', ArtilleryRange.airDefense, undefined],
+        for (const [ruleset, range, note, width] of [
+            ['core-2026', artillery, '‡ distance in mapsheets. See Core p. 182 (Artillery) and p. 63 (To-hit).', 360],
+            ['total-warfare', artillery, '‡ distance in mapsheets. See Artillery (TO:AR, pp. 147–154).', 960],
+            ['total-warfare', ArtilleryRange.airDefense, undefined, 960],
         ] as const) {
+            panel.style.width = width + 'px';
             const arrow = { ...weaponRow, weapon: { ...weaponRow.weapon!, artilleryRange: range } };
             fixture.componentRef.setInput('runtime', { ...runtime, weapons: () => [arrow],
                 snapshot: () => ({ ...runtime.snapshot(), ruleset }) });
             fixture.detectChanges();
             expect(panel.querySelector('.range-long')?.textContent?.trim()).toBe(range.rangeTexts[2]);
-            expect(panel.querySelector('.range-footnote')?.textContent?.trim()).toBe(note);
+            const ranged = panel.querySelector('.weapon-equipment-section')!;
+            expect(ranged.querySelector('.section-title-text')?.textContent).toBe('Ranged Weapons');
+            const footnote = ranged.querySelector('.weapon-equipment-list + .range-footnote:last-child');
+            expect(footnote?.textContent?.trim()).toBe(note);
+            expect(panel.querySelectorAll('.range-footnote').length).toBe(note ? 1 : 0);
+            if (footnote) {
+                const heading = getComputedStyle(ranged.querySelector('.section-title')!);
+                expect(getComputedStyle(footnote).paddingInline).toBe(heading.paddingInline);
+            }
         }
     });
 
@@ -344,7 +353,6 @@ describe('WeaponsEquipmentPanelComponent', () => {
     it('selects a tactical weapon from its name while leaving secondary controls independent', () => {
         const harness = createRuntime();
         const { fixture, component } = createComponent(harness.runtime);
-        fixture.componentRef.setInput('tactical', true);
         fixture.detectChanges();
         const row = fixture.nativeElement.querySelector('.weapon-equipment-row') as HTMLElement;
         (row.querySelector('.equipment-name') as HTMLElement).click();
@@ -360,7 +368,6 @@ describe('WeaponsEquipmentPanelComponent', () => {
     it('does not toggle a tactical selection twice when a checkbox or range is clicked', () => {
         const harness = createRuntime();
         const { fixture } = createComponent(harness.runtime);
-        fixture.componentRef.setInput('tactical', true);
         fixture.detectChanges();
         const row = fixture.nativeElement.querySelector('.weapon-equipment-row') as HTMLElement;
         (row.querySelector('.select-cell input') as HTMLInputElement).click();
@@ -370,11 +377,11 @@ describe('WeaponsEquipmentPanelComponent', () => {
         expect(harness.selectTarget).toHaveBeenCalledOnceWith([harness.weaponRow], 'range:short');
     });
 
-    for (const [view, selection] of [
-        ['equipment dialog', { kind: 'selected' }],
-        ['tactical view', { kind: 'manual-range', range: 'long' }],
+    for (const selection of [
+        { kind: 'selected' },
+        { kind: 'manual-range', range: 'long' },
     ] as const) {
-        it(`assigns a target from the yellow square when a target becomes available in ${view}`, () => {
+        it(`assigns a target from the yellow square when a target becomes available for a ${selection.kind} weapon`, () => {
             TestBed.overrideProvider(InventoryControlOpforService, { useValue: { targetName: (_id: string, name: string) => name } });
             const harness = createRuntime();
             const target = { targetId: asEncounterTargetId('target:a'), letter: 'A', name: 'Target A', color: '#123456',
@@ -386,10 +393,8 @@ describe('WeaponsEquipmentPanelComponent', () => {
             const runtime = {
                 ...harness.runtime, weapons: () => [weaponRow],
                 snapshot: () => ({ ...harness.runtime.snapshot(), components: [weaponRow, harness.ammoRow], targets }),
-            } as unknown as EquipmentDialogRuntimeController;
+            } as unknown as EquipmentPanelRuntimeController;
             const { fixture } = createComponent(runtime);
-            const tactical = view === 'tactical view';
-            fixture.componentRef.setInput('tactical', tactical);
             const row = () => (fixture.nativeElement as HTMLElement).querySelector('.weapon-equipment-row')!;
             expect(row().querySelector<HTMLInputElement>('.select-cell input')?.checked).toBeTrue();
 
@@ -399,10 +404,6 @@ describe('WeaponsEquipmentPanelComponent', () => {
             const square = row().querySelector<HTMLButtonElement>('.select-cell button.bt-checkbox.checked')!;
             const overlay = TestBed.inject(OverlayContainer).getContainerElement();
             const open = spyOn(TestBed.inject(OverlayManagerService), 'createManagedOverlay').and.callThrough();
-            if (tactical) {
-                row().querySelector<HTMLElement>('.equipment-name')!.click();
-                expect(open.calls.mostRecent().args[1]).toBe(square);
-            }
             square.click();
             expect(open.calls.mostRecent().args[1]).toBe(square);
             expect(harness.selectTarget).not.toHaveBeenCalled();
@@ -416,7 +417,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
             fixture.detectChanges();
             const assigned = row().querySelector<HTMLButtonElement>('.select-cell button')!;
             expect(assigned.textContent?.trim()).toBe('A');
-            (tactical ? row().querySelector<HTMLElement>('.equipment-name')! : assigned).click();
+            row().querySelector<HTMLElement>('.equipment-name')!.click();
             expect(open.calls.mostRecent().args[1]).toBe(assigned);
             overlay.querySelector<HTMLButtonElement>('button[aria-label="No target"]')!.click();
             expect(harness.selectTarget).toHaveBeenCalledWith([weaponRow], '');
@@ -438,7 +439,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
             ...harness.runtime,
             snapshot: () => snapshot,
             weapons: () => weapons,
-        } as unknown as EquipmentDialogRuntimeController;
+        } as unknown as EquipmentPanelRuntimeController;
         const { fixture } = createComponent(runtime);
 
         (fixture.nativeElement.querySelector('.ranged-select-all') as HTMLInputElement).click();
@@ -446,17 +447,13 @@ describe('WeaponsEquipmentPanelComponent', () => {
         expect(harness.selectTarget).toHaveBeenCalledOnceWith([harness.weaponRow, secondRow], 'selected');
     });
 
-    it('keeps row activation opt-in and prevents changes in a read-only tactical view', () => {
+    it('prevents weapon selection from a read-only tactical row', () => {
         const harness = createRuntime();
-        const { fixture } = createComponent(harness.runtime);
-        let name = fixture.nativeElement.querySelector('.equipment-name') as HTMLElement;
-        name.click();
-        expect(harness.selectTarget).not.toHaveBeenCalled();
-        fixture.componentRef.setInput('tactical', true);
         spyOn(harness.runtime.member.force, 'readOnly').and.returnValue(true);
-        fixture.detectChanges();
-        name = fixture.nativeElement.querySelector('.equipment-name') as HTMLElement;
-        name.click();
+        const { fixture } = createComponent(harness.runtime);
+
+        (fixture.nativeElement.querySelector('.equipment-name') as HTMLElement).click();
+
         expect(harness.selectTarget).not.toHaveBeenCalled();
     });
 
@@ -559,7 +556,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
         const target = { id: asEncounterTargetId('building'), letter: 'A', name: 'Hangar', color: '', unitType: 'building' as const,
             readOnly: false, distance: 1, tnModifier: -4 };
         const controller = { ...runtime, snapshot: () => ({ ...runtime.snapshot(), ruleset: 'total-warfare',
-            physicalAttacks: runtime.snapshot().physicalAttacks.map(row => ({ ...row, kind: 'charge' })) }) } as unknown as EquipmentDialogRuntimeController;
+            physicalAttacks: runtime.snapshot().physicalAttacks.map(row => ({ ...row, kind: 'charge' })) }) } as unknown as EquipmentPanelRuntimeController;
         const { component } = createComponent(controller);
         const row = component.groups().flatMap(group => group.rows).find(row => row.physical?.label === 'Charge')!;
         expect(component['createPhysicalTargetState'](row, target)).toEqual(jasmine.objectContaining({
@@ -580,7 +577,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
             ...harness.runtime,
             equipment: () => [equipment],
             locations: (row: EquipmentPanelComponent) => row === equipment ? 'LT' : 'RA',
-        } as unknown as EquipmentDialogRuntimeController;
+        } as unknown as EquipmentPanelRuntimeController;
 
         const { fixture, component } = createComponent(runtime);
         const equipmentGroup = component.groups().find(group => group.id === 'equipment')!;
@@ -662,7 +659,7 @@ describe('WeaponsEquipmentPanelComponent', () => {
         const nonMekRuntime = {
             ...harness.runtime,
             supportsMekTurnTools: () => false,
-        } as unknown as EquipmentDialogRuntimeController;
+        } as unknown as EquipmentPanelRuntimeController;
         const nonMekView = createComponent(nonMekRuntime);
         const nonMekRow = nonMekView.component.groups()[0]!.rows[0]!;
         const destroyedNonMekRow = {

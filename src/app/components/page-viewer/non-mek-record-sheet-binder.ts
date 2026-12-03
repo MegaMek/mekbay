@@ -38,7 +38,7 @@ import { formatMovementWithMaximum, formatRecordSheetTonnage, formatTechBase, fo
 import { measureSvgTextCanvas, writeSvgTextLines } from '../../utils/svg-text.util';
 import {
 attributeValue,
-bindRecordSheetEquipmentOpeners,
+bindRecordSheetAmmoProfile,
 bindRecordSheetRandomHit,
 createRecordSheetBind,
 recordSheetDamageTargets,
@@ -220,11 +220,11 @@ export function bindNonMekRecordSheet(
         }
         renderComponents(svg, snapshot, issues);
         if (!renderHandheldWeaponAmmoPips(svg, snapshot.components)) {
-            renderRecordSheetAmmoProfile(svg, snapshot.components, onInteraction !== undefined);
+            renderRecordSheetAmmoProfile(svg, snapshot.components, onPresentationInteraction !== undefined);
         }
-        bindRecordSheetEquipmentOpeners(svg, bind, context);
+        bindRecordSheetAmmoProfile(svg, bindPresentation, context);
         for (const store of renderBombStores(svg, snapshot)) {
-            bind(store, () => Object.freeze({ kind: 'open-equipment', tab: 'ammo', context: context() }), 'control');
+            bindPresentation(store, () => Object.freeze({ kind: 'open-ammo-loadout', context: context() }), 'control');
         }
         for (const cell of renderVelocityRecord(svg, snapshot)) {
             bind(cell, () => Object.freeze({

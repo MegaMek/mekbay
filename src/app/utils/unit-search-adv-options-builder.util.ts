@@ -7,7 +7,7 @@ import type { GameSystem } from '../models/common.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import type { WildcardPattern } from './semantic-filter.util';
 import { getAdvOptionsContextSnapshot, getSnapshotAvailabilityNames, getSnapshotAvailableNames, getSnapshotCountableValues, getSnapshotUnitIds, type AdvOptionsContextSnapshot } from './unit-search-adv-options.util';
-import { applyFilterStateToUnits, type UnitFilterKernelDependencies } from './unit-filter-kernel.util';
+import { applyFilterStateToUnits, filterUnitsByCountableTokens, type UnitFilterKernelDependencies } from './unit-filter-kernel.util';
 import { matchesSearch, parseSearchQuery } from './search.util';
 import { getNowMs, getProperty, normalizeMultiStateSelection } from './unit-search-shared.util';
 import { isComponentBackedDropdown, isCountableBackedDropdown, usesIndexedDropdownAvailability, usesIndexedDropdownUniverse } from './unit-search-filter-config.util';
@@ -351,14 +351,23 @@ export function buildUnitSearchAdvOptions(request: BuildUnitSearchAdvOptionsRequ
                         || selection.countExcludeRanges !== undefined
                     );
                 const indexedUniverse = usesIndexedDropdownUniverse(conf);
-                const constrainedAvailableNameSet = Object.keys(normalizedCurrentSelection).length > 0
-                    ? request.collectConstrainedMultistateAvailabilityNames(
+                let constrainedAvailableNameSet: Set<string> | null = null;
+                if (currentFilter?.interactedWith && currentFilter.countableTokens) {
+                    const constraints = currentFilter.countableTokens.filter(token => token.operator === '&=' || token.operator === '!=');
+                    if (constraints.length) {
+                        const eligible = filterUnitsByCountableTokens(contextUnits, conf, constraints);
+                        constrainedAvailableNameSet = getSnapshotAvailabilityNames(
+                            getAdvOptionsContextSnapshot(contextSnapshotCache, eligible), conf.key, eligible, isComponentFilter,
+                        );
+                    }
+                } else if (Object.keys(normalizedCurrentSelection).length > 0) {
+                    constrainedAvailableNameSet = request.collectConstrainedMultistateAvailabilityNames(
                         conf.key,
                         contextUnits,
                         normalizedCurrentSelection,
                         isCountableFilter,
-                    )
-                    : null;
+                    );
+                }
                 const needsIndexedAvailability = indexedUniverse
                     && usesIndexedDropdownAvailability(conf)
                     && !hasFullIndexedContext

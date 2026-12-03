@@ -148,7 +148,7 @@ export interface RecordSheetInventorySelection {
     readonly targetColor?: string;
     readonly targetNumberText?: string;
     readonly hitModifierText?: string;
-    /** Damage or another impairment worsened the hit modifier; its badge turns red as in the equipment dialog. */
+    /** Damage or another impairment worsened the hit modifier; its badge turns red as in the tactical weapons panel. */
     readonly hitModifierWeakened?: boolean;
     /** Every weapon of the row fired this turn (`EquipmentPanelWeapon.firedThisTurn`). */
     readonly fired?: true;
@@ -167,7 +167,7 @@ function inPlay(source: RecordSheetInventorySource | null): source is RecordShee
 }
 
 /**
- * A row's weapon selection the way the equipment dialog computes it: target color, range band, out-of-range, the target
+ * A row's weapon selection the way the tactical weapons panel computes it: target color, range band, out-of-range, the target
  * number, and the hit modifier at that target and range. A printed sheet selects nothing and shows the bare hit modifier.
  */
 export function projectRecordSheetWeaponSelection(

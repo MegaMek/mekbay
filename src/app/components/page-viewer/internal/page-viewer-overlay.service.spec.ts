@@ -24,7 +24,7 @@ describe('PageViewerOverlayService', () => {
         instance: {
             closeAllOverlays: jasmine.Spy | (() => void);
             openTurnSummary: jasmine.Spy;
-            openWeaponEquipmentDialog: jasmine.Spy;
+            openAmmoLoadoutDialog: jasmine.Spy;
         };
         setInput: jasmine.Spy;
         destroy: jasmine.Spy | (() => void);
@@ -46,7 +46,7 @@ describe('PageViewerOverlayService', () => {
             instance: {
                 closeAllOverlays: options.closeAllOverlays ?? jasmine.createSpy('closeAllOverlays'),
                 openTurnSummary: jasmine.createSpy('openTurnSummary'),
-                openWeaponEquipmentDialog: jasmine.createSpy('openWeaponEquipmentDialog'),
+                openAmmoLoadoutDialog: jasmine.createSpy('openAmmoLoadoutDialog'),
             },
             setInput: jasmine.createSpy('setInput'),
             destroy: options.onDestroy ?? jasmine.createSpy('destroy')
@@ -132,15 +132,15 @@ describe('PageViewerOverlayService', () => {
         expect(pageWrapper.lastElementChild).toBe(ref.location.nativeElement);
     });
 
-    it('forwards the authored sheet equipment control to its requested dialog tab', () => {
+    it('opens the ammo loadout for the unit whose sheet was activated', () => {
         const serviceAccess = service as unknown as OverlayServiceTestAccess;
         const ref = createOverlayRef(document.createElement('div'));
         const event = new MouseEvent('click');
         serviceAccess.interactionOverlayRefs.set('unit-a', ref);
 
-        service.openEquipment('unit-a', event, 'ammo');
+        service.openAmmoLoadoutDialog('unit-a', event);
 
-        expect(ref.instance.openWeaponEquipmentDialog).toHaveBeenCalledOnceWith(event, 'ammo');
+        expect(ref.instance.openAmmoLoadoutDialog).toHaveBeenCalledOnceWith(event);
     });
 
     it('keeps a reused overlay attached until its parent changes, including fixed-to-page transitions', () => {

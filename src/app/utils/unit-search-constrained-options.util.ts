@@ -5,7 +5,7 @@ import type { MultiStateSelection } from '../components/multi-select-dropdown/mu
 import type { UnitSummary } from '../models/unit-summary.model';
 import type { UnitSearchIndexService } from '../services/unit-search-index.service';
 import { compileASSpecialSelections, unitMatchesASSpecialSelections } from './as-special-filter.util';
-import { getProperty, getUnitCountableFilterData } from './unit-search-shared.util';
+import { checkQuantityConstraint, getProperty, getUnitCountableFilterData } from './unit-search-shared.util';
 
 type OptionIndex = Pick<UnitSearchIndexService,
     'getDropdownOptionUniverse' | 'getIndexedUnitIds' | 'getIndexedASSpecials'>;
@@ -33,14 +33,17 @@ export function collectConstrainedMultistateAvailabilityNames(
         }
     }
 
-    const requiredCounts = Array.from(new Map(andEntries
-        .map(([name, selected]) => [name.toLowerCase(), selected.count] as const)));
+    const countSelections = Object.values(selection).filter(selected => selected.state === 'and' || selected.state === 'not');
     const availableNames = new Set<string>();
     for (const unit of units) {
         if (isCountableFilter) {
             const data = getUnitCountableFilterData(unit, filterKey);
-            if (!data || excludedNames.some(name => data.names.has(name))
-                || requiredCounts.some(([name, count]) => (data.counts.get(name) || 0) < count)) {
+            if (!data || !countSelections.every(selected => {
+                const count = data.counts.get(selected.name.toLowerCase()) ?? 0;
+                const matches = count > 0 && checkQuantityConstraint(count, selected.count, selected.countOperator,
+                    selected.countMax, selected.countIncludeRanges, selected.countExcludeRanges);
+                return selected.state === 'and' ? matches : !matches;
+            })) {
                 continue;
             }
             for (const name of data.names) availableNames.add(name);
@@ -54,7 +57,7 @@ export function collectConstrainedMultistateAvailabilityNames(
                 if (!names.has(normalized)) names.set(normalized, original);
             }
             if (excludedNames.some(name => names.has(name))
-                || requiredCounts.some(([name]) => !names.has(name))) {
+                || andEntries.some(([name]) => !names.has(name.toLowerCase()))) {
                 continue;
             }
             for (const original of names.values()) availableNames.add(original);

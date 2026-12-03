@@ -58,8 +58,7 @@ export type RecordSheetInteractionPayload =
         positionId: CrewPositionId;
     }>
     | Readonly<{
-        kind: 'open-equipment';
-        tab: 'weapons' | 'ammo';
+        kind: 'open-ammo-loadout';
     }>
     | Readonly<{
         kind: 'heat';

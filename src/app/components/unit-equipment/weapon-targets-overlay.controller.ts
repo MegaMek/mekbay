@@ -53,7 +53,7 @@ import { TnCalculatorDialogComponent, type TnCalculatorDialogData, type TnCalcul
 import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
 import { TargetDistanceScale } from './target-distance-scale';
 
-// The sheet, tactical view and equipment dialog can all reopen the same attacker's targets.
+// The sheet and Tactical View can both reopen the same attacker's targets.
 const distanceScalesByMember = new WeakMap<CBTForceMember, ReadonlyMap<EncounterTargetId, TargetDistanceScale>>();
 
 const WEAPON_TARGET_OVERLAY_POSITIONS: ConnectedPosition[] = [

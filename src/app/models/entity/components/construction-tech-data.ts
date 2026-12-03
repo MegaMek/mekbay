@@ -18,10 +18,10 @@ function advancement(
 }
 
 /** Dropship.getCollarTA; prototypes and ordinary collars share this progression. */
-export const DROPSHIP_COLLAR_TECH: TechAdvancement = {
+export const DROPSHIP_COLLAR_TECH = {
   techBase: 'All', rating: 'C', level: 'Standard', availability: ['C', 'C', 'C', 'C'],
   dates: { prototype: 2458, production: 2470, common: 2500 }, factions: { prototype: ['TH'], production: ['TH'] },
-};
+} as const satisfies TechAdvancement;
 
 const MEK_CONSTRUCTION_TECH = {
   standard: advancement({

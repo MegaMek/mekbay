@@ -17,7 +17,7 @@ import {
 } from '../../models/aerospace-bomb.model';
 import { SetAmmoDialogComponent, type SetAmmoDialogData, type SetAmmoDialogResult } from '../set-ammo-dialog/set-ammo.dialog.component';
 import { SetBombsDialogComponent, type SetBombsDialogData, type SetBombsDialogResult } from '../set-bombs-dialog/set-bombs.dialog.component';
-import type { EquipmentDialogRuntimeController } from './equipment-dialog-runtime.controller';
+import type { EquipmentPanelRuntimeController } from './equipment-panel-runtime.controller';
 import { EquipmentCatalogService } from '../../services/catalogs/equipment-catalog.service';
 import { DialogsService } from '../../services/dialogs.service';
 import { gameRulesFor } from '../../models/rules/game-rules';
@@ -505,7 +505,7 @@ const EQUIPMENT_STATUS_ORDER: Readonly<Record<EquipmentStatus, number>> = {
     `]
 })
 export class AmmoLoadoutPanelComponent {
-    readonly runtime = input.required<EquipmentDialogRuntimeController>();
+    readonly runtime = input.required<EquipmentPanelRuntimeController>();
     private readonly dialogs = inject(DialogsService);
     private readonly equipmentCatalog = inject(EquipmentCatalogService);
     private readonly expandedGroups = signal<Set<string>>(new Set());

@@ -96,8 +96,8 @@ export class PageViewerMekInteractionService {
                 void this.dispatchCommand(member, { type: 'set-mek-conversion-mode', mode: interaction.mode },
                     interaction.context);
                 return;
-            case 'open-equipment':
-                this.overlays.openEquipment(member.id, event, interaction.tab);
+            case 'open-ammo-loadout':
+                this.overlays.openAmmoLoadoutDialog(member.id, event);
                 return;
             case 'armor':
             case 'internal':
