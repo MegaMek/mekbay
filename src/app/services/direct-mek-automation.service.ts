@@ -268,14 +268,6 @@ export class DirectMekAutomationService {
     private readonly injector = inject(Injector);
     private readonly dialogs = inject(DialogsService);
     private readonly resolvingCriticalEvents = new WeakMap<CBTForce, Map<string, boolean>>();
-    /**
-     * Override kit malfunctions by their shutdown row of a prepared End Turn: a resumed settlement replays the same
-     * rows, so the dice stay fixed across a closed review and applied hits are never applied again.
-     */
-    private readonly overrideKitMalfunctions = new WeakMap<object, Readonly<{
-        roll: readonly [number, number];
-        effect?: string;
-    }>>();
     private readonly endTurnHeat = inject(EndTurnHeatAutomationService);
     private readonly endTurnHeatAdapter: EndTurnHeatAdapter<MekSnapshot, StagedMekHeatEffects> = {
         snapshot: (force, instanceId) => this.snapshot(force, instanceId),
@@ -493,23 +485,26 @@ export class DirectMekAutomationService {
         const heatAmmo = this.snapshot(force, instanceId)?.state.turn.heatAmmo;
         if (prepared.command.type === 'end-turn' && heatAmmo) {
             if (heatAmmo.shutdown !== undefined && !await this.applyHeatShutdown(force, instanceId, heatAmmo.shutdown, dispatch, false)) return null;
-            if (heatAmmo.malfunction && await this.resolveOverrideKitMalfunction(force, instanceId, heatAmmo, dispatch, false) === null) return null;
+            if (heatAmmo.malfunction && await this.resolveOverrideKitMalfunction(force, instanceId, dispatch, false) === null) return null;
             if (heatAmmo.bin && await this.explodeAmmo(force, instanceId, heatAmmo.bin, dispatch) === null) return null;
             if ((heatAmmo.heatLifeHits || heatAmmo.drowningHits) && !await this.applyLifeSupportHits(force, instanceId,
                 { heatLifeHits: heatAmmo.heatLifeHits ?? 0, drowningHits: heatAmmo.drowningHits ?? 0 }, dispatch)) return null;
             return { ...prepared, command: { ...prepared.command, policy: 'manual' } };
         }
         const effects = prepared.heatEffects;
-        const bin = effects?.applyEffects && effects.staged.ammo?.componentId;
-        if (!bin || !effects.staged.checks.some(row => row.check.kind === 'ammo-explosion' && row.outcome === 'failed')) {
+        const checks = effects?.applyEffects ? effects.staged.checks : [];
+        const control = checks.find(row => row.check.kind === 'shutdown' || row.check.kind === 'startup');
+        const malfunction = control && isOverrideKitMalfunction(control);
+        const bin = checks.some(row => row.check.kind === 'ammo-explosion' && row.outcome === 'failed')
+            ? effects?.staged.ammo?.componentId : undefined;
+        if (!malfunction && !bin) {
             return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, dispatch);
         }
-        const control = effects.staged.checks.find(row => row.check.kind === 'shutdown' || row.check.kind === 'startup');
         const receipt = { bin, shutdown: control && heatShutdown(control),
-            malfunction: control?.check.overrideKit && control.total === 2 ? true as const : undefined,
-            heatLifeHits: effects.applyPilotHits && effects.staged.heatLifeHits || undefined,
-            drowningHits: effects.applyPilotHits && effects.staged.drowningHits || undefined };
-        // The selected bin becomes durable with the already-reviewed heat, before shutdown or crew can pause settlement.
+            malfunction: malfunction ? true as const : undefined,
+            heatLifeHits: effects?.applyPilotHits && effects.staged.heatLifeHits || undefined,
+            drowningHits: effects?.applyPilotHits && effects.staged.drowningHits || undefined };
+        // Save the accepted heat effects with the heat edit, before their first review can pause End Turn.
         return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, (command, automate) =>
             dispatch(command.type === 'set-heat' || command.type === 'apply-heat' ? { ...command, heatAmmo: receipt } : command, automate));
     }
@@ -1581,13 +1576,11 @@ export class DirectMekAutomationService {
                 if (explosion === null) return false;
                 appliedEffect = explosion;
             }
-            // The unmodified roll, whether or not the kit's −2 avoided the shutdown.
-            const malfunctioned = row.check.overrideKit === true && row.total === 2;
+            const malfunctioned = isOverrideKitMalfunction(row);
             if (malfunctioned) {
                 const malfunction = await this.resolveOverrideKitMalfunction(
                     force,
                     instanceId,
-                    row,
                     dispatch,
                     prepared.interactive,
                 );
@@ -1644,26 +1637,21 @@ export class DirectMekAutomationService {
     private async resolveOverrideKitMalfunction(
         force: CBTForce,
         instanceId: string,
-        shutdownRow: object,
         dispatch: CBTForceUnitCommandDispatch,
         interactive: boolean,
     ): Promise<string | null> {
         const snapshot = this.snapshot(force, instanceId);
-        if (!snapshot) return null;
-        const receipt = snapshot.state.turn.heatAmmo;
-        const pending = receipt?.malfunction;
+        const receipt = snapshot?.state.turn.heatAmmo;
+        if (!snapshot || !receipt?.malfunction) return null;
         if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') {
-            if (pending && !(await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
-                heatAmmo: { ...receipt, malfunction: undefined } } }, false)).changed) return null;
-            return 'RISC override kit malfunction: resolve its engine critical hits manually';
+            const cleared = await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
+                heatAmmo: { ...receipt, malfunction: undefined } } }, false);
+            return cleared.changed ? 'RISC override kit malfunction: resolve its engine critical hits manually' : null;
         }
-        const previous = receipt ? undefined : this.overrideKitMalfunctions.get(shutdownRow);
-        if (previous?.effect !== undefined) return previous.effect;
-        const roll = pending && pending !== true ? pending : previous?.roll ?? roll2D6();
-        if (receipt && pending === true) {
-            if (!(await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
-                heatAmmo: { ...receipt, malfunction: roll } } }, false)).changed) return null;
-        } else if (!receipt) this.overrideKitMalfunctions.set(shutdownRow, { roll });
+        const pending = receipt.malfunction;
+        const roll = pending === true ? roll2D6() : pending;
+        if (pending === true && !(await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
+            heatAmmo: { ...receipt, malfunction: roll } } }, false)).changed) return null;
         const malfunction = riscOverrideKitMalfunction(snapshot, roll);
         const modifier = malfunction.modifiers.reduce((total, row) => total + row.value, 0);
         const excess = malfunction.hits - malfunction.slotIds.length;
@@ -1690,14 +1678,10 @@ export class DirectMekAutomationService {
         if (accepted === null) return null;
         const apply = accepted.has(event.id);
         const slots = apply ? malfunction.slotIds : [];
-        if (slots.length || pending) {
-            const result = await dispatch({ type: 'resolve-mek-heat-malfunction', slots, ...(pending ? { roll } : {}) }, false);
-            if (!result.accepted || !result.changed) return null;
-        }
-        const effect = apply ? `RISC override kit malfunction: ${slots.length} engine critical hit${slots.length === 1 ? '' : 's'}`
+        const result = await dispatch({ type: 'resolve-mek-heat-malfunction', slots, roll }, false);
+        if (!result.accepted || !result.changed) return null;
+        return apply ? `RISC override kit malfunction: ${slots.length} engine critical hit${slots.length === 1 ? '' : 's'}`
             : 'RISC override kit malfunction skipped';
-        if (!receipt) this.overrideKitMalfunctions.set(shutdownRow, { roll, effect });
-        return effect;
     }
 
     private async applyHeatShutdown(force: CBTForce, instanceId: string, shutdown: boolean,
@@ -2827,6 +2811,11 @@ function rolledExplosionPlan(snapshot: MekSnapshot, command: Extract<CBTUnitComm
     }
     const prototypeCase = withPrototypeCaseRoll(plan, command.prototypeCaseRoll, project);
     return { plan: prototypeCase.plan, hotLoadExplosion, prototypeCaseRoll: prototypeCase.roll };
+}
+
+/** The unmodified shutdown roll triggers the kit even when its modifier avoids shutdown. */
+function isOverrideKitMalfunction(row: RolledHeatCheck): boolean {
+    return row.check.overrideKit === true && row.total === 2;
 }
 
 function heatShutdown(row: RolledHeatCheck): boolean | undefined {

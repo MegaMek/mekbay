@@ -105,7 +105,7 @@ export interface MekPendingCriticalHitV2 extends MekPendingCriticalEventBaseV2 {
     readonly prototypeCaseRoll?: number;
 }
 
-/** Remaining heat effects after a failed ammunition check. A missing bin means it already detonated. */
+/** Unfinished effects of a heat ammo explosion or RISC malfunction. An empty record means the effects have settled. */
 export interface MekHeatAmmoProgress {
     readonly bin?: ComponentId;
     readonly shutdown?: boolean;

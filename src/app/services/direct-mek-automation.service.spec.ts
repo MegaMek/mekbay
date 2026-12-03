@@ -56,7 +56,17 @@ import { SwarmService } from './swarm.service';
 import type { CBTForceMember } from '../models/force-member.model';
 import { attackDamagePreview } from '../models/runtime/attack-hit-location';
 import { MountedArmor } from '../models/entity/components/armor';
-import { ArmorEquipment } from '../models/equipment.model';
+import { AmmoEquipment, ArmorEquipment } from '../models/equipment.model';
+
+function engineSlots(fixture: Pick<DirectMekRuntimeFixture, 'index'>) {
+    const centerTorso = [...fixture.index.locations.values()].find(location => location.code === 'CT')!;
+    return [...fixture.index.slots.values()]
+        .filter(slot => slot.locationId === centerTorso.id && slot.componentIds.some(componentId => {
+            const component = fixture.index.components.get(componentId);
+            return component?.kind === 'system' && component.systemType === 'Engine';
+        }))
+        .sort((left, right) => left.slotIndex - right.slotIndex);
+}
 
 describe('DirectMekAutomationService', () => {
     let resolveAutomation: jasmine.Spy;
@@ -1161,15 +1171,6 @@ describe('DirectMekAutomationService', () => {
     });
 
     describe('RISC Heat Sink Override Kit', () => {
-        const engineSlots = (fixture: DirectMekRuntimeFixture) => {
-            const centerTorso = [...fixture.index.locations.values()].find(location => location.code === 'CT')!;
-            return [...fixture.index.slots.values()]
-                .filter(slot => slot.locationId === centerTorso.id && slot.componentIds.some(componentId => {
-                    const component = fixture.index.components.get(componentId);
-                    return component?.kind === 'system' && component.systemType === 'Engine';
-                }))
-                .sort((left, right) => left.slotIndex - right.slotIndex);
-        };
         const mekSnapshot = (harness: ReturnType<typeof createHarness>) => {
             const snapshot = harness.snapshot();
             if (!hasMekRuntime(snapshot)) throw new Error('Expected a Mek snapshot');
@@ -3459,6 +3460,68 @@ describe('DirectMekAutomationService', () => {
                     expect(outcome(restored)).toEqual(outcome(h));
                     expect(restored.fixture.instance.query().turnState().heatAmmo).toBeUndefined();
                 }
+            });
+
+            it(`resumes a standalone RISC malfunction exactly once with empty ammo bins in ${ruleset}`, async () => {
+                const design = createDirectExplosionRuntimeFixture(ruleset).entity;
+                design.hasRiscHeatSinkOverrideKit.set(true);
+                const h = await rakshasaHarness(ruleset, design);
+                const unit = h.fixture.instance;
+                const bins = [...h.fixture.index.components.values()].filter(c => c.mount?.equipment instanceof AmmoEquipment);
+                expect(bins.length).toBeGreaterThan(0);
+                for (const { id } of bins) {
+                    unit.dispatch({ type: 'configure-ammo-source', componentId: id,
+                        munitionKey: unit.query().ammoLoadout(id).munitionKey, remaining: 0 });
+                    expect(unit.query().remainingAmmo(id)).toBe(0);
+                }
+                unit.dispatch({ type: 'set-heat', heat: 16 });
+                automationModes['heatAndDissipationResolution'] = 'no';
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                const random = spyOn(Math, 'random').and.returnValue(d6Random(5));
+                const end = { type: 'end-turn', policy: 'automatic' } as const;
+                const reviews: string[] = [];
+                let heatChecks = 0;
+                resolveChecksAutomation.and.callFake(async (key: string, checks: AutomationCheck[]) => {
+                    if (key === 'heatEffectsCheck' && checks.length) {
+                        heatChecks++;
+                        expect(checks.map(check => check.label)).toEqual(['Shutdown']);
+                    }
+                    return checks.map(check => ({ id: check.id, outcome: 'success', dice: [1, 1] }));
+                });
+                resolveAutomation.and.callFake(async (_key: string, events: AutomationReviewEvent[]) => {
+                    if (events[0]?.event === 'RISC Override Kit Malfunction') {
+                        reviews.push(events[0].description!);
+                        if (reviews.length === 1) return null;
+                    }
+                    return new Set(events.map(e => e.id));
+                });
+                const hits = (run: Rakshasa) => engineSlots(run.fixture)
+                    .map(slot => run.fixture.instance.query().criticalHits(slot.id, 'committed'));
+                await gameDispatcher(h).dispatch(h.instanceId, end);
+                expect(hits(h)).toEqual([0, 0, 0, 0, 0, 0]);
+                const firstSave = storeForce(h);
+                const savedHeat = (file: string) => JSON.parse(file).units[0].state.t?.ha;
+                expect(savedHeat(firstSave)).toEqual({ malfunction: [5, 5] });
+
+                random.and.returnValue(d6Random(1));
+                const resumed = await reloadForce(h, firstSave);
+                let afterHits = '';
+                await gameDispatcher(resumed, command => {
+                    if (command.type === 'resolve-mek-heat-malfunction') afterHits = storeForce(resumed);
+                }).dispatch(resumed.instanceId, end);
+                const original = 'Center torso critical check rolled 5 + 5 = 10: 3 engine critical hits.';
+                expect(reviews).toEqual([original, original]);
+                expect(hits(resumed)).toEqual([1, 1, 1, 0, 0, 0]);
+                expect(afterHits).toBeTruthy();
+                expect(savedHeat(afterHits)).toEqual({});
+
+                const settled = await reloadForce(resumed, afterHits);
+                await gameDispatcher(settled).dispatch(settled.instanceId, end);
+                expect(hits(settled)).toEqual([1, 1, 1, 0, 0, 0]);
+                expect(heatChecks).toBe(1);
+                expect(reviews.length).toBe(2);
+                expect(settled.fixture.instance.query().turnState().turnCounter).toBe(1);
+                expect(savedHeat(storeForce(settled))).toBeUndefined();
             });
 
             it(`preserves life-support injury if the selected heat bin was emptied after reload in ${ruleset}`, async () => {

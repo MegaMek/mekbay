@@ -1301,17 +1301,16 @@ function reduce(
         }
         case 'resolve-mek-heat-malfunction': {
             const heatAmmo = state.turn.heatAmmo;
-            if (command.roll) {
-                const roll = heatAmmo?.malfunction;
-                if (!roll || roll === true || roll[0] !== command.roll[0] || roll[1] !== command.roll[1]) return unchanged(state);
-            }
+            const roll = heatAmmo?.malfunction;
+            if (!roll || roll === true || roll[0] !== command.roll[0] || roll[1] !== command.roll[1]) return unchanged(state);
             changed = state;
             for (const id of command.slots) {
                 const slot = index.slots.get(id);
                 if (!slot || criticalHits(changed, id, 'preview') >= mekCriticalSlotMaximumHits(index, ruleset, slot)) return unchanged(state);
                 changed = withCriticalHits(changed, slot, 1);
             }
-            if (command.roll) changed = { ...changed, turn: { ...changed.turn, heatAmmo: { ...heatAmmo, malfunction: undefined } } };
+            const { malfunction, ...remaining } = heatAmmo;
+            changed = { ...changed, turn: { ...changed.turn, heatAmmo: remaining } };
             break;
         }
         case 'settle-mek-crew-hits':

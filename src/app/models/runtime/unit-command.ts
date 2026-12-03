@@ -58,7 +58,7 @@ interface MekWeaponAttackStep {
 }
 
 export type CBTUnitCommand =
-    | { readonly type: 'resolve-mek-heat-malfunction'; readonly slots: readonly CriticalSlotId[]; readonly roll?: readonly [number, number] }
+    | { readonly type: 'resolve-mek-heat-malfunction'; readonly slots: readonly CriticalSlotId[]; readonly roll: readonly [number, number] }
     | { readonly type: 'settle-mek-crew-hits'; readonly cause: 'weapon-attack' | 'heat-ammo';
         readonly crew: readonly Extract<CBTUnitCommand, { type: 'set-crew-state' }>[];
         readonly deferredConsciousness: readonly CrewPositionId[] }
