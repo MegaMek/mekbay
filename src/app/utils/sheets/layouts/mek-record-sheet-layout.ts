@@ -4,6 +4,7 @@ import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/ar
 
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../../models/rules/physical-attack-rules';
 import { mekMovesOnTracks } from '../../../models/chassis-equipment.model';
+import { isModularArmorEquipment, MODULAR_ARMOR_POINTS_PER_MOUNT } from '../../../models/modular-armor.model';
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
 import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeHeadings, inventoryExtremeColumnShift, standardInventoryColumns, type InventoryRangeColumns, fitInventoryText, inventoryHeadingLift, inventoryCellLines, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
 import { INVENTORY_BADGE, RECORD_SHEET_FONT } from '../record-sheet-typography';
@@ -1678,6 +1679,12 @@ const MEK_CRITICAL_CASE_HEADING_OFFSETS: Readonly<Record<string, number>> = Obje
     FRL: 64.661,
 });
 
+/**
+ * A Modular Armor slot's point pips, from the slot's text origin: they start just past the name and keep their
+ * pitch unless a row would run past the column's end.
+ */
+const MODULAR_ARMOR_PIPS = Object.freeze({ start: 50, end: 86, pitch: 6.4 });
+
 async function drawCanonicalMekCriticalContents(
     group: SVGGElement,
     entity: MekEntity,
@@ -1798,15 +1805,36 @@ async function drawCanonicalMekCriticalContents(
             const extraHit = slot?.type === 'equipment' && slot.mounts.some(mount =>
                 mount.placedCriticalSlotCount === 1 && mount.equipment
                 && equipmentCriticalHitThreshold(ruleset, 'mek', mount.equipment) === 2);
+            const modularArmorMounts = slot?.type === 'equipment'
+                ? slot.mounts.filter(mount => isModularArmorEquipment(mount.equipment)).length : 0;
             const textX = slot?.armored ? font(7) : 0;
             const label = addText(slotGroup, '', textX, y(locationLayout.step), {
                 size: font(7),
                 weight: hittable ? 700 : undefined,
                 fill: hittable ? undefined : '#3f3f3f',
             });
-            label.setAttribute('data-mekbay-max-width', formatNumber(
-                x(locationLayout.rightEdge - locationLayout.textX - 5) - textX - (extraHit ? font(7) : 0)));
+            // An armored slot's pip shifts its name, and the points with it
+            const modularArmorStart = MODULAR_ARMOR_PIPS.start + (slot?.armored ? 7 : 0);
+            label.setAttribute('data-mekbay-max-width', formatNumber(modularArmorMounts > 0
+                ? x(modularArmorStart) - textX
+                : x(locationLayout.rightEdge - locationLayout.textX - 5) - textX - (extraHit ? font(7) : 0)));
             writeMekCriticalSlotLines(label, mekCriticalSlotLines(slot, entity, location, slotIndex));
+            // Modular Armor prints its points beside its name: two rows, the lower one offset half a pitch so
+            // the pips stay apart within the row's height
+            const modularArmorRow = modularArmorMounts * MODULAR_ARMOR_POINTS_PER_MOUNT / 2;
+            const modularArmorPitch = Math.min(
+                MODULAR_ARMOR_PIPS.pitch,
+                (MODULAR_ARMOR_PIPS.end - modularArmorStart) / modularArmorRow,
+            );
+            for (let pip = 0; pip < modularArmorRow * 2; pip++) {
+                const lower = pip >= modularArmorRow;
+                slotGroup.appendChild(circle(
+                    x(modularArmorStart + modularArmorPitch * (pip % modularArmorRow + (lower ? 0.8 : 0.3))),
+                    y(locationLayout.step) - font(2.6 + modularArmorPitch * (lower ? -0.247 : 0.247)),
+                    font(modularArmorPitch * 0.258),
+                    'modularArmorPip pip',
+                ));
+            }
             if (slot?.armored) {
                 const armorPip = circle(
                     font(2.8),

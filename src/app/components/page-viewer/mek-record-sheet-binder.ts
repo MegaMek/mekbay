@@ -10,6 +10,7 @@ ComponentId,
 } from '../../models/entity/entity-identifiers';
 import { WeaponEquipment } from '../../models/equipment.model';
 import { MEK_CREW_STATE_DISPLAYS } from '../../models/mek-record-sheet-controls';
+import { MODULAR_ARMOR_POINTS_PER_MOUNT } from '../../models/modular-armor.model';
 import { MM_DATA_MEK_SHEET_BINDING_MANIFEST,type MekSheetBindingManifestV1 } from '../../models/mek-sheet-binding';
 import type { AttackerActionTarget } from '../../models/runtime/attacker-targeting-state';
 import { recordSheetHeatScale } from '../../models/runtime/record-sheet-heat-scale';
@@ -240,6 +241,16 @@ export function bindMekRecordSheet(
                 );
                 if (committedWholeSlotHit) pip.classList.remove('fresh');
             });
+            const modularArmor = slot.components.flatMap(component => component.modularArmorDamage ?? []);
+            const modularArmorPoints = modularArmor.length * MODULAR_ARMOR_POINTS_PER_MOUNT;
+            renderRecordSheetPips(
+                highlights,
+                [...element.querySelectorAll<SVGElement>('.modularArmorPip')],
+                modularArmorPoints,
+                modularArmorPoints - modularArmor.reduce((sum, damage) => sum + damage.committed, 0),
+                modularArmorPoints - modularArmor.reduce((sum, damage) => sum + damage.preview, 0),
+                markChanges,
+            );
             if (slot.hittable) {
                 bind(element, () => Object.freeze({
                     kind: 'critical',
@@ -1377,7 +1388,7 @@ function resetUnitDataLayout(
         element.removeAttribute('totalAmmo');
         element.removeAttribute('data-mekbay-slot-id');
         element.removeAttribute('data-mekbay-component-ids');
-        element.querySelectorAll<SVGElement>('.armoredLocPip, .extraHitPip')
+        element.querySelectorAll<SVGElement>('.armoredLocPip, .extraHitPip, .modularArmorPip')
             .forEach(pip => pip.classList.remove('damaged', 'pending', 'fresh'));
         const label = element.querySelector<SVGTextElement>('text');
         if (label) label.textContent = generatedEmptySlot ? 'Roll Again' : '';

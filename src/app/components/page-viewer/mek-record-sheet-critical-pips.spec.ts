@@ -6,7 +6,10 @@ import { projectMekRecordSheet } from '../../models/runtime/mek-record-sheet';
 import { buildMekRuntimeIndex } from '../../models/runtime/mek-runtime-index';
 import { createMekMechanicsContextV2 } from '../../models/runtime/mek-mechanics-context-v2';
 import { createMekHeatContextV2 } from '../../models/runtime/mek-heat-state-v2';
-import { createDirectMekRuntimeFixture } from '../../models/runtime/testing/direct-mek-runtime-fixture';
+import {
+    createDirectMekRuntimeFixture,
+    createDirectModularArmorRuntimeFixture,
+} from '../../models/runtime/testing/direct-mek-runtime-fixture';
 import { createMekRuntimeForTest } from '../../models/runtime/testing/unit-runtime-owner-fixture';
 import { RecordSheetSvgGenerator } from '../../utils/sheets/record-sheet-svg-generator';
 import { bindMekRecordSheet } from './mek-record-sheet-binder';
@@ -67,4 +70,43 @@ describe('generated Mek critical pips with live damage', () => {
             });
         }
     }
+
+    it('fills a Modular Armor slot\'s ten pips as its panel absorbs damage', async () => {
+        const fixture = createDirectModularArmorRuntimeFixture('core-2026', 'unit:modular-armor-pips');
+        const unit = fixture.instance;
+        const snapshot = () => ({
+            ...projectMekRecordSheet(fixture.entity, fixture.index, 'core-2026', unit.snapshot(), unit.query(),
+                { revision: 0, targets: [] }, null, false, {}),
+            editContext: { owner: unit, state: unit.snapshot() },
+        });
+        const slot = snapshot().criticalSlots.find(slot =>
+            slot.components.some(component => component.modularArmorDamage))!;
+        const face = [...fixture.index.armorFaces.values()].find(candidate =>
+            candidate.locationId === slot.locationId && candidate.face === 'front')!;
+        const svg = await RecordSheetSvgGenerator.generate(fixture.entity, { ruleset: 'core-2026' });
+        document.body.append(svg);
+        const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, snapshot());
+        try {
+            const pips = [...svg.querySelectorAll<SVGElement>(
+                `.critSlot[data-loc="${slot.locationCode}"][slot="${slot.slotIndex}"] .modularArmorPip`)];
+            const marked = (className: string) => pips.map(pip => pip.classList.contains(className));
+            const firstThree = pips.map((_, index) => index < 3);
+            expect(pips.length).toBe(10);
+            expect(marked('damaged')).toEqual(pips.map(() => false));
+
+            expect(unit.dispatch({ type: 'damage-armor', faceId: face.id, amount: 3, target: 'pending' }).accepted)
+                .toBeTrue();
+            binding.render(snapshot());
+            expect(marked('damaged')).toEqual(firstThree);
+            expect(marked('pending')).toEqual(firstThree);
+
+            expect(unit.dispatch({ type: 'commit-pending' }).accepted).toBeTrue();
+            binding.render(snapshot());
+            expect(marked('damaged')).toEqual(firstThree);
+            expect(marked('pending')).toEqual(pips.map(() => false));
+        } finally {
+            binding.destroy();
+            svg.remove();
+        }
+    });
 });

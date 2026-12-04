@@ -110,6 +110,8 @@ export interface MekRecordSheetSlotComponent {
         capacity: number;
         remaining: number;
     }>;
+    /** Points this Modular Armor mount has lost. */
+    readonly modularArmorDamage?: Readonly<{ committed: number; preview: number }>;
 }
 
 export interface MekRecordSheetCriticalSlot {
@@ -422,6 +424,12 @@ export function projectMekRecordSheet(
                     ...(component.kind === 'system' ? { system: component.systemType } : {}),
                     status: query.componentStatusAtLocation(componentId, slot.locationId),
                     ...(ammo === undefined ? {} : { ammo }),
+                    ...(component.kind === 'equipment' && isModularArmorEquipment(component.mount.equipment)
+                        ? { modularArmorDamage: Object.freeze({
+                            committed: query.modularArmorDamage(componentId, 'committed'),
+                            preview: query.modularArmorDamage(componentId, 'preview'),
+                        }) }
+                        : {}),
                 });
             });
             return Object.freeze({

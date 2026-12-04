@@ -26,6 +26,10 @@ svg:where(.mekbay-sheet):not(:root),
   vector-effect: none;
 }
 
+:where(.mekbay-sheet) .critSlot > .modularArmorPip {
+  stroke-width: .5;
+}
+
 :where(.mekbay-sheet) .pip.trooperStatusPip:not(.damaged):not(.pending):not(.fresh) {
   fill: #3f3f3f;
 }
