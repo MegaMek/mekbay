@@ -77,6 +77,7 @@ type MekPendingCriticalHitV2,
 type MekPendingExplosionV2,
 type MekPendingBreachV2,
 type MekPendingFallConsequencesV2,
+type MekHeatAmmoProgress,
 } from '../models/runtime/mek-turn-state-v2';
 import type { MekUnitRuntimeState } from '../models/runtime/runtime-state';
 import type { MekUnitQueryPort } from '../models/runtime/unit-instance';
@@ -220,6 +221,7 @@ interface PreparedMekFall {
     readonly ruleset: MekSnapshot['ruleset'];
     readonly damage: ReturnType<typeof resolveMekFallDamage>;
     readonly orientation: ReturnType<typeof resolveMekFallOrientation>;
+    readonly noticeRoll?: number;
     readonly locations: readonly MekDamageGroup[];
     readonly applyPilotHits: boolean;
     readonly forceSeatbeltFailure: boolean;
@@ -438,12 +440,23 @@ export class DirectMekAutomationService {
             ?? { instanceId: row.instanceId, prepared: { command: row.command } });
     }
 
+    /** Commit all reviewed heat checks before a batch can pause on its first unit. */
+    reviewedBatchHeat(snapshot: MekSnapshot, prepared: PreparedDirectMekAutomationCommand) {
+        const effects = prepared.heatEffects;
+        if (prepared.command.type !== 'end-turn' || !effects || (!effects.staged.checks.length && !mekLifeSupportHits(effects.staged))) return null;
+        const heatAmmo = reviewedMekHeatEffects(effects);
+        return snapshot.state.heat.pendingOverride === undefined
+            ? { type: 'set-heat' as const, heat: this.endTurnHeat.reviewedHeat(snapshot, prepared.command, effects.staged.heat), heatAmmo }
+            : { type: 'apply-heat' as const, heatAmmo };
+    }
+
     /** Applies the reviewed heat/consequence chain before the turn reset. */
     async settleBeforeCommand(
         force: CBTForce,
         instanceId: string,
         prepared: PreparedDirectMekAutomationCommand,
         dispatch: CBTForceUnitCommandDispatch,
+        appliedBatchHeat?: MekSnapshot,
     ): Promise<PreparedDirectMekAutomationCommand | null> {
         // Record the player's entire chance before asking about any other outstanding roll.
         if (prepared.command.type === 'queue-mek-critical-hits' || prepared.command.type === 'cancel-pending') return prepared;
@@ -482,28 +495,22 @@ export class DirectMekAutomationService {
                 phaseBoundary: undefined,
             });
         }
+        if (appliedBatchHeat) {
+            return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, dispatch, appliedBatchHeat);
+        }
         const heatAmmo = this.snapshot(force, instanceId)?.state.turn.heatAmmo;
         if (prepared.command.type === 'end-turn' && heatAmmo) {
-            if (heatAmmo.shutdown !== undefined && !await this.applyHeatShutdown(force, instanceId, heatAmmo.shutdown, dispatch, false)) return null;
+            if (heatAmmo.shutdown !== undefined && !await this.applyHeatShutdown(force, instanceId, heatAmmo.shutdown !== false, dispatch, false)) return null;
             if (heatAmmo.malfunction && await this.resolveOverrideKitMalfunction(force, instanceId, dispatch, false) === null) return null;
             if (heatAmmo.bin && await this.explodeAmmo(force, instanceId, heatAmmo.bin, dispatch) === null) return null;
             if ((heatAmmo.heatLifeHits || heatAmmo.drowningHits) && !await this.applyLifeSupportHits(force, instanceId,
                 { heatLifeHits: heatAmmo.heatLifeHits ?? 0, drowningHits: heatAmmo.drowningHits ?? 0 }, dispatch)) return null;
             return { ...prepared, command: { ...prepared.command, policy: 'manual' } };
         }
-        const effects = prepared.heatEffects;
-        const checks = effects?.applyEffects ? effects.staged.checks : [];
-        const control = checks.find(row => row.check.kind === 'shutdown' || row.check.kind === 'startup');
-        const malfunction = control && isOverrideKitMalfunction(control);
-        const bin = checks.some(row => row.check.kind === 'ammo-explosion' && row.outcome === 'failed')
-            ? effects?.staged.ammo?.componentId : undefined;
-        if (!malfunction && !bin) {
+        const receipt = reviewedMekHeatEffects(prepared.heatEffects);
+        if (!receipt.malfunction && !receipt.bin && !(receipt.shutdown && this.snapshot(force, instanceId)?.ruleset === 'total-warfare')) {
             return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, dispatch);
         }
-        const receipt = { bin, shutdown: control && heatShutdown(control),
-            malfunction: malfunction ? true as const : undefined,
-            heatLifeHits: effects?.applyPilotHits && effects.staged.heatLifeHits || undefined,
-            drowningHits: effects?.applyPilotHits && effects.staged.drowningHits || undefined };
         // Save the accepted heat effects with the heat edit, before their first review can pause End Turn.
         return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, (command, automate) =>
             dispatch(command.type === 'set-heat' || command.type === 'apply-heat' ? { ...command, heatAmmo: receipt } : command, automate));
@@ -1585,7 +1592,9 @@ export class DirectMekAutomationService {
                     prepared.interactive,
                 );
                 if (malfunction === null) return false;
-                appliedEffect = `${cbtUnitCheckAutomaticEffect(row.check.kind, row.outcome)}; ${malfunction}`;
+                if (this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no') {
+                    appliedEffect = `${cbtUnitCheckAutomaticEffect(row.check.kind, row.outcome)}; ${malfunction}`;
+                }
             }
             snapshot = this.snapshot(force, instanceId) ?? snapshot;
             // A malfunction is reported even when the player rolled the check: it changed a roll that looked passed.
@@ -1644,6 +1653,7 @@ export class DirectMekAutomationService {
         const receipt = snapshot?.state.turn.heatAmmo;
         if (!snapshot || !receipt?.malfunction) return null;
         if (this.options.cbtAutomationMode('criticalHitChanceCheck') === 'no') {
+            this.toast(snapshot, 'RISC override kit malfunction: resolve its engine critical hits manually', 'error');
             const cleared = await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
                 heatAmmo: { ...receipt, malfunction: undefined } } }, false);
             return cleared.changed ? 'RISC override kit malfunction: resolve its engine critical hits manually' : null;
@@ -1690,7 +1700,10 @@ export class DirectMekAutomationService {
         if (!snapshot) return false;
         if (shutdown && !snapshot.query.hasCondition('shutdown') && snapshot.ruleset === 'total-warfare'
             && !await this.resolveShutdownFall(force, instanceId, dispatch, interactive)) return false;
-        return (await dispatch({ type: 'set-mek-shutdown-state', shutdown }, false)).accepted;
+        // A skipped damage review still dislodges swarming infantry when the Mek goes prone.
+        if (shutdown && this.snapshot(force, instanceId)?.state.turn.heatAmmo?.shutdown === 'fall'
+            && !await this.releaseSwarm(force, instanceId, fallShakeOff, dispatch)) return false;
+        return (await dispatch({ type: 'set-mek-shutdown-state', shutdown, settleHeat: true }, false)).accepted;
     }
 
     private async resolveShutdownFall(
@@ -1703,33 +1716,38 @@ export class DirectMekAutomationService {
         const movement = snapshot?.query.mekMovementPsr();
         if (!snapshot) return false;
         if (movement?.kind !== 'supported' || snapshot.query.hasCondition('prone')) return true;
-        const check: AutomationCheck = Object.freeze({
-            id: `shutdown-psr:${instanceId}:${snapshot.query.stateRevision}`,
-            subject: this.subject(snapshot),
-            label: 'Piloting Skill Check',
-            description: 'Involuntary shutdown.',
-            failureOutcome: 'Fall',
-            targetNumber: movement.pilotingTargetNumber,
-        });
-        const resolutions = await this.automationChecks.resolve(
-            'pilotSkillCheck',
-            [check],
-            { title: 'Piloting Skill Rolls', interactive },
-        );
-        if (resolutions === null) return false;
-        const resolution = resolutions[0];
-        if (!resolution) return true;
-        if (this.options.cbtAutomationMode('pilotSkillCheck') === 'yes') {
-            const total = resolution.dice ? twoD6Total(resolution.dice) : null;
-            this.toast(
-                snapshot,
-                `Piloting Skill Check: ${resolution.outcome === 'success' ? 'PASSED' : 'FAILED'}`
-                    + `${total === null ? ' (automatic)' : ` (${total} vs ${movement.pilotingTargetNumber}+)`}`
-                    + ' — Involuntary shutdown',
-                resolution.outcome === 'success' ? 'success' : 'error',
+        if (snapshot.state.turn.heatAmmo?.shutdown !== 'fall') {
+            const check: AutomationCheck = Object.freeze({
+                id: `shutdown-psr:${instanceId}:${snapshot.query.stateRevision}`,
+                subject: this.subject(snapshot),
+                label: 'Piloting Skill Check',
+                description: 'Involuntary shutdown.',
+                failureOutcome: 'Fall',
+                targetNumber: movement.pilotingTargetNumber,
+            });
+            const resolutions = await this.automationChecks.resolve(
+                'pilotSkillCheck',
+                [check],
+                { title: 'Piloting Skill Rolls', interactive },
             );
+            if (resolutions === null) return false;
+            const resolution = resolutions[0];
+            if (!resolution) return true;
+            if (this.options.cbtAutomationMode('pilotSkillCheck') === 'yes') {
+                const total = resolution.dice ? twoD6Total(resolution.dice) : null;
+                this.toast(
+                    snapshot,
+                    `Piloting Skill Check: ${resolution.outcome === 'success' ? 'PASSED' : 'FAILED'}`
+                        + `${total === null ? ' (automatic)' : ` (${total} vs ${movement.pilotingTargetNumber}+)`}`
+                        + ' — Involuntary shutdown',
+                    resolution.outcome === 'success' ? 'success' : 'error',
+                );
+            }
+            if (resolution.outcome !== 'failed') return true;
+            const turn = snapshot.state.turn;
+            if (!(await dispatch({ type: 'replace-turn-state', turn: { ...turn,
+                heatAmmo: { ...turn.heatAmmo, shutdown: 'fall' } } }, false)).changed) return false;
         }
-        if (resolution.outcome !== 'failed') return true;
         const fall = await this.prepareFall(
             snapshot,
             'Involuntary shutdown',
@@ -1740,11 +1758,11 @@ export class DirectMekAutomationService {
         if (fall === null) return false;
         const prone = await dispatch({
             type: 'set-condition', condition: 'prone', active: true,
+            ...(fall.accepted && { shutdownFall: { hits: fall.locations, consequences: fallConsequences(fall, 0, 'damage') } }),
         }, false);
-        if (!prone.accepted) return false;
-        if (!await this.releaseSwarm(force, instanceId, fallShakeOff, dispatch)) return false;
+        if (!prone.accepted || !prone.changed) return false;
         if (!fall.accepted) return true;
-        return this.applyPreparedFall(force, instanceId, fall, dispatch);
+        return (await this.resumePendingFallConsequences(force, instanceId, dispatch, interactive)) !== false;
     }
 
     /**
@@ -1823,7 +1841,7 @@ export class DirectMekAutomationService {
         snapshot: MekSnapshot,
         reason: string,
         allowCancel: boolean,
-        forceSeatbeltFailure = false,
+        shutdownFall = false,
         interactive = false,
         missedDeathFromAbove = false,
         jumpIntoWater = false,
@@ -1851,7 +1869,7 @@ export class DirectMekAutomationService {
                 snapshot.entity.armorAt(location).type === 'IMPACT_RESISTANT')
                 ? { armorNote: 'Impact-Resistant Armor is resolved against the armor in each struck location.' }
                 : {}),
-        }), { interactive });
+        }), { interactive, ...(shutdownFall && { deferAutomaticNotice: true }) });
         if (result === null || result.action === 'close') return null;
         const applyFall = result.action === 'accept';
         const damage = applyFall
@@ -1869,7 +1887,7 @@ export class DirectMekAutomationService {
         const headHits = applyFall
             ? locations.filter(row => row.location === 'HD').length * mekHeadHitPilotHits(snapshot.entity)
             : 0;
-        const reviewedPilotHits = headHits > 0
+        const reviewedPilotHits = shutdownFall ? headHits : headHits > 0
             ? await this.reviewPilotHits(
                 snapshot,
                 headHits,
@@ -1888,8 +1906,9 @@ export class DirectMekAutomationService {
             damage,
             orientation,
             locations: Object.freeze(locations),
+            ...('noticePending' in result && { noticeRoll: orientation.roll }),
             applyPilotHits: reviewedPilotHits > 0,
-            forceSeatbeltFailure,
+            forceSeatbeltFailure: shutdownFall,
             interactive,
             seatbelts,
         });
@@ -1917,18 +1936,7 @@ export class DirectMekAutomationService {
         }
         const settled = this.snapshot(force, instanceId);
         if (!settled) return false;
-        const pending: MekPendingFallConsequencesV2 = Object.freeze({
-            eventId: prepared.eventId,
-            totalDamage: prepared.damage.totalDamage,
-            hitArcLabel: prepared.orientation.hitArcLabel,
-            applyPilotHits: prepared.applyPilotHits,
-            forceSeatbeltFailure: prepared.forceSeatbeltFailure,
-            seatbeltPositionIds: Object.freeze(prepared.seatbelts
-                .map(row => row.positionId)
-                .sort()),
-            headHits,
-            stage: 'head-hits',
-        });
+        const pending = fallConsequences(prepared, headHits, 'head-hits');
         if (!await this.setPendingFallConsequences(force, instanceId, pending, dispatch)) {
             return false;
         }
@@ -1950,22 +1958,30 @@ export class DirectMekAutomationService {
         let snapshot = this.snapshot(force, instanceId);
         let pending = snapshot?.state.turn.pendingFallConsequences;
         if (!snapshot || !pending) return null;
+        if (pending.stage === 'damage') {
+            // A critical command generated by this fall re-enters settlement while its damage is draining.
+            if (this.resolvingCriticalEvents.get(force)?.has(instanceId)) return null;
+            if (pending.noticeRoll !== undefined) {
+                await this.fallingAutomation.showNotice({ unitName: this.subject(snapshot),
+                    orientation: resolveMekFallOrientation(snapshot.ruleset, pending.noticeRoll) });
+                const { noticeRoll, ...acknowledged } = pending;
+                if (!await this.setPendingFallConsequences(force, instanceId, acknowledged, dispatch)) return false;
+            }
+            if (!await this.releaseSwarm(force, instanceId, fallShakeOff, dispatch)
+                || !await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive)) return false;
+            snapshot = this.snapshot(force, instanceId);
+            pending = snapshot?.state.turn.pendingFallConsequences;
+            if (!snapshot || !pending) return false;
+            const hits = await this.reviewPilotHits(snapshot, pending.headHits, `${pending.eventId}:head`, true, interactive);
+            if (hits === null) return false;
+            pending = { ...pending, applyPilotHits: hits > 0, stage: 'head-hits' };
+            if (!await this.setPendingFallConsequences(force, instanceId, pending, dispatch)) return false;
+        }
         const headHits = pending.headHits;
         if (pending.stage === 'head-hits') {
-            if (snapshot.ruleset === 'total-warfare'
-                && pending.applyPilotHits
-                && headHits > 0
-                && !await this.applyPilotHits(
-                    force,
-                    instanceId,
-                    headHits,
-                    dispatch,
-                    interactive,
-                )) return false;
-            pending = Object.freeze({ ...pending, stage: 'seatbelts' });
-            if (!await this.setPendingFallConsequences(force, instanceId, pending, dispatch)) {
-                return false;
-            }
+            const hits = snapshot.ruleset === 'total-warfare' && pending.applyPilotHits ? headHits : 0;
+            if (!await this.settleFallCrew(snapshot, 'head-hits', hits, dispatch, interactive)) return false;
+            pending = { ...pending, stage: 'seatbelts' };
         }
         if (pending.stage === 'seatbelts') {
             const seatbeltFailures = await this.resolveFallSeatbelts(
@@ -1993,16 +2009,7 @@ export class DirectMekAutomationService {
                 + (pending.seatbeltFailures?.includes(position.id) ? 1 : 0);
             if (hits > 0) hitsByPosition.set(position.id, hits);
         }
-        if (!await this.applyCrewHits(
-            force,
-            instanceId,
-            hitsByPosition,
-            dispatch,
-            `fall:${instanceId}:${snapshot.query.stateRevision}`,
-            interactive,
-        )) return false;
-
-        if (!await this.setPendingFallConsequences(force, instanceId, null, dispatch)) return false;
+        if (!await this.settleFallCrew(snapshot, 'crew-hits', hitsByPosition, dispatch, interactive)) return false;
         const completed = this.snapshot(force, instanceId);
         if (completed && this.options.cbtAutomationMode('fallingCheck') === 'yes') {
             this.toast(
@@ -2117,6 +2124,12 @@ export class DirectMekAutomationService {
         attack: MekPendingWeaponAttack, dispatch: CBTForceUnitCommandDispatch, interactive: boolean): Promise<boolean> {
         const [first, ...rest] = attack.hits;
         if (!first) {
+            const turn = snapshot.state.turn;
+            const fall = turn.pendingFallConsequences;
+            if (fall?.stage === 'damage') {
+                return (await dispatch({ type: 'replace-turn-state', turn: { ...turn, weaponAttack: undefined,
+                    pendingFallConsequences: { ...fall, headHits: attack.headHits ?? 0 } } }, false)).changed;
+            }
             const hits = await this.reviewPilotHits(snapshot, attack.headHits ?? 0,
                 `weapon-hits:${instanceId}:${snapshot.query.stateRevision}:head`, false, interactive);
             const crew = hits ? await this.crewHitAutomation.resolveUnitHits(snapshot, hits, 'weapon-head-hit',
@@ -2396,28 +2409,6 @@ export class DirectMekAutomationService {
         return accepted?.has(event.id) ? hits : 0;
     }
 
-    private async applyPilotHits(
-        force: CBTForce,
-        instanceId: string,
-        hits: number,
-        dispatch: CBTForceUnitCommandDispatch,
-        interactive = false,
-        target: 'committed' | 'pending' = 'committed',
-    ): Promise<boolean> {
-        if (hits <= 0) return true;
-        const snapshot = this.snapshot(force, instanceId);
-        if (!snapshot) return false;
-        return this.applyCrewHits(
-            force,
-            instanceId,
-            hits,
-            dispatch,
-            `pilot-hits:${instanceId}:${snapshot.query.stateRevision}`,
-            interactive,
-            target,
-        );
-    }
-
     /**
      * Heat and submerged-Life-Support damage are separate origin/next damage
      * groups. Resolve both consciousness sequences before mutating crew state
@@ -2484,49 +2475,21 @@ export class DirectMekAutomationService {
         return Object.freeze(resolvedGroups.map(group => group.notification));
     }
 
-    /**
-     * Wounds the crew, preflighting every consciousness roll before any crew mutation; a number hits every
-     * station. A roll held for the end of the phase is recorded on the unit.
-     */
-    private async applyCrewHits(
-        force: CBTForce,
-        instanceId: string,
-        hits: number | ReadonlyMap<CrewPositionId, number>,
-        dispatch: CBTForceUnitCommandDispatch,
-        eventPrefix: string,
-        interactive = false,
-        target: 'committed' | 'pending' = 'committed',
-    ): Promise<boolean> {
-        if (typeof hits !== 'number' && ![...hits.values()].some(value => value > 0)) return true;
-        const initial = this.snapshot(force, instanceId);
-        if (!initial) return false;
-        const resolved = await this.crewHitAutomation.resolveUnitHits(
-            initial,
-            hits,
-            eventPrefix,
-            {
-                interactive,
-                combatPhase: target === 'pending',
-                consciousnessRollsDue: new Set(initial.state.turn.consciousnessRollsDue ?? []),
-            },
-        );
-        if (resolved === null) return false;
-        if (!await this.crewHitAutomation.applyResolvedHits(
-            initial,
-            resolved,
-            dispatch,
-        )) return false;
-        this.crewHitAutomation.showConsciousnessToasts(initial, resolved);
-        const deferred = resolved.filter(plan => plan.consciousness === 'deferred').map(plan => plan.id as CrewPositionId);
-        if (deferred.length === 0) return true;
-        const latest = this.snapshot(force, instanceId);
-        if (!latest) return false;
-        const owing = [...new Set([...latest.state.turn.consciousnessRollsDue ?? [], ...deferred])]
-            .filter(positionId => {
-                const state = latest.query.crewState(positionId);
-                return state.isAliveAboard() && !state.unconscious;
+    /** Apply this fall stage's crew edits and advance its saved position in the same command. */
+    private async settleFallCrew(snapshot: MekSnapshot, stage: 'head-hits' | 'crew-hits',
+        hits: number | ReadonlyMap<CrewPositionId, number>, dispatch: CBTForceUnitCommandDispatch,
+        interactive: boolean): Promise<boolean> {
+        const resolved = await this.crewHitAutomation.resolveUnitHits(snapshot, hits,
+            `fall:${snapshot.instanceId}:${snapshot.query.stateRevision}`, {
+                interactive, consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue),
             });
-        return (await dispatch({ type: 'set-consciousness-rolls-due', positionIds: owing }, false)).accepted;
+        if (resolved === null) return false;
+        const result = await dispatch({ type: 'settle-mek-crew-hits', cause: stage,
+            crew: this.crewHitAutomation.resolvedCrewEdits(snapshot, resolved),
+            deferredConsciousness: resolved.filter(row => row.consciousness === 'deferred').map(row => row.id as CrewPositionId),
+        }, false);
+        if (result.changed) this.crewHitAutomation.showConsciousnessToasts(snapshot, resolved);
+        return result.accepted && result.changed;
     }
 
     private async explodeAmmo(
@@ -2811,6 +2774,36 @@ function rolledExplosionPlan(snapshot: MekSnapshot, command: Extract<CBTUnitComm
     }
     const prototypeCase = withPrototypeCaseRoll(plan, command.prototypeCaseRoll, project);
     return { plan: prototypeCase.plan, hotLoadExplosion, prototypeCaseRoll: prototypeCase.roll };
+}
+
+function reviewedMekHeatEffects(effects: PreparedEndTurnHeatEffects<StagedMekHeatEffects> | undefined): MekHeatAmmoProgress {
+    const checks = effects?.applyEffects ? effects.staged.checks : [];
+    const control = checks.find(row => row.check.kind === 'shutdown' || row.check.kind === 'startup');
+    return {
+        shutdown: control && heatShutdown(control),
+        malfunction: control && isOverrideKitMalfunction(control) ? true : undefined,
+        bin: checks.some(row => row.check.kind === 'ammo-explosion' && row.outcome === 'failed')
+            ? effects?.staged.ammo?.componentId : undefined,
+        heatLifeHits: effects?.applyPilotHits && effects.staged.heatLifeHits || undefined,
+        drowningHits: effects?.applyPilotHits && effects.staged.drowningHits || undefined,
+    };
+}
+
+function fallConsequences(prepared: PreparedMekFall, headHits: number,
+    stage: MekPendingFallConsequencesV2['stage']): MekPendingFallConsequencesV2 {
+    return {
+        eventId: prepared.eventId,
+        ...(prepared.noticeRoll !== undefined && { noticeRoll: prepared.noticeRoll }),
+        totalDamage: prepared.damage.totalDamage,
+        hitArcLabel: prepared.orientation.hitArcLabel,
+        applyPilotHits: prepared.applyPilotHits,
+        forceSeatbeltFailure: prepared.forceSeatbeltFailure,
+        seatbeltPositionIds: Object.freeze(prepared.seatbelts
+            .map(row => row.positionId)
+            .sort()),
+        headHits,
+        stage,
+    };
 }
 
 /** The unmodified shutdown roll triggers the kit even when its modifier avoids shutdown. */

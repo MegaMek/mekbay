@@ -57,9 +57,11 @@ interface MekWeaponAttackStep {
     readonly breach?: MekPendingBreachV2;
 }
 
+export type ReviewedTurnCommand = Extract<CBTUnitCommand, { type: 'set-heat' | 'apply-heat' | 'end-turn' }>;
+
 export type CBTUnitCommand =
     | { readonly type: 'resolve-mek-heat-malfunction'; readonly slots: readonly CriticalSlotId[]; readonly roll: readonly [number, number] }
-    | { readonly type: 'settle-mek-crew-hits'; readonly cause: 'weapon-attack' | 'heat-ammo';
+    | { readonly type: 'settle-mek-crew-hits'; readonly cause: 'weapon-attack' | 'heat-ammo' | 'head-hits' | 'crew-hits';
         readonly crew: readonly Extract<CBTUnitCommand, { type: 'set-crew-state' }>[];
         readonly deferredConsciousness: readonly CrewPositionId[] }
     | { readonly type: 'acknowledge-artillery'; readonly ids: readonly string[]; readonly battlefieldTurn: number }
@@ -364,11 +366,14 @@ export type CBTUnitCommand =
         readonly type: 'set-condition';
         readonly condition: UnitConditionKey;
         readonly active: boolean;
+        readonly shutdownFall?: { readonly hits: readonly import('./mek-weapon-damage').MekDamageGroup[];
+            readonly consequences: import('./mek-turn-state-v2').MekPendingFallConsequencesV2 };
     }
     | {
         /** Rules-owned shutdown transition used by heat automation. */
         readonly type: 'set-mek-shutdown-state';
         readonly shutdown: boolean;
+        readonly settleHeat?: true;
     }
     | {
         readonly type: 'resolve-mek-rule-check';

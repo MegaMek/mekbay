@@ -9,12 +9,17 @@ import type { CBTUnitCommand } from '../models/runtime/unit-command';
 
 import { resolveAutomaticFallingDamage } from '../components/falling-damage-dialog/falling-damage-dialog.component';
 import { projectRuntimeUnitNotifications } from '../components/unit-notification-badges/unit-notification-runtime.util';
-import type { CBTForce } from '../models/cbt-force.model';
+import { CBTForce } from '../models/cbt-force.model';
+import type { SerializedCBTForce } from '../models/force-serialization';
+import { CBTUnitService } from './cbt-unit.service';
+import type { DataService } from './data.service';
+import { LoggerService } from './logger.service';
+import { ToastService } from './toast.service';
 import type { CBTForceUnitCommandDispatch } from '../models/cbt-force.types';
 import { hasMekRuntime, type CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
 import { createMekUnit, restoreMekUnit } from '../models/runtime/cbt-mek-unit';
 import { decodeForceFromStorage, encodeForceForStorage } from '../models/runtime/force-storage-codec';
-import { forceWithUnit } from '../models/runtime/testing/force-with-unit';
+import { forceWithUnit, personnelForUnits } from '../models/runtime/testing/force-with-unit';
 import type { AutomationCheck } from '../models/automation-check.model';
 import type { AutomationReviewEvent } from '../models/automation-review.model';
 import type { SerializedCBTUnitV2 } from '../models/runtime/persistence-v2';
@@ -102,16 +107,13 @@ describe('DirectMekAutomationService', () => {
                 readonly initiallyFailedGroups?: ReadonlySet<string>;
             }) => resolveAutomationChecksAutomatically(checks, options.initiallyFailedGroups),
         );
-        resolveFalling = jasmine.createSpy('resolveFalling').and.callFake(
-            async data => resolveAutomaticFallingDamage(data),
-        );
         showAutomationToast = jasmine.createSpy('show');
         TestBed.configureTestingModule({
             providers: [
                 DirectMekAutomationService,
                 { provide: CBTAutomationService, useValue: { resolve: resolveAutomation } },
                 { provide: CBTAutomationCheckService, useValue: { resolve: resolveChecksAutomation } },
-                { provide: MekFallingAutomationService, useValue: { resolve: resolveFalling } },
+                MekFallingAutomationService,
                 { provide: CBTAutomationToastService, useValue: { show: showAutomationToast } },
                 { provide: SwarmService, useValue: { shakeOff, removalModifier } },
                 { provide: DialogsService, useValue: { choose, createDialog } },
@@ -124,6 +126,8 @@ describe('DirectMekAutomationService', () => {
                 },
             ],
         });
+        resolveFalling = spyOn(TestBed.inject(MekFallingAutomationService), 'resolve')
+            .and.callFake(async data => resolveAutomaticFallingDamage(data));
         service = TestBed.inject(DirectMekAutomationService);
     });
 
@@ -3145,6 +3149,7 @@ describe('DirectMekAutomationService', () => {
         let entity: ReturnType<typeof parseMtf>;
         let armoredEntity: ReturnType<typeof parseMtf>;
         let armoredShoulder: ReturnType<typeof parseMtf>;
+        let kitRakshasa: ReturnType<typeof parseMtf>;
 
         beforeAll(async () => {
             const [mtf, equipment] = await Promise.all([
@@ -3153,6 +3158,8 @@ describe('DirectMekAutomationService', () => {
             ]);
             const registry = buildEquipmentRegistry(equipment);
             entity = parseMtf(mtf, new ParseContext('Rakshasa MDG-2A.mtf', registry));
+            kitRakshasa = parseMtf(mtf, new ParseContext('Rakshasa with RISC kit.mtf', registry));
+            kitRakshasa.hasRiscHeatSinkOverrideKit.set(true);
             // Replace the six-slot rotary cannon and the following Endo Steel slot with an armored Gauss rifle.
             const gauss = mtf.replaceAll('\r', '').replace('Rotary AC/5, Left Arm', 'Gauss Rifle, Left Arm')
                 .replace(/(?:ISRotaryAC5\n){6}IS Endo Steel\n/, 'ISGaussRifle (ARMORED)\n'.repeat(7));
@@ -3190,8 +3197,50 @@ describe('DirectMekAutomationService', () => {
                     if (result.changed) onChange?.(command);
                     return result;
                 },
+                commitTurnBatch: jasmine.createSpy('commitTurnBatch'),
                 endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
             });
+        }
+
+        async function emptyKit(ruleset: 'core-2026' | 'total-warfare', heat: number,
+            design = createDirectExplosionRuntimeFixture(ruleset).entity) {
+            design.hasRiscHeatSinkOverrideKit.set(true);
+            const h = await rakshasaHarness(ruleset, design);
+            const unit = h.fixture.instance;
+            const bins = [...h.fixture.index.components.values()].filter(c => c.mount?.equipment instanceof AmmoEquipment);
+            expect(bins.length).toBeGreaterThan(0);
+            for (const { id } of bins) {
+                unit.dispatch({ type: 'configure-ammo-source', componentId: id,
+                    munitionKey: unit.query().ammoLoadout(id).munitionKey, remaining: 0 });
+                expect(unit.query().remainingAmmo(id)).toBe(0);
+            }
+            unit.dispatch({ type: 'set-heat', heat });
+            automationModes['heatAndDissipationResolution'] = 'no';
+            return h;
+        }
+
+        function kitForce(h: Rakshasa, file?: string) {
+            const first = h.fixture.instance.serialize();
+            const second = { ...first, instanceId: 'wingman' };
+            const units = [first, second];
+            const base = forceWithUnit(first, 'kit-force', 'Two RISC kits');
+            const initial = { ...base, personnel: personnelForUnits(units), cbt: { ...base.cbt!,
+                units: units.map(unit => ({ instanceId: unit.instanceId, stateRevision: unit.stateRevision, unit })),
+                roster: { groups: [{ ...base.cbt!.roster.groups[0]!, members: units.map((unit, order) => ({ instanceId: unit.instanceId, order })) }] },
+            } };
+            const data = { getFactionById: () => null, getEraById: () => null,
+                getUnitByUuid: () => ({ uuid: h.fixture.identity, name: 'Kit test', chassis: 'Kit test', model: '', entityType: 'Mek' }),
+            } as unknown as DataService;
+            const services = new Map<unknown, unknown>([
+                [CBTUnitService, { restore: async (unit: SerializedCBTUnitV2) => ({
+                    unit: await restoreMekUnit(unit, h.fixture.entity, h.fixture.identity, { profileId: 'pristine', deployment: { id: 'default' },
+                        scenario: { id: 'megamek', ruleset: h.snapshot().ruleset } }), warnings: [] }) }],
+                [DirectMekAutomationService, service], [OptionsService, TestBed.inject(OptionsService)],
+                [LoggerService, { error: jasmine.createSpy(), warn: jasmine.createSpy() }],
+                [ToastService, { showToast: jasmine.createSpy() }],
+            ]);
+            return CBTForce.deserialize(file ? decodeForceFromStorage(JSON.parse(file)) as SerializedCBTForce : initial,
+                data, { get: (token: unknown) => services.get(token) ?? null } as Injector);
         }
 
         function setOneShot(h: Rakshasa) {
@@ -3205,6 +3254,52 @@ describe('DirectMekAutomationService', () => {
             return { bin, engine };
         }
 
+
+        it('restores the TW automatic fall from its facing notice with the same facing and damage groups', async () => {
+            const h = await emptyKit('total-warfare', 26, kitRakshasa);
+            automationModes['fallingCheck'] = 'yes';
+            automationModes['pilotHitsAndConsciousnessCheck'] = 'no';
+            automationModes['criticalHitChanceCheck'] = 'no';
+            const random = spyOn(Math, 'random').and.returnValue(d6Random(3));
+            resolveFalling.and.callThrough();
+            let current = h, atNotice = '', afterNotice = '', shutdownPsrs = 0;
+            resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => checks.map(check => {
+                const shutdownPsr = check.description === 'Involuntary shutdown.';
+                if (shutdownPsr) shutdownPsrs++;
+                const failed = check.label === 'Shutdown' || shutdownPsr;
+                return { id: check.id, outcome: failed ? 'failed' : 'success', dice: failed ? [1, 1] : [6, 6] };
+            }));
+            const facings: number[] = [];
+            createDialog.and.callFake((_component: unknown, options: { data: { orientation: { roll: number } } }) => {
+                facings.push(options.data.orientation.roll);
+                const turn = current.fixture.instance.query().turnState();
+                expect(turn.pendingFallConsequences?.noticeRoll).toBe(3);
+                expect(turn.weaponAttack?.hits.flatMap(hit => 'damage' in hit ? [hit.damage] : [])).toEqual([5, 3]);
+                if (!atNotice) atNotice = storeForce(current);
+                return { closed: of(undefined) };
+            });
+            const armor = () => [...current.fixture.index.armorFaces.keys()]
+                .map(face => current.fixture.instance.query().remainingArmor(face, 'committed'));
+            const before = armor();
+            const end = { type: 'end-turn', policy: 'automatic' } as const;
+            await gameDispatcher(h, command => {
+                if (command.type === 'set-pending-fall-consequences' && command.pending?.stage === 'damage'
+                    && command.pending.noticeRoll === undefined) afterNotice = storeForce(h);
+            }).dispatch(h.instanceId, end);
+            const expected = armor();
+            expect(before.reduce((sum, points, i) => sum + points - expected[i]!, 0)).toBe(8);
+            random.and.returnValue(d6Random(6));
+            for (const file of [atNotice, afterNotice]) {
+                expect(file).toBeTruthy();
+                current = await reloadForce(h, file);
+                expect((await gameDispatcher(current).dispatch(current.instanceId, end)).accepted).toBeTrue();
+                expect(armor()).toEqual(expected);
+                expect(current.fixture.instance.query().turnState().turnCounter).toBe(1);
+            }
+            expect(facings).toEqual([3, 3]);
+            expect(resolveFalling).toHaveBeenCalledTimes(1);
+            expect(shutdownPsrs).toBe(1);
+        });
 
         async function resumeSaved(h: Rakshasa, file: string) {
             expect(file).withContext('the tested checkpoint was reached').toBeTruthy();
@@ -3418,6 +3513,178 @@ describe('DirectMekAutomationService', () => {
                 });
             }
 
+            it(`keeps the second Mek’s accepted shutdown roll while the first review is open in ${ruleset}`, async () => {
+                const h = await emptyKit(ruleset, 16);
+                let force = await kitForce(h);
+                const ids = [h.instanceId, 'wingman'];
+                const turns = () => ids.map(id => force.getUnitSnapshot(id)!.state.turn.turnCounter);
+                const marks = () => ids.map(id => {
+                    const snapshot = force.getUnitSnapshot(id)!;
+                    if (!hasMekRuntime(snapshot)) throw new Error('Expected Mek');
+                    return engineSlots(h.fixture).map(slot => snapshot.query.criticalHits(slot.id, 'committed'));
+                });
+                automationModes['criticalHitChanceCheck'] = 'ask';
+                let shutdownChecks = 0;
+                resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => checks.map(check => {
+                    expect(check.label).toBe('Shutdown');
+                    return { id: check.id, dice: ++shutdownChecks <= 2 ? [1, 1] : [6, 6], outcome: 'success' };
+                }));
+                const random = spyOn(Math, 'random').and.returnValue(d6Random(5));
+                let firstReview = '';
+                const reviews: string[] = [];
+                resolveAutomation.and.callFake(async (key: string, events: AutomationReviewEvent[]) => {
+                    if (events[0]?.event === 'RISC Override Kit Malfunction') {
+                        reviews.push(events[0].description!);
+                        if (!firstReview) {
+                            firstReview = JSON.stringify(encodeForceForStorage(await force.serializeForPersistence()));
+                            return null;
+                        }
+                    }
+                    return new Set(key === 'heatAndDissipationResolution' ? [] : events.map(e => e.id));
+                });
+                expect((await force.endTurnForAllUnits()).accepted).toBeFalse();
+                expect(shutdownChecks).toBe(2);
+                expect(JSON.parse(firstReview).units.map((u: { state: { t: { ha: unknown } } }) => u.state.t.ha))
+                    .toEqual([{ malfunction: [5, 5] }, { malfunction: true }]);
+                force = await kitForce(h, firstReview);
+                random.and.returnValue(d6Random(1));
+                expect((await force.endTurnForAllUnits()).accepted).toBeTrue();
+                expect(shutdownChecks).toBe(2);
+                expect(reviews.map(text => text.match(/rolled (\d \+ \d)/)?.[1])).toEqual(['5 + 5', '5 + 5', '1 + 1']);
+                const final = JSON.stringify(encodeForceForStorage(await force.serializeForPersistence()));
+                force = await kitForce(h, final);
+                expect(turns()).toEqual([1, 1]);
+                expect(marks()).toEqual([[1, 1, 1, 0, 0, 0], [1, 0, 0, 0, 0, 0]]);
+            });
+
+            it(`saves only the complete force reset when resuming staged turns in ${ruleset}`, async () => {
+                const h = await emptyKit(ruleset, 16);
+                const unit = h.fixture.instance;
+                const id = engineSlots(h.fixture)[0]!.id;
+                unit.dispatch({ type: 'hit-critical', slotId: id, hits: 1, target: 'committed' });
+                unit.dispatch({ type: 'replace-turn-state', turn: { ...unit.query().turnState(), endTurnCheckpoint: 'heat-staged' } });
+                const force = await kitForce(h);
+                const ids = [h.instanceId, 'wingman'];
+                const saved = JSON.stringify(encodeForceForStorage(await force.serializeForPersistence()));
+                const restored = await kitForce(h, saved);
+                const publications: number[][] = [];
+                const subscription = restored.changed.subscribe(() => {
+                    publications.push(ids.map(id => restored.getUnitSnapshot(id)!.state.turn.turnCounter));
+                });
+                try {
+                    expect((await restored.endTurnForAllUnits()).accepted).toBeTrue();
+                } finally { subscription.unsubscribe(); }
+                expect(publications).toEqual([[1, 1]]);
+                const finished = await kitForce(h, JSON.stringify(encodeForceForStorage(await restored.serializeForPersistence())));
+                for (const unitId of ids) {
+                    const snapshot = finished.getUnitSnapshot(unitId)!;
+                    expect(snapshot.state.turn.turnCounter).toBe(1);
+                    if (!hasMekRuntime(snapshot)) throw new Error('Expected Mek');
+                    expect(snapshot.query.criticalHits(id, 'committed')).toBe(1);
+                    expect(snapshot.state.turn.heatAmmo).toBeUndefined();
+                }
+            });
+
+            it(`delivers the manual engine-hit reminder once after a shutdown reload in ${ruleset}`, async () => {
+                const h = await emptyKit(ruleset, 26);
+                automationModes['criticalHitChanceCheck'] = 'no';
+                let heat = '', psr = '', cleared = '';
+                resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => {
+                    if (checks.some(check => check.description === 'Involuntary shutdown.')) psr = storeForce(h);
+                    return checks.map(check => ({ id: check.id, dice: check.label === 'Shutdown' ? [1, 1] : [6, 6],
+                        outcome: check.label === 'Shutdown' ? 'failed' : 'success' }));
+                });
+                const end = { type: 'end-turn', policy: 'automatic' } as const;
+                await gameDispatcher(h, cmd => { if (cmd.type === 'set-heat') heat = storeForce(h); }).dispatch(h.instanceId, end);
+                showAutomationToast.calls.reset();
+                const restored = await reloadForce(h, ruleset === 'total-warfare' ? psr : heat);
+                await gameDispatcher(restored, cmd => {
+                    if (cmd.type === 'replace-turn-state' && cmd.turn.heatAmmo && !cmd.turn.heatAmmo.malfunction) cleared = storeForce(restored);
+                }).dispatch(h.instanceId, end);
+                const reminders = () => showAutomationToast.calls.allArgs().filter(([, , message]) => message.includes('resolve its engine critical hits manually'));
+                expect(reminders()).toHaveSize(1);
+                const settled = await reloadForce(h, cleared);
+                await gameDispatcher(settled).dispatch(h.instanceId, end);
+                expect(reminders()).toHaveSize(1);
+                expect(engineSlots(h.fixture).map(slot => settled.fixture.instance.query().criticalHits(slot.id, 'committed')))
+                    .toEqual([0, 0, 0, 0, 0, 0]);
+            });
+
+            const fallCases = ['manual criticals', 'automatic criticals'];
+            if (ruleset === 'total-warfare') fallCases.push('head and torso');
+            for (const scenario of fallCases) {
+                it(`resumes shutdown fall damage once in ${ruleset} (${scenario})`, async () => {
+                    const headHit = scenario === 'head and torso';
+                    const automatic = scenario === 'automatic criticals';
+                    const h = await emptyKit(ruleset, 26, kitRakshasa);
+                    const end = { type: 'end-turn', policy: 'automatic' } as const;
+                    const ct = mekLocationId('CT')!;
+                    const front = [...h.fixture.index.armorFaces.values()].find(f => f.locationId === ct && f.face === 'front')!;
+                    h.fixture.instance.dispatch({ type: 'damage-armor', faceId: front.id,
+                        amount: h.fixture.instance.query().remainingArmor(front.id), target: 'committed' });
+                    automationModes['pilotHitsAndConsciousnessCheck'] = headHit ? 'ask' : 'no';
+                    automationModes['criticalHitChanceCheck'] = automatic ? 'yes' : 'ask';
+                    spyOn(Math, 'random').and.returnValue(0.7);
+
+                    let current = h, shutdownPsrs = 0, falls = 0, firstReview = '', atFirstHit = '', afterProne = '', afterEngine = '';
+                    const crewSaves: string[] = [];
+                    resolveAutomation.and.callFake(async (_key: string, events: AutomationReviewEvent[]) => {
+                        if (events[0]?.event === 'Critical Hit Chance' && !atFirstHit) atFirstHit = storeForce(current);
+                        return new Set(events.map(event => event.id));
+                    });
+                    resolveChecksAutomation.and.callFake(async (_key: string, checks: AutomationCheck[]) => checks.map(check => {
+                        const shutdownPsr = check.description === 'Involuntary shutdown.';
+                        if (shutdownPsr) shutdownPsrs++;
+                        const fails = check.label === 'Shutdown' || shutdownPsr || check.label.startsWith('Seatbelt');
+                        return { id: check.id, outcome: fails ? 'failed' : 'success', dice: fails ? [1, 1] : [6, 6] };
+                    }));
+                    resolveFalling.and.callFake(async data => {
+                        falls++;
+                        if (!firstReview) firstReview = storeForce(current);
+                        const dice = headHit ? [1, 6, 6, 3, 4] : [1, 3, 4, 3, 4];
+                        return resolveAutomaticFallingDamage(data, () => d6Random(dice.shift()!));
+                    });
+                    createDialog.and.callFake((component: unknown) => {
+                        if (component === MekCriticalChanceDialogComponent) {
+                            if (!atFirstHit) atFirstHit = storeForce(current);
+                            return { closed: of({ kind: 'critical-hits', count: 1 }) };
+                        }
+                        const next = engineSlots(h.fixture).find(slot => !current.fixture.instance.query().criticalHits(slot.id, 'committed'))!;
+                        return { closed: of(diceForSlotIndex('CT', next.slotIndex)) };
+                    });
+                    const outcome = () => {
+                        const query = current.fixture.instance.query();
+                        return [query.turnState().turnCounter, query.remainingInternal(ct, 'committed'),
+                            query.crewState([...h.fixture.index.crewPositions.keys()][0]!).wounds,
+                            ...engineSlots(h.fixture).map(slot => query.criticalHits(slot.id, 'committed'))];
+                    };
+                    await gameDispatcher(h, command => {
+                        if (command.type === 'set-condition' && command.condition === 'prone') afterProne = storeForce(h);
+                        if (headHit && command.type === 'settle-mek-crew-hits') crewSaves.push(storeForce(h));
+                        if (command.type === 'resolve-mek-heat-malfunction') afterEngine = storeForce(h);
+                    }).dispatch(h.instanceId, end);
+                    const tw = ruleset === 'total-warfare';
+                    const expected = headHit ? [1, 20, 2, 1, 1, 1, 1, 0, 0]
+                        : tw ? [1, 15, 0, 1, 1, 1, 1, automatic ? 0 : 1, 0] : [1, 23, 0, 1, 1, 1, 0, 0, 0];
+                    const committedSlots = () => [...current.fixture.index.slots.keys()]
+                        .map(id => current.fixture.instance.query().criticalHits(id, 'committed'));
+                    const slotsBeforeReload = committedSlots();
+                    expect(crewSaves.length).toBe(headHit ? 2 : 0);
+                    expect(outcome()).toEqual(expected);
+                    expect(shutdownPsrs).toBe(tw ? 1 : 0);
+                    for (const file of tw ? [firstReview, afterProne, atFirstHit, ...crewSaves, afterEngine] : [afterEngine]) {
+                        expect(file).toBeTruthy();
+                        current = await reloadForce(h, file);
+                        await gameDispatcher(current).dispatch(current.instanceId, end);
+                        expect(outcome()).toEqual(expected);
+                        expect(committedSlots()).toEqual(slotsBeforeReload);
+                        expect(shutdownPsrs).toBe(tw ? 1 : 0);
+                    }
+                    // The unresolved fall review reopens. No accepted fall is rolled again.
+                    expect(falls).toBe(tw ? 2 : 0);
+                });
+            }
+
             it(`keeps the RISC malfunction dice and applies its engine hits once before heat ammunition explodes in ${ruleset}`, async () => {
                 const design = createDirectExplosionRuntimeFixture(ruleset).entity;
                 design.hasRiscHeatSinkOverrideKit.set(true);
@@ -3463,19 +3730,7 @@ describe('DirectMekAutomationService', () => {
             });
 
             it(`resumes a standalone RISC malfunction exactly once with empty ammo bins in ${ruleset}`, async () => {
-                const design = createDirectExplosionRuntimeFixture(ruleset).entity;
-                design.hasRiscHeatSinkOverrideKit.set(true);
-                const h = await rakshasaHarness(ruleset, design);
-                const unit = h.fixture.instance;
-                const bins = [...h.fixture.index.components.values()].filter(c => c.mount?.equipment instanceof AmmoEquipment);
-                expect(bins.length).toBeGreaterThan(0);
-                for (const { id } of bins) {
-                    unit.dispatch({ type: 'configure-ammo-source', componentId: id,
-                        munitionKey: unit.query().ammoLoadout(id).munitionKey, remaining: 0 });
-                    expect(unit.query().remainingAmmo(id)).toBe(0);
-                }
-                unit.dispatch({ type: 'set-heat', heat: 16 });
-                automationModes['heatAndDissipationResolution'] = 'no';
+                const h = await emptyKit(ruleset, 16);
                 automationModes['criticalHitChanceCheck'] = 'ask';
                 const random = spyOn(Math, 'random').and.returnValue(d6Random(5));
                 const end = { type: 'end-turn', policy: 'automatic' } as const;
@@ -3623,6 +3878,7 @@ describe('DirectMekAutomationService', () => {
                         }
                         return result;
                     },
+                    commitTurnBatch: jasmine.createSpy('commitTurnBatch'),
                     endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
                 });
                 const chances: string[] = [];

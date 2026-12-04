@@ -77,7 +77,13 @@ export type WeaponHits =
     | Readonly<{ family: 'mek'; groups: readonly MekWeaponHit[] }>
     | Readonly<{ family: 'non-mek'; groups: readonly NonMekDamageGroup[]; inferno?: readonly InfernoMissile[]; heat?: number }>;
 
+export interface ReviewedTurnEdit {
+    readonly snapshot: CBTUnitSnapshot;
+    readonly command: import('./unit-command').ReviewedTurnCommand;
+}
+
 export interface CBTForceUnitCommandBoundary {
+    readonly commitTurnBatch: (rows: readonly ReviewedTurnEdit[]) => Promise<readonly CBTForceUnitCommandResult[] | null>;
     readonly readOnly: () => boolean;
     readonly instanceIds: () => readonly string[];
     readonly snapshot: (instanceId: string) => CBTUnitSnapshot | null;
@@ -1089,10 +1095,22 @@ export class CBTForceUnitCommandDispatcher {
         if (preparedMeks === null || preparedNonMeks === null || !this.boundaryContextsCurrent(reviewContexts)) {
             return this.failedEndTurnBatch(instanceIds, initialRevisions);
         }
+        for (const row of preparedMeks) preparedMekById.set(row.instanceId, row.prepared);
+        const batchHeat: ReviewedTurnEdit[] = [];
+        for (const [instanceId, prepared] of preparedMekById) {
+            if (!prepared.heatEffects || !mekAutomation) continue;
+            const snapshot = this.boundary.snapshot(instanceId);
+            if (!snapshot || !hasMekRuntime(snapshot) || snapshot.state.turn.heatAmmo || this.endTurnHeatAlreadyStaged(snapshot)) continue;
+            const command = mekAutomation.reviewedBatchHeat(snapshot, prepared);
+            if (command) batchHeat.push({ snapshot, command });
+        }
+        if (batchHeat.length && !await this.boundary.commitTurnBatch(batchHeat)) {
+            return this.failedEndTurnBatch(instanceIds, initialRevisions);
+        }
+        const appliedHeat = new Map(batchHeat.map(row => [row.snapshot.instanceId, row.snapshot]));
         for (const row of preparedMeks) {
             const snapshot = this.boundary.snapshot(row.instanceId);
             if (!snapshot) continue;
-            preparedMekById.set(row.instanceId, row.prepared);
             this.saveMekSettlement(row.instanceId, snapshot, row.prepared, false);
         }
         for (const row of preparedNonMeks) {
@@ -1107,6 +1125,7 @@ export class CBTForceUnitCommandDispatcher {
             const snapshot = this.boundary.snapshot(instanceId);
             const pending = snapshot ? this.pendingMekSettlement(instanceId, snapshot) : null;
             const heatAlreadyStaged = snapshot !== null && this.endTurnHeatAlreadyStaged(snapshot);
+            const initialHeat = appliedHeat.get(instanceId);
             const settled = heatAlreadyStaged || pending?.settled
                 ? pending?.prepared ?? prepared
                 : mekAutomation
@@ -1116,6 +1135,7 @@ export class CBTForceUnitCommandDispatcher {
                     prepared,
                     (generated, generatedAutomate = true) =>
                         this.dispatchForOwner(instanceId, owners.get(instanceId)?.owner, generated, generatedAutomate),
+                    initialHeat && hasMekRuntime(initialHeat) ? initialHeat : undefined,
                 )
                 : prepared;
             if (settled === null || !this.boundaryContextsCurrent(owners, true)) {
@@ -1179,99 +1199,29 @@ export class CBTForceUnitCommandDispatcher {
                 }
             }
         }
-        const results: CBTForceEndTurnUnitResult[] = [];
+        const resets: ReviewedTurnEdit[] = [];
         for (const instanceId of instanceIds) {
-            if (!this.boundaryContextsCurrent(owners, true)) return this.failedEndTurnBatch(instanceIds, initialRevisions);
             const snapshot = this.boundary.snapshot(instanceId);
-            if (!snapshot) {
-                results.push(Object.freeze({
-                    instanceId,
-                    accepted: false,
-                    changed: false,
-                    reason: 'NOT_ADMITTED',
-                }));
-                continue;
+            const prepared = settledMekById.get(instanceId) ?? settledNonMekById.get(instanceId);
+            if (!snapshot || prepared?.command.type !== 'end-turn' || snapshot.editContext.owner !== owners.get(instanceId)?.owner) {
+                return this.failedEndTurnBatch(instanceIds, initialRevisions);
             }
-            if (hasMekRuntime(snapshot)) {
-                const prepared = settledMekById.get(instanceId);
-                if (!prepared) {
-                    results.push(Object.freeze({
-                        instanceId, accepted: false, changed: false, reason: 'NOT_ADMITTED',
-                    }));
-                    continue;
-                }
-                const result = await this.boundary.dispatchCore(instanceId, prepared.command);
-                const { completed } = await this.completeAutomatedCommand(
-                    instanceId, owners.get(instanceId)?.owner, result,
-                    dispatch => mekAutomation ? mekAutomation.afterCommand(
-                        this.force,
-                        instanceId,
-                        snapshot,
-                        prepared,
-                        result,
-                        dispatch,
-                    ) : Promise.resolve(true),
-                );
-                results.push(Object.freeze({
-                    instanceId,
-                    accepted: completed && result.accepted,
-                    changed: stateRevision(this.boundary.snapshot(instanceId))
-                        !== initialRevisions.get(instanceId),
-                    ...(!completed
-                        ? { reason: 'AUTOMATION_CANCELLED' }
-                        : !result.accepted ? { reason: 'READ_ONLY' } : {}),
-                }));
-                if (completed && result.accepted) this.clearEndTurnWorkflow(instanceId);
-                if (!completed) break;
-                continue;
-            }
-            const prepared = settledNonMekById.get(instanceId);
-            if (!prepared) {
-                results.push(Object.freeze({
-                    instanceId, accepted: false, changed: false, reason: 'NOT_ADMITTED',
-                }));
-                continue;
-            }
-            const result = await this.boundary.dispatchCore(instanceId, prepared.command);
-            const { completed } = await this.completeAutomatedCommand(
-                instanceId, owners.get(instanceId)?.owner, result,
-                dispatch => nonMekAutomation ? nonMekAutomation.afterCommand(
-                    this.force,
-                    instanceId,
-                    snapshot,
-                    prepared,
-                    result,
-                    dispatch,
-                ) : Promise.resolve(true),
-            );
-            results.push(Object.freeze({
-                instanceId,
-                accepted: completed && result.accepted,
-                changed: stateRevision(this.boundary.snapshot(instanceId))
-                    !== initialRevisions.get(instanceId),
-                ...(!completed
-                    ? { reason: 'AUTOMATION_CANCELLED' }
-                    : !result.accepted ? { reason: 'READ_ONLY' } : {}),
-            }));
-            if (completed && result.accepted) this.clearEndTurnWorkflow(instanceId);
-            if (!completed) break;
+            resets.push({ snapshot, command: prepared.command });
         }
-        const completedIds = new Set(results.map(result => result.instanceId));
-        results.push(...instanceIds
-            .filter(instanceId => !completedIds.has(instanceId))
-            .map(instanceId => Object.freeze({
-                instanceId,
-                accepted: false,
-                changed: stateRevision(this.boundary.snapshot(instanceId))
-                    !== initialRevisions.get(instanceId),
-                reason: 'AUTOMATION_CANCELLED',
-            })));
-        return Object.freeze({
-            accepted: results.every(result => result.accepted),
-            changed: results.some(result => result.changed),
-            atomic: false as const,
-            results: Object.freeze(results),
-        });
+        const committed = await this.boundary.commitTurnBatch(resets);
+        if (!committed) return this.failedEndTurnBatch(instanceIds, initialRevisions);
+        const results: CBTForceEndTurnUnitResult[] = [];
+        for (const [index, { snapshot }] of resets.entries()) {
+            const id = snapshot.instanceId;
+            this.clearEndTurnWorkflow(id);
+            const completion = await this.completeAutomatedCommand(id, snapshot.editContext.owner, committed[index]!, dispatch =>
+                hasMekRuntime(snapshot)
+                    ? mekAutomation?.afterCommand(this.force, id, snapshot, settledMekById.get(id)!, committed[index]!, dispatch) ?? Promise.resolve(true)
+                    : nonMekAutomation?.afterCommand(this.force, id, snapshot, settledNonMekById.get(id)!, committed[index]!, dispatch) ?? Promise.resolve(true));
+            results.push({ instanceId: id, accepted: completion.completed, changed: true,
+                ...(!completion.completed && { reason: 'AUTOMATION_CANCELLED' as const }) });
+        }
+        return this.completedBoundaryBatch(instanceIds, results);
     }
 
     private completedBoundaryBatch(

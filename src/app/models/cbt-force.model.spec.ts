@@ -2194,6 +2194,11 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(mekRuntimeSnapshot(force, emergencyId).query
             .componentC3EmergencyMaster(emergencyComponentId)?.operatingTurns).toBe(2);
         expect(force.c3EncounterNetworks()).toEqual(configuredNetwork);
+
+        const batch = await force.endTurnForAllUnits([masterId, emergencyId]);
+        expect(batch.accepted).toBeTrue();
+        expect(mekRuntimeSnapshot(force, emergencyId).query
+            .componentC3EmergencyMaster(emergencyComponentId)?.operatingTurns).toBe(3);
     });
 
     it('keeps transient C3 operation out of adjusted BV while refreshing live state', async () => {

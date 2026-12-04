@@ -6,6 +6,7 @@ import { firstValueFrom } from 'rxjs';
 import {
     FallingDamageDialogComponent,
     resolveAutomaticFallingDamage,
+    type AcceptedFallingDamageDialogResult,
     type FallingDamageDialogData,
     type FallingDamageDialogResult,
 } from '../components/falling-damage-dialog/falling-damage-dialog.component';
@@ -22,10 +23,17 @@ export class MekFallingAutomationService {
     private readonly dialogs = inject(DialogsService);
     private readonly options = inject(OptionsService);
 
+    async showNotice(data: FallingNoticeDialogData): Promise<void> {
+        const notice = this.dialogs.createDialog<void, FallingNoticeDialogComponent, FallingNoticeDialogData>(
+            FallingNoticeDialogComponent, { disableClose: true, data },
+        );
+        await firstValueFrom(notice.closed);
+    }
+
     async resolve(
         data: FallingDamageDialogData,
-        options: Readonly<{ interactive?: boolean }> = {},
-    ): Promise<FallingDamageDialogResult | null> {
+        options: Readonly<{ interactive?: boolean; deferAutomaticNotice?: boolean }> = {},
+    ): Promise<FallingDamageDialogResult | (AcceptedFallingDamageDialogResult & { noticePending: true }) | null> {
         const configured = this.options.cbtAutomationMode('fallingCheck');
         const mode = configured === 'yes' && options.interactive ? 'ask' : configured;
         switch (mode) {
@@ -33,14 +41,8 @@ export class MekFallingAutomationService {
                 return Object.freeze({ action: 'skip' });
             case 'yes': {
                 const result = resolveAutomaticFallingDamage(data);
-                const notice = this.dialogs.createDialog<void, FallingNoticeDialogComponent, FallingNoticeDialogData>(
-                    FallingNoticeDialogComponent,
-                    {
-                        disableClose: true,
-                        data: { unitName: data.unitName, orientation: result.orientation },
-                    },
-                );
-                await firstValueFrom(notice.closed);
+                if (options.deferAutomaticNotice) return { ...result, noticePending: true };
+                await this.showNotice({ unitName: data.unitName, orientation: result.orientation });
                 return result;
             }
             case 'ask': {

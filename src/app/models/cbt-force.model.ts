@@ -130,7 +130,7 @@ unitHistory,
 type RuntimeHistoryInput,
 } from './runtime/cbt-force-runtime-history';
 import { CBTForceSession,type CapturedRuntimeCommandMutation } from './runtime/cbt-force-session';
-import { CBTForceUnitCommandDispatcher, type WeaponHits } from './runtime/cbt-force-unit-command-dispatcher';
+import { CBTForceUnitCommandDispatcher, type ReviewedTurnEdit, type WeaponHits } from './runtime/cbt-force-unit-command-dispatcher';
 import { commandMayChangeBaseBattleValue,commandMayChangeOperationalC3 } from './runtime/cbt-force-unit-mutation-impact';
 import { readOnlyTargetRegistry } from './runtime/encounter-runtime';
 import { projectMekEquipmentPanel,type EquipmentPanelSnapshot,type WeaponAttackContext } from './runtime/equipment-panel';
@@ -242,6 +242,7 @@ export class CBTForce extends Force<never> {
             snapshot: instanceId => this.getUnitSnapshot(instanceId),
             heatPolicy: () => this.currentHeatPolicy(),
             dispatchCore: (instanceId, command) => this.dispatchUnitCommandCore(instanceId, command),
+            commitTurnBatch: rows => this.commitTurnBatch(rows),
             endTurnForAllCore: () => this.endTurnForAllUnitsCore(),
         });
     }
@@ -1542,6 +1543,42 @@ export class CBTForce extends Force<never> {
         context?: UnitEditContext,
     ): Promise<CBTForceUnitCommandResult> {
         return this.unitCommandDispatcher.dispatch(instanceId, this.turnPolicy.prepare(command), context);
+    }
+
+    /** Plan every reviewed unit edit, then install and publish the whole group synchronously. */
+    private commitTurnBatch(rows: readonly ReviewedTurnEdit[]): Promise<readonly CBTForceUnitCommandResult[] | null> {
+        return this.enqueueCBTMutation(() => {
+            if (this.readOnly()) return null;
+            const networks = this.c3Encounter.networks;
+            const masters = this.unitStore.c3.emergencyMasterUnitIds();
+            const plans = [];
+            for (const { snapshot, command } of rows) {
+                const id = snapshot.instanceId;
+                const unit = this.unitStore.cbtUnit(id);
+                const now = this.getUnitSnapshot(id);
+                if (!unit || !now || !isUnitEditContextCurrent(snapshot.editContext, now.editContext)) return null;
+                const apply = unit.prepareTurnCommand(command);
+                if (!apply) return null;
+                const c3 = command.type === 'end-turn' ? this.unitStore.c3.planEmergencyMasterEndTurn(id, networks) : null;
+                plans.push({ id, unit, snapshot, command, apply, c3 });
+            }
+            const capture = this.captureRuntimeCommandMutation([...new Set([...plans.map(row => row.id), ...masters])]);
+            const reductions = plans.map(row => row.apply());
+            const toast = this.injector.get(ToastService);
+            for (const row of plans) {
+                publishC3EmergencyMasterNotices(this.unitStore.c3.settleEmergencyMasterEndTurn(row.c3).notices, toast);
+            }
+            publishC3EmergencyMasterNotices(this.unitStore.c3.reconcileEmergencyMasters(networks, masters).notices, toast);
+            const events = plans.flatMap(row => {
+                const history = unitCommandHistory(row.id, row.unit, row.command, row.snapshot, this.getUnitSnapshot(row.id)!);
+                return history === undefined ? [] : Array.isArray(history) ? history : [history];
+            });
+            const results = plans.map((row, i) => ({ ...reductions[i]!, state: row.unit.snapshot() }));
+            const changed = this.recordRuntimeCommandMutation(capture, events);
+            this.reserveForceOwnerMutationIntent();
+            this.emitChangedFromReservedIntent(changed);
+            return results;
+        });
     }
 
     private dispatchUnitCommandCore(

@@ -16,7 +16,7 @@ import type { CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
 import { getMekLocationLabel, type EntityMountedEquipment } from '../models/entity/types';
 import type { AeroHeatAutomationCheck } from '../models/runtime/aero-heat-automation-rules';
 import { nextHeatAdjustment } from '../models/runtime/cbt-unit-runtime';
-import { endTurnHeat, endTurnHeatStep } from '../models/runtime/end-turn-heat-selection';
+import { endTurnHeat, endTurnHeatStep, endTurnHeatStepForPolicy } from '../models/runtime/end-turn-heat-selection';
 import { twoD6Total, type HeatAmmoExplosionCandidate } from '../models/runtime/mek-automation-rules';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import { buildHeatSummaryRows, type HeatSummarySource } from '../utils/heat-summary.util';
@@ -280,6 +280,10 @@ export class EndTurnHeatAutomationService {
         })), interactive);
     }
 
+    reviewedHeat(snapshot: CBTUnitSnapshot, command: EndTurnCommand, stagedHeat?: number): number {
+        return endTurnHeat(endTurnHeatStepForPolicy(command.policy), snapshot.state.heat, stagedHeat ?? snapshot.state.heat.current);
+    }
+
     /** Settles the reviewed heat and its consequences before the turn reset. */
     async settle<
         Snapshot extends CBTUnitSnapshot,
@@ -291,23 +295,24 @@ export class EndTurnHeatAutomationService {
         instanceId: string,
         prepared: Prepared,
         dispatch: CBTForceUnitCommandDispatch,
+        appliedBatchHeat?: Snapshot,
     ): Promise<Prepared | null> {
         const command = prepared.command;
         if (command.type !== 'end-turn') return prepared;
-        const initial = adapter.snapshot(force, instanceId);
+        const initial = appliedBatchHeat ?? adapter.snapshot(force, instanceId);
         // Units the adapter does not track (non-aerospace non-Meks) have no end-turn heat to settle.
         if (!initial) return force.getUnitSnapshot(instanceId) ? prepared : null;
         const heatMode = this.options.cbtAutomationMode('heatAndDissipationResolution');
         const automaticHeat = command.policy === 'automatic';
         // The reviewed heat was staged by the same rule; without a review the rule applies here.
-        const finalHeat = automaticHeat
-            ? prepared.heatEffects?.staged.heat ?? initial.state.heat.current
-            : endTurnHeat(endTurnHeatStep(heatMode, false), initial.state.heat, initial.state.heat.current);
+        const finalHeat = this.reviewedHeat(initial, command, prepared.heatEffects?.staged.heat);
         // End Turn applies a NEXT the player set exactly as APPLY HEAT does.
-        const heat = await dispatch(initial.state.heat.pendingOverride === undefined
-            ? { type: 'set-heat', heat: finalHeat }
-            : { type: 'apply-heat' }, false);
-        if (!heat.accepted) return null;
+        if (!appliedBatchHeat) {
+            const heat = await dispatch(initial.state.heat.pendingOverride === undefined
+                ? { type: 'set-heat', heat: finalHeat }
+                : { type: 'apply-heat' }, false);
+            if (!heat.accepted) return null;
+        }
         if (heatMode === 'yes' && (automaticHeat || initial.state.heat.pendingOverride !== undefined)) {
             const calculated = adapter.projectHeat(initial)?.projected ?? finalHeat;
             const adjustment = nextHeatAdjustment(initial.state.heat, calculated) ?? 0;

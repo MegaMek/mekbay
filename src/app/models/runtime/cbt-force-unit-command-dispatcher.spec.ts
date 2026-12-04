@@ -992,6 +992,7 @@ function createBatchHarness(
         snapshot,
         heatPolicy: () => 'automatic',
         dispatchCore,
+        commitTurnBatch: rows => Promise.all(rows.map(({ snapshot, command }) => dispatchCore(snapshot.instanceId, command))),
         endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
     };
     const injector = {
@@ -1033,6 +1034,7 @@ function createHarness(
         snapshot: requested => requested === instanceId ? snapshot() : null,
         heatPolicy: () => 'automatic',
         dispatchCore,
+        commitTurnBatch: rows => Promise.all(rows.map(({ snapshot, command }) => dispatchCore(snapshot.instanceId, command))),
         endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
     };
     const injector = {

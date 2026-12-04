@@ -2024,9 +2024,8 @@ function packTurn(value: SerializedMekTurnStateV2): unknown {
                 value.pendingFallConsequences.forceSeatbeltFailure ? 1 : 0,
                 [...value.pendingFallConsequences.seatbeltPositionIds],
                 value.pendingFallConsequences.headHits,
-                value.pendingFallConsequences.stage === 'head-hits' ? 0
-                    : value.pendingFallConsequences.stage === 'seatbelts' ? 1 : 2,
-                value.pendingFallConsequences.seatbeltFailures?.slice(),
+                FALL_STAGES.indexOf(value.pendingFallConsequences.stage),
+                value.pendingFallConsequences.noticeRoll ?? value.pendingFallConsequences.seatbeltFailures?.slice(),
             ),
         [CBT_TURN_FIELD.heatAmmo]: value.heatAmmo && clone(value.heatAmmo),
         [CBT_TURN_FIELD.weaponAttack]: value.weaponAttack && packWeaponAttack(value.weaponAttack),
@@ -2120,6 +2119,8 @@ function unpackTurn(value: unknown, path: string): SerializedMekTurnStateV2 {
     return serializeMekTurnStateV2(deserializeMekTurnStateV2(expanded));
 }
 
+const FALL_STAGES = ['head-hits', 'seatbelts', 'crew-hits', 'damage'] as const;
+
 function unpackPendingFallConsequences(
     value: unknown,
     path: string,
@@ -2127,11 +2128,11 @@ function unpackPendingFallConsequences(
     const row = array(value, path);
     if (row.length < 8 || row.length > 9) throw new Error(`${path} is not a pending fall cursor`);
     const stage = rowInteger(row, 7, path);
-    if (stage < 0 || stage > 2) throw new Error(`${path}[7] is not a pending fall stage`);
+    if (stage < 0 || stage >= FALL_STAGES.length) throw new Error(`${path}[7] is not a pending fall stage`);
     const positions = unpackTextArray(row[5], `${path}[5]`).map(asCrewPositionId);
-    const failures = row[8] === undefined
-        ? undefined
-        : unpackTextArray(row[8], `${path}[8]`).map(asCrewPositionId);
+    const noticeRoll = row[8] !== undefined && FALL_STAGES[stage] === 'damage' ? rowInteger(row, 8, path) : undefined;
+    const failures = row[8] !== undefined && noticeRoll === undefined
+        ? unpackTextArray(row[8], `${path}[8]`).map(asCrewPositionId) : undefined;
     return {
         eventId: rowText(row, 0, path),
         totalDamage: rowInteger(row, 1, path),
@@ -2140,7 +2141,8 @@ function unpackPendingFallConsequences(
         forceSeatbeltFailure: rowBit(row, 4, path),
         seatbeltPositionIds: positions,
         headHits: rowInteger(row, 6, path),
-        stage: stage === 0 ? 'head-hits' : stage === 1 ? 'seatbelts' : 'crew-hits',
+        stage: FALL_STAGES[stage]!,
+        ...(noticeRoll === undefined ? {} : { noticeRoll }),
         ...(failures === undefined ? {} : { seatbeltFailures: failures }),
     };
 }

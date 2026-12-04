@@ -23,7 +23,7 @@ import { serializeNonMekUnit,type SerializedNonMekDeployment,type SerializedNonM
 import type { SerializedCBTUnitV2,SerializedDeploymentConfigurationV2 } from './persistence-v2';
 import { freezeRuntimeState,type InstanceBaselineRef,type MekUnitRuntimeState } from './runtime-state';
 import { serializeCBTUnitStateV2 } from './runtime-state-codec-v2';
-import type { CBTUnitCommand } from './unit-command';
+import type { CBTUnitCommand, ReviewedTurnCommand } from './unit-command';
 
 import {
 freezeNonMekUnitState,
@@ -155,12 +155,21 @@ export class CBTUnit<F extends CBTUnitFamily = CBTUnitFamily> {
         return Object.freeze({ index: this.getIndex(), state: this.snapshot(), query: this.query() });
     }
     dispatch(command: CBTUnitCommand): OwnerResult<F> {
+        return this.installResult(this.reduceCommand(command));
+    }
+
+    /** The force checks all participants before installing any reviewed heat edits or turn resets. */
+    prepareTurnCommand(command: ReviewedTurnCommand): (() => OwnerResult<F>) | null {
+        const result = this.reduceCommand(command);
+        return result.accepted && result.changed ? () => this.installResult(result) : null;
+    }
+
+    private reduceCommand(command: CBTUnitCommand) {
         const runtime = this.#runtime;
-        const result = runtime.kind === 'mek' ? reduceMekRuntime(runtime.binding, runtime.state, command)
+        return runtime.kind === 'mek' ? reduceMekRuntime(runtime.binding, runtime.state, command)
             : reduceNonMekRuntime(runtime.binding, runtime.state, command,
                 vehicleHotLoadBlasts(runtime.binding, runtime.state, () => this.query(), command,
                     runtime.binding.ruleset === 'core-2026' ? rollD6 : undefined));
-        return this.installResult(result);
     }
     endTurn(policy: HeatAutomationPolicy = 'automatic'): OwnerResult<F> {
         return this.dispatch({ type: 'end-turn', policy });

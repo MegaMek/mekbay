@@ -1317,8 +1317,12 @@ function reduce(
         case 'resolve-mek-explosion': {
             const [explosion, ...remaining] = state.turn.pendingCriticalEvents ?? [];
             if (command.type === 'resolve-mek-explosion' && (explosion?.type !== 'explosion' || explosion.eventId !== command.eventId)) return unchanged(state);
-            if (command.type === 'settle-mek-crew-hits' && (command.cause === 'weapon-attack'
-                ? !state.turn.weaponAttack || state.turn.weaponAttack.hits.length : !state.turn.heatAmmo || state.turn.heatAmmo.bin)) return unchanged(state);
+            if (command.type === 'settle-mek-crew-hits') {
+                if (command.cause === 'weapon-attack' && (!state.turn.weaponAttack || state.turn.weaponAttack.hits.length)) return unchanged(state);
+                if (command.cause === 'heat-ammo' && (!state.turn.heatAmmo || state.turn.heatAmmo.bin)) return unchanged(state);
+                if ((command.cause === 'head-hits' || command.cause === 'crew-hits')
+                    && state.turn.pendingFallConsequences?.stage !== command.cause) return unchanged(state);
+            }
             changed = state;
             for (const edit of command.crew) {
                 if (!index.crewPositions.has(edit.positionId)) return unchanged(state);
@@ -1336,7 +1340,9 @@ function reduce(
             } else {
                 if (explosion) remaining.unshift(explosion);
                 if (command.cause === 'weapon-attack') delete rest.weaponAttack;
-                else rest.heatAmmo = {};
+                else if (command.cause === 'heat-ammo') rest.heatAmmo = {};
+                else if (command.cause === 'head-hits') rest.pendingFallConsequences = { ...rest.pendingFallConsequences!, stage: 'seatbelts' };
+                else delete rest.pendingFallConsequences;
             }
             changed = { ...changed, turn: canonicalizeMekTurnStateV2({ ...rest,
                 ...(remaining.length ? { pendingCriticalEvents: remaining } : {}),
@@ -1916,6 +1922,17 @@ function reduce(
             }
             const conditions = new Set(state.conditions);
             const existed = conditions.has(command.condition);
+            if (command.shutdownFall) {
+                if (command.condition !== 'prone' || !command.active || existed || state.turn.heatAmmo?.shutdown !== 'fall'
+                    || state.turn.weaponAttack || state.turn.pendingFallConsequences) return unchanged(state);
+                conditions.add('prone');
+                const { hits, consequences } = command.shutdownFall;
+                changed = { ...state, conditions: new ImmutableSet(conditions), turn: canonicalizeMekTurnStateV2({
+                    ...state.turn, heatAmmo: { ...state.turn.heatAmmo, shutdown: true }, pendingFallConsequences: consequences,
+                    ...(hits.length && { weaponAttack: { target: 'committed', hits } }),
+                }) };
+                break;
+            }
             if (command.active === existed) changed = null;
             else {
                 if (command.active) conditions.add(command.condition);
@@ -1951,6 +1968,12 @@ function reduce(
                 if (command.shutdown) conditions.add('shutdown');
                 else conditions.delete('shutdown');
                 changed = { ...state, conditions: new ImmutableSet(conditions) };
+            }
+            if (command.settleHeat && state.turn.heatAmmo?.shutdown !== undefined) {
+                const { shutdown, ...remaining } = state.turn.heatAmmo;
+                if ((shutdown !== false) === command.shutdown) {
+                    changed = { ...(changed ?? state), turn: { ...state.turn, heatAmmo: remaining } };
+                }
             }
             break;
         }

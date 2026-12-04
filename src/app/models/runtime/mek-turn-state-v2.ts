@@ -36,9 +36,9 @@ export const MAX_MEK_TURN_TEXT_LENGTH = 512;
 export const MAX_MEK_TURN_EVENT_TEXT_LENGTH = 2_048;
 export const MAX_MEK_TURN_NUMBER = 1_000_000;
 
-export type MekPendingFallConsequenceStage = 'head-hits' | 'seatbelts' | 'crew-hits';
+export type MekPendingFallConsequenceStage = 'damage' | 'head-hits' | 'seatbelts' | 'crew-hits';
 
-/** Durable cursor for the unapplied consequences of an already-damaged fall. */
+/** Unfinished damage and crew effects of an accepted fall. */
 export interface MekPendingFallConsequencesV2 {
     readonly eventId: string;
     readonly totalDamage: number;
@@ -48,6 +48,8 @@ export interface MekPendingFallConsequencesV2 {
     readonly seatbeltPositionIds: readonly CrewPositionId[];
     readonly headHits: number;
     readonly stage: MekPendingFallConsequenceStage;
+    /** Rolled facing while the automatic fall notice awaits acknowledgement. */
+    readonly noticeRoll?: number;
     readonly seatbeltFailures?: readonly CrewPositionId[];
 }
 
@@ -108,7 +110,8 @@ export interface MekPendingCriticalHitV2 extends MekPendingCriticalEventBaseV2 {
 /** Unfinished effects of a heat ammo explosion or RISC malfunction. An empty record means the effects have settled. */
 export interface MekHeatAmmoProgress {
     readonly bin?: ComponentId;
-    readonly shutdown?: boolean;
+    /** True shuts down, false starts up, and 'fall' is a shutdown whose PSR already failed. */
+    readonly shutdown?: boolean | 'fall';
     readonly malfunction?: true | readonly [number, number];
     readonly vent?: number;
     readonly consciousness?: ExplosionConsciousnessProgress;
@@ -450,16 +453,18 @@ function canonicalPendingFallConsequences(
     exactKeys(record, [
         'eventId', 'totalDamage', 'hitArcLabel', 'applyPilotHits',
         'forceSeatbeltFailure', 'seatbeltPositionIds', 'headHits', 'stage',
-        'seatbeltFailures',
+        'seatbeltFailures', 'noticeRoll',
     ], path);
     requireKeys(record, [
         'eventId', 'totalDamage', 'hitArcLabel', 'applyPilotHits',
         'forceSeatbeltFailure', 'seatbeltPositionIds', 'headHits', 'stage',
     ], path);
     const stage = record['stage'];
-    if (stage !== 'head-hits' && stage !== 'seatbelts' && stage !== 'crew-hits') {
+    if (stage !== 'damage' && stage !== 'head-hits' && stage !== 'seatbelts' && stage !== 'crew-hits') {
         fail('must be a valid fall-consequence stage', `${path}.stage`);
     }
+    const noticeRoll = record['noticeRoll'] === undefined ? undefined : canonicalInteger(record['noticeRoll'], `${path}.noticeRoll`, 1, 6);
+    if (noticeRoll !== undefined && stage !== 'damage') fail('requires pending fall damage', `${path}.noticeRoll`);
     const positions = canonicalCrewPositionIds(record['seatbeltPositionIds'], `${path}.seatbeltPositionIds`);
     const failures = record['seatbeltFailures'] === undefined
         ? undefined
@@ -479,6 +484,7 @@ function canonicalPendingFallConsequences(
         seatbeltPositionIds: positions,
         headHits: turnNumber(record['headHits'], `${path}.headHits`),
         stage,
+        ...(noticeRoll === undefined ? {} : { noticeRoll }),
         ...(failures === undefined ? {} : { seatbeltFailures: failures }),
     });
 }
@@ -711,7 +717,7 @@ function readHeatAmmo(value: unknown): MekHeatAmmoProgress {
     exactKeys(row, ['bin', 'vent', 'consciousness', 'heatLifeHits', 'drowningHits', 'shutdown', 'malfunction'], path);
     const progress = row['consciousness'] === undefined ? undefined : requireRecord(row['consciousness'], path);
     return Object.freeze({
-        ...(row['shutdown'] === undefined ? {} : { shutdown: requiredBoolean(row['shutdown'], path) }),
+        ...(row['shutdown'] === undefined ? {} : { shutdown: row['shutdown'] === 'fall' ? 'fall' as const : requiredBoolean(row['shutdown'], path) }),
         ...(row['malfunction'] === undefined ? {} : { malfunction: row['malfunction'] === true ? true as const
             : canonicalDice(row['malfunction'], `${path}.malfunction`, 2, 2) as readonly [number, number] }),
         ...(row['bin'] === undefined ? {} : { bin: asComponentId(canonicalText(row['bin'], path, MAX_MEK_TURN_TEXT_LENGTH)) }),
