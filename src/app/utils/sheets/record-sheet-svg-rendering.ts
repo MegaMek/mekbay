@@ -3,7 +3,7 @@
 import { RECORD_SHEET_CAP_HEIGHT, RECORD_SHEET_FONT } from './record-sheet-typography';
 
 import { ATM_AMMO_PROFILES, MML_AMMO_PROFILES, longestRangeAmmoProfile, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from '../../models/ammo-weapon-profile.model';
-import { artemisKind, firesArtemisAmmo, isArtemisEquipment, type ArtemisKind } from '../../models/artemis-equipment.model';
+import { artemisKind, firesArtemisAmmo, linkedArtemisKind, type ArtemisKind } from '../../models/artemis-equipment.model';
 import { aerospaceMineDispenserCapacity } from '../../models/aerospace-support-equipment.model';
 import { sensorEquipmentKind } from '../../models/sensor-equipment.model';
 import { isApolloEquipment } from '../../models/apollo-mode.model';
@@ -441,7 +441,7 @@ export function recordSheetWeaponArtemis(
   bins: readonly AmmoEquipment[],
   munition: AmmoWeaponProfile | null,
 ): ArtemisKind | null {
-  const kind = artemisKind(entity.getLinkingMounts(mount).find(source => isArtemisEquipment(source.equipment))?.equipment);
+  const kind = linkedArtemisKind(entity, mount);
   if (mount.equipment.ammoType === 'MML') return kind;
   return kind !== null && bins.some(ammo => (munition === null || resolveAmmoWeaponProfile(ammo) === munition)
     && firesArtemisAmmo(kind, ammo)) ? kind : null;

@@ -3,10 +3,10 @@
 
 import { battleArmorMissileColumns, clusterHits } from '../../utils/cluster-hit-table';
 import { type AmmoEquipment, type WeaponDamage, WeaponEquipment } from '../equipment.model';
-import type { ArtemisKind } from '../artemis-equipment.model';
+import { artemisClusterBonus, type ArtemisKind } from '../artemis-equipment.model';
 import type { ArtilleryImpactProfile } from './artillery-impact';
 import type { TnRangeBracket } from '../target-number-calculator.model';
-import { isHagEquipment } from '../hag-mode.model';
+import { HAG_SHORT_RANGE_CLUSTER_BONUS, isHagEquipment } from '../hag-mode.model';
 import { aerospaceRapidFireShots, rapidFireAutocannonJamRoll, rapidFireAutocannonShotCount } from '../runtime/component-rapid-fire-autocannon';
 import type { ComponentId } from '../entity/entity-identifiers';
 import { isFusilladeLauncher } from '../entity/utils/weapon-damage-kernel';
@@ -253,18 +253,6 @@ export function locksOnTarget(equipment: WeaponEquipment): boolean {
         || (equipment.ammoType === 'IATM' && !isFusilladeLauncher(equipment));
 }
 
-/**
- * The integral Artemis IV of an ATM, with any of its munitions, and of a Fusillade: "add +2 to the Cluster Hits Table
- * die roll for the weapon ... and may be jammed by enemy ECM" (TW p. 138; Core p. 186), and "unless hostile ECM
- * interferes" (IO:AE p. 59). An iATM needs none: fired directly it hits with every missile, and fired indirectly it
- * rolls as a standard LRM (IO:AE p. 60), which Artemis doesn't help (TW p. 130).
- */
-const INTEGRAL_ARTEMIS_CLUSTER_MODIFIER = 2;
-
-function hasIntegralArtemis(equipment: WeaponEquipment): boolean {
-    return equipment.ammoType === 'ATM' || isFusilladeLauncher(equipment);
-}
-
 /** Special AC rounds (Core p.191) and short-range missile warheads (Core p.192, TO:AUE p.184). */
 function armorSpecialAmmo(equipment: WeaponEquipment, ammo: AmmoEquipment | null): ArmorSpecialAmmo | null {
     if (ammo?.hasMunitionType('M_AX_HEAD')) return 'acid';
@@ -282,9 +270,9 @@ export function weaponAttackProfile(facts: WeaponAttackFacts, rules: CBTGameRule
     const perHit = damage.values[0] ?? 0;
     const specialAmmo = armorSpecialAmmo(equipment, ammo);
     const guidance = facts.indirect ? 0 : facts.narcGuided ? 2 : facts.hostileEcm || facts.angelEcm ? 0
-        : facts.artemis === 'v' ? 3 : facts.artemis === 'prototype' ? 1
-        : facts.artemis === 'iv' || hasIntegralArtemis(equipment) ? INTEGRAL_ARTEMIS_CLUSTER_MODIFIER : 0;
-    const hag = isHagEquipment(equipment) ? (facts.range === 'short' ? 2 : facts.range === 'long' ? -2 : 0) : 0;
+        : artemisClusterBonus(equipment, facts.artemis);
+    const hag = isHagEquipment(equipment)
+        ? (facts.range === 'short' ? HAG_SHORT_RANGE_CLUSTER_BONUS : facts.range === 'long' ? -2 : 0) : 0;
     const clusterModifier = (specialAmmo === 'acid' ? rules.acidMissileClusterModifier : 0) + guidance + hag;
     const lockRequired = locksOnTarget(equipment) && !facts.indirect;
     // TW p. 215 uses full cluster weapon potential against a platoon. The firing-suit roll for ordinary BA guns still applies.

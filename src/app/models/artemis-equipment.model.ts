@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { EquipmentFlag } from './equipment-flags.type';
-import type { AmmoEquipment, Equipment } from './equipment.model';
+import type { AmmoEquipment, Equipment, WeaponEquipment } from './equipment.model';
+import type { BaseEntity } from './entity/base-entity';
+import type { EntityMountedEquipment } from './entity/types';
+import { isFusilladeLauncher } from './entity/utils/weapon-damage-kernel';
 import type { EquipmentStatus } from './equipment-status.model';
 import type { ToHitAdjustment } from './rules/game-rules';
 
@@ -26,6 +29,17 @@ export function artemisKind(equipment: ArtemisFlagCarrier | null | undefined): A
 
 export function isArtemisEquipment(equipment: ArtemisFlagCarrier | null | undefined): boolean {
   return artemisKind(equipment) !== null;
+}
+
+export function linkedArtemisKind(entity: BaseEntity, weapon: EntityMountedEquipment): ArtemisKind | null {
+  return artemisKind(entity.getLinkingMounts(weapon).find(source => isArtemisEquipment(source.equipment))?.equipment);
+}
+
+/** Direct fire with matching missiles. ATMs and Fusillades have integral Artemis IV (TW p. 138, IO:AE p. 59). */
+export function artemisClusterBonus(weapon: WeaponEquipment, kind: ArtemisKind | null | undefined): 0 | 1 | 2 | 3 {
+  if (kind === 'v') return 3;
+  if (kind === 'prototype') return 1;
+  return kind === 'iv' || weapon.ammoType === 'ATM' || isFusilladeLauncher(weapon) ? 2 : 0;
 }
 
 export function isArtemisVEquipment(equipment: Equipment | null | undefined): boolean {

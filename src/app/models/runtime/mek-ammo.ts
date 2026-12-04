@@ -19,7 +19,7 @@ import {
     type AmmoCapacityFacts,
 } from '../rules/ammo-capacity-rules';
 import { AmmoValidityUtil, type AmmoSelectionCompatibilityFacts } from '../../utils/ammo-validity.util';
-import { artemisKind } from '../artemis-equipment.model';
+import { linkedArtemisKind } from '../artemis-equipment.model';
 import type { MekRuntimeIndex } from './mek-runtime-index';
 import type { CBTUnitQueryPort, CBTUnitRuntimeIndex } from './cbt-unit-runtime';
 import {
@@ -102,7 +102,7 @@ export function entityAmmoSelectionCompatibilityFacts(
     const guidedWeapons = entity.equipment().flatMap(mount => {
         const weapon = mount.equipment;
         if (!(weapon instanceof WeaponEquipment)) return [];
-        const kind = entity.getLinkingMounts(mount).map(source => artemisKind(source.equipment)).find(kind => kind !== null) ?? null;
+        const kind = linkedArtemisKind(entity, mount);
         return kind === null ? [] : [{ weapon, kind }];
     });
     return Object.freeze({

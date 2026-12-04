@@ -3,6 +3,7 @@
 
 export const HAG_STANDARD_MODE = 'Standard' as const;
 export const HAG_FLAG = 'F_HAG' as const;
+export const HAG_SHORT_RANGE_CLUSTER_BONUS = 2;
 export const HAG_FLAK_MODE = 'Flak' as const;
 export const HAG_MODES = Object.freeze([HAG_STANDARD_MODE, HAG_FLAK_MODE] as const);
 

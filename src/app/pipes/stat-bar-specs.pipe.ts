@@ -79,7 +79,7 @@ export class StatBarSpecsPipe implements PipeTransform {
         
         statDefs.push(
             { key: 'alphaNoPhysical', referenceKey: 'alphaNoPhysicalNoOneshots', label: 'Firepower', description: 'Total maximum damage from all weapons fired simultaneously' },
-            { key: 'dpt', label: 'Damage/Turn', description: 'Average damage per turn over a 10-turn engagement, accounting for heat and ammo limits' },
+            { key: 'dpt', label: 'Damage/Turn', description: 'Average damage per turn over 10 turns, accounting for heat and ammo. Assumes short-range HAG fire and matching missiles for linked Artemis systems.' },
             { key: 'weightedMaxRange', label: 'Range', valueText: maxRangeValue, description: 'Maximum weapon range in hexes, and weighted maximum range for effective damage output' },
             { key: 'heat', label: 'Heat', description: 'Maximum heat generated when firing all weapons and activating all equipment' },
             { key: 'dissipation', label: 'Dissipation', valueText: dissipationValue, description: 'Heat dissipation capacity per turn from heat sinks. If two values are present, the first is the minimum and the second is the maximum' },

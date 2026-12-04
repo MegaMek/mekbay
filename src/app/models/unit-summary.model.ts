@@ -13,7 +13,7 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 37 as const;
+export const UNIT_SUMMARY_VERSION = 38 as const;
 
 /** One distinct parse or validation issue, with how many times the unit has it. */
 export interface UnitIssue {

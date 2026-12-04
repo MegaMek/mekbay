@@ -6,7 +6,7 @@ import { calculateSustainedDamageFromFacts, maximumGroundSustainedWeaponDamage }
 describe('unit sustained-damage kernel', () => {
   it('rounds after summing the damage from two SRM-2 launchers', () => {
     const srm = {
-      damage: 4, ammoType: 'SRM', rackSize: 2, rapidFireCount: 0, oneShotCount: 0, clusterDamage: true,
+      damage: 2, ammoType: 'SRM', rackSize: 2, rapidFireCount: 0, oneShotCount: 0, cluster: { size: 2 },
     } as const;
     expect(calculateSustainedDamageFromFacts({
       fireFraction: 1, weapons: [srm, srm], availableShots: new Map([['SRM:2', 20]]),
@@ -17,7 +17,7 @@ describe('unit sustained-damage kernel', () => {
     it(`uses the two-shot cluster column for ${ammoType} regardless of caliber`, () => {
       expect(calculateSustainedDamageFromFacts({
         fireFraction: 1,
-        weapons: [{ damage: 20, ammoType, rackSize: 20, rapidFireCount: 2, oneShotCount: 0, clusterDamage: false }],
+        weapons: [{ damage: 20, ammoType, rackSize: 20, rapidFireCount: 2, oneShotCount: 0, cluster: { size: 2 } }],
         availableShots: new Map([[`${ammoType}:20`, 20]]),
       })).toBe(28.3);
     });
@@ -27,7 +27,7 @@ describe('unit sustained-damage kernel', () => {
     expect(calculateSustainedDamageFromFacts({
       fireFraction: 1,
       weapons: [{
-        damage: 5, ammoType: 'AC_ROTARY', rackSize: 5, rapidFireCount: 6, oneShotCount: 0, clusterDamage: false,
+        damage: 5, ammoType: 'AC_ROTARY', rackSize: 5, rapidFireCount: 6, oneShotCount: 0, cluster: { size: 5 },
       }],
       availableShots: new Map([['AC_ROTARY:5', 32]]),
     })).toBe(8.4);

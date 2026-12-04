@@ -1,17 +1,18 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expectedClusterHits } from './cluster-hit-table';
+import { expectedClusterHits, type ClusterRollBonus } from './cluster-hit-table';
 
 const SUSTAINED_TURNS = 10;
 
 export interface SustainedDamageWeaponFact {
+  /** Damage per cluster hit, or the whole attack's damage when no cluster roll is made. */
   readonly damage: number;
   readonly ammoType: string;
   readonly rackSize: number;
   readonly rapidFireCount: number;
   readonly oneShotCount: 0 | 1 | 2;
-  readonly clusterDamage: boolean;
+  readonly cluster?: { readonly size: number; readonly bonus?: ClusterRollBonus };
   /** Battle Armor squad mounts demand one shot per trooper. */
   readonly ammoDemandMultiplier?: number;
   /** Family-specific static multiplier, e.g. Battle Armor squad clusters. */
@@ -44,12 +45,7 @@ export function calculateSustainedDamageFromFacts(facts: SustainedDamageFacts): 
     if (weapon.ammoType !== 'NA' && weapon.oneShotCount === 0) {
       multiplier *= ammoMultipliers.get(sustainedDamageAmmoKey(weapon.ammoType, weapon.rackSize)) ?? 1;
     }
-    if (weapon.clusterDamage && weapon.rackSize > 0) {
-      multiplier *= expectedClusterHits(weapon.rackSize) / weapon.rackSize;
-    }
-    // Sustained RAC fire uses five shots for damage and the full firing rate for ammo demand.
-    if (weapon.ammoType === 'AC_ROTARY') multiplier *= expectedClusterHits(5);
-    else if (weapon.rapidFireCount > 0) multiplier *= expectedClusterHits(weapon.rapidFireCount);
+    if (weapon.cluster) multiplier *= expectedClusterHits(weapon.cluster.size, weapon.cluster.bonus);
     multiplier *= weapon.damageMultiplier ?? 1;
     total += weapon.damage * multiplier * facts.fireFraction;
   }
