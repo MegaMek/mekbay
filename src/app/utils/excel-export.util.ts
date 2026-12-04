@@ -165,7 +165,7 @@ function entityToCBTRow(unit: BaseEntity, ruleset: CBTRuleset | undefined): Reco
     const firepower = rangedWeapons.reduce((total, mount) =>
         total + unit.resolveMountedWeaponDamage(mount).maximum, 0);
     const maxRange = rangedWeapons.reduce((maximum, mount) =>
-        Math.max(maximum, ...mount.equipment.ranges), 0);
+        Math.max(maximum, ...mount.equipment.ratedRanges), 0);
     return {
         chassis: unit.fullChassis(),
         model: unit.model(),

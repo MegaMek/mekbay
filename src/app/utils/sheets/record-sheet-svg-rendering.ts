@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { RECORD_SHEET_CAP_HEIGHT, RECORD_SHEET_FONT } from './record-sheet-typography';
 
-import { ATM_AMMO_PROFILES, MML_AMMO_PROFILES, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from '../../models/ammo-weapon-profile.model';
+import { ATM_AMMO_PROFILES, MML_AMMO_PROFILES, longestRangeAmmoProfile, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from '../../models/ammo-weapon-profile.model';
 import { artemisKind, firesArtemisAmmo, isArtemisEquipment, type ArtemisKind } from '../../models/artemis-equipment.model';
 import { aerospaceMineDispenserCapacity } from '../../models/aerospace-support-equipment.model';
 import { sensorEquipmentKind } from '../../models/sensor-equipment.model';
@@ -537,13 +537,7 @@ function recordSheetEnhancementLabel(enhancement: Equipment): string {
 }
 
 function recordSheetSortRanges(weapon: WeaponEquipment): readonly number[] {
-  const profiles = recordSheetAmmoProfiles(weapon);
-  return profiles.length === 0
-    ? weapon.ranges
-    : profiles.reduce<readonly number[]>(
-        (best, profile) => (profile.ranges[2] > (best[2] ?? 0) ? profile.ranges : best),
-        weapon.ranges,
-      );
+  return longestRangeAmmoProfile(weapon)?.ranges ?? weapon.ranges;
 }
 
 function recordSheetAlternativeModes(

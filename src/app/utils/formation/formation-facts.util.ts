@@ -127,7 +127,7 @@ export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSyst
     const rangedWeapons = classic ? entity?.rangedWeapons() ?? [] : [];
     const weapons = !classic ? [] : entity
         ? rangedWeapons.map(mount => Object.freeze({
-            maxRange: Math.max(0, ...mount.equipment.ranges),
+            maxRange: Math.max(0, ...mount.equipment.ratedRanges),
             maximumDamage: entity.resolveMountedWeaponDamage(mount).maximum,
         }))
         : summary!.comp.flatMap(component => {

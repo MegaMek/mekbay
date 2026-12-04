@@ -23,7 +23,7 @@ import type { UnitSummary } from './unit-summary.model';
 import type { CBTGameRules } from './rules/game-rules';
 import { ArtilleryRange, artilleryAmmoFlak } from './rules/artillery-range';
 import { AmmoValidityUtil } from '../utils/ammo-validity.util';
-import { resolveAmmoWeaponProfile, type AmmoWeaponProfile } from './ammo-weapon-profile.model';
+import { longestRangeAmmoProfile, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from './ammo-weapon-profile.model';
 import type { EquipmentFlag } from './equipment-flags.type';
 import { AmmoMunitionFlag } from './ammo-munition-flags.type';
 import type { EquipmentRegistry } from './equipment-lookup';
@@ -612,6 +612,16 @@ export class WeaponEquipment extends Equipment {
     get rackSize(): number { return this.weapon.rackSize; }
     get ammoType(): AmmoType { return this.weapon.ammoType; }
     get ranges(): number[] { return this.weapon.ranges; }
+    /**
+     * The ranges in hexes a unit's statistics rate the weapon by: none for a designator (TAG, C3 Master) or an
+     * anti-missile system, which never attack a target; an infantry weapon's range class, which reaches three times
+     * its base range (TW p. 215); an MML's or ATM's longest-ranged ammunition; any other weapon's own ranges.
+     */
+    get ratedRanges(): readonly number[] {
+        if (this.hasAnyFlag(['F_TAG', 'F_AMS'])) return [0, 0, 0];
+        if (this.isInfantryWeapon()) return [1, 2, 3].map(band => band * this.infantry.range);
+        return longestRangeAmmoProfile(this)?.ranges ?? this.weapon.ranges;
+    }
     artilleryRangeFor(ammo: AmmoEquipment | null): ArtilleryRange | undefined {
         return this.artilleryRange?.forAmmo(ammo);
     }

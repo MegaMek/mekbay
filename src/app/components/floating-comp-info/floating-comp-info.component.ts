@@ -9,7 +9,8 @@ import type { UnitComponent } from '../../models/unit-summary.model';
 import { DataService } from '../../services/data.service';
 import type { UnitSummary } from '../../models/unit-summary.model';
 import { AmmoEquipment, type Equipment, formatEquipmentRulesRefs, WeaponEquipment } from '../../models/equipment.model';
-import { equipmentHeat, equipmentTechnologyGroups, equipmentToHitModifier, equipmentTypeLabel, type EquipmentInfoGroup } from './equipment-info';
+import { longestRangeAmmoProfile } from '../../models/ammo-weapon-profile.model';
+import { equipmentHeat,equipmentTechnologyGroups, equipmentToHitModifier, equipmentTypeLabel, type EquipmentInfoGroup } from './equipment-info';
 import { getWeaponTypeCSSClass } from '../../utils/equipment.util';
 import { OptionsService } from '../../services/options.service';
 import { gameRulesFor } from '../../models/rules/game-rules';
@@ -76,7 +77,8 @@ export class FloatingCompInfoComponent {
             const eq = this.equipment();
             if (eq instanceof WeaponEquipment) {
                 if (eq.artilleryRange) return eq.artilleryRange.description;
-                const ranges = eq.ranges;
+                // A TAG or an anti-missile system shows its own ranges, though no statistic rates it by them
+                const ranges = eq.hasNoRange() ? eq.ratedRanges : longestRangeAmmoProfile(eq)?.ranges ?? eq.ranges;
                 // Ranges has 4 entries: 0: short, 1: medium, 2: long, 3: extreme
                 return `${ranges[0]}/${ranges[1]}/${ranges[2]}`;
             }
@@ -87,7 +89,7 @@ export class FloatingCompInfoComponent {
     get minRange(): number {
         const eq = this.equipment();
         if (eq instanceof WeaponEquipment) {
-            return eq.minRange;
+            return longestRangeAmmoProfile(eq)?.minimumRange ?? eq.minRange;
         }
         return 0;
     }

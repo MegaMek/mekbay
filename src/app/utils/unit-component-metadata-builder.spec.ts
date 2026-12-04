@@ -19,6 +19,7 @@ import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-e
 import { buildingLocationName } from '../models/entity/types/building';
 import { EntityMountedEquipment } from '../models/entity/types/equipment';
 import { buildUnitComponentMetadata } from './unit-component-metadata-builder';
+import { getMaxRangeFromComponents } from './unit-range.util';
 import { EquipmentFlag } from '../models/equipment-flags.type';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 
@@ -279,6 +280,41 @@ describe('buildUnitComponentMetadata', () => {
       .toEqual(jasmine.objectContaining({ d: '1/Msl', md: '4.0' }));
   });
 
+  it('rates an MML and an ATM by their longest-ranged ammunition without it aboard', () => {
+    // The catalog MML carries no ranges of its own, the ATM its Standard missiles'
+    const mml = weapon('MML3', {
+      damage: 'cluster', ranges: [0, 0, 0, 0], rackSize: 3, ammoType: 'MML', flags: ['F_MISSILE', 'F_MML'],
+    });
+    const atm = weapon('ATM3', {
+      damage: 'cluster', ranges: [5, 10, 15, 20], rackSize: 3, ammoType: 'ATM', flags: ['F_MISSILE', 'F_ATM'],
+    });
+    const components = (launcher: WeaponEquipment) => {
+      const entity = new TankEntity(createTestEquipmentRegistry({}));
+      entity.setEquipment([mount(launcher, 'Front')]);
+      return buildUnitComponentMetadata(entity)!;
+    };
+
+    expect(components(mml).find(component => component.id === mml.id))
+      .toEqual(jasmine.objectContaining({ r: '7/14/21', m: '6' }));
+    expect(getMaxRangeFromComponents(components(mml))).toBe(21);
+    expect(components(atm).find(component => component.id === atm.id))
+      .toEqual(jasmine.objectContaining({ r: '9/18/27', m: '4' }));
+    expect(getMaxRangeFromComponents(components(atm))).toBe(27);
+  });
+
+  it('does not rate a unit by the range of a TAG or an anti-missile system', () => {
+    const entity = new TankEntity(createTestEquipmentRegistry({}));
+    const laser = weapon('laser', { damage: 5, ranges: [3, 6, 9, 12], flags: ['F_ENERGY'] });
+    const tag = weapon('tag', { damage: 0, ranges: [5, 9, 15, 18], flags: ['F_TAG'] });
+    const pointDefense = weapon('apds', { damage: 2, ranges: [1, 2, 3, 3], flags: ['F_AMS'] });
+    entity.setEquipment([mount(laser, 'Front'), mount(tag, 'Front'), mount(pointDefense, 'Front')]);
+
+    const components = buildUnitComponentMetadata(entity)!;
+    expect(components.find(component => component.id === tag.id)?.r).toBe('0/0/0');
+    expect(components.find(component => component.id === pointDefense.id)?.r).toBe('0/0/0');
+    expect(getMaxRangeFromComponents(components)).toBe(9);
+  });
+
   it('exports the maximum MML, ATM, and machine-gun-array damage', () => {
     const mmlAmmo = new AmmoEquipment({
       id: 'MML LRM Ammo', name: 'MML LRM Ammo', type: 'ammo',
@@ -430,10 +466,10 @@ describe('buildUnitComponentMetadata', () => {
 
     const components = buildUnitComponentMetadata(entity)!;
     expect(components.find(component => component.id === 'rifle')).toEqual(jasmine.objectContaining({
-      q: 16, l: 'Troop', d: '0.6', md: '0.6', r: '1',
+      q: 16, l: 'Troop', d: '0.6', md: '0.6', r: '1/2/3',
     }));
     expect(components.find(component => component.id === 'support')).toEqual(jasmine.objectContaining({
-      q: 4, l: 'Troop', d: '1.2', md: '1.2', r: '2',
+      q: 4, l: 'Troop', d: '1.2', md: '1.2', r: '2/4/6',
     }));
   });
 

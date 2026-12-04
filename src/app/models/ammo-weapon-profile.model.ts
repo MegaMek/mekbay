@@ -99,6 +99,15 @@ export const ATM_AMMO_PROFILES: readonly AmmoWeaponProfile[] = [
   ATM_HIGH_EXPLOSIVE_PROFILE,
 ];
 
+/**
+ * The longest-ranged munition a launcher can load, whatever its bins carry, since a unit can load it before the game:
+ * a Multi-Missile Launcher's LRMs, an ATM's Extended Range missiles. Null for a weapon rated by its own ranges.
+ */
+export function longestRangeAmmoProfile(weapon: { readonly ammoType: string }): AmmoWeaponProfile | null {
+  if (weapon.ammoType === 'MML') return MML_LRM_PROFILE;
+  return weapon.ammoType === 'ATM' || weapon.ammoType === 'IATM' ? ATM_EXTENDED_RANGE_PROFILE : null;
+}
+
 export function resolveAmmoWeaponProfile(ammo: AmmoProfileSource | null | undefined): AmmoWeaponProfile | null {
   if (!ammo) return null;
   if (ammo.ammoType === 'MML') {

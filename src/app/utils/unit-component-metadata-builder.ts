@@ -10,6 +10,7 @@ import {
   StructureEquipment,
   WeaponEquipment,
 } from '../models/equipment.model';
+import { longestRangeAmmoProfile } from '../models/ammo-weapon-profile.model';
 import { hasMekOrTankApplicability, isBattleArmorAmmo } from '../models/equipment-platform.model';
 import { BaseEntity } from '../models/entity/base-entity';
 import { AeroEntity } from '../models/entity/entities/aero/aero-entity';
@@ -167,7 +168,7 @@ function addSyntheticInfantryWeapon(
 ): void {
   components.set(key, {
     ...baseComponent(equipment, quantity, 0, 'Troop', weaponCategory(equipment), ''),
-    r: String(equipment.infantry?.range ?? 0), m: '0',
+    r: equipment.ratedRanges.slice(0, 3).join('/'), m: '0',
     d: formatDecimal(damage), md: formatDecimal(damage),
   });
   delete components.get(key)?.c;
@@ -334,9 +335,8 @@ function weaponComponent(
     equipment, quantity, position, location, weaponCategory(equipment), criticalSlots,
   );
   if (mount.rearMounted) entry.rear = true;
-  entry.r = aero ? aeroRange(equipment) : equipment.isInfantryWeapon()
-    ? String(equipment.infantry.range) : equipment.ranges.slice(0, 3).join('/');
-  entry.m = aero ? '-' : String(equipment.minimumRange);
+  entry.r = aero ? aeroRange(equipment) : equipment.ratedRanges.slice(0, 3).join('/');
+  entry.m = aero ? '-' : String(longestRangeAmmoProfile(equipment)?.minimumRange ?? equipment.minimumRange);
   entry.d = aero ? aeroDamage(equipment)
     : variableDamage ? '0'
     : equipment.weapon.damage === 'special' || equipment.ammoType === 'MEK_MORTAR' ? 'Special'
