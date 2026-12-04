@@ -1,14 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-const SUSTAINED_TURNS = 10;
+import { expectedClusterHits } from './cluster-hit-table';
 
-// MegaMek stores this table as float[], so preserve binary32 values before
-// promotion to double. Decimal doubles change x.x5 rounding boundaries.
-const EXPECTED_HITS_BY_RACK_SIZE = new Float32Array([
-  0, 1, 1.58, 2, 2.63, 3.17, 4, 4.49, 4.98, 5.47, 6.31,
-  7.23, 8.14, 8.59, 9.04, 9.5, 10.1, 10.8, 11.42, 12.1, 12.7,
-]);
+const SUSTAINED_TURNS = 10;
 
 export interface SustainedDamageWeaponFact {
   readonly damage: number;
@@ -40,7 +35,7 @@ export interface SustainedDamageFacts {
   readonly availableShots: ReadonlyMap<string, number>;
 }
 
-/** Exact ten-turn SVGMassPrinter sustained-damage calculation. */
+/** Average damage per turn over ten turns, rounded after summing all weapons. */
 export function calculateSustainedDamageFromFacts(facts: SustainedDamageFacts): number {
   const ammoMultipliers = calculateAmmoMultipliers(facts);
   let total = 0;
@@ -52,8 +47,9 @@ export function calculateSustainedDamageFromFacts(facts: SustainedDamageFacts): 
     if (weapon.clusterDamage && weapon.rackSize > 0) {
       multiplier *= expectedClusterHits(weapon.rackSize) / weapon.rackSize;
     }
-    if (weapon.ammoType === 'AC_ROTARY') multiplier *= 3.17;
-    else if (weapon.ammoType === 'AC_ULTRA' || weapon.ammoType === 'AC_ULTRA_THB') multiplier *= 1.42;
+    // Sustained RAC fire uses five shots for damage and the full firing rate for ammo demand.
+    if (weapon.ammoType === 'AC_ROTARY') multiplier *= expectedClusterHits(5);
+    else if (weapon.rapidFireCount > 0) multiplier *= expectedClusterHits(weapon.rapidFireCount);
     multiplier *= weapon.damageMultiplier ?? 1;
     total += weapon.damage * multiplier * facts.fireFraction;
   }
@@ -62,13 +58,6 @@ export function calculateSustainedDamageFromFacts(facts: SustainedDamageFacts): 
 
 export function sustainedDamageAmmoKey(ammoType: string, rackSize: number): string {
   return `${ammoType}:${rackSize}`;
-}
-
-export function expectedClusterHits(rackSize: number): number {
-  if (rackSize === 30 || rackSize === 40) {
-    return 2 * (EXPECTED_HITS_BY_RACK_SIZE[rackSize / 2] ?? rackSize / 2);
-  }
-  return EXPECTED_HITS_BY_RACK_SIZE[rackSize] ?? rackSize;
 }
 
 /** Exact non-aerospace/non-infantry SVGMassPrinter max-damage rule. */

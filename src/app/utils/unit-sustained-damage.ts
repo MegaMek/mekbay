@@ -9,14 +9,14 @@ import { BattleArmorEntity } from '../models/entity/entities/infantry/battle-arm
 import { InfantryEntity } from '../models/entity/entities/infantry/infantry-entity';
 import type { EntityMountedWeapon } from '../models/entity/types';
 import { flattenComponents, type UnitComponent } from '../models/unit-summary.model';
+import { expectedClusterHits } from './cluster-hit-table';
 import {
   calculateSustainedDamageFromFacts,
-  expectedClusterHits,
   maximumGroundSustainedWeaponDamage,
   sustainedDamageAmmoKey,
 } from './unit-sustained-damage-kernel';
 
-/** Port of SVGMassPrinter's ten-turn sustained DPT summary calculation. */
+/** Ten-turn sustained damage estimate using the unit's heat, ammunition and expected cluster hits. */
 export function calculateUnitSustainedDamage(
   entity: BaseEntity,
   components: readonly UnitComponent[],

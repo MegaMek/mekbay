@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-/** MegaMek's Compute.clusterHitsTable, indexed as [rack size, roll 2 through 12]. */
+/** Total Warfare p. 116. Each row lists the rack size followed by hits for rolls 2 through 12. */
 const CLUSTER_HIT_TABLE: readonly (readonly number[])[] = [
     [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [2, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2],
     [3, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3], [4, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4],
     [5, 1, 2, 2, 3, 3, 3, 3, 4, 4, 5, 5], [6, 2, 2, 3, 3, 4, 4, 4, 5, 5, 6, 6],
-    [7, 2, 2, 3, 4, 4, 4, 4, 6, 6, 7, 7], [8, 2, 3, 3, 4, 4, 5, 5, 6, 7, 8, 8],
+    [7, 2, 2, 3, 4, 4, 4, 4, 6, 6, 7, 7], [8, 3, 3, 4, 4, 5, 5, 5, 6, 6, 8, 8],
     [9, 3, 3, 4, 5, 5, 5, 5, 7, 7, 9, 9], [10, 3, 3, 4, 6, 6, 6, 6, 8, 8, 10, 10],
     [11, 4, 4, 5, 7, 7, 7, 7, 9, 9, 11, 11], [12, 4, 4, 5, 8, 8, 8, 8, 10, 10, 12, 12],
     [13, 4, 4, 5, 8, 8, 8, 8, 11, 11, 13, 13], [14, 5, 5, 6, 9, 9, 9, 9, 11, 11, 14, 14],
@@ -40,7 +40,7 @@ export function battleArmorMissileColumns(missiles: number): number[] {
     }
 }
 
-/** Returns the Java Compute cluster-hit value for a 2d6 roll and rack size. */
+/** Returns the number of hits for a 2d6 roll and rack size. */
 export function clusterHits(roll: number, rackSize: number): number {
     if (!Number.isInteger(roll) || roll < 2 || roll > 12) {
         throw new RangeError(`Cluster table roll must be an integer from 2 through 12; received ${roll}`);
@@ -52,4 +52,26 @@ export function clusterHits(roll: number, rackSize: number): number {
     // column for it. Unlike MegaMek, which rolls the remainder again, one roll serves both parts.
     const largest = [...CLUSTER_HIT_TABLE].reverse().find(candidate => candidate[0]! < rackSize)!;
     return largest[roll - 1]! + clusterHits(roll, rackSize - largest[0]!);
+}
+
+function calculateMeanClusterHits(rackSize: number): number {
+    let totalHits = 0;
+    for (let roll = 2; roll <= 12; roll++) {
+        const outcomes = 6 - Math.abs(7 - roll);
+        totalHits += outcomes * clusterHits(roll, rackSize);
+    }
+    return totalHits / 36;
+}
+
+const largestTableRack = CLUSTER_HIT_TABLE.at(-1)![0]!;
+const EXPECTED_HITS_BY_RACK_SIZE = Array.from(
+    { length: largestTableRack + 1 },
+    (_, rackSize) => calculateMeanClusterHits(rackSize),
+);
+
+/** Mean hits on a successful attack with an unmodified 2d6 cluster roll. */
+export function expectedClusterHits(rackSize: number): number {
+    if (!Number.isInteger(rackSize) || rackSize < 0) return 0;
+    // A larger rack uses split columns. Add its mean to the lookup on first use.
+    return EXPECTED_HITS_BY_RACK_SIZE[rackSize] ??= calculateMeanClusterHits(rackSize);
 }
