@@ -47,13 +47,13 @@ describe('expectedClusterHits', () => {
     expect(expectedClusterHits(45)).toBe(1028 / 36);
   });
 
-  it('caps modified rolls at 12 and keeps separate means for each bonus', () => {
-    for (const bonus of [3, 1, 0, 2] as const) {
+  it('clamps modified rolls to the table and keeps separate means for each bonus', () => {
+    for (const bonus of [-1, 0, 1, 2, 3] as const) {
       for (const size of [10, 12, 40, 45]) {
         let total = 0;
         for (let first = 1; first <= 6; first++) {
           for (let second = 1; second <= 6; second++) {
-            total += clusterHits(Math.min(12, first + second + bonus), size);
+            total += clusterHits(Math.max(2, Math.min(12, first + second + bonus)), size);
           }
         }
         expect(expectedClusterHits(size, bonus)).toBe(total / 36);

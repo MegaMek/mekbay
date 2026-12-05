@@ -27,11 +27,11 @@ import type { MekEntity } from '../entity/entities/mek/mek-entity';
 import type { EquipmentTechBase } from '../entity/types/tech';
 import type { EntityWeaponHitModifier } from '../entity/types/weapon';
 import {
-    ammoMatchesWeapon,
+    precisionAmmoMovementModifier,
+    weaponTypesWithAmmo,
     AmmoEquipment,
     Equipment,
     WeaponEquipment,
-    type AmmoType,
     type WeaponDamage,
 } from '../equipment.model';
 import type { BombCapacity, BombLoad } from '../aerospace-bomb.model';
@@ -793,7 +793,6 @@ interface EffectiveWeaponTargetProjection {
     readonly modifier: number;
     readonly breakdown: readonly EffectiveTargetModifier[] | null;
 }
-const PRECISION_AMMO_TYPES = new Set<AmmoType>(['AC', 'LAC', 'AC_IMP', 'PAC']);
 
 function effectiveWeaponTargetModifier(
     row: EquipmentPanelComponent,
@@ -940,18 +939,7 @@ export function resolveEffectiveWeaponTypes(
 ): readonly WeaponType[] {
     if (row.weapon?.effectiveWeaponTypes) return row.weapon.effectiveWeaponTypes;
     if (!(row.equipment instanceof WeaponEquipment)) return [];
-    return equipmentPanelWeaponTypes(row.equipment, selectedAmmo);
-}
-
-/** Base weapon/ammunition types shared by all Entity family projections. */
-export function equipmentPanelWeaponTypes(
-    weapon: WeaponEquipment,
-    selectedAmmo: AmmoEquipment | null,
-): readonly WeaponType[] {
-    const types = new Set(weapon.getWeaponTypes());
-    selectedAmmo?.getRemovedDamageTypes().forEach(type => types.delete(type));
-    selectedAmmo?.getWeaponTypes().forEach(type => types.add(type));
-    return [...types];
+    return weaponTypesWithAmmo(row.equipment, selectedAmmo);
 }
 
 function precisionAmmoTargetModifier(
@@ -960,13 +948,9 @@ function precisionAmmoTargetModifier(
     raw: readonly TnTargetModifierBreakdownEntry[],
 ): EffectiveTargetModifier | null {
     const weapon = row.equipment;
-    if (!(weapon instanceof WeaponEquipment)
-        || !selectedAmmo.hasMunitionType('M_PRECISION')
-        || !PRECISION_AMMO_TYPES.has(weapon.ammoType)
-        || !PRECISION_AMMO_TYPES.has(selectedAmmo.ammoType)
-        || !ammoMatchesWeapon(weapon, selectedAmmo)) return null;
+    if (!(weapon instanceof WeaponEquipment)) return null;
     const movement = getTnTargetModifierGroupTotals(raw)['target-movement'];
-    const modifier = -Math.min(2, Math.max(0, movement));
+    const modifier = precisionAmmoMovementModifier(weapon, selectedAmmo, movement);
     return modifier === 0 ? null : { id: 'precision', label: 'Precision', modifier };
 }
 
@@ -1861,13 +1845,7 @@ function installedWeaponFacts(
         componentId,
         targeting?.components.get(componentId)?.ammo,
     );
-    let types: ReadonlySet<WeaponType> = new Set(equipment.getWeaponTypes());
-    if (ammo) {
-        const effective = new Set(types);
-        ammo.getRemovedDamageTypes().forEach(type => effective.delete(type));
-        ammo.getWeaponTypes().forEach(type => effective.add(type));
-        types = effective;
-    }
+    let types: ReadonlySet<WeaponType> = new Set(weaponTypesWithAmmo(equipment, ammo));
     const mode = query.componentMode(componentId);
     if (mekRiscLaserPulseActive(index, query, componentId)) types = new Set([...types, 'P']);
     types = applyHagEquipmentWeaponTypes(equipment, mode, types);

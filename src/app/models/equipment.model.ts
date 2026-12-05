@@ -898,6 +898,21 @@ export function ammoMatchesWeapon(weapon: WeaponEquipment, ammo?: AmmoEquipment 
     return weapon.rackSize <= 0 || ammo.rackSize === weapon.rackSize;
 }
 
+export function weaponTypesWithAmmo(weapon: WeaponEquipment, ammo: AmmoEquipment | null): readonly WeaponType[] {
+    const types = new Set(weapon.getWeaponTypes());
+    ammo?.getRemovedDamageTypes().forEach(type => types.delete(type));
+    ammo?.getWeaponTypes().forEach(type => types.add(type));
+    return [...types];
+}
+
+const PRECISION_AMMO_TYPES = new Set<AmmoType>(['AC', 'LAC', 'AC_IMP', 'PAC']);
+
+/** Core p. 192: precision rounds cancel up to two points of target movement. */
+export function precisionAmmoMovementModifier(weapon: WeaponEquipment, ammo: AmmoEquipment | null, movement: number): number {
+    return ammoMatchesWeapon(weapon, ammo) && ammo.hasMunitionType('M_PRECISION') && PRECISION_AMMO_TYPES.has(weapon.ammoType)
+        ? -Math.min(2, Math.max(0, movement)) : 0;
+}
+
 /** A weapon definition validated as a conventional infantry weapon. */
 export type InfantryWeaponEquipment = WeaponEquipment & { readonly infantry: InfantryData };
 

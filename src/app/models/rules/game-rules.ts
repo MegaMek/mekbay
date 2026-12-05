@@ -436,9 +436,11 @@ export abstract class CBTGameRules {
     private targetingComputerModifiers(subject: ComponentToHitSubject): ToHitModifierBreakdownEntry[] {
         const weapon = subject.targetingComputerWeapon;
         const targetingComputer = subject.targetingComputer;
-        if (!weapon || !targetingComputer || !this.targetingComputerEligible(weapon)) return [];
+        if (!weapon || !targetingComputer) return [];
+        const modifier = this.targetingComputerModifier(weapon);
+        if (modifier === 0) return [];
         if (targetingComputer.status === 'available') {
-            return [{ label: targetingComputer.label, modifier: -1, kind: 'targeting-computer' }];
+            return [{ label: targetingComputer.label, modifier, kind: 'targeting-computer' }];
         }
         return [{
             label: `${targetingComputer.label} ${targetingComputer.status === 'destroyed' ? 'Destroyed' : 'Disabled'}`,
@@ -447,7 +449,7 @@ export abstract class CBTGameRules {
         }];
     }
 
-    private targetingComputerEligible(facts: ComponentToHitWeaponFacts): boolean {
+    targetingComputerModifier(facts: ComponentToHitWeaponFacts): -1 | 0 {
         const weapon = facts.equipment;
         const types = new Set(facts.effectiveWeaponTypes);
         return isDirectFireEquipment(weapon)
@@ -457,7 +459,7 @@ export abstract class CBTGameRules {
             && !weapon.hasFlag('F_MGA')
             && (types.has('DB') || types.has('DE') || types.has('P'))
             && !types.has('F')
-            && (!types.has('C') || isHagEquipment(weapon));
+            && (!types.has('C') || isHagEquipment(weapon)) ? -1 : 0;
     }
 
     private composeToHit(

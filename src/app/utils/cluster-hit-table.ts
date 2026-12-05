@@ -54,25 +54,26 @@ export function clusterHits(roll: number, rackSize: number): number {
     return largest[roll - 1]! + clusterHits(roll, rackSize - largest[0]!);
 }
 
-export type ClusterRollBonus = 0 | 1 | 2 | 3;
+export type ClusterRollBonus = -1 | 0 | 1 | 2 | 3;
 
-function calculateMeanClusterHits(rackSize: number, bonus: ClusterRollBonus): number {
-    let totalHits = 0;
+/** Average hits, or average damage when the attack rounds its damage separately for each hit count. */
+export function meanClusterResult(rackSize: number, bonus: ClusterRollBonus, damageByHits?: readonly number[]): number {
+    let total = 0;
     for (let roll = 2; roll <= 12; roll++) {
         const outcomes = 6 - Math.abs(7 - roll);
-        totalHits += outcomes * clusterHits(Math.min(12, roll + bonus), rackSize);
+        const hits = clusterHits(Math.max(2, Math.min(12, roll + bonus)), rackSize);
+        total += outcomes * (damageByHits ? damageByHits[hits]! : hits);
     }
-    return totalHits / 36;
+    return total / 36;
 }
 
 const largestTableRack = CLUSTER_HIT_TABLE.at(-1)![0]!;
-const EXPECTED_HITS_BY_BONUS = ([0, 1, 2, 3] as const).map(bonus =>
-    Array.from({ length: largestTableRack + 1 }, (_, rackSize) => calculateMeanClusterHits(rackSize, bonus)),
-);
+const EXPECTED_HITS_BY_BONUS = ([-1, 0, 1, 2, 3] as const).map(bonus =>
+    Array.from({ length: largestTableRack + 1 }, (_, rackSize) => meanClusterResult(rackSize, bonus)));
 
 /** Mean hits on a successful attack with the given bonus to the 2d6 cluster roll. */
 export function expectedClusterHits(rackSize: number, bonus: ClusterRollBonus = 0): number {
     if (!Number.isInteger(rackSize) || rackSize < 0) return 0;
     // A larger rack uses split columns. Add its mean to the lookup on first use.
-    return EXPECTED_HITS_BY_BONUS[bonus]![rackSize] ??= calculateMeanClusterHits(rackSize, bonus);
+    return EXPECTED_HITS_BY_BONUS[bonus + 1]![rackSize] ??= meanClusterResult(rackSize, bonus);
 }

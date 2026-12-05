@@ -361,6 +361,11 @@ describe('UnitSummaryBuilder', () => {
     expect(summary.as.TP).toBe('XX');
     expect(summary.heat).toBeNull();
     expect(summary.dissipation).toBeNull();
+    expect(summary.dpt).toBe(0);
+    addTestEquipment(entity, new WeaponEquipment({
+      id: 'Laser', name: 'Laser', type: 'weapon', weapon: { damage: 5, ranges: [3, 6, 9, 12] },
+    }), { location: buildingLocationName({ q: 0, r: 0 }, 0) });
+    expect(new UnitSummaryBuilder().build(entity, { entryKey, ruleset: CORE_2026_RULESET, format: 'blk' }).dpt).toBe(3.6);
     expect(entity.fluff().overview).toBe('Catalog prose remains available.');
     expect(Object.prototype.hasOwnProperty.call(summary, 'fluff')).toBeFalse();
   });

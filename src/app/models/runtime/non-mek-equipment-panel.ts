@@ -46,7 +46,7 @@ import { INFERNO_LABEL, platoonInfernoMissiles } from '../rules/inferno-rules';
 import { physicalAttackMeetsBuildingCover, physicalAttackMeetsWaterCover } from '../rules/physical-attack-rules';
 import { isRiscLaserPulseModule, RISC_LASER_PULSE_MODE, RISC_LASER_PULSE_HEAT_BONUS, riscLaserPulseToHitAdjustment } from '../risc-laser-mode.model';
 import { isTargetingComputerEquipment } from '../entity/utils/targeting-computer';
-import { AmmoEquipment,WeaponEquipment,ammoMatchesWeapon } from '../equipment.model';
+import { AmmoEquipment,WeaponEquipment,ammoMatchesWeapon,weaponTypesWithAmmo } from '../equipment.model';
 import { applyFlamerWeaponTypes, flamerDisplayLabel } from '../flamer-mode.model';
 import type { OptionalRules } from '../options.model';
 import type { WeaponType } from '../weapon-types.model';
@@ -74,7 +74,6 @@ EquipmentPanelAmmoLoadout,
 EquipmentPanelAmmoSource,
 EquipmentPanelComponent,
 EquipmentPanelSnapshot,
-equipmentPanelWeaponTypes,
 equipmentPanelAttachments,
 projectEquipmentPanelHit,
 projectEquipmentPanelWeaponDamage,
@@ -526,7 +525,7 @@ function projectComponent(
         ? bombast?.damage ?? equipment.damage
         : 0;
     const weaponTypes = equipment instanceof WeaponEquipment
-        ? new Set(equipmentPanelWeaponTypes(equipment, selectedAmmo))
+        ? new Set(weaponTypesWithAmmo(equipment, selectedAmmo))
         : new Set<WeaponType>();
     if (pulsed) weaponTypes.add('P');
     const effectiveWeaponTypes = equipment instanceof WeaponEquipment
@@ -1029,7 +1028,7 @@ function installedWeaponToHitSubject(
         targetingComputerWeapon: Object.freeze({
             equipment,
             effectiveWeaponTypes: Object.freeze([
-                ...equipmentPanelWeaponTypes(equipment, selectedAmmo),
+                ...weaponTypesWithAmmo(equipment, selectedAmmo),
             ]),
         }),
         targetingComputer,

@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { buildEquipmentRegistry } from '../../services/catalogs/equipment-catalog-builder';
-import { AmmoEquipment, WeaponEquipment } from '../equipment.model';
-import { equipmentPanelWeaponTypes } from '../runtime/equipment-panel';
+import { AmmoEquipment, WeaponEquipment, weaponTypesWithAmmo } from '../equipment.model';
 import { weaponTargetDisabledReason } from '../runtime/weapon-target-policy';
 import { ArtilleryRange } from './artillery-range';
 import { artilleryFlightTurns } from './artillery-flight';
@@ -60,7 +59,7 @@ describe('mapsheet artillery ranges', () => {
             const selectedAmmo = catalog.equipment[ammoId] as AmmoEquipment;
             const artilleryRange = weapon.artilleryRangeFor(selectedAmmo)!;
             expect(selectedAmmo.getWeaponTypes().includes('F')).withContext(ammoId).toBe(flak);
-            expect(equipmentPanelWeaponTypes(weapon, selectedAmmo).includes('F')).withContext(ammoId).toBe(flak);
+            expect(weaponTypesWithAmmo(weapon, selectedAmmo).includes('F')).withContext(ammoId).toBe(flak);
             for (const ruleset of ['total-warfare', 'core-2026'] as const) {
                 const reason = weaponTargetDisabledReason(
                     { weapon, selectedAmmo, artilleryRange, underwater: false, attackerInWater: false },
