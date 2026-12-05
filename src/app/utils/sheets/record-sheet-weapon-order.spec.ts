@@ -7,7 +7,7 @@ import { MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
 import { vehicleHasChargeAttack } from '../../models/rules/vehicle-runtime-rules';
 import { recordSheetFeatures } from './record-sheet-features';
 import { recordSheetInventoryMountName } from './record-sheet-inventory-equipment';
-import { recordSheetInventoryWeaponMounts } from './record-sheet-svg-rendering';
+import { recordSheetInventoryWeaponMounts } from './record-sheet-inventory-equipment';
 
 const ids = (mounts: readonly { readonly mountId: string }[]) => mounts.map(mount => mount.mountId);
 

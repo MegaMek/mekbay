@@ -47,7 +47,7 @@ import {
     aerospaceRangeCaptions,
 } from '../../utils/aerospace-range.util';
 import { applyEquipmentRowOrder } from '../../models/runtime/equipment-row-order';
-import { recordSheetInventoryWeaponMounts } from '../../utils/sheets/record-sheet-svg-rendering';
+import { recordSheetInventoryWeaponMounts } from '../../utils/sheets/record-sheet-inventory-equipment';
 import type { ComponentId } from '../../models/entity/entity-identifiers';
 import { orderedModifierTooltipLines } from '../../utils/hit-target-tooltip.util';
 import {

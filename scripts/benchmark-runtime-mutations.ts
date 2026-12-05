@@ -126,6 +126,11 @@ const COMMAND_PROFILE_COVERAGE = Object.freeze({
     'set-tractor': 'non-mek-only',
     'stun-vehicle-crew': 'non-mek-only',
     // These reach the Mek runtime but have no benchmark scenario yet; the report lists them.
+    'acknowledge-artillery': 'unprofiled',
+    'queue-mek-critical-hits': 'unprofiled',
+    'resolve-mek-explosion': 'unprofiled',
+    'resolve-mek-heat-malfunction': 'unprofiled',
+    'settle-mek-crew-hits': 'unprofiled',
     'complete-turn-step': 'unprofiled',
     'join-turn': 'unprofiled',
     'rewind-turn-step': 'unprofiled',
@@ -1055,7 +1060,7 @@ function createScenarios(fixtures: readonly BenchmarkFixture[]): readonly Mutati
         isolatedScenario('action declaration', 'unit and movement state', standard,
             coveredCommandStep('declare shutdown action', 'declare-mek-action', () => ({
                 type: 'declare-mek-action',
-                action: { schemaVersion: 1, kind: 'shutdown' },
+                action: { kind: 'shutdown' },
             }))),
         isolatedScenario('action clearing', 'unit and movement state', standard,
             coveredCommandStep('clear declared action', 'clear-mek-action', () => ({
@@ -1559,7 +1564,6 @@ function movement(mode: 'walk', distance: number): Extract<CBTUnitCommand, { typ
     return {
         type: 'declare-mek-movement',
         declaration: Object.freeze({
-            schemaVersion: 1,
             mode,
             distance,
             boosterComponentIds: Object.freeze([]),

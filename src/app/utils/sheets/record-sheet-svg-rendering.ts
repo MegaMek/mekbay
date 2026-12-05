@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { RECORD_SHEET_CAP_HEIGHT, RECORD_SHEET_FONT } from './record-sheet-typography';
 
-import { ATM_AMMO_PROFILES, MML_AMMO_PROFILES, longestRangeAmmoProfile, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from '../../models/ammo-weapon-profile.model';
+import { ATM_AMMO_PROFILES, MML_AMMO_PROFILES, resolveAmmoWeaponProfile, type AmmoWeaponProfile } from '../../models/ammo-weapon-profile.model';
 import { artemisKind, firesArtemisAmmo, linkedArtemisKind, type ArtemisKind } from '../../models/artemis-equipment.model';
 import { aerospaceMineDispenserCapacity } from '../../models/aerospace-support-equipment.model';
 import { sensorEquipmentKind } from '../../models/sensor-equipment.model';
@@ -46,7 +46,7 @@ import {
 } from './record-sheet-layout';
 import { SvgFrameUtil } from './svg-frame.util';
 import { adoptRecordSheetInventoryBlocks, recordSheetWeaponMountKey } from './record-sheet-weapon-grouping';
-import { recordSheetInventoryMountName } from './record-sheet-inventory-equipment';
+import { recordSheetInventoryMountName, recordSheetInventoryWeaponMounts } from './record-sheet-inventory-equipment';
 import { measureSvgTextCanvas } from '../svg-text.util';
 import { buildUnitIssues } from '../unit-summary-builder';
 import recordSheetIntrinsicStyle from './styles/record-sheet-intrinsic.css' with { loader: 'text' };
@@ -350,33 +350,6 @@ export function recordSheetHeatText(heat: number): string {
   return heat > 0 ? String(heat) : '—';
 }
 
-/**
- * The inventory's default weapon order, for the sheet and the weapons panel alike, is MegaMek's: long, then medium,
- * then short range, then heat, all descending, an ATM or MML ranked by its longest-range ammo. Identical weapons put
- * the front one first, and a vehicle's body-mounted weapons follow its others, as MegaMek loads them.
- */
-export function recordSheetInventoryWeaponMounts(entity: BaseEntity): readonly EntityMountedWeapon[] {
-  return [...entity.rangedWeapons()].sort((left, right) => {
-    if (left.equipment.id === right.equipment.id) {
-      if (left.rearMounted !== right.rearMounted) return left.rearMounted ? 1 : -1;
-    } else {
-      const leftRanges = recordSheetSortRanges(left.equipment);
-      const rightRanges = recordSheetSortRanges(right.equipment);
-      for (const index of [2, 1, 0]) {
-        const delta = (rightRanges[index] ?? 0) - (leftRanges[index] ?? 0);
-        if (delta !== 0) return delta;
-      }
-      if (left.equipment.heat !== right.equipment.heat) return right.equipment.heat - left.equipment.heat;
-    }
-    return recordSheetBodyLast(left, right);
-  });
-}
-
-/** MegaMek loads a vehicle's body-mounted equipment after its other locations, so its inventory lists it last. */
-export function recordSheetBodyLast(left: EntityMountedEquipment, right: EntityMountedEquipment): number {
-  return Number(left.location === 'Body') - Number(right.location === 'Body');
-}
-
 /** One row per weapon mount; layouts count identical ones per row with `groupRecordSheetWeaponRows`. */
 export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
   readonly name: string;
@@ -534,10 +507,6 @@ function recordSheetEnhancementLabel(enhancement: Equipment): string {
   if (isRiscLaserPulseModule(enhancement)) return 'w/RISC Laser Module';
   if (isLaserInsulatorEquipment(enhancement)) return 'w/Laser Insulator';
   return `w/${enhancement.shortName || enhancement.name}`;
-}
-
-function recordSheetSortRanges(weapon: WeaponEquipment): readonly number[] {
-  return longestRangeAmmoProfile(weapon)?.ranges ?? weapon.ranges;
 }
 
 function recordSheetAlternativeModes(

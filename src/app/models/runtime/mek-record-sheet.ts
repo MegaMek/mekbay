@@ -14,7 +14,7 @@ import {
 } from '../../utils/mek-critical-display.util';
 import { isCoolantPodEquipment } from './component-coolant-pod';
 import { recordSheetAmmoName } from '../../utils/record-sheet-ammo.util';
-import { recordSheetInventoryWeaponMounts } from '../../utils/sheets/record-sheet-svg-rendering';
+import { recordSheetInventoryWeaponMounts } from '../../utils/sheets/record-sheet-inventory-equipment';
 import type { CBTRuleset } from '../cbt-ruleset.model';
 import type { CrewMemberRuntimeState,CrewMemberState } from '../crew-member.model';
 import type { MekEntity } from '../entity/entities/mek/mek-entity';

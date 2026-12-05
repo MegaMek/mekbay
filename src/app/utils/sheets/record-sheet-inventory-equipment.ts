@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { WeaponEquipment, type Equipment } from '../../models/equipment.model';
+import { longestRangeAmmoProfile } from '../../models/ammo-weapon-profile.model';
 import type { BaseEntity } from '../../models/entity/base-entity';
-import type { EntityMountedEquipment } from '../../models/entity/types/equipment';
+import type { EntityMountedEquipment, EntityMountedWeapon } from '../../models/entity/types/equipment';
 import { isCargoEquipment, supportEquipmentKind, supportVariableSizeSuffix } from '../../models/support-equipment.model';
 import { isApolloEquipment } from '../../models/apollo-mode.model';
 import { isArtemisEquipment } from '../../models/artemis-equipment.model';
@@ -27,6 +28,37 @@ import { isHeatSinkEquipment } from '../../models/heat-equipment.model';
 import { isJumpJetEquipment } from '../../models/jump-equipment.model';
 import { isCoolantPodEquipment } from '../../models/runtime/component-coolant-pod';
 import { sensorEquipmentKind } from '../../models/sensor-equipment.model';
+
+/**
+ * The inventory's default weapon order, for the sheet and the weapons panel alike, is MegaMek's: long, then medium,
+ * then short range, then heat, all descending, an ATM or MML ranked by its longest-range ammo. Identical weapons put
+ * the front one first, and a vehicle's body-mounted weapons follow its others, as MegaMek loads them.
+ */
+export function recordSheetInventoryWeaponMounts(entity: BaseEntity): readonly EntityMountedWeapon[] {
+    return [...entity.rangedWeapons()].sort((left, right) => {
+        if (left.equipment.id === right.equipment.id) {
+            if (left.rearMounted !== right.rearMounted) return left.rearMounted ? 1 : -1;
+        } else {
+            const leftRanges = recordSheetSortRanges(left.equipment);
+            const rightRanges = recordSheetSortRanges(right.equipment);
+            for (const index of [2, 1, 0]) {
+                const delta = (rightRanges[index] ?? 0) - (leftRanges[index] ?? 0);
+                if (delta !== 0) return delta;
+            }
+            if (left.equipment.heat !== right.equipment.heat) return right.equipment.heat - left.equipment.heat;
+        }
+        return recordSheetBodyLast(left, right);
+    });
+}
+
+/** MegaMek loads a vehicle's body-mounted equipment after its other locations, so its inventory lists it last. */
+export function recordSheetBodyLast(left: EntityMountedEquipment, right: EntityMountedEquipment): number {
+    return Number(left.location === 'Body') - Number(right.location === 'Body');
+}
+
+function recordSheetSortRanges(weapon: WeaponEquipment): readonly number[] {
+    return longestRangeAmmoProfile(weapon)?.ranges ?? weapon.ranges;
+}
 
 /** Equipment represented elsewhere on a record sheet rather than as an inventory row. */
 export function isRecordSheetInventorySupport(

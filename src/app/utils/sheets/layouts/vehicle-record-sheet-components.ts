@@ -32,6 +32,7 @@ import {
     recordSheetEquipmentRanges,
     RECORD_SHEET_NO_RANGES,
     recordSheetEquipmentDamage,
+    recordSheetBodyLast,
     recordSheetInventoryMountName,
 } from '../record-sheet-inventory-equipment';
 import {
@@ -64,7 +65,6 @@ formatTechBase,
 paperdollPipOptions,
 readViewBox,
 recordSheetAmmoProfile,
-recordSheetBodyLast,
 recordSheetInventoryWeapons,
 setAttributes,
 setInventoryComponentIds,
