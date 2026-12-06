@@ -13,11 +13,18 @@ import {
     canonicalReferenceContent,
 } from './record-sheet-reference-table-components';
 
-/** Printable rules references shared by ground vehicles and naval vehicles. */
+/** Ground vehicles and VTOLs share the same columns. The critical hits table spans both. */
+export const VEHICLE_HIT_LOCATION_BOX = Object.freeze({ x: 18.966, y: 399, width: 323.79, height: 210.1 });
+export const VEHICLE_RIGHT_COLUMN = Object.freeze({ x: 350.286, y: 399, width: 241.18, height: 210.1 });
+export const VEHICLE_CRITICAL_BOX = Object.freeze({
+    x: VEHICLE_HIT_LOCATION_BOX.x, y: 615.6,
+    width: VEHICLE_RIGHT_COLUMN.x + VEHICLE_RIGHT_COLUMN.width - VEHICLE_HIT_LOCATION_BOX.x, height: 136.4,
+});
+
 export function drawVehicleReferenceTables(svg: SVGSVGElement, page: RecordSheetPageProfile): void {
-    drawVehicleHitLocationReference(svg, scalePageBox(page, { x: 18.966, y: 399, width: 323.79, height: 210.1 }));
-    drawVehicleMotiveReference(svg, scalePageBox(page, { x: 350.286, y: 399, width: 241.18, height: 210.1 }));
-    drawVehicleCriticalReference(svg, scalePageBox(page, { x: 18.966, y: 615.6, width: 571, height: 136.4 }));
+    drawVehicleHitLocationReference(svg, scalePageBox(page, VEHICLE_HIT_LOCATION_BOX));
+    drawVehicleMotiveReference(svg, scalePageBox(page, VEHICLE_RIGHT_COLUMN));
+    drawVehicleCriticalReference(svg, scalePageBox(page, VEHICLE_CRITICAL_BOX));
 }
 
 export function drawVehicleHitLocationReference(
@@ -26,7 +33,7 @@ export function drawVehicleHitLocationReference(
     title = 'GROUND COMBAT VEHICLE HIT LOCATION TABLE',
 ): void {
     const group = addFrame(svg, title, box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 323.79, 210.1);
+    const content = canonicalReferenceContent(group, box, VEHICLE_HIT_LOCATION_BOX.width, VEHICLE_HIT_LOCATION_BOX.height);
     for (const y of [40.5, 54.5, 68.5, 82.5, 96.5]) {
         addReferenceShade(content, 24, y, 256, 7);
     }
@@ -77,7 +84,7 @@ export function drawVehicleMotiveReference(
     title = 'MOTIVE SYSTEM DAMAGE TABLE',
 ): void {
     const group = addFrame(svg, title, box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 241.18, 210.1);
+    const content = canonicalReferenceContent(group, box, VEHICLE_RIGHT_COLUMN.width, VEHICLE_RIGHT_COLUMN.height);
     for (const [y, height] of [[34.5, 7], [48.5, 14], [69.5, 14]] as const) {
         addReferenceShade(content, 23, y, 194, height);
     }
@@ -136,7 +143,7 @@ export function drawVehicleCriticalReference(
     title = 'GROUND COMBAT VEHICLE CRITICAL HITS TABLE',
 ): void {
     const group = addFrame(svg, title, box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 571, 136.4);
+    const content = canonicalReferenceContent(group, box, VEHICLE_CRITICAL_BOX.width, VEHICLE_CRITICAL_BOX.height);
     for (const y of [43.5, 59.5, 75.5, 91.5]) addReferenceShade(content, 77, y, 418, 8);
     addText(content, 'LOCATION HIT', 306.72, 26, { size: 7.2, weight: 700, anchor: 'middle' });
     const rows: readonly (readonly string[])[] = [

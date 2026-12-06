@@ -6,6 +6,7 @@ import { PipRendererShared } from './pip-renderer.shared';
 import { PipShapeProfileGenerator } from './pip-shape-profile-generator';
 import { createPipShapeProfile, type PipShapeProfile } from './pip-shape-profile';
 import { RailPipRenderer } from './rail-pip-renderer';
+import { namespaceRecordSheetIds } from './record-sheet-svg-ids';
 import type { PipRenderOptions, PipShapeSpan } from './pip-renderer.types';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
@@ -188,6 +189,7 @@ const RANDOM_HIT_BUTTONS: Readonly<Record<string, RandomHitButtonPlacement>> = O
 
 export class PaperdollGenerator {
   private static readonly assetCache = new Map<string, PaperdollAssetCacheEntry>();
+  private static clipSequence = 0;
 
   public static async createPaperdoll(
     assetUrl: string,
@@ -292,6 +294,8 @@ export class PaperdollGenerator {
         }
       }
     }
+    // The viewer can print the selected sheet while earlier copies of the same art are hidden.
+    namespaceRecordSheetIds(sourceGroup, `paperdoll${++this.clipSequence}`, 'clipPath[id]');
     scaleGroup.appendChild(sourceGroup);
 
     sourceGroup.querySelectorAll<SVGElement>('[data-mekbay-shield]').forEach((element) => {

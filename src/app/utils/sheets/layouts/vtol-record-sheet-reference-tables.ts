@@ -13,27 +13,24 @@ import {
     canonicalReferenceContent,
     drawTurnTrack,
 } from './record-sheet-reference-table-components';
+import { VEHICLE_CRITICAL_BOX, VEHICLE_HIT_LOCATION_BOX, VEHICLE_RIGHT_COLUMN } from './vehicle-record-sheet-reference-tables';
 
 /** VTOL-only rules references. These deliberately live with the vehicle family,
  * rather than behind entity-type branches in the application-level generator. */
 export function drawVtolReferenceTables(svg: SVGSVGElement, page: RecordSheetPageProfile): void {
-    drawVtolHitLocationReference(svg, scalePageBox(page, {
-        x: 18.966, y: 399, width: 323.79, height: 210.1,
-    }));
+    drawVtolHitLocationReference(svg, scalePageBox(page, VEHICLE_HIT_LOCATION_BOX));
     drawVtolElevationTrack(svg, scalePageBox(page, {
-        x: 350.286, y: 399, width: 241.18, height: 121.66,
+        ...VEHICLE_RIGHT_COLUMN, height: 121.66,
     }));
     drawVtolPhysicalAttacksReference(svg, scalePageBox(page, {
-        x: 350.286, y: 524.16, width: 241.18, height: 81.94,
+        ...VEHICLE_RIGHT_COLUMN, y: 524.16, height: 81.94,
     }));
-    drawVtolCriticalReference(svg, scalePageBox(page, {
-        x: 18.966, y: 615.6, width: 571, height: 136.4,
-    }));
+    drawVtolCriticalReference(svg, scalePageBox(page, VEHICLE_CRITICAL_BOX));
 }
 
 function drawVtolHitLocationReference(svg: SVGSVGElement, box: Box): void {
     const group = addFrame(svg, 'VTOL COMBAT VEHICLE HIT LOCATION TABLE', box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 323.79, 210.1);
+    const content = canonicalReferenceContent(group, box, VEHICLE_HIT_LOCATION_BOX.width, VEHICLE_HIT_LOCATION_BOX.height);
     for (const y of [40.5, 54.5, 68.5, 82.5, 96.5]) {
         addReferenceShade(content, 24, y, 256, 7);
     }
@@ -80,7 +77,7 @@ function drawVtolHitLocationReference(svg: SVGSVGElement, box: Box): void {
 
 function drawVtolElevationTrack(svg: SVGSVGElement, box: Box): void {
     const group = addFrame(svg, 'VTOL ELEVATION TRACK', box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 241.18, 121.66);
+    const content = canonicalReferenceContent(group, box, VEHICLE_RIGHT_COLUMN.width, 121.66);
     const identity = { x: (value: number) => value, y: (value: number) => value, font: (value: number) => value };
     for (const [top, firstTurn] of [[28.216, 1], [74.188, 16]] as const) {
         drawTurnTrack(content, identity, {
@@ -92,7 +89,7 @@ function drawVtolElevationTrack(svg: SVGSVGElement, box: Box): void {
 
 function drawVtolPhysicalAttacksReference(svg: SVGSVGElement, box: Box): void {
     const group = addFrame(svg, 'PHYSICAL ATTACKS AGAINST VTOLS TABLE', box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 241.18, 81.94);
+    const content = canonicalReferenceContent(group, box, VEHICLE_RIGHT_COLUMN.width, 81.94);
     const columns = [40.236, 165.676];
     addText(content, 'DIFFERENCE IN LEVELS', columns[0], 31.72, {
         size: 5.7, weight: 700, anchor: 'middle',
@@ -116,7 +113,7 @@ function drawVtolPhysicalAttacksReference(svg: SVGSVGElement, box: Box): void {
 
 function drawVtolCriticalReference(svg: SVGSVGElement, box: Box): void {
     const group = addFrame(svg, 'VTOL COMBAT VEHICLE CRITICAL HITS TABLE', box, { fullWidthHeader: true });
-    const content = canonicalReferenceContent(group, box, 571, 136.4);
+    const content = canonicalReferenceContent(group, box, VEHICLE_CRITICAL_BOX.width, VEHICLE_CRITICAL_BOX.height);
     for (const y of [43.5, 59.5, 75.5, 91.5]) addReferenceShade(content, 47, y, 470, 8);
     addText(content, 'LOCATION HIT', 306.72, 26, { size: 7.2, weight: 700, anchor: 'middle' });
     const columns = [56.8, 119.28, 198.8, 301.04, 403.28, 482.8];

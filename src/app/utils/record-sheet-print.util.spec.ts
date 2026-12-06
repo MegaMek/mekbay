@@ -47,6 +47,30 @@ describe('printing displayed record sheet pages', () => {
         expect(print).not.toHaveBeenCalled();
     });
 
+    it('resolves vehicle clips inside each printed copy even with the original still mounted', async () => {
+        const sheet = page('primary');
+        sheet.innerHTML = `
+            <g>
+                <defs><clipPath id="vehicle-outline"><rect width="50" height="100"/></clipPath></defs>
+                <g clip-path="url(#vehicle-outline)"><rect width="200" height="300" fill="white"/></g>
+            </g>`;
+        const original = sheet.outerHTML;
+        document.body.appendChild(sheet);
+        try {
+            await printRecordSheetPages([sheet, sheet], { paperSize: 'letter', printMargin: 'none' }, false);
+            const pages = document.querySelectorAll<SVGSVGElement>('.record-sheet-print-page > svg');
+            expect(pages.length).toBe(2);
+            for (const printed of pages) {
+                const clip = printed.querySelector('clipPath')!;
+                expect(printed.querySelector('[clip-path]')!.getAttribute('clip-path')).toBe(`url(#${clip.id})`);
+                expect(document.getElementById(clip.id)?.closest('svg')).toBe(printed);
+            }
+            expect(sheet.outerHTML).toBe(original);
+        } finally {
+            sheet.remove();
+        }
+    });
+
     it('keeps tabletop templates at full scale when ordinary sheets use browser margins', async () => {
         const template = page('supplemental');
         template.setAttribute('data-mekbay-sheet-kind', 'building-template');

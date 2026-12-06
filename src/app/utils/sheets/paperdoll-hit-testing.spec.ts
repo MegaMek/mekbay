@@ -181,6 +181,19 @@ describe('generated paperdoll pointer targets', () => {
         });
     }
 
+    it('keeps the vehicle diagram out of the crew panel when another sheet is hidden for print', async () => {
+        const entity = tank(1);
+        const previous = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
+        mount(previous);
+        previous.style.display = 'none';
+        const selected = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
+        mount(selected);
+
+        const crew = selected.querySelector('.crewSkillButton')!.getBoundingClientRect();
+        const hit = document.elementFromPoint(crew.x + crew.width / 2, crew.y + crew.height / 2);
+        expect(hit?.closest('.vehicle-paperdoll')).toBeNull();
+    });
+
     it('preserves independent clipped targets for repeated units on a composed compact page', async () => {
         const entity = tank(2, true);
         for (const location of entity.armorLocations) entity.setArmorValue(location, 'front', 24);

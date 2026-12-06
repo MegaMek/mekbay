@@ -4,6 +4,7 @@
 import type { PrintAllOptions } from '../models/print-options.model';
 import { printInOverlay } from './print-overlay.util';
 import { fallbackRecordSheetFluffImage } from './record-sheet-center-panel.util';
+import { namespaceRecordSheetIds } from './sheets/record-sheet-svg-ids';
 
 /**
  * Prints already-rendered full pages, including a design's supplemental sheets.
@@ -17,8 +18,10 @@ export async function printRecordSheetPages(
 ): Promise<void> {
     if (sheets.length === 0) throw new Error('No record sheet pages are available to print.');
     const serializer = new XMLSerializer();
-    const content = sheets.map(sheet => {
+    const content = sheets.map((sheet, index) => {
         const page = sheet.cloneNode(true) as SVGSVGElement;
+        // Keep each copy's clips and artwork independent of the viewer and other printed pages.
+        namespaceRecordSheetIds(page, `print${index + 1}`, 'defs [id]');
         page.style.removeProperty('width');
         page.style.removeProperty('height');
         page.style.removeProperty('transform');

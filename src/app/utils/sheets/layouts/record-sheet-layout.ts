@@ -11,6 +11,7 @@ import type {
     RecordSheetPageProfile,
 } from '../record-sheet-layout';
 import { COMPACT_FOOTER_SPACE, recordSheetPageProfile } from '../record-sheet-layout';
+import { namespaceRecordSheetIds } from '../record-sheet-svg-ids';
 import {
     type Box,
     appendSheetContent,
@@ -220,7 +221,8 @@ function appendCompactBlocks(
             omitVehicleChrome,
             definitionsTarget: page,
         });
-        if (blocks.length > 1) namespaceCompactBlockIds(group, index + 1);
+        // Shared page definitions stay outside the block and retain their IDs.
+        if (blocks.length > 1) namespaceRecordSheetIds(group, `unit${index + 1}`);
         renumberCompactBlock(
             group,
             block.getAttribute('data-mekbay-numbered-title-prefix'),
@@ -236,54 +238,4 @@ function appendCompactBlocks(
         previousKind = kind;
     });
     return y + previousHeight + profile.compactGap;
-}
-
-/** A composed page is one SVG document, so every copied block must have its own
- * ID namespace. Shared definitions are merged outside the block and therefore
- * deliberately keep their stable IDs. */
-function namespaceCompactBlockIds(group: SVGGElement, unitNumber: number): void {
-    const replacements = new Map<string, string>();
-    group.querySelectorAll<SVGElement>('[id]').forEach(element => {
-        const original = element.id.trim();
-        if (original.length === 0) return;
-        const namespaced = `unit${unitNumber}-${original}`;
-        replacements.set(original, namespaced);
-        element.id = namespaced;
-    });
-    if (replacements.size === 0) return;
-
-    group.querySelectorAll<SVGElement>('*').forEach(element => {
-        rewriteFragmentReference(element, 'href', replacements);
-        rewriteFragmentReference(element, 'xlink:href', replacements);
-        for (const attribute of ['clip-path', 'filter', 'fill', 'mask', 'marker-start', 'marker-mid', 'marker-end']) {
-            const value = element.getAttribute(attribute);
-            if (value === null || !value.includes('url(#')) continue;
-            element.setAttribute(attribute, value.replace(/url\(#([^\s)]+)\)/gu, (match, id: string) => {
-                const replacement = replacements.get(id);
-                return replacement === undefined ? match : `url(#${replacement})`;
-            }));
-        }
-        for (const attribute of ['aria-labelledby', 'aria-describedby']) {
-            const value = element.getAttribute(attribute);
-            if (value === null) continue;
-            element.setAttribute(attribute, value.split(/\s+/u)
-                .map(id => replacements.get(id) ?? id)
-                .join(' '));
-        }
-        const textElement = element.getAttribute('textElement');
-        if (textElement !== null && replacements.has(textElement)) {
-            element.setAttribute('textElement', replacements.get(textElement)!);
-        }
-    });
-}
-
-function rewriteFragmentReference(
-    element: SVGElement,
-    attribute: string,
-    replacements: ReadonlyMap<string, string>,
-): void {
-    const value = element.getAttribute(attribute);
-    if (value === null || !value.startsWith('#')) return;
-    const replacement = replacements.get(value.slice(1));
-    if (replacement !== undefined) element.setAttribute(attribute, `#${replacement}`);
 }
