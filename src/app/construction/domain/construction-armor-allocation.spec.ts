@@ -4,25 +4,23 @@
 import { createTestEquipmentRegistry } from '../../models/entity/testing/test-equipment-registry';
 import { AeroEntity, BattleArmorEntity, MekEntity, ProtoMekEntity, VehicleEntity } from '../../models/entity/entities';
 import { CONSTRUCTION_UNIT_TYPES, createConstructionEntity, getConstructionMass, getConstructionMassCapacity } from './construction-factory';
-import { fillConstructionArmor, maximizeConstructionArmor } from './construction-armor-allocation';
+import { allocateConstructionArmor, fillConstructionArmor, maximizeConstructionArmor } from './construction-armor-allocation';
 import { WeaponEquipment } from '../../models/equipment.model';
 
 describe('native maximum armor allocation', () => {
   const registry = createTestEquipmentRegistry({});
-  it('fills the available tonnage without removing existing armor or leaving room for another point', () => {
+  it('spends the free tonnage on a fresh MegaMekLab allocation, leaving no room for another point', () => {
     const entity = createConstructionEntity('Biped', registry) as MekEntity;
     const weight = new WeaponEquipment({ id: 'ballast', name: 'Ballast', type: 'weapon', stats: { tonnage: 29, criticalSlots: 1 } });
     entity.addEquipment({ equipmentId: weight.id, equipment: weight, rearMounted: false, turretMounted: false, omniPodMounted: false, armored: false, allocation: { kind: 'location', location: 'RT' } });
     entity.setArmorValue('CT', 'rear', 8);
-    const original = new Map(entity.armorValues());
     fillConstructionArmor(entity);
     expect(getConstructionMass(entity)).toBeLessThanOrEqual(getConstructionMassCapacity(entity));
     expect(entity.totalArmorPoints()).toBeGreaterThan(8);
     expect(entity.totalArmorPoints()).toBeLessThan(entity.maximumArmorPoints());
-    for (const [location, armor] of original) {
-      expect(entity.getArmorValue(location)).toBeGreaterThanOrEqual(armor.front);
-      expect(entity.getArmorValue(location, 'rear')).toBeGreaterThanOrEqual(armor.rear);
-    }
+    // The whole budget is allocated anew: both sides match, whatever was there before.
+    expect(entity.getArmorValue('LT')).toBe(entity.getArmorValue('RT'));
+    expect(entity.getArmorValue('CT', 'rear')).toBeLessThan(8);
     const filled = new Map(entity.armorValues());
     for (const [location, armor] of filled) {
       if (armor.front + armor.rear >= (entity.maxArmorValues().get(location) ?? 0)) continue;
@@ -30,6 +28,36 @@ describe('native maximum armor allocation', () => {
       expect(getConstructionMass(entity)).toBeGreaterThan(getConstructionMassCapacity(entity));
     }
   });
+
+  it('allocates 192 points on a 65-ton Mek exactly as MegaMekLab does', () => {
+    const entity = createConstructionEntity('Biped', registry) as MekEntity;
+    entity.setTonnage(65);
+    allocateConstructionArmor(entity, 192);
+    expect([...entity.armorValues()].map(([location, armor]) => [location, armor.front, armor.rear])).toEqual([
+      ['HD', 9, 0], ['LA', 18, 0], ['LT', 21, 6], ['CT', 30, 9], ['RT', 21, 6], ['RA', 18, 0], ['LL', 27, 0], ['RL', 27, 0],
+    ]);
+  });
+
+  for (const kind of ['Biped', 'Quad', 'Tripod'] as const) {
+    it(`places every point of any budget on a ${kind} Mek, symmetrically and within each location limit`, () => {
+      const entity = createConstructionEntity(kind, registry) as MekEntity;
+      entity.setTonnage(65);
+      const [leftArm, rightArm, leftLeg, rightLeg] = kind === 'Quad' ? ['FLL', 'FRL', 'RLL', 'RRL'] : ['LA', 'RA', 'LL', 'RL'];
+      for (let budget = 0; budget <= entity.maximumArmorPoints(); budget++) {
+        allocateConstructionArmor(entity, budget);
+        expect(entity.totalArmorPoints()).withContext(`budget ${budget}`).toBe(budget);
+        for (const [location, armor] of entity.armorValues()) {
+          expect(armor.front + armor.rear).withContext(`${location} at budget ${budget}`)
+            .toBeLessThanOrEqual(entity.maxArmorValues().get(location) ?? 0);
+          expect(Math.min(armor.front, armor.rear)).toBeGreaterThanOrEqual(0);
+        }
+        for (const [left, right] of [['LT', 'RT'], [leftArm, rightArm], [leftLeg, rightLeg]]) {
+          expect(Math.abs(entity.getArmorValue(left) - entity.getArmorValue(right)))
+            .withContext(`${left}/${right} at budget ${budget}`).toBeLessThanOrEqual(1);
+        }
+      }
+    });
+  }
 
   it('leaves an overweight design unchanged', () => {
     const entity = createConstructionEntity('Biped', registry) as MekEntity;
@@ -40,11 +68,12 @@ describe('native maximum armor allocation', () => {
     expect(entity.armorValues()).toBe(armor);
   });
 
-  it('respects the vehicle global armor cap when preserving a strongly uneven allocation', () => {
+  it('fills a vehicle to its global armor cap with a fresh allocation', () => {
     const entity = createConstructionEntity('Tank', registry);
     entity.setArmorValue('Front', 'front', 180);
     fillConstructionArmor(entity);
-    expect(entity.getArmorValue('Front')).toBe(180);
+    expect(entity.getArmorValue('Front')).toBeLessThan(180);
+    expect(entity.getArmorValue('Left')).toBe(entity.getArmorValue('Right'));
     expect(entity.totalArmorPoints()).toBe(entity.maximumArmorPoints());
     expect(getConstructionMass(entity)).toBeLessThanOrEqual(getConstructionMassCapacity(entity));
   });
