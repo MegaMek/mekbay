@@ -183,6 +183,20 @@ describe('ForcePersistenceService cloud acknowledgements', () => {
         expect(loaded.getExpectedCloudCBTForceV2Revision()).toBe(3000);
     });
 
+    it('does not create a force on reconnect that was never saved on this device', async () => {
+        const roster = new CBTForce('Shared roster', TestBed.inject(DataService), TestBed.inject(Injector));
+        // A roster link adds its units, which mints the force ID, before the force joins the workspace.
+        await roster.addGroup('Half Star');
+        expect(roster.instanceId()).not.toBeNull();
+        expect(persistence.activateForceAuthority(roster)).toBeTrue();
+
+        await persistence.saveForceMissingFromCloud(roster);
+
+        expect(ws.sendAndWaitForResponse).not.toHaveBeenCalled();
+        expect(db.saveForce).not.toHaveBeenCalled();
+        expect(persistence.hasDurableForceIdentity(roster)).toBeFalse();
+    });
+
     it('does not replace an acknowledged cloud revision with a late missing-force response', async () => {
         await persistence.saveForceMissingFromCloud(force);
 

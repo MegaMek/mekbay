@@ -6,6 +6,7 @@ import { OptionsService } from '../../services/options.service';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { ForceBuilderService } from '../../services/force-builder.service';
+import { ForcePersistenceService } from '../../services/force-persistence.service';
 import { ToastService } from '../../services/toast.service';
 import { copyTextToClipboard } from '../../utils/clipboard.util';
 import { buildShareUrl } from '../../utils/share-url.util';
@@ -178,6 +179,7 @@ export class ShareForceDialogComponent {
     public dialogRef = inject<DialogRef<string | number | null, ShareForceDialogComponent>>(DialogRef);
     private data: ShareForceDialogData = inject(DIALOG_DATA);
     forceBuilderService = inject(ForceBuilderService);
+    private readonly forcePersistence = inject(ForcePersistenceService);
     toastService = inject(ToastService);
     private dialogsService = inject(DialogsService);
     instanceId = signal<string | null>(null);
@@ -279,8 +281,8 @@ export class ShareForceDialogComponent {
         // Single-force clean URL (units-based, for sharing without instance IDs)
         const singleForceParams = buildForceQueryParams(this.force);
 
-        // Instance ID of the current force
-        const instanceId = this.force.instanceId() || null;
+        // A live link needs a stored force; a roster not saved yet has only its clean link.
+        const instanceId = this.forcePersistence.hasStoredForceIdentity(this.force) ? this.force.instanceId() : null;
         this.instanceId.set(instanceId);
 
         this.shareLiveUrl.set(instanceId

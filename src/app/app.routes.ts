@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { inject, Injector } from '@angular/core';
+import { inject } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RedirectCommand, Router, type CanActivateFn, type ResolveFn, type Routes } from '@angular/router';
 import { filter, map, take } from 'rxjs';
@@ -35,23 +35,18 @@ const constructionUnitResolver: ResolveFn<UnitSummary | CBTForceMember | typeof 
   if (router.currentNavigation()?.extras.info === CONSTRUCTION_URL_SYNC) return CONSTRUCTION_URL_SYNC;
   const uuidParam = route.paramMap.get('uuid');
   if (!uuidParam) return undefined;
-  const data = inject(DataService);
+  const customUnits = inject(CustomUnitSyncService);
   const toast = inject(ToastService);
-  const injector = inject(Injector);
   try {
     const uuid = asUnitUuid(uuidParam);
     const member = router.currentNavigation()?.extras.info;
     if (member instanceof CBTForceMember && member.entity.uuid() === uuid) {
-      if (member.force.readOnly() || member.force.getCBTMember(member.id) !== member) {
-        throw new Error('This force unit is no longer available for refitting.');
+      if (member.force.getCBTMember(member.id) !== member) {
+        throw new Error('This force unit is no longer available.');
       }
       return member;
     }
-    let unit = data.getUnitByUuid(uuid);
-    if (!unit) {
-      await injector.get(CustomUnitSyncService).openShared(uuid);
-      unit = data.getUnitByUuid(uuid);
-    }
+    const unit = await customUnits.resolveLinkedUnit(uuid);
     if (!unit) throw new Error('This unit is not available on this device.');
     return unit;
   } catch (error) {

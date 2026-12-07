@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { ForceLoadingOverlayComponent, type ForceLoadingOverlayData } from '../components/force-loading-overlay/force-loading-overlay.component';
 import type { Force } from '../models/force.model';
 import type { ForceMember } from '../models/force-member.model';
+import { CustomUnitSyncService } from './custom-unit-sync.service';
 import { DataService } from './data.service';
 import { DialogsService } from './dialogs.service';
 import { ForceOperationService } from './force-operation.service';
@@ -18,11 +19,11 @@ import { LoggerService } from './logger.service';
 import { UrlService } from './url.service';
 
 describe('ForceUrlStateService', () => {
-    it('publishes a selected unit only after its force has a saved instance ID', () => {
-        const instanceId = signal('');
+    it('publishes a selected unit only once its force is stored', () => {
+        const stored = signal(false);
         const selected = signal({
             id: 'unit-1',
-            force: { instanceId: () => instanceId() },
+            force: {},
         } as unknown as ForceMember);
         const setQueryParams = jasmine.createSpy('setQueryParams');
 
@@ -33,8 +34,9 @@ describe('ForceUrlStateService', () => {
                 { provide: DataService, useValue: { isDataReady: () => false } },
                 { provide: DialogsService, useValue: {} },
                 { provide: ForceOperationService, useValue: { currentOperation: signal(null) } },
-                { provide: ForcePersistenceService, useValue: { getForce: jasmine.createSpy('getForce') } },
+                { provide: ForcePersistenceService, useValue: { hasStoredForceIdentity: () => stored() } },
                 { provide: ForceUnitAdmissionService, useValue: {} },
+                { provide: CustomUnitSyncService, useValue: {} },
                 { provide: LayoutService, useValue: {} },
                 { provide: LoggerService, useValue: {} },
                 {
@@ -54,7 +56,7 @@ describe('ForceUrlStateService', () => {
 
         expect(setQueryParams.calls.mostRecent().args[0].sel).toBeNull();
 
-        instanceId.set('force-1');
+        stored.set(true);
         TestBed.tick();
 
         expect(setQueryParams.calls.mostRecent().args[0].sel).toBe('unit-1');
@@ -95,6 +97,7 @@ describe('ForceUrlStateService', () => {
                     { provide: ForceOperationService, useValue: { currentOperation: signal(null), loadOperation } },
                     { provide: ForcePersistenceService, useValue: { getForce } },
                     { provide: ForceUnitAdmissionService, useValue: {} },
+                    { provide: CustomUnitSyncService, useValue: {} },
                     { provide: LayoutService, useValue: {} },
                     { provide: LoggerService, useValue: { warn: jasmine.createSpy('warn'), error: jasmine.createSpy('error') } },
                     { provide: UrlService, useValue: { initialParams: params, setQueryParams: jasmine.createSpy('setQueryParams') } },

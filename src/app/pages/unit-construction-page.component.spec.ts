@@ -38,13 +38,12 @@ describe('MekLab routing', () => {
     let toast: jasmine.Spy;
     let closed: Subject<void>;
     let opened: Promise<void>;
-    let cloudUnit: typeof custom | undefined;
-    let openShared: jasmine.Spy;
+    let resolveLinkedUnit: jasmine.Spy;
 
     beforeEach(async () => {
         ready = signal(true);
-        cloudUnit = undefined;
-        openShared = jasmine.createSpy('openShared').and.resolveTo();
+        resolveLinkedUnit = jasmine.createSpy('resolveLinkedUnit').and.callFake(
+            async (uuid: string) => [core, custom].find(unit => unit.uuid === uuid));
         closed = new Subject<void>();
         pickedType = 'Biped';
         editor = Object.assign(jasmine.createSpyObj('editor', ['openUnit', 'openForceMember', 'createNew', 'chooseNew', 'canLeave']), {
@@ -68,13 +67,10 @@ describe('MekLab routing', () => {
             providers: [
                 provideRouter(routes),
                 provideLocationMocks(),
-                { provide: DataService, useValue: {
-                    isDataReady: ready,
-                    getUnitByUuid: (uuid: string) => [core, custom, cloudUnit].find(unit => unit?.uuid === uuid),
-                } },
+                { provide: DataService, useValue: { isDataReady: ready } },
                 { provide: DialogsService, useValue: { createDialog } },
                 { provide: ToastService, useValue: { showToast: toast } },
-                { provide: CustomUnitSyncService, useValue: { openShared } },
+                { provide: CustomUnitSyncService, useValue: { resolveLinkedUnit } },
             ],
         });
         router = TestBed.inject(Router);
@@ -139,14 +135,6 @@ describe('MekLab routing', () => {
         expect(editor.openUnit).toHaveBeenCalledOnceWith(core);
     });
 
-    it('opens a shared custom MekLab link after fetching a missing design', async () => {
-        const uuid = '019f6767-0dcb-7bb8-992f-000000000099';
-        openShared.and.callFake(async () => { cloudUnit = createEmptyUnit({ uuid, origin: 'user', isCustom: true }); });
-        await open(`/meklab/${uuid}`);
-        expect(openShared).toHaveBeenCalledOnceWith(uuid);
-        expect(editor.openUnit).toHaveBeenCalledOnceWith(cloudUnit!);
-    });
-
     it('opens a search unit through the shared button and preserves query parameters', async () => {
         await harness.navigateByUrl('/?q=hunchback&gs=cbt');
         const button = TestBed.createComponent(UnitConstructionButtonComponent);
@@ -172,13 +160,17 @@ describe('MekLab routing', () => {
         expect(TestBed.inject(Location).getState()).toEqual(jasmine.objectContaining({ navigationId: jasmine.any(Number) }));
     });
 
-    it('keeps read-only force refits disabled', async () => {
+    it('opens a read-only force unit for viewing instead of disabling the button', async () => {
+        const member = forceMember(true);
         const button = TestBed.createComponent(UnitConstructionButtonComponent);
         button.componentRef.setInput('unit', core);
-        button.componentRef.setInput('forceMember', forceMember(true));
+        button.componentRef.setInput('forceMember', member);
+        expect(button.componentInstance.label()).toBe('Open in Unit Construction');
         await button.componentInstance.open();
-        expect(createDialog).not.toHaveBeenCalled();
-        expect(router.url).toBe('/');
+        await opened;
+        await harness.fixture.whenStable();
+        expect(router.url).toBe(`/meklab/${core.uuid}`);
+        expect(editor.openForceMember).toHaveBeenCalledOnceWith(member);
     });
 
     it('refuses a stale force member when resolving the route', async () => {
@@ -187,7 +179,7 @@ describe('MekLab routing', () => {
         await router.navigate(['/meklab', core.uuid], { info: member });
         expect(router.url).toBe('/');
         expect(createDialog).not.toHaveBeenCalled();
-        expect(toast).toHaveBeenCalledWith('This force unit is no longer available for refitting.', 'error');
+        expect(toast).toHaveBeenCalledWith('This force unit is no longer available.', 'error');
     });
 
     for (const uuid of ['not-a-uuid', '019f6767-0dcb-7bb8-992f-000000000099']) {
@@ -249,7 +241,7 @@ describe('MekLab routing', () => {
         expect(editor.createNew).toHaveBeenCalledTimes(1);
         expect(editor.openUnit).not.toHaveBeenCalled();
         expect(editor.canLeave).not.toHaveBeenCalled();
-        expect(openShared).not.toHaveBeenCalled();
+        expect(resolveLinkedUnit).not.toHaveBeenCalled();
         // The unit type picker, then the editor once.
         expect(createDialog).toHaveBeenCalledTimes(2);
         expect(closeDialog).not.toHaveBeenCalled();

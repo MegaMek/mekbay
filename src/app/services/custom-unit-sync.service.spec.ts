@@ -39,6 +39,7 @@ describe('custom unit account sync', () => {
     let connected: boolean, service: CustomUnitSyncService, library: CustomUnitsService;
     let remote: SavedCustomUnit[], currentAccount: ReturnType<typeof signal<string>>;
     let notify: (message: Record<string, unknown>) => void;
+    const catalog = new Map<string, { uuid: string }>();
     /** Designs per manifest page the fake server sends. */
     let pageSize: number;
     const notificationComplete = () => (service as unknown as { notifications?: Promise<void> }).notifications;
@@ -71,7 +72,10 @@ describe('custom unit account sync', () => {
                     if (next) rows.set(key, next); else rows.delete(key);
                     return next;
                 }) } },
-            { provide: DataService, useValue: { refreshCustomUnits: async () => undefined } },
+            { provide: DataService, useValue: { refreshCustomUnits: async () => undefined,
+                getUnitByIdentifier: (identifier: string) => catalog.get(identifier),
+                // The real catalog is rebuilt from the library, where a fetched preview lands.
+                getUnitByUuid: (uuid: UnitUuid) => library.records().some(r => r.uuid === uuid) ? { uuid } : undefined } },
             { provide: LoggerService, useValue: { warn: () => undefined } },
             { provide: ToastService, useValue: { showToast: toast } },
         ] });
@@ -127,6 +131,18 @@ describe('custom unit account sync', () => {
         expect(rows.size).toBe(0);
         expect(await library.get(id(1))).toBeUndefined();
         expect(request.calls.allArgs().some(args => args[0].action === 'saveCustomUnit')).toBeFalse();
+    });
+
+    it('resolves a linked unit from the catalog, fetching only a design this account does not have', async () => {
+        await setup(); remote = [await record(1, { owned: false })];
+        const known = { uuid: 'catalog-unit' };
+        catalog.set('Atlas AS7-D', known);
+        expect(await service.resolveLinkedUnit('Atlas AS7-D')).toEqual(jasmine.objectContaining(known));
+        expect(request).not.toHaveBeenCalled();
+        expect(await service.resolveLinkedUnit(id(1))).toEqual(jasmine.objectContaining({ uuid: id(1) }));
+        expect(rows.size).toBe(0);
+        await expectAsync(service.resolveLinkedUnit('missing-old-unit-name')).toBeRejected();
+        await expectAsync(service.resolveLinkedUnit(id(2))).toBeRejectedWithError(/no longer available/);
     });
 
     it('also keeps a share-link preview temporary when the server reports ownership', async () => {

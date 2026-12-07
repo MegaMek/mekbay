@@ -26,9 +26,9 @@ describe('parseForceUrl', () => {
         createEmptyUnit({ name: 'BMLocust_LCT1V', mul1id: 1901 }),
     ];
 
-    it('resolves each legacy name or UUID token through the catalog identifier lookup', () => {
+    it('resolves each legacy name or UUID token through the catalog identifier lookup', async () => {
         const getUnitByIdentifier = jasmine.createSpy('getUnitByIdentifier').and.callFake(identifierLookup(units));
-        const groups = parseForceUrl(`BMAtlas_AS7D,${units[2].uuid}`, getUnitByIdentifier);
+        const groups = await parseForceUrl(`BMAtlas_AS7D,${units[2].uuid}`, getUnitByIdentifier);
 
         expect(getUnitByIdentifier.calls.allArgs()).toEqual([['BMAtlas_AS7D'], [units[2].uuid]]);
         expect(groups).toEqual([jasmine.objectContaining({
@@ -41,9 +41,9 @@ describe('parseForceUrl', () => {
         })]);
     });
 
-    it('decodes group metadata and skills', () => {
+    it('decodes group metadata and skills', async () => {
         const logger = { warn: jasmine.createSpy('warn') };
-        const groups = parseForceUrl(`Alpha;assault~${units[0].uuid}:3:4,${units[2].uuid}`, identifierLookup(units), logger);
+        const groups = await parseForceUrl(`Alpha;assault~${units[0].uuid}:3:4,${units[2].uuid}`, identifierLookup(units), logger);
 
         expect(groups).toEqual([{
             name: 'Alpha',
@@ -56,10 +56,15 @@ describe('parseForceUrl', () => {
         expect(logger.warn).not.toHaveBeenCalled();
     });
 
-    it('reports missing rows and never creates a compatibility runtime', () => {
+    it('waits for a unit that has to be fetched before it resolves', async () => {
+        const groups = await parseForceUrl(`${units[0].uuid},${units[1].uuid}`, async identifier => identifierLookup(units)(identifier));
+        expect(groups[0].units.map(unit => unit.summary)).toEqual([units[0], units[1]]);
+    });
+
+    it('reports missing rows and never creates a compatibility runtime', async () => {
         const logger = { warn: jasmine.createSpy('warn') };
 
-        expect(parseForceUrl('missing', identifierLookup(units), logger)).toEqual([{
+        expect(await parseForceUrl('missing', identifierLookup(units), logger)).toEqual([{
             name: null,
             formationId: null,
             units: [],
@@ -77,9 +82,21 @@ describe('force URL serialization', () => {
         const params = buildMultiForceQueryParams([
             { force: persistedForce, alignment: 'friendly', changeSub: null },
             { force: lobbyForce, alignment: 'enemy', changeSub: null, persistInUrl: false },
-        ]);
+        ], () => true);
 
         expect(params.instance).toBe('persisted-force');
+    });
+
+    it('publishes a force whose ID names no stored force as its unit list', () => {
+        const force = Object.assign(forceWithUnits(GameSystem.CBT, [catalogUnit]), { instanceId: () => 'minted-by-first-unit' });
+        const slots = [{ force, alignment: 'friendly' as const, changeSub: null }];
+
+        expect(buildMultiForceQueryParams(slots, () => false)).toEqual(jasmine.objectContaining({
+            instance: null, units: `Alpha;assault~${catalogUnit.uuid}:3:4`, name: 'Collision test',
+        }));
+        expect(buildMultiForceQueryParams(slots, () => true)).toEqual(jasmine.objectContaining({
+            instance: 'minted-by-first-unit', units: null,
+        }));
     });
 
     function forceWithUnits(system: GameSystem, summaries: UnitSummary[] = [catalogUnit, customUnit, secondCustomUnit]): Force {
@@ -111,28 +128,28 @@ describe('force URL serialization', () => {
     }
 
     for (const system of [GameSystem.CBT, GameSystem.AS]) {
-        it(`round-trips ${system} clean shares and browser URLs with UUIDs for all units`, () => {
+        it(`round-trips ${system} clean shares and browser URLs with UUIDs for all units`, async () => {
             const force = forceWithUnits(system);
             const params = buildForceQueryParams(force);
             const multiParams = buildMultiForceQueryParams([
                 { force, alignment: 'friendly', changeSub: null },
-            ]);
+            ], () => false);
             const skills = system === GameSystem.CBT ? ':3:4' : ':3';
             const expected = `Alpha;assault~${catalogUnit.uuid}${skills},${customUnit.uuid}${skills},${secondCustomUnit.uuid}${skills}`;
 
             expect(params.units).toBe(expected);
             expect(multiParams.units).toBe(expected);
-            expect(parseForceUrl(params.units!, identifierLookup(mixedCatalog))[0].units.map(unit => unit.summary.uuid))
+            expect((await parseForceUrl(params.units!, identifierLookup(mixedCatalog)))[0].units.map(unit => unit.summary.uuid))
                 .toEqual([catalogUnit.uuid, customUnit.uuid, secondCustomUnit.uuid]);
         });
     }
 
-    it('serializes non-Mek CBT designs without requiring a Mek record sheet', () => {
+    it('serializes non-Mek CBT designs without requiring a Mek record sheet', async () => {
         const tank = createEmptyUnit({ name: 'CVCustomTank', type: 'Tank', isCustom: true });
         const force = forceWithUnits(GameSystem.CBT, [tank]);
         const params = buildForceQueryParams(force);
         expect(params.units).toBe(`Alpha;assault~${tank.uuid}:3:4`);
-        expect(parseForceUrl(params.units!, identifierLookup([tank]))[0].units[0].summary).toBe(tank);
+        expect((await parseForceUrl(params.units!, identifierLookup([tank])))[0].units[0].summary).toBe(tank);
     });
 
     it('retains a design UUID when its catalog summary is unavailable', () => {
@@ -144,14 +161,14 @@ describe('force URL serialization', () => {
 
 describe('unit share links', () => {
     for (const unit of mixedCatalog) {
-        it(`shares ${unit.isCustom ? 'custom UUID ' + unit.uuid : 'the catalog UUID'} in HTTP and app links`, () => {
+        it(`shares ${unit.isCustom ? 'custom UUID ' + unit.uuid : 'the catalog UUID'} in HTTP and app links`, async () => {
             const links = buildUnitShareLinks('https://mekbay.com', '/app/', GameSystem.CBT, unit, 'General');
             for (const link of [links.httpsUrl, links.appUrl]) {
                 const params = new URL(link).searchParams;
                 expect(params.get('shareUnit')).toBe(unit.uuid);
                 expect(params.get('tab')).toBe('General');
                 expect(params.get('gs')).toBe(GameSystem.CBT);
-                expect(parseForceUrl(params.get('shareUnit')!, identifierLookup(mixedCatalog))[0].units[0].summary).toBe(unit);
+                expect((await parseForceUrl(params.get('shareUnit')!, identifierLookup(mixedCatalog)))[0].units[0].summary).toBe(unit);
             }
         });
     }

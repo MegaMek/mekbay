@@ -56,13 +56,17 @@ export function buildForceQueryParams(force: Force | null): ForceQueryParams {
     };
 }
 
-export function buildMultiForceQueryParams(slots: readonly ForceSlot[]): ForceQueryParams {
+/** A force whose ID names no stored force yet is published as its unit list, like any unsaved force. */
+export function buildMultiForceQueryParams(
+    slots: readonly ForceSlot[],
+    hasStoredIdentity: (force: Force) => boolean,
+): ForceQueryParams {
     if (slots.length === 0) return emptyQueryParams();
     const ids: string[] = [];
     let unsaved: Force | null = null;
     for (const slot of slots) {
         if (slot.persistInUrl === false) continue;
-        const id = slot.force.instanceId();
+        const id = hasStoredIdentity(slot.force) ? slot.force.instanceId() : null;
         if (id) ids.push(slot.alignment === 'enemy' ? `enemy:${id}` : id);
         else if (!unsaved) unsaved = slot.force;
     }
@@ -79,11 +83,12 @@ export function buildMultiForceQueryParams(slots: readonly ForceSlot[]): ForceQu
 }
 
 /** Pure decoder. Runtime creation belongs exclusively to ForceUnitAdmissionService. */
-export function parseForceUrl(
+export async function parseForceUrl(
     unitsParam: string,
-    getUnitByIdentifier: (identifier: string) => UnitSummary | undefined,
+    // Asynchronous, because a design owned by another player is fetched before it resolves.
+    resolveUnit: (identifier: string) => UnitSummary | undefined | Promise<UnitSummary | undefined>,
     logger?: UrlParseLogger,
-): readonly ParsedForceUrlGroup[] {
+): Promise<readonly ParsedForceUrlGroup[]> {
     const sourceGroups = unitsParam.includes('|') || unitsParam.includes('~') ? unitsParam.split('|') : [unitsParam];
     const result: ParsedForceUrlGroup[] = [];
     for (const source of sourceGroups) {
@@ -96,7 +101,7 @@ export function parseForceUrl(
         for (const encoded of unitText.split(',')) {
             if (!encoded.trim()) continue;
             const parts = encoded.split(':');
-            const summary = getUnitByIdentifier(parts[0]);
+            const summary = await resolveUnit(parts[0]);
             if (!summary) {
                 logger?.warn(`Unit with UUID or non-custom name "${parts[0]}" not found in data`);
                 continue;

@@ -607,7 +607,10 @@
     <ng-template #unitMaterialFields let-costs>
       @if (armorOptions().length) {
         <label [class.full-row]="!structureOptions().length && !armorTechRating()"
-          >Armor<ng-container [ngTemplateOutlet]="materialCost" [ngTemplateOutletContext]="{ $implicit: costs?.armor }" /><select
+          >Armor<ng-container
+            [ngTemplateOutlet]="materialCost"
+            [ngTemplateOutletContext]="{ $implicit: costs?.armor }"
+          /><select
             class="bt-select"
             aria-label="Armor material"
             [class.danger]="materialInvalid(entity().uniformArmor()?.armor)"
@@ -2415,8 +2418,7 @@
         <span>{{ validationLabel() }}</span>
       </button>
       @if (foreignDesign()) {
-        <span>Read-only design</span>
-        <button class="bt-button active" (click)="cloneToOwn()" [disabled]="busy()">CLONE TO OWN</button>
+        <button class="bt-button primary" (click)="cloneToOwn()" [disabled]="busy()">CLONE TO OWN</button>
       }
       @if (savedUuid()) {
         <button class="bt-button danger" (click)="deleteSaved()" [disabled]="busy()">DELETE</button>
@@ -2431,9 +2433,12 @@
           </button>
         }
       }
-      <button class="bt-button active save-button" (click)="save()" [disabled]="!canSave()">
-        {{ busy() ? 'Working…' : saveLabel() }}
-      </button>
+      <!-- A read-only design saves only a pending force change or picture; its design is saved by cloning. -->
+      @if (!foreignDesign() || dirty()) {
+        <button class="bt-button active save-button" (click)="save()" [disabled]="!canSave()">
+          {{ busy() ? 'Working…' : saveLabel() }}
+        </button>
+      }
     </div>
   </footer>
 
@@ -2687,7 +2692,11 @@
               >
             }
             @let placement = buildingMountEditor(mount);
-            @if (building() ? placement?.roof && !placement?.linked : isVehicle() && weapon(eq) && !mount.location.includes('Turret')) {
+            @if (
+              building()
+                ? placement?.roof && !placement?.linked
+                : isVehicle() && weapon(eq) && !mount.location.includes('Turret')
+            ) {
               <label
                 >Weapon mount<select
                   class="bt-select"
@@ -2699,15 +2708,21 @@
                   @if (!building() || placement?.roofLevel) {
                     <option value="sponson">{{ building() ? 'Roof turret' : 'Sponson turret' }}</option>
                   }
-                  @if (!building() || placement?.pintle) { <option value="pintle">Pintle mount</option> }
+                  @if (!building() || placement?.pintle) {
+                    <option value="pintle">Pintle mount</option>
+                  }
                 </select></label
               >
             }
-            @if (building() ? placement?.facing && mount.turretType !== 'sponson' : eq.hasFlag('F_VGL') || mount.facing !== undefined) {
+            @if (
+              building()
+                ? placement?.facing && mount.turretType !== 'sponson'
+                : eq.hasFlag('F_VGL') || mount.facing !== undefined
+            ) {
               <label
                 >Facing<select
                   class="bt-select"
-                  [ngModel]="placement?.nose ? 0 : mount.facing ?? (building() ? -1 : 2)"
+                  [ngModel]="placement?.nose ? 0 : (mount.facing ?? (building() ? -1 : 2))"
                   (ngModelChange)="updateMount(mount, { facing: $event })"
                   [disabled]="!canEditMount(mount) || !!placement?.nose"
                 >
@@ -3018,5 +3033,4 @@
       }
     </section>
   }
-
 </div>

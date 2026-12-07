@@ -491,6 +491,24 @@ describe('construction editor document lifecycle', () => {
     expect(save.calls.first().args[1]).toEqual({ uuid: undefined, newUuid: draftId, originalUnitUuid: customUuid });
     expect(applyRefit).toHaveBeenCalledTimes(1);
   });
+  it('opens a foreign design from a read-only force for viewing and clones it into the library, not the force', async () => {
+    core.uuid.set(customUuid);
+    getCustom.and.resolveTo(undefined);
+    await editor.openForceMember({
+      entity: core,
+      force: { readOnly: () => true, getUnitSnapshot: () => ({ nativeSource: { isCustom: true } }) },
+    } as unknown as CBTForceMember);
+    expect(editor.forceMember()).toBeNull();
+    expect(editor.foreignDesign()).toBeTrue();
+    expect(editor.routeUuid()).toBe(customUuid);
+    editor.cloneToOwn();
+    const draftId = editor.entity().uuid();
+    expect(draftId).not.toBe(customUuid);
+    expect(editor.designEditing()).toBeTrue();
+    await editor.save();
+    expect(save.calls.mostRecent().args[1]).toEqual({ uuid: undefined, newUuid: draftId, originalUnitUuid: customUuid });
+    expect(applyRefit).not.toHaveBeenCalled();
+  });
 
   it('opens a core unit as an independent editable design with source lineage', async () => {
     const source = encodeNativeEntity(core);

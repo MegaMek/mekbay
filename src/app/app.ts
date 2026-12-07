@@ -6,7 +6,6 @@ import { Component, computed, signal, inject, effect, ChangeDetectionStrategy, v
 
 import { UnitSearchComponent } from './components/unit-search/unit-search.component';
 import { CustomUnitSyncService } from './services/custom-unit-sync.service';
-import { asUnitUuid } from './services/unit-catalog/unit-catalog.types';
 import { PageViewerComponent } from './components/page-viewer/page-viewer.component';
 import { TacticalViewComponent } from './components/tactical-view/tactical-view.component';
 import { AlphaStrikeViewerComponent } from './components/alpha-strike-viewer/alpha-strike-viewer.component';
@@ -665,12 +664,7 @@ export class App {
 
     private async openSharedUnit(identifier: string, tab?: string): Promise<void> {
         try {
-            let unit = this.dataService.getUnitByIdentifier(identifier);
-            if (!unit) {
-                const uuid = asUnitUuid(identifier);
-                await this.customUnitSync.openShared(uuid);
-                unit = this.dataService.getUnitByUuid(uuid);
-            }
+            const unit = await this.customUnitSync.resolveLinkedUnit(identifier);
             if (!unit) throw new Error('This unit is no longer available.');
             await this.showSingleUnitDetails(unit, tab);
         } catch (error) { this.toastService.showToast(error instanceof Error ? error.message : 'This unit could not be opened.', 'error'); }

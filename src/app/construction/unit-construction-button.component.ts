@@ -10,7 +10,7 @@ import { ToastService } from '../services/toast.service';
     selector: 'unit-construction-button',
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <button type="button" class="bt-button construction-button" [disabled]="disabled()"
+        <button type="button" class="bt-button construction-button" [disabled]="opening()"
             (click)="open()" [title]="label()" [attr.aria-label]="label()">
             <svg viewBox="0 0 512 512" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
                 <path fill-rule="evenodd" d="
@@ -38,13 +38,13 @@ export class UnitConstructionButtonComponent {
     readonly unit = input.required<UnitSummary>();
     readonly forceMember = input<CBTForceMember>();
     readonly opening = signal(false);
-    readonly disabled = computed(() => this.opening() || this.forceMember()?.force.readOnly() === true);
-    readonly label = computed(() => this.forceMember()
+    // A read-only force cannot be refitted; its unit opens as a design to view or clone.
+    readonly label = computed(() => this.forceMember()?.force.readOnly() === false
         ? 'Refit this force unit in Unit Construction'
         : 'Open in Unit Construction');
 
     async open(): Promise<void> {
-        if (this.disabled()) return;
+        if (this.opening()) return;
         const member = this.forceMember();
         this.opening.set(true);
         try {

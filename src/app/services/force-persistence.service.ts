@@ -158,6 +158,8 @@ export class ForcePersistenceService {
     private readonly activeForceAuthority = new Map<string, Force>();
     private readonly provisionalForceAuthority = new WeakSet<Force>();
     private readonly durableForceIdentity = new WeakMap<Force, string>();
+    /** Bumped with every durable identity, so signal readers see a first save land. */
+    private readonly durableForceIdentityVersion = signal(0);
     private readonly registeredForceIdentity = new WeakMap<Force, string>();
     private readonly ownerlessForceOperationLeases = new Map<string, Set<OwnerlessForceOperationLease>>();
     private readonly ownerlessForceOperationTail = new Map<string, Promise<void>>();
@@ -473,7 +475,7 @@ export class ForcePersistenceService {
                 ).then(() => {
                     if (this.activeForceAuthority.get(instanceId) === prepared.force
                         && prepared.force.instanceId() === instanceId) {
-                        this.durableForceIdentity.set(prepared.force, instanceId);
+                        this.recordDurableForceIdentity(prepared.force, instanceId);
                     }
                 });
             } catch (error) {
@@ -575,9 +577,23 @@ export class ForcePersistenceService {
         return true;
     }
 
+    private recordDurableForceIdentity(force: Force, instanceId: string): void {
+        this.durableForceIdentity.set(force, instanceId);
+        this.durableForceIdentityVersion.update(version => version + 1);
+    }
+
     public hasDurableForceIdentity(force: Force): boolean {
+        this.durableForceIdentityVersion();
         const instanceId = force.instanceId();
         return instanceId !== null && this.durableForceIdentity.get(force) === instanceId;
+    }
+
+    /**
+     * Whether the force's ID can reopen it. A CBT force has an ID from its first unit, before any save;
+     * another player's force is never stored on this device, but was loaded from storage.
+     */
+    public hasStoredForceIdentity(force: Force): boolean {
+        return force.instanceId() !== null && (!force.owned() || this.hasDurableForceIdentity(force));
     }
 
     private acquireOwnerlessForceOperation(instanceId: string): OwnerlessForceOperationLease | null {
@@ -775,7 +791,7 @@ export class ForcePersistenceService {
         if (result?.instanceId() === instanceId && resultHasDurableLocalIdentity) {
             // The returned exact owner materialized from an already durable
             // local/cloud record; do not reclassify it as a fresh unsaved owner.
-            this.durableForceIdentity.set(result, instanceId);
+            this.recordDurableForceIdentity(result, instanceId);
         }
         return result;
         } finally {
@@ -865,11 +881,13 @@ export class ForcePersistenceService {
         }
     }
 
-    /** Reconnect confirmed that a locally created/reloaded force has no cloud copy. */
+    /** Reconnect confirmed that a force saved on this device has no cloud copy. */
     public async saveForceMissingFromCloud(force: Force): Promise<void> {
         const instanceId = force.instanceId();
         if (!instanceId || this.activeForceAuthority.get(instanceId) !== force
             || !force.isWholeOwnerActive() || force.readOnly()) return;
+        // A roster nobody edited was never saved here either; reconnecting must not create it.
+        if (!this.hasDurableForceIdentity(force)) return;
         // A save may have succeeded since the reconnect lookup began. Its
         // acknowledgement is newer evidence than this missing-force response.
         if (typeof force.getExpectedCloudCBTForceV2Revision() === 'number') return;
@@ -1176,7 +1194,7 @@ export class ForcePersistenceService {
                 ? this.dbService.saveForce(serialized)
                 : Promise.resolve());
             if (!this.isForceSaveFenceCurrent(force, fence)) return null;
-            this.durableForceIdentity.set(force, fence.instanceId);
+            this.recordDurableForceIdentity(force, fence.instanceId);
             succeeded = true;
             return serialized;
         } catch (error) {

@@ -63,12 +63,12 @@ describe('App', () => {
   let savedSearchesServiceMock: any;
   let loggerServiceMock: any;
   let lobbyServiceMock: any;
-  let openSharedCustom: jasmine.Spy;
+  let resolveLinkedUnit: jasmine.Spy;
 
   beforeEach(async () => {
     versionUpdates = new Subject();
     fixture = null;
-    openSharedCustom = jasmine.createSpy('openSharedCustom').and.resolveTo();
+    resolveLinkedUnit = jasmine.createSpy('resolveLinkedUnit').and.resolveTo(undefined);
     swUpdateMock = {
       isEnabled: false,
       versionUpdates,
@@ -186,7 +186,7 @@ describe('App', () => {
         { provide: ForceDialogsService, useValue: forceBuilderServiceMock },
         { provide: LayoutService, useValue: layoutServiceMock },
         { provide: WsService, useValue: wsServiceMock },
-        { provide: CustomUnitSyncService, useValue: { openShared: openSharedCustom } },
+        { provide: CustomUnitSyncService, useValue: { resolveLinkedUnit } },
         { provide: DialogsService, useValue: dialogsServiceMock },
         { provide: ToastService, useValue: toastServiceMock },
         { provide: OptionsService, useValue: optionsServiceMock },
@@ -227,39 +227,29 @@ describe('App', () => {
     }
   });
 
-  it('opens the unit selected by a shareUnit identifier after catalog startup', () => {
+  it('opens the unit selected by a shareUnit identifier after catalog startup', async () => {
     const identifier = '01890f3a-9d5b-7c24-8b2e-6f8a10d31234';
     const unit = createEmptyUnit({ uuid: identifier, name: 'BMKingCrab_KGC000Custom', isCustom: true });
     urlServiceMock.getInitialParam.and.callFake((key: string) =>
       key === 'shareUnit' ? identifier : key === 'tab' ? 'General' : null);
-    dataServiceMock.getUnitByIdentifier.and.returnValue(unit);
+    resolveLinkedUnit.and.resolveTo(unit);
     fixture = TestBed.createComponent(App);
     const showDetails = spyOn(fixture.componentInstance, 'showSingleUnitDetails');
 
     dataServiceMock.isDataReady.set(true);
     fixture.detectChanges();
+    await fixture.whenStable();
 
-    expect(dataServiceMock.getUnitByIdentifier).toHaveBeenCalledOnceWith(identifier);
-    expect(showDetails).toHaveBeenCalledOnceWith(unit, 'General');
-    expect(openSharedCustom).not.toHaveBeenCalled();
-  });
-
-  it('fetches a missing custom share UUID and then opens its details', async () => {
-    const identifier = '01890f3a-9d5b-7c24-8b2e-6f8a10d31234';
-    const unit = createEmptyUnit({ uuid: identifier, isCustom: true });
-    dataServiceMock.getUnitByUuid = jasmine.createSpy('getUnitByUuid').and.returnValue(unit);
-    fixture = TestBed.createComponent(App);
-    const showDetails = spyOn(fixture.componentInstance, 'showSingleUnitDetails').and.resolveTo();
-    await (fixture.componentInstance as any).openSharedUnit(identifier, 'General');
-    expect(openSharedCustom).toHaveBeenCalledOnceWith(identifier);
+    expect(resolveLinkedUnit).toHaveBeenCalledOnceWith(identifier);
     expect(showDetails).toHaveBeenCalledOnceWith(unit, 'General');
   });
 
-  it('does not request the cloud for a missing non-UUID unit identifier', async () => {
+  it('reports a shared unit that cannot be resolved instead of opening details', async () => {
     fixture = TestBed.createComponent(App);
+    const showDetails = spyOn(fixture.componentInstance, 'showSingleUnitDetails');
     await (fixture.componentInstance as any).openSharedUnit('missing-old-unit-name');
-    expect(openSharedCustom).not.toHaveBeenCalled();
-    expect(toastServiceMock.showToast).toHaveBeenCalled();
+    expect(showDetails).not.toHaveBeenCalled();
+    expect(toastServiceMock.showToast).toHaveBeenCalledWith('This unit is no longer available.', 'error');
   });
 
   it('blocks unload while serialization, local persistence, or cloud acknowledgement is pending', () => {

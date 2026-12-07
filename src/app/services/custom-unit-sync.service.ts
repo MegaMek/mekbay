@@ -8,6 +8,7 @@ import { ToastService } from './toast.service';
 import { DataService } from './data.service';
 import { compressCustomDesign, decompressCustomDesign } from '../models/custom-design-policy';
 import type { SavedCustomUnit } from '../models/custom-unit.model';
+import type { UnitSummary } from '../models/unit-summary.model';
 import { asUnitUuid, type UnitUuid } from './unit-catalog/unit-catalog.types';
 import { sha1Base64Url } from '../utils/sha1.util';
 
@@ -257,6 +258,16 @@ export class CustomUnitSyncService {
             ownerId: remote.ownerId, owned: remote.owned, subscribed: remote.subscribed, accountUuid: account,
             createdAt: remote.createdAt, updatedAt: remote.updatedAt,
             ...(remote.originalUnitUuid ? { originalUnitUuid: remote.originalUnitUuid } : {}) };
+    }
+
+    /** The unit a link names. Another player's design joins this catalog only once fetched, as an unsaved preview. */
+    async resolveLinkedUnit(identifier: string): Promise<UnitSummary | undefined> {
+        const data = this.injector.get(DataService);
+        const known = data.getUnitByIdentifier(identifier);
+        if (known) return known;
+        const uuid = asUnitUuid(identifier);
+        await this.openShared(uuid);
+        return data.getUnitByUuid(uuid);
     }
 
     openShared(uuid: UnitUuid): Promise<void> {

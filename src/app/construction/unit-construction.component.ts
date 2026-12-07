@@ -3340,13 +3340,16 @@ export class UnitConstructionComponent {
     this.busy.set(true);
     try {
       await this.artwork.initialize();
-      if (member.force.readOnly()) throw new Error('This force is read-only.');
+      // A read-only force is never refitted: its unit opens as the design it carries, to view or clone.
+      const refit = !member.force.readOnly();
       const record = await this.customUnits.get(member.entity.uuid());
       const entity = this.customUnits.detach(member.entity);
-      establishConstructionOmniBase(entity);
+      if (refit) establishConstructionOmniBase(entity);
       this.replaceDesign(entity);
-      this.forceMember.set(member);
-      this.mountOrigins.set(this.forceConstruction.captureOrigins(member, entity));
+      if (refit) {
+        this.forceMember.set(member);
+        this.mountOrigins.set(this.forceConstruction.captureOrigins(member, entity));
+      }
       this.foreignDesign.set(
         record?.owned === false ||
           (!record && member.force.getUnitSnapshot(member.id)?.nativeSource?.isCustom === true),

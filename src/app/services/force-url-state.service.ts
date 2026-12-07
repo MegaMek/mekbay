@@ -18,6 +18,7 @@ import {
     parseForceUrl,
     type ForceQueryParams,
 } from '../utils/force-url.util';
+import { CustomUnitSyncService } from './custom-unit-sync.service';
 import { DataService } from './data.service';
 import { ForcePersistenceService } from './force-persistence.service';
 import { DialogsService } from './dialogs.service';
@@ -40,6 +41,7 @@ export interface ForceUrlWorkspace {
 @Injectable({ providedIn: 'root' })
 export class ForceUrlStateService {
     private readonly dataService = inject(DataService);
+    private readonly customUnitSync = inject(CustomUnitSyncService);
     private readonly forcePersistence = inject(ForcePersistenceService);
     private readonly dialogsService = inject(DialogsService);
     private readonly layoutService = inject(LayoutService);
@@ -80,7 +82,10 @@ export class ForceUrlStateService {
                 eraId: null,
             };
         }
-        return { ...buildMultiForceQueryParams(workspace.loadedForces()), operation: null };
+        return {
+            ...buildMultiForceQueryParams(workspace.loadedForces(), force => this.forcePersistence.hasStoredForceIdentity(force)),
+            operation: null,
+        };
     });
 
     configure(workspace: ForceUrlWorkspace): void {
@@ -99,7 +104,8 @@ export class ForceUrlStateService {
             const params = this.queryParameters();
             const workspace = this.requireWorkspace();
             const selectedUnit = workspace.selectedUnit();
-            const selectedId = selectedUnit?.force?.instanceId() ? selectedUnit.id : null;
+            const selectedId = selectedUnit?.force && this.forcePersistence.hasStoredForceIdentity(selectedUnit.force)
+                ? selectedUnit.id : null;
             if (!this.synchronizationEnabled()) return;
             this.urlService.setQueryParams({ ...params, sel: selectedId });
         });
@@ -313,7 +319,12 @@ export class ForceUrlStateService {
         unitsParam: string,
     ): Promise<ForceMember[]> {
         const admitted: ForceMember[] = [];
-        for (const parsedGroup of parseForceUrl(unitsParam, identifier => this.dataService.getUnitByIdentifier(identifier), this.logger)) {
+        // A design that cannot be fetched is skipped like any other unknown unit.
+        const resolveUnit = (identifier: string) => this.customUnitSync.resolveLinkedUnit(identifier).catch(error => {
+            this.logger.warn(`Force URL startup: unit "${identifier}" could not be fetched: ${error}`);
+            return undefined;
+        });
+        for (const parsedGroup of await parseForceUrl(unitsParam, resolveUnit, this.logger)) {
             const group = await force.addGroup(parsedGroup.name || undefined);
             if (parsedGroup.formationId) {
                 const formation = FormationAnalyzer.getDefinitionById(parsedGroup.formationId, force.gameSystem);
