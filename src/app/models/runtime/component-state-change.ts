@@ -4,6 +4,7 @@
 import type { ComponentId } from '../entity/entity-identifiers';
 import { ImmutableIndex, ImmutableSet } from '../entity/immutable-collections';
 import type { EquipmentStatus } from '../equipment-status.model';
+import { freezeAttackerTargetingState, type AttackerComponentState } from './attacker-targeting-state';
 import type { CBTUnitRuntimeState, RuntimeStatePerspective } from './cbt-unit-runtime';
 import type { NonMekUnitRuntimeState } from './non-mek-unit-instance';
 import type { AmmoRuntimeState,ComponentRuntimeState } from './runtime-state';
@@ -102,6 +103,23 @@ export function withAmmoShotsSpent<State extends CBTUnitRuntimeState>(
         ammo.set(componentId, Object.freeze({ ...current, shotsSpent: (current?.shotsSpent ?? 0) + amount }));
     }
     return { ...state, ammo: new ImmutableIndex(ammo) };
+}
+
+/** Points each weapon's ammunition preference at the bin it drew from, so an emptied bin hands over to the next. */
+export function withAmmoSourcesUsed<State extends CBTUnitRuntimeState>(
+    state: State, used: Iterable<readonly [weaponId: ComponentId, sourceId: ComponentId]>,
+): State {
+    let components: Map<ComponentId, AttackerComponentState> | undefined;
+    for (const [weaponId, sourceId] of used) {
+        const current = (components ?? state.attackerTargeting.components).get(weaponId);
+        if (!current?.ammo || current.ammo.preferredSourceId === sourceId) continue;
+        components ??= new Map(state.attackerTargeting.components);
+        components.set(weaponId, { ...current, ammo: { ...current.ammo, preferredSourceId: sourceId } });
+    }
+    return components === undefined ? state : {
+        ...state,
+        attackerTargeting: freezeAttackerTargetingState({ ...state.attackerTargeting, components }),
+    };
 }
 
 /**

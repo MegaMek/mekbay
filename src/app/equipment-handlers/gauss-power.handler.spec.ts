@@ -50,7 +50,7 @@ describe('direct V2 Gauss power handler', () => {
             type: 'fire-weapons',
 
             selections: [{ weaponId: setup.component.id }],
-        })).toEqual(jasmine.objectContaining({ accepted: true, changed: false }));
+        })).toEqual(jasmine.objectContaining({ accepted: false, changed: false }));
     });
 
     it('remains powered down while powering up and becomes selectable after end turn', () => {

@@ -66,6 +66,21 @@ export function ammoSourceFeedsWeapon(
     return weapon.oneShotCount === undefined ? source?.equipment instanceof AmmoEquipment : sourceId === weaponId;
 }
 
+/**
+ * The bin a weapon draws from: its preferred bin while that holds the shots, else the fullest other bin loaded with
+ * the same munition. `bins` are the usable bins of that munition, in a stable order, with what the volley leaves.
+ */
+export function firingAmmoSource(
+    preferredSourceId: ComponentId | undefined,
+    bins: readonly Readonly<{ sourceId: ComponentId; remaining: number }>[],
+    shots: number,
+): ComponentId | undefined {
+    const loaded = bins.filter(bin => bin.remaining >= shots);
+    const fullest = loaded.reduce<typeof loaded[number] | undefined>(
+        (best, bin) => best !== undefined && best.remaining >= bin.remaining ? best : bin, undefined);
+    return (loaded.find(bin => bin.sourceId === preferredSourceId) ?? fullest)?.sourceId;
+}
+
 /** Shared label and changed-loadout marker for runtime ammo displays. */
 export function ammoLoadoutDisplay(originalMunitionKey: string, equipment: AmmoEquipment, shots?: number) {
     return {

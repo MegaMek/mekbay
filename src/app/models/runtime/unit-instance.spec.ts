@@ -571,7 +571,7 @@ describe('CBTUnitInstance with a direct MekEntity', () => {
 
 
             selections: [{ weaponId: missingLaser.id }],
-        })).toEqual(jasmine.objectContaining({ accepted: true, changed: false }));
+        })).toEqual(jasmine.objectContaining({ accepted: false, changed: false }));
         expect(missing.instance.query().turnState().weaponsHeat).toBe(0);
     });
 

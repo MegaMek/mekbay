@@ -6,7 +6,7 @@ import { accumulateBayLosses, usedBayCapacity, internalCargoBays, readInternalBa
 import { TURRET_CLEAR_ACTIONS } from '../rules/vehicle-runtime-rules';
 
 import { missileDefenseSystems, fireMissileDefense } from './anti-missile-defense';
-import { componentAutocannonHit,withAmmoConfiguration,withAmmoShotsSpent,withComponentAutocannonHit,withComponentJammed,withComponentMode,withComponentStatuses,withPendingComponentStatuses } from './component-state-change';
+import { componentAutocannonHit,withAmmoConfiguration,withAmmoShotsSpent,withAmmoSourcesUsed,withComponentAutocannonHit,withComponentJammed,withComponentMode,withComponentStatuses,withPendingComponentStatuses } from './component-state-change';
 import { hotLoadedAmmoForWeapon } from './mek-ammo';
 import { ammoExplosionDamagePerShot } from './mek-critical-hit-v2';
 import { prototypeCaseFails } from '../case-equipment.model';
@@ -62,7 +62,8 @@ import { isUnitCover,isUnitWaterDepth,type UnitCover } from '../unit-cover.model
 import { createPristineAttackerTargetingState,expireSpotterTagDesignations,freezeAttackerTargetingState,MAX_ATTACKER_TARGETING_COMPONENTS,reconcileAttackerTargetingState,reduceAttackerTargetingCommand,type AttackerAmmoSelection,type AttackerTargetingValidationContext } from './attacker-targeting-state';
 import { projectComponentLocationStatuses,type ComponentStatusProjection } from './component-status-projection';
 import type { TargetRegistrySnapshot } from './encounter-runtime';
-import { ammoSourceFeedsWeapon,entityAmmoDefaultMunitionKey,entityAmmoLoadout,entityAmmoLoadouts,weaponAcceptsAmmo,type AmmoLoadout } from './mek-ammo';
+import { ammoSourceFeedsWeapon,entityAmmoDefaultMunitionKey,entityAmmoLoadout,entityAmmoLoadouts,firingAmmoSource,weaponAcceptsAmmo,type AmmoLoadout } from './mek-ammo';
+import { C3_UNAVAILABLE_REFUSAL,noAmmunitionRefusal } from './weapon-fire-refusal';
 import { buildNonMekRuntimeIndex,type NonMekRuntimeIndex } from './non-mek-runtime-index';
 
 import { isBoobyTrapEquipment,isMobileHpgEquipment } from '../aerospace-support-equipment.model';
@@ -902,6 +903,14 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
         state: state,
         prototypeHeat: Object.freeze([]),
     });
+    /** The rules refuse the volley; the player is told why. */
+    const refused = (message: string): NonMekSelectedWeaponFireResult => Object.freeze({
+        accepted: false,
+        changed: false,
+        state: state,
+        message,
+        prototypeHeat: Object.freeze([]),
+    });
     if (forceReadOnly) return Object.freeze({
         accepted: false,
         changed: false,
@@ -930,10 +939,19 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
     if (reconcileWeaponTargetPolicies(state.attackerTargeting, registry, binding.ruleset,
         nonMekWeaponTargetSubjects(binding, state)) !== state.attackerTargeting) return unchanged();
 
-    // A weapon fires once a turn: what stays selected after firing is left out, so the player fires in steps.
+    const vehicle = isVehicleEntity(binding.entity) ? projectVehicleRuntimeRules(binding.entity, binding.index, state, binding.ruleset, binding.crewAssignment) : null;
+    const infantry = isInfantryFamilyEntity(binding.entity) ? projectInfantryRuntimeRules(binding.entity, binding.index, state) : null;
+    const protoMek = query.projection().protoMek;
+    // The volley is what the equipment panel shows as about to fire: a selected weapon that cannot fire now (already
+    // fired this turn, destroyed, jammed, blocked) stays selected and is left out, so the player fires in steps.
     const alreadyFired = new Set(state.turn.firedWeapons);
     const selected = [...state.attackerTargeting.components]
-        .filter(([weaponId, component]) => component.selection !== undefined && !alreadyFired.has(weaponId))
+        .filter(([weaponId, component]) => component.selection !== undefined && !alreadyFired.has(weaponId)
+            && query.componentStatus(weaponId, 'committed') === 'available'
+            && state.components.get(weaponId)?.jammed !== true
+            && vehicle?.fireBlockedComponentIds.has(weaponId) !== true
+            && infantry?.fireBlockedComponentIds.has(weaponId) !== true
+            && protoMek?.fireBlockedComponentIds.has(weaponId) !== true)
         .sort(([left], [right]) => compareText(left, right));
     if (selected.length === 0 || selected.length > MAX_ATTACKER_TARGETING_COMPONENTS) {
         return unchanged();
@@ -945,28 +963,22 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
     }
     if (!c3Available && selected.some(([, component]) => component.selection?.kind === 'target'
         && state.attackerTargeting.targets.get(component.selection.targetId)?.useC3 === true)) {
-        return unchanged();
+        return refused(C3_UNAVAILABLE_REFUSAL);
     }
 
     const ammoSpends = new Map<ComponentId, number>();
+    const ammoSourcesUsed = new Map<ComponentId, ComponentId>();
+    const ammoSourceLoads = nonMekAmmoSourceLoads(binding.entity, binding.index, binding.ruleset, state);
     const prototypeHeat: PrototypeLaserHeatResult[] = [];
     const noLock = new Set(command.noLock ?? []);
     let heat = 0;
-    const vehicle = isVehicleEntity(binding.entity) ? projectVehicleRuntimeRules(binding.entity, binding.index, state, binding.ruleset, binding.crewAssignment) : null;
-    const infantry = isInfantryFamilyEntity(binding.entity) ? projectInfantryRuntimeRules(binding.entity, binding.index, state) : null;
-    const protoMek = query.projection().protoMek;
-    if (hasVacantNonMekCrew(binding.index, binding.crewAssignment)
-        || query.projection().aero?.fireControlDestroyed || query.destroyed() || query.hasCondition('shutdown')) return unchanged();
+    if (query.projection().aero?.fireControlDestroyed || query.destroyed()) return unchanged();
+    if (hasVacantNonMekCrew(binding.index, binding.crewAssignment)) return refused('This unit has no crew to fire its weapons.');
+    if (query.hasCondition('shutdown')) return refused('A shut down unit cannot fire its weapons.');
     for (const [weaponId, targeting] of selected) {
         const component = binding.index.components.get(weaponId);
         const weapon = component?.mount.equipment;
-        if (!component || !(weapon instanceof WeaponEquipment)
-            || component.mount.isPhysicalWeapon()
-            || query.componentStatus(weaponId, 'committed') !== 'available'
-            || state.components.get(weaponId)?.jammed === true
-            || vehicle?.fireBlockedComponentIds.has(weaponId) === true
-            || infantry?.fireBlockedComponentIds.has(weaponId) === true
-            || protoMek?.fireBlockedComponentIds.has(weaponId) === true) {
+        if (!component || !(weapon instanceof WeaponEquipment) || component.mount.isPhysicalWeapon()) {
             return unchanged();
         }
         // A weapon that failed to lock on still counts as fired, but spends no ammo and makes no heat (TW p. 138).
@@ -1018,39 +1030,24 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
             if (targeting.ammo !== undefined) return unchanged();
             continue;
         }
+        // The selected bin, or another loaded with the same munition once that one cannot supply the shots.
         const ammoSelection = targeting.ammo;
-        if (!ammoSelection?.preferredSourceId) return unchanged();
-        const sourceId = ammoSelection.preferredSourceId;
-        const source = binding.index.components.get(sourceId);
-        const runtimeAmmo = state.ammo.get(sourceId);
-        const loadout = source === undefined ? null : entityAmmoLoadout(
-            binding.entity,
-            source.mount,
-            binding.ruleset,
-            runtimeAmmo?.munitionOverride,
-        );
-        if (!source
-            || !loadout
-            || !ammoSourceFeedsWeapon(sourceId, source.mount, weaponId, weapon)
-            || loadout.munitionKey !== ammoSelection.munitionKey
-            || query.componentStatus(sourceId, 'committed') !== 'available'
-            || !weaponAcceptsAmmo(weapon, loadout.equipment, mode)) {
-            return unchanged();
-        }
+        const bins = ammoSelection === undefined ? [] : ammoSourceLoads
+            .filter(source => source.current.munitionKey === ammoSelection.munitionKey
+                && ammoSourceFeedsWeapon(source.componentId, binding.index.components.get(source.componentId)?.mount, weaponId, weapon)
+                && query.componentStatus(source.componentId, 'committed') === 'available'
+                && weaponAcceptsAmmo(weapon, source.current.equipment, mode))
+            .map(source => ({
+                sourceId: source.componentId,
+                remaining: source.current.capacity - (state.ammo.get(source.componentId)?.shotsSpent ?? 0)
+                    - (ammoSpends.get(source.componentId) ?? 0),
+            }));
+        const sourceId = firingAmmoSource(ammoSelection?.preferredSourceId, bins, shots);
+        if (sourceId === undefined) return refused(noAmmunitionRefusal(weapon.name));
         ammoSpends.set(sourceId, (ammoSpends.get(sourceId) ?? 0) + shots);
+        ammoSourcesUsed.set(weaponId, sourceId);
     }
 
-    for (const [sourceId, amount] of ammoSpends) {
-        const source = binding.index.components.get(sourceId)!;
-        const current = state.ammo.get(sourceId);
-        const loadout = entityAmmoLoadout(
-            binding.entity,
-            source.mount,
-            binding.ruleset,
-            current?.munitionOverride,
-        )!;
-        if ((current?.shotsSpent ?? 0) + amount > loadout.capacity) return unchanged();
-    }
     const weaponsHeat = state.turn.weaponsHeat + (binding.entity.tracksHeat() ? heat : 0);
     if (!isHeatValue(weaponsHeat)) {
         return unchanged();
@@ -1062,7 +1059,7 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
     });
     if (command.artillery?.some(shot => !selected.some(([id, component]) => id === shot.componentId
         && component.selection?.kind === 'target' && component.selection.targetId === shot.targetId))) return unchanged();
-    const fired = withAmmoShotsSpent(state, ammoSpends);
+    const fired = withAmmoSourcesUsed(withAmmoShotsSpent(state, ammoSpends), ammoSourcesUsed);
     const next = freezeNonMekUnitState({
         ...(disposableIds.length === 0 ? fired : withComponentStatuses(fired, disposableIds, 'destroyed') ?? fired),
         stateRevision: nextRevision(state.stateRevision),

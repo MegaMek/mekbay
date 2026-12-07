@@ -20,7 +20,7 @@ import {
 import { laserInsulatorAdjustedHeat } from '../laser-insulator.model';
 import { mekLaserInsulatorWeakened } from './component-laser-insulator';
 import { resolveComponentBayRuntime } from './component-bay-runtime';
-import { withAmmoShotsSpent } from './component-state-change';
+import { withAmmoShotsSpent, withAmmoSourcesUsed } from './component-state-change';
 import {
     BOMBAST_LASER_CHARGING_STATE,
     isBombastLaserComponent,
@@ -48,9 +48,11 @@ import { equipmentForComponent } from './mek-runtime-index';
 import { componentHeatSourceId } from './turn-heat-ledger';
 import {
     ammoSourceFeedsWeapon,
+    firingAmmoSource,
     mekAmmoLoadout,
     weaponAcceptsAmmo,
 } from './mek-ammo';
+import { noAmmunitionRefusal, VOLLEY_REFUSAL } from './weapon-fire-refusal';
 import { rapidFireAutocannonShotCount } from './component-rapid-fire-autocannon';
 import {
     mekRiscLaserPulseActive,
@@ -67,9 +69,10 @@ import {
 export const MAX_MEK_WEAPON_FIRE_SELECTIONS = 256;
 
 /**
- * One exact action-time weapon/source choice. It is a command operand, not a
+ * One action-time weapon/source choice. It is a command operand, not a
  * second persisted selection store. Ammunition choices pin the selected
- * munition so a reconfiguration race cannot silently fire something else.
+ * munition so a reconfiguration race cannot silently fire something else;
+ * the bin is a preference, and a plan's selections name the bin drawn from.
  */
 export interface MekWeaponFireSelectionV2 {
     readonly weaponId: ComponentId;
@@ -98,10 +101,10 @@ export type MekWeaponFirePlanRejectionCode =
     | 'DUPLICATE_WEAPON'
     | 'INVALID_WEAPON'
     | 'UNAVAILABLE_WEAPON'
+    | 'PRONE_ARM_NOT_FREE'
+    | 'PHYSICAL_ATTACK_CONFLICT'
     | 'UNSUPPORTED_INTERACTION'
     | 'INVALID_AMMO_SOURCE'
-    | 'MUNITION_CHANGED'
-    | 'INCOMPATIBLE_AMMO'
     | 'INSUFFICIENT_AMMO'
     | 'INVALID_HEAT_ROLL'
     | 'HEAT_LIMIT_EXCEEDED';
@@ -141,7 +144,32 @@ interface EffectiveMekWeaponFireSelectionV2 {
 
 export type MekWeaponFirePlanResultV2 =
     | { readonly accepted: true; readonly plan: MekWeaponFirePlanV2 }
-    | { readonly accepted: false; readonly code: MekWeaponFirePlanRejectionCode };
+    | MekWeaponFirePlanRejectionV2;
+
+/** `weaponId` names the selected weapon an ammunition rejection is about. */
+export interface MekWeaponFirePlanRejectionV2 {
+    readonly accepted: false;
+    readonly code: MekWeaponFirePlanRejectionCode;
+    readonly weaponId?: ComponentId;
+}
+
+/** What the player is told when the planner refuses a volley. */
+export function mekWeaponFireRefusal(index: MekRuntimeIndex, rejection: MekWeaponFirePlanRejectionV2): string {
+    switch (rejection.code) {
+        case 'PRONE_ARM_NOT_FREE':
+            return 'A prone Mek props itself up on one arm, so only one arm\'s weapons can fire. '
+                + 'Deselect the other arm\'s weapons.';
+        case 'PHYSICAL_ATTACK_CONFLICT':
+            return 'The selected weapons cannot fire with the declared physical attack. Deselect them or the attack.';
+        case 'INVALID_AMMO_SOURCE':
+        case 'INSUFFICIENT_AMMO': {
+            const weapon = rejection.weaponId === undefined ? undefined : equipmentForComponent(index, rejection.weaponId);
+            return weapon === undefined ? VOLLEY_REFUSAL : noAmmunitionRefusal(weapon.name);
+        }
+        default:
+            return VOLLEY_REFUSAL;
+    }
+}
 
 /**
  * Pure, fail-closed planner. Every fact is reread from the canonical entity
@@ -178,12 +206,13 @@ export function planMekWeaponFireV2(
     }
 
     const weapons = effectiveSelections.map(selection => selection.weaponId);
-    if (!proneMekCanFire(index, runtime, ruleset, weapons)
-        || fireConflictsWithPhysicalDeclaration(index, runtime, ruleset, weapons)) {
-        return rejected('UNAVAILABLE_WEAPON');
+    if (!proneMekCanFire(index, runtime, ruleset, weapons)) return rejected('PRONE_ARM_NOT_FREE');
+    if (fireConflictsWithPhysicalDeclaration(index, runtime, ruleset, weapons)) {
+        return rejected('PHYSICAL_ATTACK_CONFLICT');
     }
     const seenWeapons = new Set<ComponentId>();
     const ammoSpends = new Map<ComponentId, MekWeaponFireAmmoSpendV2>();
+    const ammoSources = new Map<ComponentId, ComponentId>();
     const ppcTransitions: MekWeaponFirePpcTransitionV2[] = [];
     const bombastTransitions: MekWeaponFireBombastTransitionV2[] = [];
     const prototypeHeat: PrototypeLaserHeatResult[] = [];
@@ -271,7 +300,7 @@ export function planMekWeaponFireV2(
             return rejected('HEAT_LIMIT_EXCEEDED');
         }
 
-        const ammoResult = selectedAmmoSpend(entity, index, ruleset, runtime, weaponId, weapon, raw);
+        const ammoResult = selectedAmmoSpend(entity, index, ruleset, runtime, weaponId, weapon, raw, ammoSpends);
         if (!ammoResult.accepted) return ammoResult;
         if (ammoResult.spend) {
             const current = ammoSpends.get(ammoResult.spend.sourceId);
@@ -279,14 +308,10 @@ export function planMekWeaponFireV2(
                 ...ammoResult.spend,
                 amount: (current?.amount ?? 0) + ammoResult.spend.amount,
             }));
+            ammoSources.set(raw.weaponId, ammoResult.spend.sourceId);
         }
     }
 
-    for (const spend of ammoSpends.values()) {
-        if (runtime.remainingAmmo(spend.sourceId) < spend.amount) {
-            return rejected('INSUFFICIENT_AMMO');
-        }
-    }
     const existingHeat = runtime.turnState().weaponsHeat;
     if (!Number.isFinite(existingHeat) || existingHeat < 0 || existingHeat + heat > MAX_MEK_TURN_NUMBER) {
         return rejected('HEAT_LIMIT_EXCEEDED');
@@ -295,7 +320,10 @@ export function planMekWeaponFireV2(
     return Object.freeze({
         accepted: true,
         plan: Object.freeze({
-            selections: Object.freeze(selections.map(selection => Object.freeze({ ...selection }))),
+            selections: Object.freeze(selections.map(selection => {
+                const ammoSourceId = ammoSources.get(selection.weaponId);
+                return Object.freeze({ ...selection, ...(ammoSourceId === undefined ? {} : { ammoSourceId }) });
+            })),
             heat,
             ammoSpends: Object.freeze([...ammoSpends.values()].sort((left, right) =>
                 left.sourceId.localeCompare(right.sourceId))),
@@ -314,7 +342,11 @@ export function applyMekWeaponFirePlanV2(
     state: MekUnitRuntimeState,
     plan: MekWeaponFirePlanV2,
 ): MekUnitRuntimeState {
-    const spent = withAmmoShotsSpent(state, plan.ammoSpends.map(spend => [spend.sourceId, spend.amount] as const));
+    const spent = withAmmoSourcesUsed(
+        withAmmoShotsSpent(state, plan.ammoSpends.map(spend => [spend.sourceId, spend.amount] as const)),
+        plan.selections.flatMap(selection => selection.ammoSourceId === undefined
+            ? [] : [[selection.weaponId, selection.ammoSourceId] as const]),
+    );
     const components = new Map<ComponentId, ComponentRuntimeState>(state.components);
     for (const transition of plan.ppcTransitions) {
         const current = components.get(transition.capacitorId);
@@ -358,7 +390,7 @@ function expandMekBayFireSelection(
     source: MekWeaponFireSelectionV2,
 ):
     | { readonly accepted: true; readonly selections: readonly EffectiveMekWeaponFireSelectionV2[] }
-    | { readonly accepted: false; readonly code: MekWeaponFirePlanRejectionCode } {
+    | MekWeaponFirePlanRejectionV2 {
     const resolved = resolveComponentBayRuntime(index, runtime, source.weaponId);
     if (resolved.kind === 'unrelated') {
         return Object.freeze({
@@ -434,6 +466,10 @@ function validBombastLifecycle(state: BombastLaserRuntimeState): boolean {
         && !(charge === undefined && fired === undefined);
 }
 
+/**
+ * The bin one weapon spends from and how much: the selected bin, or another loaded with the same munition once that
+ * one cannot supply the shots. `spends` are what the volley's earlier weapons take.
+ */
 function selectedAmmoSpend(
     entity: MekEntity,
     index: MekRuntimeIndex,
@@ -442,50 +478,54 @@ function selectedAmmoSpend(
     weaponId: ComponentId,
     weapon: WeaponEquipment,
     selection: MekWeaponFireSelectionV2,
+    spends: ReadonlyMap<ComponentId, MekWeaponFireAmmoSpendV2>,
 ):
     | { readonly accepted: true; readonly spend?: MekWeaponFireAmmoSpendV2 }
-    | { readonly accepted: false; readonly code: MekWeaponFirePlanRejectionCode } {
+    | MekWeaponFirePlanRejectionV2 {
     const tracksAmmo = weapon.ammoType !== 'NA';
     if (!tracksAmmo) {
         return selection.ammoSourceId === undefined && selection.expectedMunitionKey === undefined
             ? Object.freeze({ accepted: true })
-            : rejected('INVALID_AMMO_SOURCE');
+            : rejected('INVALID_AMMO_SOURCE', selection.weaponId);
     }
-    if (typeof selection.ammoSourceId !== 'string'
-        || typeof selection.expectedMunitionKey !== 'string'
-        || !selection.expectedMunitionKey.trim()
-        || selection.expectedMunitionKey.length > 512
-        || selection.expectedMunitionKey.includes('\0')) {
-        return rejected('INVALID_AMMO_SOURCE');
+    const munitionKey = selection.expectedMunitionKey;
+    if ((selection.ammoSourceId !== undefined && typeof selection.ammoSourceId !== 'string')
+        || typeof munitionKey !== 'string'
+        || !munitionKey.trim()
+        || munitionKey.length > 512
+        || munitionKey.includes('\0')) {
+        return rejected('INVALID_AMMO_SOURCE', selection.weaponId);
     }
-    const sourceId = selection.ammoSourceId;
-    const source = index.components.get(sourceId);
-    if (source?.kind !== 'equipment'
-        || !ammoSourceFeedsWeapon(sourceId, source.mount, weaponId, weapon)
-        || runtime.componentStatus(sourceId, 'committed') !== 'available') {
-        return rejected('INVALID_AMMO_SOURCE');
-    }
-    let loadout: ReturnType<MekWeaponFireRuntimeViewV2['ammoLoadout']>;
-    try {
-        loadout = runtime.ammoLoadout(sourceId);
-    } catch {
-        return rejected('INVALID_AMMO_SOURCE');
-    }
-    if (loadout.munitionKey !== selection.expectedMunitionKey) return rejected('MUNITION_CHANGED');
-    const selected = mekAmmoLoadout(entity, index, sourceId, ruleset, loadout.munitionKey);
-    if (!selected || !weaponAcceptsAmmo(weapon, selected.equipment, runtime.componentMode(weaponId))) {
-        return rejected('INCOMPATIBLE_AMMO');
-    }
+    const mode = runtime.componentMode(weaponId);
+    /** A working bin that feeds this weapon and holds the selected munition. */
+    const usable = (sourceId: ComponentId): boolean => {
+        const source = index.components.get(sourceId);
+        if (source?.kind !== 'equipment'
+            || !ammoSourceFeedsWeapon(sourceId, source.mount, weaponId, weapon)
+            || runtime.componentStatus(sourceId, 'committed') !== 'available') {
+            return false;
+        }
+        try {
+            if (runtime.ammoLoadout(sourceId).munitionKey !== munitionKey) return false;
+        } catch {
+            return false;
+        }
+        const loadout = mekAmmoLoadout(entity, index, sourceId, ruleset, munitionKey);
+        return loadout !== null && weaponAcceptsAmmo(weapon, loadout.equipment, mode);
+    };
+    const amount = rapidFireAutocannonShotCount(weapon, mode);
+    const bins = [...index.components.keys()].sort().filter(usable).map(sourceId => ({
+        sourceId,
+        remaining: runtime.remainingAmmo(sourceId) - (spends.get(sourceId)?.amount ?? 0),
+    }));
+    const sourceId = firingAmmoSource(selection.ammoSourceId, bins, amount);
+    if (sourceId === undefined) return rejected('INSUFFICIENT_AMMO', selection.weaponId);
     return Object.freeze({
         accepted: true,
-        spend: Object.freeze({
-            sourceId,
-            amount: rapidFireAutocannonShotCount(weapon, runtime.componentMode(weaponId)),
-            munitionKey: loadout.munitionKey,
-        }),
+        spend: Object.freeze({ sourceId, amount, munitionKey }),
     });
 }
 
-function rejected(code: MekWeaponFirePlanRejectionCode): Extract<MekWeaponFirePlanResultV2, { accepted: false }> {
-    return Object.freeze({ accepted: false, code });
+function rejected(code: MekWeaponFirePlanRejectionCode, weaponId?: ComponentId): MekWeaponFirePlanRejectionV2 {
+    return Object.freeze({ accepted: false, code, ...(weaponId === undefined ? {} : { weaponId }) });
 }

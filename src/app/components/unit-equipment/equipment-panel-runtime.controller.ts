@@ -408,9 +408,9 @@ export class EquipmentPanelRuntimeController {
                 ...(resolution?.noLock.length ? { noLock: resolution.noLock } : {}),
                 ...(resolution?.artillery?.length ? { artillery: resolution.artillery } : {}),
             }, ...(context ? [context] : []));
-            // Only what the unit recorded is resolved: a fire the rules refuse changes nothing.
+            // Only what the unit recorded is resolved: a fire the rules refuse changes nothing and says why.
             if (!result.accepted) {
-                this.rejectCommand();
+                this.rejectCommand(result.message);
                 return;
             }
             this.reportPrototypeHeat(current, result.prototypeHeat ?? Object.freeze([]));

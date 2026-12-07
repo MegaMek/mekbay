@@ -99,6 +99,7 @@ import { bombastLaserEquipmentProfile } from '../bombast-laser-mode.model';
 import { BOMBAST_LASER_CHARGED_STATE } from './component-bombast-laser';
 import {
     mekUnitWaterState,
+    mekWeaponCanFire,
     mekWeaponTargetSubject,
     resolveMekTargetingAmmo,
 } from './mek-targeting-rules';
@@ -1706,14 +1707,7 @@ function projectMekEquipmentComponents(
                     firingHeat: operatingWeaponHeat
                         * rapidFireShotCount * machineGunArrayMemberCount,
                     ...(prototypeMaximumHeat === 0 ? {} : { heatSuffix: '*' as const }),
-                    selectable: !targetSubject?.artilleryLauncherRestriction && canPerformMekAction(
-                        entity,
-                        index,
-                        query,
-                        { kind: 'component', componentId },
-                        'fire',
-                        ruleset,
-                    ),
+                    selectable: mekWeaponCanFire(entity, index, ruleset, query, componentId, targetSubject),
                     ...(query.turnState().firedWeapons?.includes(componentId) ? { firedThisTurn: true as const } : {}),
                     damage: effectiveDamage,
                     damageText: damage!.default,

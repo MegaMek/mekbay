@@ -199,7 +199,7 @@ describe('direct machine-gun-array runtime', () => {
                 ammoSourceId: ammo.id,
                 expectedMunitionKey: munitionKey,
             }],
-        })).toEqual(jasmine.objectContaining({ accepted: true, changed: false }));
+        })).toEqual(jasmine.objectContaining({ accepted: false, changed: false }));
         expect(fixture.instance.revision()).toBe(beforeRevision);
         expect(fixture.instance.query().remainingAmmo(ammo.id)).toBe(2);
 

@@ -13,6 +13,7 @@ import {
     type UnitWaterState,
 } from '../unit-cover.model';
 import type { AttackerAmmoSelection } from './attacker-targeting-state';
+import { canPerformMekAction } from './mek-action-availability';
 import { ammoSourceFeedsWeapon, mekAmmoLoadouts, weaponAcceptsAmmo } from './mek-ammo';
 import type { MekRuntimeIndex } from './mek-runtime-index';
 import { equipmentForComponent, mountedEquipmentForComponent } from './mek-runtime-index';
@@ -41,6 +42,19 @@ export function mekWeaponTargetSubject(
         underwater: isMekWeaponUnderwater(entity, index, query, weaponId),
         attackerInWater: isUnitWaterDepth(query.turnState().cover),
     });
+}
+
+/** Whether the weapon can fire now: the one answer the equipment panel offers its row on and FIRE takes it on. */
+export function mekWeaponCanFire(
+    entity: MekEntity,
+    index: MekRuntimeIndex,
+    ruleset: CBTRuleset,
+    query: MekUnitQueryPort,
+    weaponId: ComponentId,
+    subject: WeaponTargetSubject | null,
+): boolean {
+    return !subject?.artilleryLauncherRestriction
+        && canPerformMekAction(entity, index, query, { kind: 'component', componentId: weaponId }, 'fire', ruleset);
 }
 
 /** Exact selected catalog ammo, or the first current compatible loadout when selection is sparse. */

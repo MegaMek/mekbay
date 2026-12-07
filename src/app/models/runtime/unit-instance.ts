@@ -66,7 +66,8 @@ import { isMekLocationPhysicallyDestroyed,isMekLocationPhysicallyDestroyedFromVi
 import type { MekShieldTrack } from './mek-shield-rules';
 import { isUnitBuildingLevel,isUnitWaterDepth,unitWaterDepthNumber } from '../unit-cover.model';
 import { canonicalizeMekTurnStateV2,consumeMekCriticalHit,createPristineMekTurnStateV2,MAX_MEK_TURN_NUMBER,mekTurnStatesEqualV2,type MekTurnStateV2 } from './mek-turn-state-v2';
-import { applyMekWeaponFirePlanV2,planMekWeaponFireV2,type MekWeaponFireSelectionV2 } from './mek-weapon-fire-v2';
+import { applyMekWeaponFirePlanV2,mekWeaponFireRefusal,planMekWeaponFireV2,type MekWeaponFireSelectionV2 } from './mek-weapon-fire-v2';
+import { C3_UNAVAILABLE_REFUSAL } from './weapon-fire-refusal';
 import { freezeRuntimeState,isMekLocationConditionKey,MAX_MEK_LOCATION_CONDITION_VALUE,type BombastLaserRuntimeState,type C3EmergencyMasterOperatingTurns,type C3EmergencyMasterRuntimeState,type ComponentRuntimeState,type EscalatingFailureRuntimeState,type LocationRuntimeState,type MekLocationConditionKey,type MekShieldDamageRuntimeState,type MekUnitRuntimeState,type PendingCombatOverlay,type PpcCapacitorRuntimeState } from './runtime-state';
 import type { CBTUnitCommand } from './unit-command';
 
@@ -85,7 +86,7 @@ import { adjustMekStandAttemptsContextV2,appendMekPhysicalAttackChecksContextV2,
 import { canonicalizeMekMovementPsrStateV2,clearMekActionV2,clearMekMovementV2,createPristineMekMovementPsrStateV2,dismissMekAutomaticFallsV2,mekMovementPsrStatesEqualV2,resetMekMovementPsrPhaseV2,resetMekMovementPsrTurnV2,type MekCommittedDamageMutationV2,type MekMovementModeV2,type MekMovementPsrProjectionResultV2,type MekMovementPsrStateV2,type MekPilotCheckV2 } from './mek-movement-psr-v2';
 import type { MekPhysicalAttackProjectionResultV2 } from './mek-physical-attack-v2';
 import { componentLocationIds,equipmentForComponent,type MekIndexedBay,type MekIndexedCriticalSlot,type MekRuntimeIndex } from './mek-runtime-index';
-import { mekWeaponTargetSubject,resolveMekUnitWaterState } from './mek-targeting-rules';
+import { mekWeaponCanFire,mekWeaponTargetSubject,resolveMekUnitWaterState } from './mek-targeting-rules';
 import { applyWeaponTargetPolicies,reconcileWeaponTargetPolicies,type WeaponTargetSubjectResolver } from './weapon-target-policy';
 
 export type MekHitArcV2 = 'front' | 'rear' | 'left' | 'right';
@@ -896,20 +897,23 @@ function reduceSelectedWeaponFire(
     }
     const reconciled = reconcileAttackerTargetingState(state.attackerTargeting, context);
     if (!reconciled.accepted || reconciled.changed) return unchanged(state);
-    if (reconcileWeaponTargetPolicies(state.attackerTargeting, registry, unit.ruleset,
-        mekWeaponTargetSubjects(unit, index, runtime)) !== state.attackerTargeting) return unchanged(state);
+    const subjects = mekWeaponTargetSubjects(unit, index, runtime);
+    if (reconcileWeaponTargetPolicies(state.attackerTargeting, registry, unit.ruleset, subjects)
+        !== state.attackerTargeting) return unchanged(state);
 
-    // A weapon fires once a turn: what stays selected after firing is left out, so the player fires in steps. Under
-    // the full phase system the weapons fire in their phase and a Spot Welder, a physical attack, in its own.
+    // The volley is what the equipment panel shows as about to fire: a selected weapon that cannot fire now (already
+    // fired this turn, destroyed, jammed) stays selected and is left out, so the player fires in steps. Under the
+    // full phase system the weapons fire in their phase and a Spot Welder, a physical attack, in its own.
     const alreadyFired = new Set(state.turn.firedWeapons);
     const selected = command.attacks === 'physical' ? [] : [...state.attackerTargeting.components]
-        .filter(([weaponId, component]) => component.selection !== undefined && !alreadyFired.has(weaponId))
+        .filter(([weaponId, component]) => component.selection !== undefined
+            && mekWeaponCanFire(unit.entity, index, unit.ruleset, runtime, weaponId, subjects(weaponId, component.ammo)))
         .sort(([left], [right]) => String(left).localeCompare(String(right)));
     const selectedTargetIds = new Set(selected.flatMap(([, component]) =>
         component.selection?.kind === 'target' ? [component.selection.targetId] : []));
     if (!c3Available && [...selectedTargetIds].some(targetId =>
         state.attackerTargeting.targets.get(targetId)?.useC3 === true)) {
-        return unchanged(state);
+        return refused(state, C3_UNAVAILABLE_REFUSAL);
     }
 
     const noLock = new Set(command.noLock ?? []);
@@ -1822,9 +1826,7 @@ function reduce(
                 command.selections,
                 command.prototypeHeatRolls,
             );
-            if (!planned.accepted) {
-                return unchanged(state);
-            }
+            if (!planned.accepted) return refused(state, mekWeaponFireRefusal(index, planned));
             changed = applyMekWeaponFirePlanV2(state, planned.plan);
             prototypeHeat = planned.plan.prototypeHeat;
             break;
@@ -5401,4 +5403,9 @@ function unchanged(state: MekUnitRuntimeState): MekUnitCommandResult {
 
 function readOnly(state: MekUnitRuntimeState): MekUnitCommandResult {
     return Object.freeze({ accepted: false, changed: false, state });
+}
+
+/** A command the rules refuse, with the reason for the player. */
+function refused(state: MekUnitRuntimeState, message: string): MekUnitCommandResult {
+    return Object.freeze({ accepted: false, changed: false, state, message });
 }
