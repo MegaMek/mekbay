@@ -22,6 +22,21 @@ export interface ASSpecialAbility {
     rulesPage: number;
 }
 
+const LARGE_UNIT_RULES = [
+    "Large units spend 1” less Move per inch traveled through Woods, Jungle, Rough, Rubble, or Buildings.",
+    "Apply −1 to the Target Number for attacks against a Large unit and +1 for physical attacks it makes.",
+    "Large units count as Size 5 for building weight capacity. Under Urban Combat (pp. 72–73), a building automatically collapses if a Large unit tries to enter or land on it. A Large unit may enter and remain in a designated hangar at ground level only.",
+    "’Mech Transport (MT#) cannot carry Large units."
+];
+
+const EXCEPTIONALLY_LARGE_UNIT_RULES = [
+    "This unit blocks line of sight like a hill or building and can provide partial cover. If an attack misses a target in that cover by 1 or 2, it hits this unit instead. Trace line of sight for this unit’s attacks from its highest point (pp. 64–65).",
+    "Most exceptionally large units have four non-overlapping 90° firing arcs (fore, left, right and aft). Each turret (TUR) can attack separately in a 360° arc. Grounded DropShips use different arcs (p. 65).",
+    "Infantry, including battle armor, may attempt to board this unit (pp. 67–68).",
+    "All Large (LG) rules also apply.",
+    ...LARGE_UNIT_RULES
+];
+
 export const AS_SPECIAL_ABILITIES: ASSpecialAbility[] = [
     {
         tag: "AFC",
@@ -963,10 +978,11 @@ export const AS_SPECIAL_ABILITIES: ASSpecialAbility[] = [
         tag: "LG",
         name: "Large",
         summary: [
-            "Large units cover a 2” AoE template area. Large units block LOS."
+            "A Large unit blocks line of sight to smaller units behind it.",
+            ...LARGE_UNIT_RULES
         ],
         rulesBook: Rulebook.ASCE,
-        rulesPage: 86,
+        rulesPage: 64,
         type: SpecialAbilityType.Optional,
     },
     {
@@ -1469,10 +1485,11 @@ export const AS_SPECIAL_ABILITIES: ASSpecialAbility[] = [
         tag: "SLG",
         name: "Super Large",
         summary: [
-            "Super Large units occupy a 6” AoE template sized area or larger. Super Large units block LOS."
+            "A Super Large unit occupies an area at least as large as a 6” AoE template (p. 90).",
+            ...EXCEPTIONALLY_LARGE_UNIT_RULES
         ],
         rulesBook: Rulebook.ASCE,
-        rulesPage: 90,
+        rulesPage: 64,
         type: SpecialAbilityType.Optional
     },
     {
@@ -1631,10 +1648,11 @@ export const AS_SPECIAL_ABILITIES: ASSpecialAbility[] = [
         tag: "VLG",
         name: "Very Large",
         summary: [
-            "A unit with this ability fully occupies a 4” diameter area. Very Large units block LOS."
+            "A Very Large unit occupies a circle 4” in diameter (p. 91).",
+            ...EXCEPTIONALLY_LARGE_UNIT_RULES
         ],
         rulesBook: Rulebook.ASCE,
-        rulesPage: 91,
+        rulesPage: 64,
         type: SpecialAbilityType.Optional
     },
     {
