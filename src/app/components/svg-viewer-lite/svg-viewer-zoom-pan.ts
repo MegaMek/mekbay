@@ -113,14 +113,9 @@ export class SvgViewerZoomPan {
             this.clearPointerState();
         }
 
-        const container = this.containerRef().nativeElement;
         this.activePointers.set(event.pointerId, this.clientPoint(event));
         this.pointerStarts.set(event.pointerId, this.clientPoint(event));
         this.resetPointerGesture();
-
-        try {
-            container.setPointerCapture(event.pointerId);
-        } catch { /* ignore capture errors */ }
 
         if (this.isZoomPanActive()) {
             this.consumePointer(event, true);
@@ -202,6 +197,18 @@ export class SvgViewerZoomPan {
         if (!this.pointerGesture || this.pointerGesture.count !== 1) {
             this.pointerGesture = nextGesture;
             return;
+        }
+
+        const start = this.pointerStarts.get(event.pointerId);
+        if (start) {
+            // A press that stays put is a click or tap for the content; a drag takes the pointer.
+            const point = this.clientPoint(event);
+            if (Math.hypot(point.x - start.x, point.y - start.y) <= this.tapMaxDistance) return;
+
+            this.pointerStarts.delete(event.pointerId);
+            try {
+                this.containerRef().nativeElement.setPointerCapture(event.pointerId);
+            } catch { /* ignore capture errors */ }
         }
 
         const dx = this.pointerGesture.center.x - nextGesture.center.x;

@@ -18,6 +18,7 @@ import { MulAvailabilityIndex } from '../../../utils/mul-availability-index';
 import type { CardAbility } from './layout-base.component';
 import { AlphaStrikeCardComponent } from '../alpha-strike-card.component';
 import { AsLayoutLargeVessel1Component } from './layout-large-vessel-1.component';
+import { AsLayoutLargeVessel2Component } from './layout-large-vessel-2.component';
 import { AsLayoutStandardComponent } from './layout-standard.component';
 import { AsVesselHeaderComponent } from './vessel-header.component';
 
@@ -29,7 +30,7 @@ describe('Alpha Strike standard SVG layout', () => {
     beforeEach(() => {
         const era: Era = { id: 1, name: 'Test era', years: {}, factions: [], units: [], icon: '/images/random-black.svg' };
         TestBed.configureTestingModule({
-            imports: [AsLayoutStandardComponent, AsLayoutLargeVessel1Component, AsVesselHeaderComponent],
+            imports: [AsLayoutStandardComponent, AsLayoutLargeVessel1Component, AsLayoutLargeVessel2Component, AsVesselHeaderComponent],
             providers: [
                 provideZonelessChangeDetection(),
                 { provide: DataService, useValue: {
@@ -222,6 +223,24 @@ describe('Alpha Strike standard SVG layout', () => {
 
         expect(clicked.calls.count()).toBe(lines.length);
         for (const call of clicked.calls.all()) expect(call.args[0]).toBe(cardAbility);
+    });
+
+    it('draws each arc special of the second vessel card as its own text and emits the clicked one', async () => {
+        const damage = { dmgS: '1', dmgM: '1', dmgL: '0', dmgE: '0' };
+        const arc = (specials: string[]) => ({ STD: damage, CAP: damage, MSL: damage, SCAP: damage, specials });
+        const fixture = TestBed.createComponent(AsLayoutLargeVessel2Component);
+        fixture.componentRef.setInput('unit', createEmptyUnit({ as: { TP: 'DS', usesArcs: true,
+            frontArc: arc(['PNT1', 'ENE']), rearArc: arc(['ENE']), leftArc: arc([]), rightArc: arc([]) } }));
+        fixture.detectChanges();
+        await fixture.whenStable();
+        const specials = Array.from((fixture.nativeElement as Element).querySelectorAll<SVGTextElement>('.arc-special'));
+        expect(specials.map(text => text.textContent)).toEqual(['PNT1,', 'ENE', 'ENE']);
+        const clicked = jasmine.createSpy('specialClick');
+        fixture.componentInstance.specialClick.subscribe(clicked);
+
+        specials[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+        expect(clicked.calls.mostRecent().args[0].state).toEqual({ original: 'ENE', effective: 'ENE' });
     });
 
     it('keeps all rendered content in the SVG namespace in normal and night modes', async () => {

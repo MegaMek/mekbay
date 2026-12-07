@@ -734,6 +734,23 @@ describe('SvgViewerLiteComponent', () => {
         expect(container.scrollTop).toBeGreaterThan(startTop);
     });
 
+    it('leaves a press that stays put to the content and takes the pointer once it drags', async () => {
+        const { container } = await createViewer();
+        const capture = spyOn(container, 'setPointerCapture');
+        const startTop = container.scrollTop;
+
+        pointer(container, 'pointerdown', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 500, clientY: 300 });
+        pointer(container, 'pointermove', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 502, clientY: 297 });
+
+        expect(capture).not.toHaveBeenCalled();
+        expect(container.scrollTop).toBe(startTop);
+
+        pointer(container, 'pointermove', { pointerId: 1, pointerType: 'mouse', button: 0, clientX: 500, clientY: 220 });
+
+        expect(capture).toHaveBeenCalledOnceWith(1);
+        expect(container.scrollTop).toBe(startTop + 80);
+    });
+
     it('switches cleanly between one-finger pan and two-finger pinch', async () => {
         const { container, content } = await createViewer();
 

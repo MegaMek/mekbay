@@ -19,7 +19,13 @@
             }
             @let specialY = 35.26 + 4 * rowHeight();
             <text x="11.2" [attr.y]="specialY + 19.025 + cellBaseline()" class="range-col">SPE</text>
-            <text [attr.x]="columnWidth()" [attr.y]="specialY + 19.025 + cellBaseline()" class="damage-cell" [attr.textLength]="arcSpecialWidth(arc.spe ?? '')" lengthAdjust="spacingAndGlyphs">{{ arc.spe ?? '' }}</text>
+            @let special = arcSpecials()[i];
+            <g [attr.transform]="'translate(' + columnWidth() + ' ' + (specialY + 19.025 + cellBaseline()) + ') scale(' + special.scale + ' 1)'">
+                @for (run of special.runs; track $index) {
+                    <text [attr.x]="run.x" class="damage-cell special arc-special" [attr.data-original]="run.item.original"
+                        (click)="onSpecialClick(run.item, $event)">{{ run.item.effective }}@if (!$last) {<tspan>,</tspan>}</text>
+                }
+            </g>
             <line x1="0" [attr.y1]="specialY + 38.05" x2="472.1" [attr.y2]="specialY + 38.05" class="rule" />
             @let critY = specialY + 38.05 + 20.71;
             <text x="11.2" [attr.y]="critY + cellBaseline()" class="range-col">CRIT</text>
