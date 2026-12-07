@@ -112,7 +112,7 @@ export class StatBarSpecsPipe implements PipeTransform {
         key: 'dpt',
         label: 'Damage/Turn',
         description:
-          'Average damage per turn over 10 turns. Assumes Gunnery 4, +2 target movement, direct fire at each weapon’s short range and matching Artemis missiles. Accounts for accuracy, heat and ammo.',
+          'Average damage per turn over 10 turns. Assumes Gunnery 4, +2 target movement, direct fire at each weapon’s short range and matching Artemis missiles. Prioritizes expected damage per heat with available ammo and optional non-weapon systems off.',
       },
       {
         key: 'weightedMaxRange',

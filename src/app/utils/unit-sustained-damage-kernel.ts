@@ -17,6 +17,8 @@ export function sustainedHitChance(modifier: number): number {
 export interface SustainedDamageWeaponFact {
   /** Damage per cluster hit, or the whole attack's damage when no cluster roll is made. */
   readonly damage: number;
+  /** Heat per firing, including all rounds of a rapid-fire attack. */
+  readonly heat: number;
   readonly hitChance: number;
   readonly requiresLock?: boolean;
   readonly ammoType: string;
@@ -41,7 +43,7 @@ export interface GroundSustainedWeaponProfile {
 }
 
 export interface SustainedDamageFacts {
-  readonly fireFraction: number;
+  readonly heatPerTurn: number;
   readonly weapons: readonly SustainedDamageWeaponFact[];
   /** Already-resolved installed capacity by exact ammo type and rack size. */
   readonly availableShots: ReadonlyMap<string, number>;
@@ -49,23 +51,38 @@ export interface SustainedDamageFacts {
 
 /** Average damage per turn over ten turns, rounded after summing all weapons. */
 export function calculateSustainedDamageFromFacts(facts: SustainedDamageFacts): number {
-  const ammoMultipliers = calculateAmmoMultipliers(facts);
+  // A failed lock costs neither heat nor ammunition. Count successful locks as firings.
+  const attacks = facts.weapons.map(weapon => {
+    const damage = (weapon.requiresLock ? weapon.damage : expectedAttackDamage(weapon)) * (weapon.damageMultiplier ?? 1);
+    return { weapon, damage, efficiency: weapon.heat > 0 ? damage / weapon.heat : Infinity };
+  });
+  attacks.sort((a, b) => b.efficiency - a.efficiency || b.damage - a.damage);
+
+  let heat = SUSTAINED_TURNS * facts.heatPerTurn;
+  const pools = new Map<string, Map<number, number>>();
   let total = 0;
-  for (const weapon of facts.weapons) {
-    let multiplier = weapon.oneShotCount > 0 ? weapon.oneShotCount / SUSTAINED_TURNS : 1;
-    if (weapon.requiresLock && weapon.oneShotCount > 0) {
-      // A failed lock preserves an integral round for the next turn, including a one-shot launcher.
-      const shots = expectedCappedLocks([weapon], facts.fireFraction, weapon.oneShotCount);
-      total += weapon.damage * (weapon.damageMultiplier ?? 1) * shots / SUSTAINED_TURNS;
-      continue;
+  for (const { weapon, damage } of attacks) {
+    if (weapon.heat > 0 && heat <= 0) break;
+    if (damage <= 0) continue;
+    let firings = SUSTAINED_TURNS;
+    if (weapon.oneShotCount) {
+      firings = fundedFirings(weapon, new Map([[weapon.oneShotCount, 1]]));
+    } else if (weapon.ammoType !== 'NA') {
+      const key = sustainedDamageAmmoKey(weapon.ammoType, weapon.rackSize);
+      let pool = pools.get(key);
+      if (!pool) {
+        pool = new Map([[facts.availableShots.get(key) ?? 0, 1]]);
+        pools.set(key, pool);
+      }
+      firings = fundedFirings(weapon, pool);
     }
-    if (weapon.ammoType !== 'NA' && weapon.oneShotCount === 0) {
-      multiplier *= ammoMultipliers.get(sustainedDamageAmmoKey(weapon.ammoType, weapon.rackSize)) ?? 1;
-    }
-    multiplier *= weapon.damageMultiplier ?? 1;
-    total += expectedAttackDamage(weapon) * multiplier * facts.fireFraction;
+    // Fractional firings represent average use over the ten-turn heat budget.
+    if (weapon.heat > 0) firings = Math.min(firings, heat / weapon.heat);
+    heat -= firings * weapon.heat;
+    total += damage * (firings / SUSTAINED_TURNS);
   }
-  return Math.round(total * 10) / 10;
+  // Sorting by efficiency can put an exact half-tenth one floating-point step below the tie.
+  return Math.round((total + total * Number.EPSILON) * 10) / 10;
 }
 
 export function expectedAttackDamage(weapon: Pick<SustainedDamageWeaponFact, 'damage' | 'hitChance' | 'cluster'>): number {
@@ -96,57 +113,24 @@ export function maximumGroundSustainedWeaponDamage(profile: GroundSustainedWeapo
   return typeof damage === 'number' && damage >= 0 ? damage : Math.max(0, profile.rackSize);
 }
 
-function calculateAmmoMultipliers(facts: SustainedDamageFacts): ReadonlyMap<string, number> {
-  const groups = new Map<string, SustainedDamageWeaponFact[]>();
-  const effectiveTurns = SUSTAINED_TURNS * facts.fireFraction;
-  for (const weapon of facts.weapons) {
-    if (weapon.ammoType === 'NA' || weapon.oneShotCount > 0) continue;
-    const key = sustainedDamageAmmoKey(weapon.ammoType, weapon.rackSize);
-    const group = groups.get(key);
-    if (group) group.push(weapon);
-    else groups.set(key, [weapon]);
-  }
-  return new Map([...groups].map(([key, weapons]) => {
-    const available = facts.availableShots.get(key) ?? 0;
-    if (available <= 0) return [key, 0];
-    let ordinary = 0;
-    let locks = 0;
-    let maxLocks = 0;
-    for (const weapon of weapons) {
-      const shots = shotsPerAttack(weapon);
-      if (weapon.requiresLock) {
-        maxLocks += SUSTAINED_TURNS * shots;
-        locks += effectiveTurns * shots * weapon.hitChance;
-      } else ordinary += effectiveTurns * shots;
-    }
-    const needed = ordinary + locks;
-    if (needed === 0 || available >= ordinary + maxLocks) return [key, 1];
-    const lockBudget = Math.max(0, available - ordinary);
-    const funded = Math.min(available, ordinary)
-      + (locks > 0 && lockBudget > 0 ? expectedCappedLocks(weapons.filter(w => w.requiresLock), facts.fireFraction, lockBudget) : 0);
-    return [key, funded / needed];
-  }));
-}
-
-function shotsPerAttack(weapon: SustainedDamageWeaponFact): number {
-  return Math.max(1, weapon.rapidFireCount) * (weapon.ammoDemandMultiplier ?? 1);
-}
-
-/** Expected rounds spent on successful locks in ten turns, capped by the shared ammunition supply. */
-function expectedCappedLocks(weapons: readonly SustainedDamageWeaponFact[], fireFraction: number, capacity: number): number {
-  const limit = Math.ceil(capacity);
-  const probabilities = Array<number>(limit + 1).fill(0);
-  probabilities[0] = 1;
-  for (const weapon of weapons) {
-    const chance = fireFraction * weapon.hitChance;
-    const shots = weapon.oneShotCount ? 1 : shotsPerAttack(weapon);
-    for (let turn = 0; turn < SUSTAINED_TURNS; turn++) {
-      for (let spent = limit - 1; spent >= 0; spent--) {
-        const success = probabilities[spent] * chance;
-        probabilities[spent] -= success;
-        probabilities[Math.min(limit, spent + shots)] += success;
-      }
+/** Carry the probability of each remaining ammo count across mounts sharing a bin. */
+function fundedFirings(weapon: SustainedDamageWeaponFact, pool: Map<number, number>): number {
+  const shots = weapon.oneShotCount ? 1 : Math.max(1, weapon.rapidFireCount) * (weapon.ammoDemandMultiplier ?? 1);
+  // Ordinary attacks spend ammunition on misses too, so settle all ten turns together.
+  const chance = weapon.requiresLock ? weapon.hitChance : 1;
+  const attempts = weapon.requiresLock ? SUSTAINED_TURNS : 1;
+  const demand = weapon.requiresLock ? shots : shots * SUSTAINED_TURNS;
+  let spent = 0;
+  for (let turn = 0; turn < attempts; turn++) {
+    const before = [...pool];
+    pool.clear();
+    for (const [remaining, probability] of before) {
+      const used = Math.min(remaining, demand);
+      const after = remaining - used;
+      if (chance < 1) pool.set(remaining, (pool.get(remaining) ?? 0) + probability * (1 - chance));
+      pool.set(after, (pool.get(after) ?? 0) + probability * chance);
+      spent += used * probability * chance;
     }
   }
-  return probabilities.reduce((sum, probability, spent) => sum + probability * Math.min(spent, capacity), 0);
+  return spent / shots;
 }

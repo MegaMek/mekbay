@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { EquipmentRegistry } from '../models/equipment-lookup';
-import { TestAeroSpaceFighterEntity, TestInfantryEntity, TestTankEntity } from '../models/entity/testing/test-entities';
+import { TestAeroSpaceFighterEntity, TestBipedMekEntity, TestInfantryEntity, TestTankEntity } from '../models/entity/testing/test-entities';
 import { WeaponEquipment } from '../models/equipment.model';
 import { addTestEquipment } from '../models/entity/testing/test-mounted-equipment';
 import { buildEquipmentRegistry } from '../services/catalogs/equipment-catalog-builder';
@@ -15,6 +15,45 @@ describe('unit sustained damage', () => {
   let registry: EquipmentRegistry;
   beforeAll(async () => {
     registry = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+  });
+
+  it('keeps both HAG/40s firing when the Cygnus 2 adds four lasers to the Marauder IIC 4 loadout', () => {
+    const mek = new TestBipedMekEntity(registry);
+    for (const location of ['LA', 'RA']) addTestEquipment(mek, registry.findEquipment('CLHAG40')!, { location });
+    addTestEquipment(mek, registry.findEquipment('Hyper-Assault Gauss Rifle/40 Ammo')!, { location: 'LT', shotsCount: 24 });
+    for (let i = 0; i < 10; i++) addTestEquipment(mek, registry.findEquipment('CLDoubleHeatSink')!, { location: 'RT' });
+    expect(calculateUnitSustainedDamage(mek)).toBe(44.4);
+
+    addTestEquipment(mek, registry.findEquipment('CLDoubleHeatSink')!, { location: 'RT' });
+    for (let i = 0; i < 4; i++) addTestEquipment(mek, registry.findEquipment('CLERMediumLaser')!, { location: 'LT' });
+    // 220 heat over ten turns covers 20 HAG attacks and 12 laser attacks.
+    expect(calculateUnitSustainedDamage(mek)).toBe(50.4);
+  });
+
+  it('can switch off a null signature system to make heat available for firing', () => {
+    const mek = new TestBipedMekEntity(registry);
+    for (let i = 0; i < 5; i++) addTestEquipment(mek, registry.findEquipment('CLDoubleHeatSink')!, { location: 'RT' });
+    addTestEquipment(mek, registry.findEquipment('Mek Null Signature System')!, { location: 'CT' });
+    addTestEquipment(mek, registry.findEquipment('ISMediumLaser')!, { location: 'RA' });
+    expect(mek.heatGeneration()).toBe(13);
+    expect(calculateUnitSustainedDamage(mek)).toBe(3.6);
+  });
+
+  it('rounds three Clan medium pulse lasers at the 19.25 DPT boundary', () => {
+    const tank = new TestTankEntity(registry);
+    for (let i = 0; i < 3; i++) addTestEquipment(tank, registry.findEquipment('CLMediumPulseLaser')!, { location: 'Front' });
+    expect(calculateUnitSustainedDamage(tank)).toBe(19.3);
+  });
+
+  it('rounds the Ahab AHB-MD to 51.8 after sorting the attacks by efficiency', () => {
+    const fighter = new TestAeroSpaceFighterEntity(registry);
+    fighter.heatSinkCount.set(44);
+    addTestEquipment(fighter, registry.findEquipment('ISTargeting Computer')!, { location: 'Nose' });
+    for (const id of ['ISLargePulseLaser', 'Medium Laser', 'Medium Laser', 'MRM 40', 'MRM 40']) {
+      addTestEquipment(fighter, registry.findEquipment(id)!, { location: 'Nose' });
+    }
+    addTestEquipment(fighter, registry.findEquipment('IS MRM 40 Ammo')!, { location: 'Nose', shotsCount: 24 });
+    expect(calculateUnitSustainedDamage(fighter)).toBe(51.8);
   });
 
   for (const [system, groundDamage, aerospaceDamage] of [

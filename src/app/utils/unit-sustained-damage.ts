@@ -52,16 +52,14 @@ export function calculateUnitSustainedDamage(entity: BaseEntity): number {
     if (bins) bins.add(ammo);
     else munitions.set(key, new Set([ammo]));
   }
-  let baseWeaponHeat = 0;
-  let heatAdjustment = 0;
   const facts = weapons.map(mount => {
     const weapon = mount.equipment;
     const bins = munitions.get(sustainedDamageAmmoKey(weapon.ammoType, weapon.rackSize));
-    const estimate = rateMountedWeapon(entity, mount, bins, computer, platformModifier);
-    baseWeaponHeat += weapon.heat;
-    heatAdjustment += estimate.expectedHeat - weapon.heat;
-    return estimate;
+    return rateMountedWeapon(entity, mount, bins, computer, platformModifier);
   });
+  // Rate sustained fire with optional systems such as stealth armor switched off.
+  const heatPerTurn = entity.tracksHeat() ? entity.heatDissipation() : Infinity;
+  const damage = calculateSustainedDamageFromFacts({ heatPerTurn, weapons: facts, availableShots });
   if (platoon) {
     const profile = projectConventionalInfantryCombat(entity);
     const weapon = conventionalInfantryRangeWeapon(entity);
@@ -69,13 +67,9 @@ export function calculateUnitSustainedDamage(entity: BaseEntity): number {
     const troopDamage = meanClusterResult(profile.maximumStrength, 0, profile.damageByStrength)
       * sustainedHitChance(rangeModifier + (weapon ? shortRangeModifier(weapon) : 0));
     // The platoon fires either its troop weapons or its field guns.
-    const fieldDamage = calculateSustainedDamageFromFacts({ fireFraction: 1, weapons: facts, availableShots });
-    return Math.max(Math.round(10 * troopDamage) / 10, fieldDamage);
+    return Math.max(Math.round(10 * troopDamage) / 10, damage);
   }
-  const heat = Math.max(baseWeaponHeat, entity.heatGeneration()) + heatAdjustment;
-  const dissipation = entity.heatDissipation();
-  const fireFraction = dissipation >= 0 && heat > dissipation ? dissipation / heat : 1;
-  return calculateSustainedDamageFromFacts({ fireFraction, weapons: facts, availableShots });
+  return damage;
 }
 
 type AttackEstimate = Pick<SustainedDamageWeaponFact, 'damage' | 'cluster' | 'hitChance'>;
@@ -86,7 +80,7 @@ function rateMountedWeapon(
   bins: ReadonlySet<AmmoEquipment> | undefined,
   computer: boolean,
   platformModifier: number,
-): SustainedDamageWeaponFact & { readonly expectedHeat: number } {
+): SustainedDamageWeaponFact {
   const weapon = mount.equipment;
   const links = entity.getLinkingMounts(mount);
   const artemis = isArtemisCompatibleWeapon(weapon)
@@ -136,7 +130,7 @@ function rateMountedWeapon(
   const squadMount = entity instanceof BattleArmorEntity && mount.location === 'Squad' && !mount.isSSWM;
   return {
     ...best, requiresLock,
-    expectedHeat: (bombast?.heat ?? weapon.heat) * (requiresLock ? best.hitChance : 1),
+    heat: entity.weaponFiringHeat(mount, bombast?.heat),
     ammoType: weapon.ammoType,
     rackSize: weapon.rackSize,
     rapidFireCount: weapon.getRapidFireCount(),

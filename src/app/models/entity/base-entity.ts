@@ -937,18 +937,8 @@ export abstract class BaseEntity implements EntityTechnology {
   protected computeHeatGeneration(): number {
     let heat = 0;
     for (const mount of this.equipment()) {
-      if (mount.equipment instanceof WeaponEquipment) {
-        const multiplier =
-          mount.equipment.ammoType === 'AC_ROTARY'
-            ? 6
-            : mount.equipment.ammoType === 'AC_ULTRA' || mount.equipment.ammoType === 'AC_ULTRA_THB'
-              ? 2
-              : 1;
-        // A pulse module adds its pulse-mode heat (IO:AE p. 87); any number of insulators take 1 off, to a minimum of 1
-        // (TO:AUE p. 134), as MegaMekLab's UnitUtil.getTotalHeatGeneration counts it.
-        const attachments = this.getLinkingMounts(mount);
-        const insulated = attachments.some(source => isLaserInsulatorEquipment(source.equipment));
-        heat += laserInsulatorAdjustedHeat(mount.equipment.heat + riscLaserPulseHeat(attachments), insulated) * multiplier;
+      if (isEntityMountedWeapon(mount)) {
+        heat += this.weaponFiringHeat(mount);
       } else if (mount.equipment instanceof MiscEquipment) {
         heat += mount.equipment.operatingHeat;
         if (isPpcCapacitorEquipment(mount.equipment)) heat += PPC_CAPACITOR_HEAT_BONUS;
@@ -957,6 +947,14 @@ export abstract class BaseEntity implements EntityTechnology {
     const armor = this.uniformArmor()?.armor;
     if (!this.hasPatchworkArmor() && armor?.armorType === 'STEALTH') heat += 10;
     return heat;
+  }
+
+  weaponFiringHeat(mount: EntityMountedWeapon, baseHeat = mount.equipment.heat): number {
+    // A pulse module adds its pulse-mode heat (IO:AE p. 87). Insulators take 1 off, to a minimum of 1 (TO:AUE p. 134).
+    const attachments = this.getLinkingMounts(mount);
+    const insulated = attachments.some(source => isLaserInsulatorEquipment(source.equipment));
+    const heat = laserInsulatorAdjustedHeat(baseHeat + riscLaserPulseHeat(attachments), insulated);
+    return heat * Math.max(1, mount.equipment.getRapidFireCount());
   }
 
   /** Normal undamaged heat dissipation. */
