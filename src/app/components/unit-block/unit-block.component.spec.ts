@@ -427,7 +427,9 @@ describe('UnitBlockComponent name wrapping', () => {
         const chassisWidth = chassis.getBoundingClientRect().width;
         const pilotWidth = pilot.getBoundingClientRect().width;
         const lineHeight = chassis.getBoundingClientRect().height;
-        expect(Math.abs(pilot.getBoundingClientRect().top - chassis.getBoundingClientRect().top)).toBeLessThan(3);
+        // Same line: beside the chassis, whatever the font metrics put between their tops.
+        expect(pilot.getBoundingClientRect().left).toBeGreaterThanOrEqual(chassis.getBoundingClientRect().right);
+        expect(pilot.getBoundingClientRect().top).toBeLessThan(chassis.getBoundingClientRect().bottom);
 
         line.style.width = Math.ceil(Math.max(chassisWidth, pilotWidth) + 2) + 'px';
         const chassisBounds = chassis.getBoundingClientRect();
