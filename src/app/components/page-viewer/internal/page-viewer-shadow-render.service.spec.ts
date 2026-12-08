@@ -56,7 +56,6 @@ describe('PageViewerShadowRenderService', () => {
             setPromotedShadowState: jasmine.createSpy('setPromotedShadowState'),
             applyWrapperLayout: jasmine.createSpy('applyWrapperLayout'),
             setPageWrapperContentState: jasmine.createSpy('setPageWrapperContentState'),
-            applyFluffImageVisibilityToSvg: jasmine.createSpy('applyFluffImageVisibilityToSvg'),
             onShadowClick
         });
 
@@ -100,7 +99,6 @@ describe('PageViewerShadowRenderService', () => {
             setPromotedShadowState: jasmine.createSpy('setPromotedShadowState'),
             applyWrapperLayout: jasmine.createSpy('applyWrapperLayout'),
             setPageWrapperContentState: jasmine.createSpy('setPageWrapperContentState'),
-            applyFluffImageVisibilityToSvg: jasmine.createSpy('applyFluffImageVisibilityToSvg'),
             onShadowClick: jasmine.createSpy('onShadowClick')
         });
 
@@ -124,7 +122,6 @@ describe('PageViewerShadowRenderService', () => {
             setPromotedShadowState: jasmine.createSpy('setPromotedShadowState'),
             applyWrapperLayout: jasmine.createSpy('applyWrapperLayout'),
             setPageWrapperContentState: jasmine.createSpy('setPageWrapperContentState'),
-            applyFluffImageVisibilityToSvg: jasmine.createSpy('applyFluffImageVisibilityToSvg'),
             onShadowClick: jasmine.createSpy('onShadowClick')
         });
 
@@ -182,7 +179,7 @@ describe('PageViewerShadowRenderService', () => {
             descriptors: [{ key: 'right:1', unit: { recordSheet: () => svg } as never,
                 unitId: 'b', unitIndex: 1, direction: 'right', originalLeft: 632, scaledLeft: 632, isDimmed: true }],
             setPromotedShadowState: () => {}, applyWrapperLayout: () => {},
-            setPageWrapperContentState: () => {}, applyFluffImageVisibilityToSvg: () => {}, onShadowClick,
+            setPageWrapperContentState: () => {}, onShadowClick,
         };
         const refresh = () => options.currentCleanups = service.bindDeclarativeShadowPages(options);
         refresh();

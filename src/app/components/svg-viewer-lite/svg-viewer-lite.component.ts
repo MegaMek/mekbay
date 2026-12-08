@@ -15,6 +15,7 @@ import { NativeEntityService } from '../../services/native-entity.service';
 import { RecordSheetSourceService } from '../../services/record-sheet-source.service';
 import type { PrintAllOptions } from '../../models/print-options.model';
 import { printRecordSheetPages } from '../../utils/record-sheet-print.util';
+import { showCenterPanelArtwork } from '../../utils/record-sheet-center-panel.util';
 import { SvgViewerZoomPan } from './svg-viewer-zoom-pan';
 
 @Component({
@@ -144,94 +145,8 @@ export class SvgViewerLiteComponent {
         });
         effect(() => {
             if (!this.svgsAttached()) return;
-            const centerContent = this.optionsService.options().printAllOptions.recordSheetCenterPanelContent;
-            const u = this.unit();
-            const nativeEntity = this.nativeEntity();
-            const fluffImageUrl = this.fluffImageUrl() === undefined ? (nativeEntity
-                ? this.fluffImages.resolveEntityUrl(nativeEntity, u ? { provider: u.provider, uuid: u.uuid } : undefined)
-                : this.fluffImages.resolveUrl(u)) : this.fluffImageUrl();
-            if (!fluffImageUrl) return;
-            for (const svg of this.svgs()) {
-                if (svg.getElementById('fluff-image')) continue; // already present from the original sheet, we skip
-                if (svg.getElementById('fluffImage')) continue; // already present from the original sheet, we skip
-                if (centerContent === 'fluffImage') {
-                    if (svg.getElementById('fluff-image-injected')) return; // already injected, we skip
-                    this.injectFluffToSvg(svg, fluffImageUrl);
-                } else {
-                    svg.getElementById('fluff-image-injected')?.remove();
-                    svg.querySelectorAll<SVGGraphicsElement>('.referenceTable').forEach((rt) => {
-                        rt.style.display = 'block';
-                    });
-                }
-            }
-        });
-    }
-
-    private injectFluffToSvg(svg: SVGSVGElement, imageUrl: string) {
-        const referenceTables = svg.querySelectorAll<SVGGraphicsElement>('.referenceTable');
-        if (referenceTables.length === 0) return; // We don't have a place where to put the fluff image
-        // We calculate the width/height using all the reference tables and also the top/left most position
-        
-        const pt = svg.createSVGPoint();
-        let minX = Number.POSITIVE_INFINITY;
-        let minY = Number.POSITIVE_INFINITY;
-        let maxX = Number.NEGATIVE_INFINITY;
-        let maxY = Number.NEGATIVE_INFINITY;
-        let topLeftElement: SVGGraphicsElement = referenceTables[0];
-        referenceTables.forEach((rt: SVGGraphicsElement) => {
-            const bbox = rt.getBBox();
-            const ctm = rt.getCTM() ?? svg.getCTM() ?? new DOMMatrix();
-            const corners = [
-                { x: bbox.x, y: bbox.y },
-                { x: bbox.x + bbox.width, y: bbox.y },
-                { x: bbox.x, y: bbox.y + bbox.height },
-                { x: bbox.x + bbox.width, y: bbox.y + bbox.height },
-            ];
-            let rtMinX = Number.POSITIVE_INFINITY;
-            let rtMinY = Number.POSITIVE_INFINITY;
-            let rtMaxX = Number.NEGATIVE_INFINITY;
-            let rtMaxY = Number.NEGATIVE_INFINITY;
-            for (const c of corners) {
-                pt.x = c.x; pt.y = c.y;
-                const p = pt.matrixTransform(ctm);
-                rtMinX = Math.min(rtMinX, p.x);
-                rtMinY = Math.min(rtMinY, p.y);
-                rtMaxX = Math.max(rtMaxX, p.x);
-                rtMaxY = Math.max(rtMaxY, p.y);
-            }
-
-            minX = Math.min(minX, rtMinX);
-            minY = Math.min(minY, rtMinY);
-            maxX = Math.max(maxX, rtMaxX);
-            maxY = Math.max(maxY, rtMaxY);
-        });
-        if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) return;
-        // Determine parent to inject into (parent of top/left most referenceTable if available)
-        let injectParent: ParentNode = svg;
-        if (topLeftElement?.parentElement) {
-            injectParent = topLeftElement.parentElement;
-        }
-        const parentCTM = injectParent instanceof SVGGraphicsElement ? injectParent.getCTM() : null;
-        const invParent = parentCTM ? parentCTM.inverse() : new DOMMatrix();
-        pt.x = minX; pt.y = minY;
-        const localTL = pt.matrixTransform(invParent);
-        pt.x = maxX; pt.y = maxY;
-        const localBR = pt.matrixTransform(invParent);
-
-        const localWidth = localBR.x - localTL.x;
-        const localHeight = localBR.y - localTL.y;
-        // We create an image element
-        const img = document.createElementNS('http://www.w3.org/2000/svg', 'image');
-        img.setAttribute('id', 'fluff-image-injected');
-        img.setAttribute('href', imageUrl);
-        img.setAttribute('x', localTL.x.toString());
-        img.setAttribute('y', localTL.y.toString());
-        img.setAttribute('width', Math.max(0, localWidth).toString());
-        img.setAttribute('height', Math.max(0, localHeight).toString());
-        injectParent.appendChild(img);
-        // We hide the reference tables
-        referenceTables.forEach((rt) => {
-            rt.style.display = 'none';
+            const showArtwork = this.optionsService.options().printAllOptions.recordSheetCenterPanelContent === 'fluffImage';
+            for (const svg of this.svgs()) showCenterPanelArtwork(svg, showArtwork);
         });
     }
 

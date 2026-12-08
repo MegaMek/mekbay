@@ -60,19 +60,15 @@ describe('SvgExportUtil', () => {
     function addFluffImage(svg: SVGSVGElement, src = 'https://fluff.example.test/images/fluff/Mek/Atlas.png'): void {
         const referenceTable = document.createElementNS('http://www.w3.org/2000/svg', 'g');
         referenceTable.classList.add('referenceTable');
+        referenceTable.setAttribute('data-mekbay-region', 'center-panel');
         referenceTable.style.display = 'none';
         svg.appendChild(referenceTable);
 
-        const foreignObject = document.createElementNS('http://www.w3.org/2000/svg', 'foreignObject');
-        foreignObject.setAttribute('id', 'fluff-image-fo');
-        foreignObject.style.display = 'block';
-
-        const image = document.createElementNS('http://www.w3.org/1999/xhtml', 'img') as HTMLImageElement;
+        const image = document.createElementNS('http://www.w3.org/2000/svg', 'image');
         image.setAttribute('id', 'fluff-image-injected');
-
-        image.setAttribute('src', src);
-        foreignObject.appendChild(image);
-        svg.appendChild(foreignObject);
+        image.setAttribute('href', src);
+        image.style.display = 'block';
+        svg.appendChild(image);
     }
 
     function mockFontFetch(): void {
@@ -203,7 +199,7 @@ describe('SvgExportUtil', () => {
         expect(fetchFont).toHaveBeenCalledTimes(8);
     });
 
-    it('embeds foreignObject fluff images before rendering PNGs', async () => {
+    it('embeds the artwork image before rendering PNGs', async () => {
         const svg = makeSvg();
         addFluffImage(svg);
         spyOn(window, 'fetch').and.callFake((input: RequestInfo | URL) => {
@@ -228,12 +224,12 @@ describe('SvgExportUtil', () => {
 
         const serializedSvg = await exportedSvgBlob(createObjectUrl).text();
         const exportedSvg = new DOMParser().parseFromString(serializedSvg, 'image/svg+xml');
-        expect(exportedSvg.getElementById('fluff-image-injected')?.getAttribute('src')).toBe('data:image/png;base64,BAUG');
-        expect(exportedSvg.getElementById('fluff-image-fo')?.getAttribute('style')).toContain('display: block');
+        expect(exportedSvg.getElementById('fluff-image-injected')?.getAttribute('href')).toBe('data:image/png;base64,BAUG');
+        expect(exportedSvg.getElementById('fluff-image-injected')?.getAttribute('style')).toContain('display: block');
         expect(exportedSvg.querySelector('.referenceTable')?.getAttribute('style')).toContain('display: none');
     });
 
-    it('falls back to reference tables when a foreignObject fluff image cannot be embedded', async () => {
+    it('falls back to reference tables when the artwork image cannot be embedded', async () => {
         const svg = makeSvg();
         addFluffImage(svg);
         spyOn(window, 'fetch').and.callFake((input: RequestInfo | URL) => {
@@ -252,7 +248,7 @@ describe('SvgExportUtil', () => {
 
         const serializedSvg = await exportedSvgBlob(createObjectUrl).text();
         const exportedSvg = new DOMParser().parseFromString(serializedSvg, 'image/svg+xml');
-        expect(exportedSvg.getElementById('fluff-image-fo')?.getAttribute('style')).toContain('display: none');
+        expect(exportedSvg.getElementById('fluff-image-injected')?.getAttribute('style')).toContain('display: none');
         expect(exportedSvg.querySelector('.referenceTable')?.getAttribute('style')).toContain('display: block');
     });
 

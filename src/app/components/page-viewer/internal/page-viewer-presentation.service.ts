@@ -4,13 +4,11 @@
 
 import { Injectable } from '@angular/core';
 
-import { resolveCenterPanelTables } from '../../../utils/record-sheet-center-panel.util';
+import { showCenterPanelArtwork } from '../../../utils/record-sheet-center-panel.util';
 import type { PageViewerMember } from './types';
 
 @Injectable()
 export class PageViewerPresentationService {
-    private readonly centerPanelTablesBySvg = new WeakMap<SVGSVGElement, readonly SVGGraphicsElement[]>();
-
     updateSelectedPageHighlight(wrappers: readonly HTMLDivElement[], currentUnitId: string | null): void {
         wrappers.forEach((wrapper) => {
             wrapper.classList.toggle('selected', wrapper.dataset['unitId'] === currentUnitId);
@@ -24,7 +22,7 @@ export class PageViewerPresentationService {
                 return;
             }
 
-            this.applyFluffImageVisibilityToSvg(svg, showFluff);
+            showCenterPanelArtwork(svg, showFluff);
         });
     }
 
@@ -32,47 +30,8 @@ export class PageViewerPresentationService {
         wrappers.forEach((wrapper) => {
             const svg = wrapper.querySelector('svg');
             if (svg instanceof SVGSVGElement) {
-                this.applyFluffImageVisibilityToSvg(svg, showFluff);
+                showCenterPanelArtwork(svg, showFluff);
             }
         });
-    }
-
-    applyFluffImageVisibilityToSvg(svg: SVGSVGElement, showFluff: boolean): void {
-        const fluffElements = [
-            svg.getElementById('fluff-image-fo'),
-            svg.getElementById('fluff-image-injected'),
-            svg.getElementById('fluffImage'),
-            svg.getElementById('fluffSinglePilot'),
-            svg.getElementById('fluffDualPilot'),
-            svg.getElementById('fluffTriplePilot'),
-        ].filter((element): element is SVGElement => element instanceof SVGElement);
-        const referenceTables = this.resolveCenterPanelTables(svg);
-        if (fluffElements.length === 0 && referenceTables.length === 0) {
-            return;
-        }
-
-        if (showFluff && fluffElements.length > 0) {
-            fluffElements.forEach(element => element.style.setProperty('display', 'block'));
-            referenceTables.forEach((referenceTable) => {
-                referenceTable.style.display = 'none';
-            });
-            return;
-        }
-
-        fluffElements.forEach(element => element.style.setProperty('display', 'none'));
-        referenceTables.forEach((referenceTable) => {
-            referenceTable.style.display = 'block';
-        });
-    }
-
-    private resolveCenterPanelTables(svg: SVGSVGElement): readonly SVGGraphicsElement[] {
-        const cachedTables = this.centerPanelTablesBySvg.get(svg);
-        if (cachedTables) {
-            return cachedTables;
-        }
-
-        const tables = resolveCenterPanelTables(svg);
-        this.centerPanelTablesBySvg.set(svg, tables);
-        return tables;
     }
 }

@@ -66,6 +66,7 @@ import { PageViewerSwipeDomService } from './internal/page-viewer-swipe-dom.serv
 import { buildSwipeRenderUpdate } from './internal/page-viewer-swipe-renderer';
 import type { PageViewerMember, PageViewerPageDescriptor, PageViewerShadowDescriptor, ViewportTransform } from './internal/types';
 import { PageViewerSheetSourceService } from './internal/page-viewer-sheet-source.service';
+import { showCenterPanelArtwork } from '../../utils/record-sheet-center-panel.util';
 import { PageViewerMekRuntimeService } from './internal/page-viewer-mek-runtime.service';
 import { PageViewerMekInteractionService } from './internal/page-viewer-mek-interaction.service';
 import { PageViewerNonMekRuntimeService } from './internal/page-viewer-non-mek-runtime.service';
@@ -1140,7 +1141,7 @@ export class PageViewerComponent implements AfterViewInit {
         const setAsCurrent = this.currentSvg() === svg;
         this.attachSvgToWrapper({ wrapper, svg: next, setAsCurrent });
         const showFluff = this.optionsService.options().printAllOptions.recordSheetCenterPanelContent === 'fluffImage';
-        this.pageViewerPresentation.applyFluffImageVisibilityToSvg(next, showFluff);
+        showCenterPanelArtwork(next, showFluff);
         this.syncZoomPanTransformTargets();
         this.zoomPanService.applyCurrentTransform();
     }
@@ -1268,7 +1269,6 @@ export class PageViewerComponent implements AfterViewInit {
                 setPromotedShadowState: (wrapper, isPromoted) => this.setPromotedShadowState(wrapper, isPromoted),
                 applyWrapperLayout: (wrapper, layoutOptions) => this.applyWrapperLayout(wrapper, layoutOptions),
                 setPageWrapperContentState: (wrapper, hasSvg) => this.setPageWrapperContentState(wrapper, hasSvg),
-                applyFluffImageVisibilityToSvg: (svg, shouldShowFluff) => this.pageViewerPresentation.applyFluffImageVisibilityToSvg(svg, shouldShowFluff),
                 onShadowClick: (descriptor, wrapper, event) => {
                     event.preventDefault();
                     event.stopPropagation();
@@ -1459,7 +1459,6 @@ export class PageViewerComponent implements AfterViewInit {
             setWrapperSelectedState: (wrapper, isSelected) => this.setWrapperSelectedState(wrapper, isSelected),
             setSwipeNeighborVisibilityState: (wrapper, isVisible) => this.setSwipeNeighborVisibilityState(wrapper, isVisible),
             attachSvgToWrapper: (options) => this.attachSvgToWrapper(options),
-            applyFluffImageVisibilityToSvg: (svg, showFluff) => this.pageViewerPresentation.applyFluffImageVisibilityToSvg(svg, showFluff),
             bindWrapperInteractiveLayers: (wrapper, unit, svg, overlayMode, showTopRightControls) => this.bindWrapperInteractiveLayers(wrapper, unit, svg, overlayMode, showTopRightControls),
             getOrCreateInteractionOverlay: (wrapper, unit, overlayMode, showTopRightControls) => this.getOrCreateInteractionOverlay(wrapper, unit, overlayMode, showTopRightControls)
         });
@@ -2192,7 +2191,7 @@ export class PageViewerComponent implements AfterViewInit {
             clickedShadow.appendChild(realSvg);
             
             // Apply fluff image visibility to the real SVG
-            this.pageViewerPresentation.applyFluffImageVisibilityToSvg(realSvg, showFluff);
+            showCenterPanelArtwork(realSvg, showFluff);
 
             // Promote the clicked shadow visually without mutating its declarative base class.
             this.setPromotedShadowState(clickedShadow, true);

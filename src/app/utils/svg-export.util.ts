@@ -261,13 +261,7 @@ export class SvgExportUtil {
     }
 
     private static async inlineExternalImages(svg: SVGSVGElement): Promise<void> {
-        const svgImages = Array.from(svg.querySelectorAll('image')) as SVGImageElement[];
-        const htmlImages = Array.from(svg.querySelectorAll('img')) as HTMLImageElement[];
-
-        await Promise.all([
-            ...svgImages.map((image) => this.inlineSvgImage(image)),
-            ...htmlImages.map((image) => this.inlineHtmlImage(image)),
-        ]);
+        await Promise.all(Array.from(svg.querySelectorAll('image'), image => this.inlineSvgImage(image)));
     }
 
     private static async inlineSvgImage(image: SVGImageElement): Promise<void> {
@@ -277,19 +271,6 @@ export class SvgExportUtil {
         const dataUrl = await this.fetchImageAsDataUrl(href);
         if (dataUrl) {
             this.setImageHref(image, dataUrl);
-            return;
-        }
-
-        fallbackRecordSheetFluffImage(image);
-    }
-
-    private static async inlineHtmlImage(image: HTMLImageElement): Promise<void> {
-        const src = image.getAttribute('src') ?? image.src;
-        if (!src || src.startsWith('data:')) return;
-
-        const dataUrl = await this.fetchImageAsDataUrl(src);
-        if (dataUrl) {
-            image.setAttribute('src', dataUrl);
             return;
         }
 

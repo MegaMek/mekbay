@@ -4,6 +4,7 @@
 
 import { Injectable, inject } from '@angular/core';
 
+import { showCenterPanelArtwork } from '../../../utils/record-sheet-center-panel.util';
 import { PAGE_GAP, PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import type { PageViewerSwipeSlotExtensionPlan } from './page-viewer-swipe-slot';
 import type { PageViewerMember, PageViewerOverlayMode } from './types';
@@ -221,7 +222,6 @@ export class PageViewerSwipeDomService {
         setWrapperSelectedState: (wrapper: HTMLDivElement, isSelected: boolean) => void;
         setSwipeNeighborVisibilityState: (wrapper: HTMLDivElement, isVisible: boolean) => void;
         attachSvgToWrapper: (options: { wrapper: HTMLDivElement; svg: SVGSVGElement; scale?: number; setAsCurrent?: boolean }) => void;
-        applyFluffImageVisibilityToSvg: (svg: SVGSVGElement, showFluff: boolean) => void;
         bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerMember, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
         getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerMember, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
     }): Set<string> {
@@ -240,7 +240,6 @@ export class PageViewerSwipeDomService {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         } = options;
@@ -271,7 +270,6 @@ export class PageViewerSwipeDomService {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         });
@@ -355,7 +353,6 @@ export class PageViewerSwipeDomService {
         setWrapperSelectedState: (wrapper: HTMLDivElement, isSelected: boolean) => void;
         setSwipeNeighborVisibilityState: (wrapper: HTMLDivElement, isVisible: boolean) => void;
         attachSvgToWrapper: (options: { wrapper: HTMLDivElement; svg: SVGSVGElement; scale?: number; setAsCurrent?: boolean }) => void;
-        applyFluffImageVisibilityToSvg: (svg: SVGSVGElement, showFluff: boolean) => void;
         bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerMember, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
         getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerMember, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
     }): Set<string> {
@@ -374,7 +371,6 @@ export class PageViewerSwipeDomService {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         } = options;
@@ -430,7 +426,7 @@ export class PageViewerSwipeDomService {
             attachSvgToWrapper({ wrapper: slotState.element, svg, scale });
             slotState.attachedSvg = svg;
             attachedUnitToSlotMap.set(instruction.unitIndex, instruction.slotIndex);
-            applyFluffImageVisibilityToSvg(svg, showFluff);
+            showCenterPanelArtwork(svg, showFluff);
             bindWrapperInteractiveLayers(slotState.element, unit, svg, instruction.decision.overlayMode, instruction.decision.showTopRightControls);
         }
 

@@ -341,6 +341,27 @@ describe('SvgViewerLiteComponent', () => {
         expect(fixture.nativeElement.querySelector('svg')).toBe(newSheet);
     });
 
+    it('shows the generated artwork in place of the center tables when the reader prefers artwork', async () => {
+        recordSheets.load.and.callFake(async () => {
+            const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+            svg.innerHTML = '<g class="referenceTable" data-mekbay-region="center-panel"></g>'
+                + '<image id="fluff-image-injected" style="display: none"></image>';
+            return { svgs: [svg] };
+        });
+        options.update(current => ({ ...current, printAllOptions: { ...current.printAllOptions, recordSheetCenterPanelContent: 'fluffImage' } }));
+        const { fixture, svg } = await createViewer();
+        const shown = () => [svg.querySelector<SVGElement>('.referenceTable')!.style.display,
+            svg.querySelector<SVGElement>('#fluff-image-injected')!.style.display];
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+        await fixture.whenStable();
+        expect(shown()).toEqual(['none', 'block']);
+
+        options.update(current => ({ ...current, printAllOptions: { ...current.printAllOptions, recordSheetCenterPanelContent: 'clusterTable' } }));
+        await fixture.whenStable();
+        expect(shown()).toEqual(['block', 'none']);
+        expect(recordSheets.load).toHaveBeenCalledTimes(1);
+    });
+
     it('regenerates on pip layout changes while unrelated presentation options keep the sheet', async () => {
         const { fixture, svg } = await createViewer();
         options.update(current => ({ ...current,

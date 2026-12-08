@@ -2,93 +2,50 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-const CENTER_MARKER = '[data-mekbay-region="center-panel"]';
-const CENTER_IDS = [
-    'fluffSinglePilot', 'fluffDualPilot', 'fluffTriplePilot', 'fluffImage',
-    'fluff-image-fo', 'fluff-image-injected',
-] as const;
+const CENTER_TABLES = '.referenceTable[data-mekbay-region="center-panel"]';
+const ARTWORK_ID = 'fluff-image-injected';
 
-/** Finds the generated SVG element that defines the center-panel rectangle. */
-export function resolveCenterPanelElement(svg: SVGSVGElement): SVGGraphicsElement | null {
-    const marked = svg.querySelector<SVGGraphicsElement>(CENTER_MARKER);
-    if (marked) return marked;
-    for (const id of CENTER_IDS) {
-        const element = svg.getElementById(id);
-        if (element instanceof SVGGraphicsElement) return element;
-    }
-    return null;
-}
-
-/** Returns the center-panel reference tables, excluding unrelated side charts. */
+/** Returns the reference tables the sheet marks as its center panel: the ones the artwork replaces. */
 export function resolveCenterPanelTables(svg: SVGSVGElement): readonly SVGGraphicsElement[] {
-    const tables = [...svg.querySelectorAll<SVGGraphicsElement>('.referenceTable')];
-    const center = resolveCenterPanelElement(svg);
-    if (!center) return tables;
-    const centerBounds = elementClientBounds(center);
-    if (!centerBounds) return tables;
-    return tables
-        .filter(table => {
-            const tableBounds = elementClientBounds(table);
-            return tableBounds ? rectanglesOverlap(centerBounds, tableBounds) : false;
-        });
+    return [...svg.querySelectorAll<SVGGraphicsElement>(CENTER_TABLES)];
 }
 
-/**
- * Returns the center-panel elements that can receive a center-panel tap.
- *
- * Hidden elements are included so a listener remains available when the
- * center-panel option changes after interaction setup.
- */
-export function resolveCenterPanelInteractiveElements(svg: SVGSVGElement): readonly SVGGraphicsElement[] {
-    const tables = resolveCenterPanelTables(svg);
-    const targets: SVGGraphicsElement[] = [];
-
-    const marked = svg.querySelector<SVGGraphicsElement>(CENTER_MARKER);
-    if (marked) targets.push(marked);
-    for (const id of CENTER_IDS) {
-        const element = svg.getElementById(id);
-        if (element instanceof SVGGraphicsElement && !targets.includes(element)) targets.push(element);
-    }
-    for (const table of tables) {
-        if (!targets.includes(table)) targets.push(table);
-    }
-
-    return targets;
+/** Returns everything the center panel can show: its tables and the artwork that replaces them. */
+export function resolveCenterPanelElements(svg: SVGSVGElement): readonly SVGGraphicsElement[] {
+    const artwork = svg.getElementById(ARTWORK_ID);
+    return artwork instanceof SVGGraphicsElement
+        ? [...resolveCenterPanelTables(svg), artwork]
+        : resolveCenterPanelTables(svg);
 }
 
-/**
- * Returns center-panel elements that are safe to decorate with a pointer cursor.
- *
- * Keep foreignObject nodes as delegated click targets, but do not mutate their
- * inline styles. iOS WebKit can lose positioned foreignObject compositing when
- * a cursor style changes while night-mode filters and blending are active.
- */
-export function resolveCenterPanelCursorElements(svg: SVGSVGElement): readonly SVGGraphicsElement[] {
-    return resolveCenterPanelInteractiveElements(svg)
-        .filter(element => element.localName !== 'foreignObject');
+/** Shows the center panel's artwork in place of its tables; a sheet without artwork keeps its tables. */
+export function showCenterPanelArtwork(svg: SVGSVGElement, show: boolean): void {
+    const artwork = svg.getElementById(ARTWORK_ID) as SVGElement | null;
+    const showArtwork = show && artwork !== null;
+    artwork?.style.setProperty('display', showArtwork ? 'block' : 'none');
+    for (const table of resolveCenterPanelTables(svg)) table.style.display = showArtwork ? 'none' : 'block';
 }
 
-/** Tests whether an event target belongs to a center-panel presentation element. */
+/** Restores the reference tables when the artwork cannot be loaded for print or export. */
+export function fallbackRecordSheetFluffImage(image: Element): void {
+    const svg = image.closest('svg');
+    if (image.id === ARTWORK_ID && svg) showCenterPanelArtwork(svg, false);
+}
+
+/** Tests whether an event target belongs to the center panel. */
 export function isCenterPanelTarget(svg: SVGSVGElement, target: EventTarget | null): boolean {
     if (!(target instanceof Node)) return false;
-    return resolveCenterPanelInteractiveElements(svg)
+    return resolveCenterPanelElements(svg)
         .some(element => element === target || element.contains(target));
 }
 
-/** Tests whether a pointer location is inside the generated center panel. */
+/** Tests whether a pointer location is inside the center panel, including the empty space of a table. */
 export function isPointInCenterPanel(svg: SVGSVGElement, clientX: number, clientY: number): boolean {
-    const center = resolveCenterPanelElement(svg);
     if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return false;
-    if (center) {
-        const bounds = elementClientBounds(center);
-        if (bounds && containsPoint(bounds, clientX, clientY)) return true;
-    }
-
-    return resolveCenterPanelTables(svg)
-        .some(table => {
-            const tableBounds = elementClientBounds(table);
-            return tableBounds ? containsPoint(tableBounds, clientX, clientY) : false;
-        });
+    return resolveCenterPanelElements(svg).some(element => {
+        const bounds = elementClientBounds(element);
+        return bounds ? containsPoint(bounds, clientX, clientY) : false;
+    });
 }
 
 function containsPoint(bounds: DOMRect, clientX: number, clientY: number): boolean {
@@ -122,26 +79,4 @@ function elementClientBounds(element: SVGGraphicsElement): DOMRect | null {
     }
 
     return null;
-}
-
-function rectanglesOverlap(a: DOMRect, b: DOMRect): boolean {
-    return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-}
-
-/** Restore the reference tables if the optional artwork cannot be loaded for print/export. */
-export function fallbackRecordSheetFluffImage(image: Element): void {
-    if (image.id !== 'fluff-image-injected') {
-        return;
-    }
-
-    const svg = image.closest('svg') as SVGSVGElement | null;
-    if (!svg) {
-        return;
-    }
-
-    const injectedEl = svg.getElementById('fluff-image-fo') as SVGElement | null;
-    (injectedEl ?? image as SVGElement).style.setProperty('display', 'none');
-    resolveCenterPanelTables(svg).forEach((referenceTable) => {
-        referenceTable.style.display = 'block';
-    });
 }

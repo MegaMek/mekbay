@@ -881,7 +881,7 @@ describe('Mek record-sheet binder', () => {
 
     it('removes edit affordances before rebinding the same SVG for read-only presentation', () => {
         const svg = sheet();
-        svg.insertAdjacentHTML('beforeend', '<g class="referenceTable"><rect></rect></g><g data-mekbay-random-hit="1"></g>');
+        svg.insertAdjacentHTML('beforeend', '<g class="referenceTable" data-mekbay-region="center-panel"><rect></rect></g><g data-mekbay-random-hit="1"></g>');
         const onEdit = jasmine.createSpy('onEdit');
         const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, snapshot(), onEdit);
         expect(svg.querySelector('.unitLocation.selectable')).not.toBeNull();
@@ -1976,7 +1976,7 @@ describe('Mek record-sheet binder', () => {
             <g class="unitConditionButton" condition="shutdown"><rect></rect><text></text></g>
             <g class="locationConditionControl" data-loc="CT"><rect></rect></g>
             <rect id="applyHeatButton"></rect>
-            <g class="referenceTable"><rect></rect></g>
+            <g class="referenceTable" data-mekbay-region="center-panel"><rect></rect></g>
         `);
         svg.querySelector('#heatScale')!.insertAdjacentHTML('beforeend', `
             <rect class="overflowFrame"></rect><rect class="overflowButton"></rect>

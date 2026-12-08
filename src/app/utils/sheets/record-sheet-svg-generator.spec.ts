@@ -42,7 +42,7 @@ import {
     createEquipment,
 } from '../../models/equipment.model';
 import { UNIT_CONDITION_DEFINITIONS } from '../../models/unit-status-presentation';
-import { PageViewerPresentationService } from '../../components/page-viewer/internal/page-viewer-presentation.service';
+import { showCenterPanelArtwork } from '../record-sheet-center-panel.util';
 import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 
 describe('RecordSheetSvgGenerator', () => {
@@ -1762,9 +1762,8 @@ describe('RecordSheetSvgGenerator', () => {
         expect(image.getAttribute('href')).toBe(source);
         expect(region.querySelectorAll('image')).toHaveSize(1);
         expect(svg.querySelector('#fluff-image, #fluff-image-injected')).toBeNull();
-        const presentation = new PageViewerPresentationService();
         for (const showFluff of [false, true]) {
-            presentation.applyFluffImageVisibilityToSvg(svg, showFluff);
+            showCenterPanelArtwork(svg, showFluff);
             expect(image.style.display).toBe('');
             expect(region.style.display).toBe('');
         }
@@ -1808,10 +1807,9 @@ describe('RecordSheetSvgGenerator', () => {
 
         document.body.appendChild(svg);
         try {
-            const presentation = new PageViewerPresentationService();
-            presentation.applyFluffImageVisibilityToSvg(svg, true);
+            showCenterPanelArtwork(svg, true);
             expect([panel.style.display, image.style.display]).toEqual(['none', 'block']);
-            presentation.applyFluffImageVisibilityToSvg(svg, false);
+            showCenterPanelArtwork(svg, false);
             expect([panel.style.display, image.style.display]).toEqual(['block', 'none']);
         } finally {
             svg.remove();

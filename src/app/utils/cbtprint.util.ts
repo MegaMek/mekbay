@@ -20,6 +20,7 @@ import {
 import { recordSheetLayoutProfile } from './sheets/layouts/record-sheet-layout-resolver';
 import { formatWholeNumber } from './sheets/record-sheet-svg-rendering';
 import { printRecordSheetPages } from './record-sheet-print.util';
+import { showCenterPanelArtwork } from './record-sheet-center-panel.util';
 import { nextAnimationFrames } from './print-overlay.util';
 
 interface PreparedPrintSheet {
@@ -65,24 +66,7 @@ export class CBTPrintUtil {
                     sheet.pristineBattleValue,
                 );
 
-                // Turn on/off fluff image
-                const injectedEl = (svg.getElementById('fluff-image-fo')
-                    ?? svg.getElementById('fluff-image-injected')) as SVGElement | null;
-                if (injectedEl) {
-                    const centerContent = printOptions.recordSheetCenterPanelContent;
-                    const referenceTables = svg.querySelectorAll<SVGGraphicsElement>('.referenceTable');
-                    if (centerContent === 'fluffImage') {
-                        injectedEl.style.setProperty('display', 'block');
-                        referenceTables.forEach((rt) => {
-                            rt.style.display = 'none';
-                        });
-                    } else {
-                        injectedEl.style.setProperty('display', 'none');
-                        referenceTables.forEach((rt) => {
-                            rt.style.display = 'block';
-                        });
-                    }
-                }
+                showCenterPanelArtwork(svg, printOptions.recordSheetCenterPanelContent === 'fluffImage');
 
                 prepared.push(sheet);
             }

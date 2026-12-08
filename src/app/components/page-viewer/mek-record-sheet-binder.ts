@@ -29,7 +29,7 @@ import { formatPhysicalHitModifier } from '../../utils/inventory-target-number.u
 import {
 isCenterPanelTarget,
 isPointInCenterPanel,
-resolveCenterPanelCursorElements,
+resolveCenterPanelElements,
 } from '../../utils/record-sheet-center-panel.util';
 import { formatRecordSheetWeaponDamageText } from '../../utils/record-sheet-weapon-info.util';
 import { INVENTORY_TEXT_WIDTH_ATTRIBUTE } from '../../utils/sheets/inventory-text-layout';
@@ -1267,7 +1267,7 @@ function bindReferenceTable(
 ): void {
     if (!onPresentationInteraction || svg.dataset['mekbayReferenceBound'] === '1') return;
     svg.dataset['mekbayReferenceBound'] = '1';
-    resolveCenterPanelCursorElements(svg).forEach(element => element.classList.add('referenceTableControl'));
+    resolveCenterPanelElements(svg).forEach(element => element.classList.add('referenceTableControl'));
     svg.addEventListener('click', event => {
         if (!(event instanceof MouseEvent) || event.button !== 0) return;
         if (!isCenterPanelTarget(svg, event.target)

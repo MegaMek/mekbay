@@ -184,7 +184,6 @@ describe('PageViewerSwipeDomService', () => {
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper').and.callFake(({ wrapper, svg }) => {
             wrapper.appendChild(svg);
         });
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
 
@@ -203,7 +202,6 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         });
@@ -251,7 +249,6 @@ describe('PageViewerSwipeDomService', () => {
         const setWrapperSelectedState = jasmine.createSpy('setWrapperSelectedState');
         const setSwipeNeighborVisibilityState = jasmine.createSpy('setSwipeNeighborVisibilityState');
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper');
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
 
@@ -270,7 +267,6 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         });
@@ -345,6 +341,7 @@ describe('PageViewerSwipeDomService', () => {
     it('applies attach instructions and returns displayed unit ids', () => {
         const slot = document.createElement('div');
         const svg = createSvg();
+        svg.innerHTML = '<image id="fluff-image-injected"></image>';
         const slotStates: PageViewerSwipeRendererSlotState[] = [{
             slotIndex: 0,
             slotOffset: 0,
@@ -377,7 +374,6 @@ describe('PageViewerSwipeDomService', () => {
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper').and.callFake(({ wrapper, svg: targetSvg }) => {
             wrapper.appendChild(targetSvg);
         });
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
         const unit = { id: 'unit-0' } as never;
@@ -396,7 +392,6 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         };
@@ -410,7 +405,7 @@ describe('PageViewerSwipeDomService', () => {
         expect(setWrapperSelectedState).toHaveBeenCalledWith(slot, true);
         expect(setSwipeNeighborVisibilityState).toHaveBeenCalledWith(slot, false);
         expect(attachSvgToWrapper).toHaveBeenCalled();
-        expect(applyFluffImageVisibilityToSvg).toHaveBeenCalledWith(svg, true);
+        expect(svg.querySelector<SVGElement>('#fluff-image-injected')!.style.display).toBe('block');
         expect(bindWrapperInteractiveLayers).toHaveBeenCalledWith(slot, unit, svg, 'page', true);
         expect(getOrCreateInteractionOverlay).not.toHaveBeenCalled();
 

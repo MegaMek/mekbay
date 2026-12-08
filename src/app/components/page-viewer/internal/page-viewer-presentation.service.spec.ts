@@ -45,26 +45,6 @@ describe('PageViewerPresentationService', () => {
         expect(getReferenceTable(svg)?.style.display).toBe('block');
     });
 
-    it('restores cached reference tables after they have been hidden', () => {
-        const svg = createSheetSvg();
-        const displayedUnits = [{ recordSheet: () => svg }] as never[];
-
-        service.setDisplayedFluffImageVisibility(displayedUnits, true);
-        expect(getReferenceTable(svg)?.style.display).toBe('none');
-
-        service.setDisplayedFluffImageVisibility(displayedUnits, false);
-
-        expect(getReferenceTable(svg)?.style.display).toBe('block');
-    });
-
-    it('keeps reference tables visible when the fluff image is unavailable', () => {
-        const svg = createSheetSvgWithoutFluff();
-
-        service.applyFluffImageVisibilityToSvg(svg, true);
-
-        expect(getReferenceTable(svg)?.style.display).toBe('block');
-    });
-
     it('applies fluff visibility to shadow wrapper svgs', () => {
         const wrapper = document.createElement('div');
         const svg = createSheetSvg();
@@ -79,32 +59,21 @@ describe('PageViewerPresentationService', () => {
 
 function createSheetSvg(): SVGSVGElement {
     const svgNs = 'http://www.w3.org/2000/svg';
-    const xhtmlNs = 'http://www.w3.org/1999/xhtml';
     const svg = document.createElementNS(svgNs, 'svg');
-    const foreignObject = document.createElementNS(svgNs, 'foreignObject');
-    foreignObject.setAttribute('id', 'fluff-image-fo');
-    const fluffContainer = document.createElementNS(xhtmlNs, 'div');
-    foreignObject.appendChild(fluffContainer);
-    svg.appendChild(foreignObject);
+    const artwork = document.createElementNS(svgNs, 'image');
+    artwork.setAttribute('id', 'fluff-image-injected');
+    svg.appendChild(artwork);
 
     const referenceTable = document.createElementNS(svgNs, 'g');
     referenceTable.classList.add('referenceTable');
+    referenceTable.setAttribute('data-mekbay-region', 'center-panel');
     svg.appendChild(referenceTable);
 
     return svg as SVGSVGElement;
 }
 
-function createSheetSvgWithoutFluff(): SVGSVGElement {
-    const svgNs = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(svgNs, 'svg');
-    const referenceTable = document.createElementNS(svgNs, 'g');
-    referenceTable.classList.add('referenceTable');
-    svg.appendChild(referenceTable);
-    return svg as SVGSVGElement;
-}
-
-function getFluffElement(svg: SVGSVGElement): HTMLElement | null {
-    return svg.getElementById('fluff-image-fo') as HTMLElement | null;
+function getFluffElement(svg: SVGSVGElement): SVGElement | null {
+    return svg.getElementById('fluff-image-injected') as SVGElement | null;
 }
 
 function getReferenceTable(svg: SVGSVGElement): SVGGraphicsElement | null {

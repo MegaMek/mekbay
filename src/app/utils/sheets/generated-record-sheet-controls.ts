@@ -3,6 +3,7 @@
 
 import { mekConversionModes, type MekConversionMode } from '../../models/mek-conversion-mode';
 import { measureSvgTextCanvas } from '../svg-text.util';
+import { resolveCenterPanelTables } from '../record-sheet-center-panel.util';
 import type { BaseEntity } from '../../models/entity/base-entity';
 import {
   isAeroEntity,
@@ -625,7 +626,7 @@ function appendGeneratedFluffImage(
     return;
   }
 
-  const frames = Array.from(svg.querySelectorAll<SVGGElement>('.referenceTable[data-mekbay-region="center-panel"]'));
+  const frames = resolveCenterPanelTables(svg);
   const boxes = frames
     .map(frameBox)
     .filter((box): box is { x: number; y: number; width: number; height: number } => box !== null);
@@ -649,7 +650,7 @@ function appendGeneratedFluffImage(
   frames[0].parentNode!.appendChild(image);
 }
 
-function frameBox(frame: SVGGElement): { x: number; y: number; width: number; height: number } | null {
+function frameBox(frame: SVGGraphicsElement): { x: number; y: number; width: number; height: number } | null {
   const width = Number(frame.dataset['mekbayFrameWidth']);
   const height = Number(frame.dataset['mekbayFrameHeight']);
   const transform = frame.getAttribute('transform') ?? '';

@@ -4,6 +4,7 @@
 
 import { Injectable, inject } from '@angular/core';
 
+import { showCenterPanelArtwork } from '../../../utils/record-sheet-center-panel.util';
 import { PAGE_GAP, PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { PageViewerSheetSourceService } from './page-viewer-sheet-source.service';
 import type { PageViewerMember, PageViewerShadowDescriptor } from './types';
@@ -36,7 +37,6 @@ export class PageViewerShadowRenderService {
         setPromotedShadowState: (wrapper: HTMLDivElement, isPromoted: boolean) => void;
         applyWrapperLayout: (wrapper: HTMLDivElement, options: { originalLeft: number; scale?: number }) => void;
         setPageWrapperContentState: (wrapper: HTMLDivElement, hasSvg: boolean) => void;
-        applyFluffImageVisibilityToSvg: (svg: SVGSVGElement, showFluff: boolean) => void;
         onShadowClick: (descriptor: PageViewerShadowDescriptor, wrapper: HTMLDivElement, event: MouseEvent) => void;
     }): Array<() => void> {
         const {
@@ -48,7 +48,6 @@ export class PageViewerShadowRenderService {
             setPromotedShadowState,
             applyWrapperLayout,
             setPageWrapperContentState,
-            applyFluffImageVisibilityToSvg,
             onShadowClick
         } = options;
 
@@ -106,7 +105,7 @@ export class PageViewerShadowRenderService {
             if (boundSvg) {
                 boundSvg.style.transform = `scale(${scale})`;
                 boundSvg.style.transformOrigin = 'top left';
-                applyFluffImageVisibilityToSvg(boundSvg, showFluff);
+                showCenterPanelArtwork(boundSvg, showFluff);
             }
 
             setPageWrapperContentState(wrapper, !!boundSvg);

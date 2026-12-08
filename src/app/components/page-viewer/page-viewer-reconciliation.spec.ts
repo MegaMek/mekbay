@@ -112,7 +112,6 @@ describe('PageViewerComponent Angular page reconciliation', () => {
             shadowPages: () => true, performanceMode: () => false,
             shadowRenderVersion: 0, shadowRenderFrameId: null, shadowPageCleanups: [],
             optionsService: { options: () => ({ printAllOptions: { recordSheetCenterPanelContent: 'referenceTables' } }) },
-            pageViewerPresentation: { applyFluffImageVisibilityToSvg: () => {} },
             zoomPanService: { pageWidth: () => 612, pageHeight: () => 792, scale: () => 1,
                 translate: () => ({ x: (width - 1876) / 2, y: 0 }),
                 getPagePositions: (count: number) => Array.from({ length: count }, (_, index) => index * 632) },
@@ -272,7 +271,6 @@ describe('PageViewerComponent Angular page reconciliation', () => {
         Object.assign(unit, { showNextRecordSheet: () => nextSheet });
         Object.assign(viewer, {
             optionsService: { options: () => ({ printAllOptions: { recordSheetCenterPanelContent: 'referenceTables' } }) },
-            pageViewerPresentation: jasmine.createSpyObj('presentation', ['applyFluffImageVisibilityToSvg']),
         });
         Object.assign(viewer['zoomPanService'], { applyCurrentTransform: jasmine.createSpy() });
         const control = document.createElementNS('http://www.w3.org/2000/svg', 'g');
