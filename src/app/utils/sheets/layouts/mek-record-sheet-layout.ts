@@ -33,8 +33,10 @@ import { formatEquipmentLocationCodes } from '../../equipment-location-display.u
 import { mekCriticalCaseLabel,mekCriticalEquipmentRuns,mekCriticalSlotLines } from '../../mek-critical-display.util';
 import { mekCriticalLocationCells,mekCriticalTableRowCount } from '../../mek-location-layout.util';
 import { clusterTableForMekEntity,clusterTableRows,hitLocationRows,mekHitLocationTable,mekPhysicalLocationTableRows,recordSheetClusterNotes } from '../../record-sheet-reference-table';
-import { MekPaperdollGenerator, usesBipedMekPaperdoll, type MekStructureTonnage } from '../mek-paperdoll-generator';
-import type { PaperdollOptions, PaperdollPipLayout } from '../paperdoll-generator';
+import {
+    mekPaperdollArmEnds, MekPaperdollGenerator, usesBipedMekPaperdoll, type MekStructureTonnage,
+} from '../mek-paperdoll-generator';
+import { paperdollArmRise, type PaperdollOptions, type PaperdollPipLayout } from '../paperdoll-generator';
 import { appendGeneratedMekCriticalHeadingControls, CONVERSION_MODE_ATTRIBUTE } from '../generated-record-sheet-controls';
 import { SvgFrameUtil } from '../svg-frame.util';
 import { measureSvgTextCanvas } from '../../svg-text.util';
@@ -163,7 +165,7 @@ export class MekRecordSheetLayout implements RecordSheetLayout {
                 entity,
                 at({ x: 249.366, y: 202.857, width: 145.6, height: 114 }),
             );
-            drawAdvancedMovementCompass(svg, at({ x: 249.366, y: 319, width: 145.6, height: 70 }),
+            drawAdvancedMovementCompass(svg, at({ x: 249.366, y: 322, width: 145.6, height: 70 }),
                 'lam-advanced-movement-compass',
                 { width: 145.6, height: 70, captionX: 36.9, centerX: 110.7, centerY: 35, halfHeight: 25 });
         } else if (crewCount === 1) {
@@ -1062,8 +1064,9 @@ export async function drawMekPaperdolls(svg: SVGSVGElement, entity: MekEntity, b
         const arm = mount.getOccupiedLocations().find(location => location === 'LA' || location === 'RA');
         return shield && arm ? [[arm, { da: shield.damageAbsorption, dc: shield.damageCapacity }]] : [];
     }));
+    const armEnds = mekPaperdollArmEnds(entity, shieldValues);
     if (!usesBipedMekPaperdoll(entity.chassisConfig)) {
-        await drawProfiledMekPaperdolls(svg, entity, box, pipLayout, shieldValues);
+        await drawProfiledMekPaperdolls(svg, entity, box, pipLayout, shieldValues, armEnds);
         return;
     }
     const group = svgElement('g');
@@ -1093,7 +1096,7 @@ export async function drawMekPaperdolls(svg: SVGSVGElement, entity: MekEntity, b
             subtitleX: 86.034, subtitleY: 375.445, subtitleId: 'structureType',
         });
     const boxes = BIPED_MEK_PAPERDOLL_BOXES;
-    const options = { pipLayout, fallbackPipLayout: 'distributed' as const, shieldValues,
+    const options = { pipLayout, fallbackPipLayout: 'distributed' as const, shieldValues, armEnds,
         scale: false, preserveAuthoredCoordinates: true,
         pipOptions: paperdollPipOptions(pipLayout, 2.15, 0.9) };
     const [front, rear, structure] = await Promise.all([
@@ -1124,7 +1127,7 @@ export async function drawMekPaperdolls(svg: SVGSVGElement, entity: MekEntity, b
         decoratePaperdollPips(layer, view === 'rear');
         group.appendChild(layer);
     }
-    drawBipedDiagramValues(layers, entity);
+    drawBipedDiagramValues(layers, entity, armEnds);
     svg.appendChild(group);
 }
 
@@ -1158,6 +1161,7 @@ const BIPED_STRUCTURE_NAME_LINES: Readonly<Record<string, readonly string[]>> = 
 function drawBipedDiagramValues(
     views: Readonly<Record<'front' | 'rear' | 'structure', SVGGElement>>,
     entity: MekEntity,
+    armEnds: PaperdollOptions['armEnds'],
 ): void {
     const labels = { front: svgElement('g'), rear: svgElement('g'), structure: svgElement('g') };
     for (const view of ['front', 'rear', 'structure'] as const) {
@@ -1196,10 +1200,14 @@ function drawBipedDiagramValues(
         label.style.pointerEvents = 'none';
     };
 
-    Object.entries(BIPED_ARMOR_VALUE_LABELS).forEach(([code, position]) => {
+    Object.entries(BIPED_ARMOR_VALUE_LABELS).forEach(([code, authored]) => {
         const rear = code.endsWith('_R');
         const location = locations.get(rear ? code.slice(0, -2) : code);
         if (!location) return;
+        // An arm's label hangs under its hand: it follows the end of an arm drawn without one.
+        const armEnd = armEnds?.[code];
+        const position: readonly [number, number] = armEnd ? [authored[0], authored[1]
+            - paperdollArmRise(views.front, code, armEnd, 'hand') * BIPED_MEK_PAPERDOLL_BOXES.front.art.scale] : authored;
         addValue(
             labels[rear ? 'rear' : 'front'],
             `textArmor_${rear ? `${location.code}R` : location.code}`,
@@ -1216,8 +1224,12 @@ function drawBipedDiagramValues(
             name.setAttribute('data-loc', location.code);
         }
     });
-    Object.entries(BIPED_STRUCTURE_VALUE_LABELS).forEach(([code, position]) => {
+    Object.entries(BIPED_STRUCTURE_VALUE_LABELS).forEach(([code, authored]) => {
         const location = locations.get(code);
+        // Beside the forearm: an arm's label follows the end of an arm drawn without its lower half.
+        const armEnd = armEnds?.[code];
+        const position: readonly [number, number] = armEnd ? [authored[0], authored[1]
+            - paperdollArmRise(views.structure, code, armEnd, 'lower-arm') * BIPED_MEK_PAPERDOLL_BOXES.structure.art.scale] : authored;
         if (location) addValue(labels.structure, `textIS_${code}`, location.internalPoints, position,
             0.0877, BIPED_STRUCTURE_NAME_LINES[code]);
     });
@@ -1356,7 +1368,7 @@ const PROFILED_MEK_PAPERDOLLS: Readonly<Record<ProfiledMekChassis, ProfiledMekPa
 
 async function drawProfiledMekPaperdolls(
     svg: SVGSVGElement, entity: MekEntity, box: Box, pipLayout: PaperdollPipLayout,
-    shieldValues: PaperdollOptions['shieldValues'],
+    shieldValues: PaperdollOptions['shieldValues'], armEnds: PaperdollOptions['armEnds'],
 ): Promise<void> {
     const group = svgElement('g');
     group.setAttribute('class', 'mek-paperdolls mek-paperdolls-schematic');
@@ -1419,6 +1431,7 @@ async function drawProfiledMekPaperdolls(
             {
                 assetUrl: assets.armor,
                 shieldValues,
+                armEnds,
                 preserveAuthoredCoordinates: true,
                 className: 'mek-paperdoll-art mek-paperdoll-art-armor mek-paperdoll-view mek-paperdoll-front',
                 centeredHorizontally: false,
@@ -1433,6 +1446,7 @@ async function drawProfiledMekPaperdolls(
             `translate(${formatGeometryNumber(profile.armor.x)} ${formatGeometryNumber(profile.armor.y)})`,
         );
         armorArt.setAttribute('data-mekbay-paperdoll-view', 'front');
+        raiseArtArmLabels(armorArt, armEnds);
         decoratePaperdollPips(armorArt);
         exactLayers.appendChild(armorArt);
         const rearArt = await MekPaperdollGenerator.createArmorRearPaperdoll(185, 85, armorValues, {
@@ -1453,6 +1467,7 @@ async function drawProfiledMekPaperdolls(
             0,
             {
                 assetUrl: assets.structure,
+                armEnds,
                 preserveAuthoredCoordinates: true,
                 className: 'mek-paperdoll-art mek-paperdoll-art-structure mek-paperdoll-view mek-paperdoll-structure',
                 centeredHorizontally: false,
@@ -1468,6 +1483,7 @@ async function drawProfiledMekPaperdolls(
             `translate(${formatGeometryNumber(profile.structure.x)} ${formatGeometryNumber(profile.structure.y)})`,
         );
         structureArt.setAttribute('data-mekbay-paperdoll-view', 'structure');
+        raiseArtArmLabels(structureArt, armEnds);
         decoratePaperdollPips(structureArt);
         exactLayers.appendChild(structureArt);
         content.appendChild(exactLayers);
@@ -1491,6 +1507,20 @@ async function drawProfiledMekPaperdolls(
         initializeMekDiagramCounters(content, entity);
     }
     svg.appendChild(group);
+}
+
+/**
+ * The arm labels a tripod's artwork carries sit beside the forearm and its hand: they follow the end of an arm
+ * drawn without its lower half.
+ */
+function raiseArtArmLabels(art: SVGGElement, armEnds: PaperdollOptions['armEnds']): void {
+    for (const [arm, end] of Object.entries(armEnds ?? {})) {
+        const rise = paperdollArmRise(art, arm, end, 'lower-arm');
+        if (rise === 0) continue;
+        for (const label of art.querySelectorAll<SVGElement>(`[data-mekbay-arm-label="${arm}"]`)) {
+            label.setAttribute('y', formatGeometryNumber(Number(label.getAttribute('y')) - rise));
+        }
+    }
 }
 
 function initializeMekDiagramCounters(group: SVGGElement, entity: MekEntity): void {
@@ -1950,9 +1980,10 @@ function drawCanonicalLamSystemDamage(
     const systemGroup = svgElement('g');
     systemGroup.setAttribute('class', 'mek-system-damage lam-system-damage');
     systemGroup.setAttribute('transform', `translate(${formatNumber(x(132.929))} ${formatNumber(y(206.025))})`);
+    const frame = { x: 6, width: 89.333 };
     const backing = svgElement('rect');
     setAttributes(backing, {
-        x: x(6), y: y(3), width: x(89.333), height: y(90.4), rx: x(6.78),
+        x: x(frame.x), y: y(3), width: x(frame.width), height: y(90.4), rx: x(6.78),
         fill: '#fff', stroke: '#000', 'stroke-width': font(0.92),
     });
     systemGroup.appendChild(backing);
@@ -1985,21 +2016,22 @@ function drawCanonicalLamSystemDamage(
         }
     });
 
-    addText(systemGroup, 'Structural Integrity', x(56.199), y(66), {
+    // The caption and each row of pips are centered in the frame.
+    const center = frame.x + frame.width / 2;
+    addText(systemGroup, 'Structural Integrity', x(center), y(66), {
         size: font(RECORD_SHEET_FONT.section), weight: 700, anchor: 'middle',
     });
     const structuralIntegrity = Math.max(
         0,
         entity.damageLocations().find(location => location.code === 'CT')?.internalPoints ?? 0,
     );
-    const firstRowCount = Math.min(9, structuralIntegrity);
+    const perRow = 9;
     for (let index = 0; index < structuralIntegrity; index++) {
-        const secondRowIndex = index - firstRowCount;
-        const secondRowCount = structuralIntegrity - firstRowCount;
-        const centerOffset = secondRowCount > 0 ? (secondRowCount - 1) * 4.6 : 0;
+        const row = Math.floor(index / perRow);
+        const rowCount = Math.min(perRow, structuralIntegrity - row * perRow);
         const pip = circle(
-            x(index < firstRowCount ? 19.2 + index * 9.2 : 56 - centerOffset + secondRowIndex * 9.2),
-            y(index < firstRowCount ? 73.4 : 82.4),
+            x(center + (index % perRow - (rowCount - 1) / 2) * 9.2),
+            y(73.4 + row * 9),
             font(2.8),
             'pip structure structuralIntegrityPip',
         );

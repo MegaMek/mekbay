@@ -1477,6 +1477,20 @@ describe('RecordSheetSvgGenerator', () => {
         expect(systemDamage).not.toBeNull();
         expect(systemDamage?.querySelector('#avionics_hit_3')).not.toBeNull();
         expect(systemDamage?.querySelector('#landing_gear_hit_1')).not.toBeNull();
+        // The structural integrity caption and each row of its pips are centered in the frame.
+        const frame = systemDamage!.querySelector('rect')!;
+        const center = Number(frame.getAttribute('x')) + Number(frame.getAttribute('width')) / 2;
+        const caption = [...systemDamage!.querySelectorAll('text')].find(text => text.textContent === 'Structural Integrity');
+        expect(Number(caption?.getAttribute('x'))).toBeCloseTo(center, 2);
+        const pipRows = new Map<string, number[]>();
+        for (const pip of systemDamage!.querySelectorAll('circle.structuralIntegrityPip')) {
+            const row = pip.getAttribute('cy')!;
+            pipRows.set(row, [...(pipRows.get(row) ?? []), Number(pip.getAttribute('cx'))]);
+        }
+        expect(pipRows.size).toBeGreaterThan(0);
+        for (const row of pipRows.values()) {
+            expect((Math.min(...row) + Math.max(...row)) / 2).toBeCloseTo(center, 2);
+        }
         expect(transfer).not.toBeNull();
         expect(movementHeat?.hasAttribute('h-move')).toBeFalse();
         expect(movementHeat?.querySelector('#minus5MP')?.textContent).toBe('-5 Movement Points');
