@@ -130,6 +130,9 @@ describe('native maximum armor allocation', () => {
       maximizeConstructionArmor(entity);
       expect(entity.totalArmorPoints()).withContext(`${quad ? 'quad' : 'biped'} ${tons}t mainGun=${mainGun}`).toBe(entity.maximumArmorPoints());
       expect(entity.getArmorValue('Head')).toBe(2 + Math.floor(tons / 2));
+      // No ProtoMek location has a rear facing: the whole torso armor is one value.
+      expect(entity.getArmorValue('Torso', 'rear')).toBe(0);
+      expect(entity.getArmorValue('Torso')).toBe(entity.maxArmorValues().get('Torso') ?? 0);
       if (mainGun) expect(entity.getArmorValue('Main Gun')).toBe(tons > 9 ? 6 : 3);
     }
   });

@@ -53,10 +53,7 @@ export function allocateConstructionArmor(entity: BaseEntity, budget: number): v
   if (entity instanceof MekEntity) {
     for (const [location, armor] of mekArmor(entity, total)) assign(location, armor.front, armor.rear);
   } else if (entity instanceof ProtoMekEntity) {
-    for (const [location, points] of protoMekArmor(entity, total)) {
-      const rear = entity.hasRearArmor(location) ? Math.floor(points * .25) : 0;
-      assign(location, points - rear, rear);
-    }
+    for (const [location, points] of protoMekArmor(entity, total)) assign(location, points);
   } else if (entity instanceof VehicleEntity) {
     const rotor = result.has('Rotor') ? Math.min(2, total) : 0;
     assign('Rotor', rotor);

@@ -160,8 +160,9 @@ export class ProtoMekEntity extends BaseEntity {
     return new Set([...this.locationOrder, 'Body']);
   }
 
-  override hasRearArmor(loc: string): boolean {
-    return loc === 'Torso';
+  /** No ProtoMek location has a front/rear facing (TechManual p. 86, Total Warfare p. 185). */
+  override hasRearArmor(_loc: string): boolean {
+    return false;
   }
 
   protected override computeWeightClass(): WeightClass {
