@@ -4,6 +4,8 @@ import { TestBed } from '@angular/core/testing';
 import { ConstructionArmorControlComponent } from './construction-armor-control.component';
 
 describe('construction armor allocation', () => {
+    // A scripted pointer event has no live pointer for the browser to capture.
+    beforeEach(() => { spyOn(Element.prototype, 'setPointerCapture'); });
     function create() {
         const fixture = TestBed.createComponent(ConstructionArmorControlComponent);
         fixture.componentRef.setInput('label', 'FRONT');
@@ -22,7 +24,70 @@ describe('construction armor allocation', () => {
         expect(fixture.componentInstance.percent(12)).toBe(50);
     });
 
-    it('previews a drag without creating an undo entry for every pointer movement', () => {
+    function pointer(fixture: ReturnType<typeof create>, type: string, x: number, y = 0, pointerType = 'touch') {
+        const track = fixture.nativeElement.querySelector('.armor-track') as HTMLElement;
+        const left = track.getBoundingClientRect().left;
+        track.dispatchEvent(new PointerEvent(type, { pointerId: 7, pointerType, isPrimary: true, button: 0, clientX: left + x, clientY: y, bubbles: true }));
+        fixture.detectChanges();
+    }
+    /** The pointer travel that moves the fill by this many points. */
+    function travel(fixture: ReturnType<typeof create>, points: number): number {
+        return (fixture.nativeElement.querySelector('.armor-track') as HTMLElement).getBoundingClientRect().width / 24 * points;
+    }
+
+    for (const pointerType of ['touch', 'mouse']) {
+        it(`leaves the armor alone when a ${pointerType} pointer taps the track or scrolls across it`, () => {
+            const fixture = create();
+            const changes = jasmine.createSpy('changes');
+            fixture.componentInstance.valueChange.subscribe(changes);
+            // A tap far from the current value.
+            pointer(fixture, 'pointerdown', 2, 0, pointerType);
+            pointer(fixture, 'pointerup', 2, 0, pointerType);
+            // A vertical movement that drifts sideways afterwards.
+            pointer(fixture, 'pointerdown', 2, 0, pointerType);
+            pointer(fixture, 'pointermove', 4, 30, pointerType);
+            pointer(fixture, 'pointermove', 4 + travel(fixture, 6), 60, pointerType);
+            expect(fixture.componentInstance.displayValue()).toBe(16);
+            pointer(fixture, 'pointerup', 4 + travel(fixture, 6), 60, pointerType);
+            expect(changes).not.toHaveBeenCalled();
+        });
+
+        it(`adjusts from the current value by the distance a ${pointerType} pointer is dragged sideways`, () => {
+            const fixture = create();
+            const changes = jasmine.createSpy('changes');
+            fixture.componentInstance.valueChange.subscribe(changes);
+            // The drag starts at the far left of the track, well away from the fill's edge.
+            pointer(fixture, 'pointerdown', 2, 0, pointerType);
+            pointer(fixture, 'pointermove', 12, 1, pointerType);
+            expect(fixture.componentInstance.displayValue()).toBe(16);
+            pointer(fixture, 'pointermove', 12 + travel(fixture, 3), 1, pointerType);
+            expect(fixture.componentInstance.displayValue()).toBe(19);
+            expect(fixture.nativeElement.querySelector('.armor-track.adjusting')).not.toBeNull();
+            pointer(fixture, 'pointermove', 12 + travel(fixture, 30), 1, pointerType);
+            expect(fixture.componentInstance.displayValue()).toBe(20);
+            pointer(fixture, 'pointermove', 12 - travel(fixture, 2), 1, pointerType);
+            expect(changes).not.toHaveBeenCalled();
+            pointer(fixture, 'pointerup', 12 - travel(fixture, 2), 1, pointerType);
+            expect(changes).toHaveBeenCalledOnceWith(14);
+        });
+    }
+
+    it('restores the armor when the browser takes the gesture over', () => {
+        const fixture = create();
+        const changes = jasmine.createSpy('changes');
+        fixture.componentInstance.valueChange.subscribe(changes);
+        pointer(fixture, 'pointerdown', 2);
+        pointer(fixture, 'pointermove', 12);
+        pointer(fixture, 'pointermove', 12 + travel(fixture, 3));
+        expect(fixture.componentInstance.displayValue()).toBe(19);
+        pointer(fixture, 'pointercancel', 12 + travel(fixture, 3));
+        expect(fixture.componentInstance.displayValue()).toBe(16);
+        pointer(fixture, 'pointermove', 12 + travel(fixture, 5));
+        pointer(fixture, 'pointerup', 12 + travel(fixture, 5));
+        expect(changes).not.toHaveBeenCalled();
+    });
+
+    it('previews keyboard steps without creating an undo entry for each of them', () => {
         const fixture = create();
         const changes = jasmine.createSpy('changes');
         fixture.componentInstance.valueChange.subscribe(changes);
