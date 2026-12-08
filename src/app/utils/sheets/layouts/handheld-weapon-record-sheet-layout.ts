@@ -125,7 +125,7 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
         // Over the strip's lowered top edge, right of the title.
         addIssuesNote(group, entity, BLOCK_WIDTH - 4, 4.3, 5);
 
-        // This strip has no authored rails; every non-canonical mode uses its rectangular fill.
+        // This strip is no paperdoll: every pip layout distributes over its rectangle.
         const armor = makeDistributedPips(entity.getArmorValue('Gun'), 160, 34.94 + extra, 'armor', 'GUN');
         if (armor) {
             armor.setAttribute('transform', 'translate(274 28.563)');

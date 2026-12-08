@@ -41,7 +41,7 @@ describe('PaperdollGenerator', () => {
             }
             expect(Object.keys(armor).length + Object.keys(structure).length).toBeGreaterThan(0);
 
-            for (const pipLayout of ['distributed', 'rail'] as const) {
+            for (const pipLayout of ['distributed', 'grouped'] as const) {
                 const result = await PaperdollGenerator.createPaperdoll(assetUrl, 200, 300, { armor, structure }, {
                     type: asset.endsWith('structure') ? 'structure' : 'armor',
                     pipLayout,
@@ -57,7 +57,7 @@ describe('PaperdollGenerator', () => {
                             .withContext(`${asset}: ${type} ${location} needs a location contour`).not.toBeNull();
                     }
                 }
-                expect(result.querySelector('[data-fill], [data-canon], [data-rail]')).toBeNull();
+                expect(result.querySelector('[data-fill], [data-canon]')).toBeNull();
                 expect(result.querySelector('[loc], [rear]')).toBeNull();
                 result.querySelectorAll('[clip-path]').forEach(element => {
                     const id = element.getAttribute('clip-path')?.match(/^url\(#(.+)\)$/u)?.[1];
@@ -101,22 +101,21 @@ describe('PaperdollGenerator', () => {
         expect(structure.querySelector('[data-mekbay-random-hit]')).toBeNull();
     });
 
-    it('has editable rail guides for every biped armor and structure location', async () => {
+    it('groups every biped armor and structure location in fives', async () => {
         const front = { HD: 9, CT: 47, LT: 32, RT: 32, LA: 34, RA: 34, LL: 41, RL: 41 };
         const rear = { CT_R: 15, LT_R: 10, RT_R: 10 };
         const structure = { HD: 3, CT: 31, LT: 21, RT: 21, LA: 17, RA: 17, LL: 21, RL: 21 };
         const layers = await Promise.all([
-            MekPaperdollGenerator.createArmorPaperdoll(200, 300, front, { pipLayout: 'rail' }),
-            MekPaperdollGenerator.createArmorRearPaperdoll(100, 90, rear, { pipLayout: 'rail' }),
-            MekPaperdollGenerator.createStructurePaperdoll(117, 171, 100, { pipLayout: 'rail' }),
+            MekPaperdollGenerator.createArmorPaperdoll(200, 300, front, { pipLayout: 'grouped' }),
+            MekPaperdollGenerator.createArmorRearPaperdoll(100, 90, rear, { pipLayout: 'grouped' }),
+            MekPaperdollGenerator.createStructurePaperdoll(117, 171, 100, { pipLayout: 'grouped' }),
         ]);
 
         for (const [index, counts] of [front, rear, structure].entries()) {
             for (const [location, count] of Object.entries(counts)) {
-                expect(layers[index].querySelectorAll(`[data-pip-layout="rail"][data-pip-location="${location}"] circle`).length)
+                expect(layers[index].querySelectorAll(`[data-pip-layout="grouped"][data-pip-location="${location}"] circle`).length)
                     .withContext(`view ${index}: ${location}`).toBe(count);
             }
-            expect(layers[index].querySelector('[data-rail]')).toBeNull();
         }
     });
 
@@ -138,14 +137,14 @@ describe('PaperdollGenerator', () => {
         expect(shielded.querySelectorAll('.pip.armor[data-loc="LA"]').length).toBe(20);
     });
 
-    it('keeps grouped arm rails while falling back to filled shield damage tracks', async () => {
+    it('groups an arm in fives while its shield damage tracks stay filled', async () => {
         const paperdoll = await MekPaperdollGenerator.createArmorPaperdoll(200, 300, { LA: 20 }, {
-            pipLayout: 'rail',
+            pipLayout: 'grouped',
             shieldValues: { LA: { dc: 8, da: 2 } },
         });
         decoratePaperdollPips(paperdoll);
 
-        expect(paperdoll.querySelectorAll('[data-pip-layout="rail"][data-pip-location="LA"] .pip.armor').length).toBe(20);
+        expect(paperdoll.querySelectorAll('[data-pip-layout="grouped"][data-pip-location="LA"] .pip.armor').length).toBe(20);
         expect(paperdoll.querySelectorAll('.pip.shield[data-loc="DCLA"]').length).toBe(8);
         expect(paperdoll.querySelectorAll('.pip.shield[data-loc="DALA"]').length).toBe(2);
         expect(paperdoll.querySelector('.unitLocation.shield .pip')).toBeNull();

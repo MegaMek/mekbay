@@ -41,128 +41,14 @@
             </g>
           </g>
           <path data-fill="structure" data-location="CT" d="M 485 418.3 L 486 419 L 486.38 420.2 L 482.46 437.6 L 482.46 441 L 483.8 455 L 483.63 456.2 L 483 457 L 482.4 457.24 L 460 457.24 L 459 456.6 L 458.6 455 L 459.94 441 L 459.96 437.8 L 456.02 420.2 L 456.27 419.2 L 457.2 418.37 Z" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="CT">
-            <path d="M 468.42 424.85 L 468.42 452.85" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
-            <path d="M 474.02 424.85 L 474.02 452.85" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
-            <path d="M 462.82 422.05 L 462.82 450.05" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
-            <path d="M 479.62 422.05 L 479.62 450.05" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2" data-rail-band="1"/>
-          </g>
-          <g data-rail="structure" data-location="CT" data-rail-set="2">
-            <path d="M 459.12 420.32 L 481.12 420.32" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1" data-rail-band="1"/>
-            <path d="M 461.32 425.75 L 483.32 425.75" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2" data-rail-band="2"/>
-            <path d="M 459.12 431.19 L 481.12 431.19" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3" data-rail-band="3"/>
-            <path d="M 461.32 436.63 L 483.32 436.63" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4" data-rail-band="4"/>
-            <path d="M 459.12 442.13 L 481.12 442.13" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5" data-rail-band="5"/>
-            <path d="M 461.32 446.53 L 483.32 446.53" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="6" data-rail-band="6"/>
-            <path d="M 459.12 450.93 L 481.12 450.93" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="7" data-rail-band="7"/>
-            <path d="M 461.32 455.33 L 483.32 455.33" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="8" data-rail-band="8"/>
-          </g>
           <path data-fill="structure" data-location="RT" d="M 435.4 403.49 L 438.8 405.82 L 441.2 406.4 L 441.83 407.2 L 442 408.14 L 448.2 408.19 L 449.13 409 L 450.24 413 L 455.84 438.2 L 455.84 441 L 454.64 453.8 L 454.33 454.8 L 453.6 455.53 L 453 455.76 L 444.4 455.76 L 443.6 455.4 L 443 454.67 L 442.82 454 L 443.2 451.8 L 444.2 450.97 L 447.2 450.3 L 447.9 449.4 L 447.94 448.2 L 441.6 432.36 L 441.02 430.2 L 439.72 427.6 L 439 427.26 L 436.6 427.31 L 435.4 426.37 L 419.8 426.36 L 419 426 L 418.47 425.4 L 418.37 405.8 L 419.2 404.8 L 421 403.57 Z" transform="matrix(-1 0 0 1 942.44 0)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="RT">
-            <path d="M 519.34 413.35 L 491.34 413.35" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 519.34 424.38 L 491.34 424.38" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="RT" data-rail-set="2">
-            <path d="M 519.09 409.89 L 494.09 409.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 519.09 419.75 L 494.09 419.75" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 516.59 414.82 L 491.59 414.82" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 516.59 424.68 L 491.59 424.68" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-          </g>
-          <g data-rail="structure" data-location="RT" data-rail-set="3">
-            <path d="M 509.58 403.9 L 509.58 424.4" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 521.1 403.9 L 521.1 424.4" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 491.21 429.02 L 491.21 449.52" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 515.34 405.95 L 515.34 426.45" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 503.82 405.95 L 503.82 426.45" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
           <path data-fill="structure" data-location="LT" d="M 435.4 403.49 L 438.8 405.82 L 441.2 406.4 L 441.83 407.2 L 442 408.14 L 448.2 408.19 L 449.13 409 L 450.24 413 L 455.84 438.2 L 455.84 441 L 454.64 453.8 L 454.33 454.8 L 453.6 455.53 L 453 455.76 L 444.4 455.76 L 443.6 455.4 L 443 454.67 L 442.82 454 L 443.2 451.8 L 444.2 450.97 L 447.2 450.3 L 447.9 449.4 L 447.94 448.2 L 441.6 432.36 L 441.02 430.2 L 439.72 427.6 L 439 427.26 L 436.6 427.31 L 435.4 426.37 L 419.8 426.36 L 419 426 L 418.47 425.4 L 418.37 405.8 L 419.2 404.8 L 421 403.57 Z" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="LT">
-            <path d="M 423.1 413.35 L 451.1 413.35" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 423.1 424.38 L 451.1 424.38" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="LT" data-rail-set="2">
-            <path d="M 423.35 409.89 L 448.35 409.89" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 423.35 419.75 L 448.35 419.75" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 425.85 414.82 L 450.85 414.82" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 425.85 424.68 L 450.85 424.68" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-          </g>
-          <g data-rail="structure" data-location="LT" data-rail-set="3">
-            <path d="M 432.86 403.9 L 432.86 424.4" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 421.34 403.9 L 421.34 424.4" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 451.23 429.02 L 451.23 449.52" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 427.1 405.95 L 427.1 426.45" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 438.62 405.95 L 438.62 426.45" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
         </g>
         <g id="structurePipsGrouped" transform="translate(300,400)" fill="none">
           <path data-fill="structure" data-location="FRL" d="M 81 -3.75 L 82.07 -2.8 L 82.15 -1.4 L 81.7 2.6 L 81.4 3.21 L 80.6 3.75 L -0.6 3.75 L -2.6 2.82 L -4.2 2.47 L -5.4 1.24 L -6.61 0.6 L -6.87 0.2 L -6.88 -1 L -7.24 -2.2 L -6.96 -3 L -6.2 -3.67 Z" transform="matrix(0.104528 0.994522 -0.994522 0.104528 205.499992 65.000005)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="FRL">
-            <path d="M 206.15 71.49 L 209.09 99.33" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 209.62 104.39 L 212.56 132.23" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="FRL" data-rail-set="2">
-            <path d="M 206.38 59.97 L 206.38 84.97" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 208.04 89.36 L 210.66 114.22" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 211.14 118.73 L 213.76 143.6" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-          </g>
-          <g data-rail="structure" data-location="FRL" data-rail-set="3">
-            <path d="M 207.51 62.07 L 209.64 83.97" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 207.86 87.38 L 210.16 109.26" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 208.3 112.68 L 210.6 134.56" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 203.3 64.26 L 205.43 86.16" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 212.96 114.86 L 215.26 136.74" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
           <path data-fill="structure" data-location="FLL" d="M 81 -3.75 L 82.07 -2.8 L 82.15 -1.4 L 81.7 2.6 L 81.4 3.21 L 80.6 3.75 L -0.4 3.75 L -2.6 2.62 L -4.52 2.2 L -6.16 0.6 L -6.25 -1 L -6.55 -1.4 L -6.64 -2.2 L -6.36 -3 L -5.6 -3.67 Z" transform="matrix(-0.104528 0.994522 0.994522 0.104528 137 65)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="FLL">
-            <path d="M 136.32 71.73 L 133.38 99.58" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 132.85 104.63 L 129.91 132.48" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="FLL" data-rail-set="2">
-            <path d="M 136.09 60.25 L 136.09 85.25" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 134.43 89.64 L 131.81 114.51" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 131.33 119.02 L 128.71 143.88" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-          </g>
-          <g data-rail="structure" data-location="FLL" data-rail-set="3">
-            <path d="M 134.96 62.58 L 132.79 84.47" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 134.59 87.88 L 132.29 109.76" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 129.72 113.18 L 127.42 135.06" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 139.17 64.77 L 136.99 86.66" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 133.91 115.37 L 131.61 137.25" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
           <path data-fill="structure" data-location="RRL" d="M 74.2 -3.75 L 74.81 -3.4 L 75.35 -2.6 L 75.35 0.6 L 75.07 2.8 L 74 3.75 L 0.2 3.75 L -1.6 2.96 L -2.35 2 L -2.15 -2.6 L -1.2 -3.67 Z" transform="matrix(0.017452 0.999848 -0.999848 0.017452 190.499958 63.500018)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="RRL">
-            <path d="M 190.84 69.49 L 190.84 97.49" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 190.84 102.39 L 190.84 130.39" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="RRL" data-rail-set="2">
-            <path d="M 191.68 61.38 L 191.68 84.88" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 191.68 88.41 L 191.68 111.91" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 191.68 115.43 L 191.68 138.93" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-          </g>
-          <g data-rail="structure" data-location="RRL" data-rail-set="3">
-            <path d="M 188.52 61.82 L 188.52 83.82" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 191.13 87.67 L 191.13 109.67" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 189.42 113.52 L 189.42 135.52" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 192.85 64.02 L 192.85 86.02" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 193.75 115.72 L 193.75 137.72" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
           <path data-fill="structure" data-location="RLL" d="M 74.2 -3.75 L 74.81 -3.4 L 75.35 -2.6 L 75.35 0.6 L 75.07 2.8 L 74 3.75 L 0.6 3.75 L -1.6 2.81 L -2.35 1.8 L -2.15 -2.6 L -1.2 -3.67 Z" transform="matrix(-0.017452 0.999848 0.999848 0.017452 152 63.5)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 0.83; stroke-dasharray: 1.66;"/>
-          <g data-rail="structure" data-location="RLL">
-            <path d="M 151.66 69.48 L 151.66 97.48" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 151.66 102.38 L 151.66 130.38" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-          </g>
-          <g data-rail="structure" data-location="RLL" data-rail-set="2">
-            <path d="M 150.74 61.38 L 150.74 84.88" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 150.74 88.4 L 150.74 111.9" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 150.74 115.43 L 150.74 138.93" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-          </g>
-          <g data-rail="structure" data-location="RLL" data-rail-set="3">
-            <path d="M 153.98 61.87 L 153.98 83.87" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="1"/>
-            <path d="M 151.37 87.72 L 151.37 109.72" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="2"/>
-            <path d="M 153.08 113.57 L 153.08 135.57" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="3"/>
-            <path d="M 149.65 64.07 L 149.65 86.07" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="4"/>
-            <path d="M 148.75 115.77 L 148.75 137.77" style="fill: none; stroke: rgb(0, 255, 0); stroke-width: 0.83; stroke-linecap: round; stroke-dasharray: 1.66;" data-rail-capacity="5" data-rail-index="5"/>
-          </g>
         </g>
       </g>
     </g>

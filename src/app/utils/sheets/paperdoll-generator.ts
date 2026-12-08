@@ -2,17 +2,19 @@ import { CapitalShipPipRenderer } from './capital-ship-pip-renderer';
 import { CBTPipRenderer } from './cbt-pip-renderer';
 import { DistributedPipRenderer } from './distributed-pip-renderer';
 import { GenericPipRenderer } from './generic-pip-renderer';
+import { GroupedPipRenderer } from './grouped-pip-renderer';
 import { PipRendererShared } from './pip-renderer.shared';
 import { PipShapeProfileGenerator } from './pip-shape-profile-generator';
 import { createPipShapeProfile, type PipShapeProfile } from './pip-shape-profile';
-import { RailPipRenderer } from './rail-pip-renderer';
 import { namespaceRecordSheetIds } from './record-sheet-svg-ids';
 import type { PipRenderOptions, PipShapeSpan } from './pip-renderer.types';
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 export type PaperdollPlaceholderType = 'armor' | 'structure' | 'shield-dc' | 'shield-da';
 export type PaperdollPipCounts = Readonly<Record<string, number>>;
-export type PaperdollPipLayout = 'canon' | 'capital-grid' | 'classic' | 'distributed' | 'rail' | 'generic';
+export type PaperdollPipLayout = 'canon' | 'capital-grid' | 'classic' | 'distributed' | 'grouped' | 'generic';
+/** The lowest actuator of an arm: its art ends with the hand, at the wrist, or halfway down the forearm. */
+export type PaperdollArmEnd = 'hand' | 'lower-arm' | 'upper-arm';
 
 export interface PaperdollValues {
   readonly armor?: PaperdollPipCounts;
@@ -40,8 +42,9 @@ export interface PaperdollOptions {
   structurePipOptions?: PipRenderOptions;
   generateFillRows?: boolean;
   showFillPlaceholders?: boolean;
-  railPipsPerPath?: number;
   shieldValues?: Readonly<Record<string, PaperdollShieldValues>>;
+  /** Where each arm of the art ends, by location; an arm not named has its hand. */
+  armEnds?: Readonly<Record<string, PaperdollArmEnd>>;
   silhouetteFill?: string;
   silhouetteStroke?: string;
   silhouetteStrokeWidth?: string;
@@ -85,7 +88,6 @@ interface PlaceholderCollection {
   placeholders: SVGElement[];
   bounds: PlaceholderGroup[];
   shields: ShieldPlaceholderGroup[];
-  rails: RailGroup[];
   fills: FillPlaceholderGroup[];
 }
 
@@ -100,31 +102,8 @@ interface ShieldPlaceholderGroup {
 interface PlaceholderContext {
   type: PaperdollPlaceholderType;
   location: string;
-  rail: boolean;
   fill: boolean;
   canon: boolean;
-  capacity?: number;
-  index?: number;
-}
-
-interface RailDefinition {
-  geometry: SVGGeometryElement;
-  parent: SVGElement;
-  transform: string | null;
-  capacity?: number;
-  index?: number;
-  /** A location on the axis: its band, counted from the top, which it fills before the next. */
-  band?: number;
-  order: number;
-}
-
-interface RailGroup {
-  type: PaperdollPlaceholderType;
-  location: string;
-  /** Alternative rail sets of one location, largest pips first; the first that holds the count renders. */
-  set: number;
-  rails: RailDefinition[];
-  elements: SVGElement[];
 }
 
 interface FillPlaceholderGroup {
@@ -186,6 +165,27 @@ const RANDOM_HIT_BUTTONS: Readonly<Record<string, RandomHitButtonPlacement>> = O
   'protomek-glider.svg': { transform: 'translate(75 10)' },
   'protomek-quad.svg': { transform: 'translate(75 10)' },
 });
+
+const ARM_BOTTOM_PREFIX = 'data-mekbay-arm-bottom-';
+
+/**
+ * How much higher an arm of a paperdoll ends than it would in its `reference` form, in the artwork's units; zero
+ * for an arm that reaches as far or further, and for artwork that draws its arms one way only.
+ */
+export function paperdollArmRise(
+  paperdoll: SVGGElement,
+  arm: string,
+  end: PaperdollArmEnd,
+  reference: PaperdollArmEnd,
+): number {
+  const bottoms = new Map(
+    (paperdoll.getAttribute(`${ARM_BOTTOM_PREFIX}${arm.toLowerCase()}`) ?? '')
+      .split(' ')
+      .map((entry) => entry.split(':') as [string, string]),
+  );
+  const rise = Number(bottoms.get(reference)) - Number(bottoms.get(end));
+  return Number.isFinite(rise) ? Math.max(0, rise) : 0;
+}
 
 export class PaperdollGenerator {
   private static readonly assetCache = new Map<string, PaperdollAssetCacheEntry>();
@@ -305,6 +305,18 @@ export class PaperdollGenerator {
         element.remove();
       }
     });
+    // Each arm is drawn in the form its lowest actuator gives it: that form's art and pip placeholders stay.
+    sourceGroup.querySelectorAll<SVGElement>('[data-mekbay-arm]').forEach((element) => {
+      const end = options.armEnds?.[element.getAttribute('data-mekbay-arm')!] ?? 'hand';
+      if (element.getAttribute('data-mekbay-arm-ends')!.split(' ').includes(end)) {
+        element.removeAttribute('visibility');
+      } else {
+        element.remove();
+      }
+    });
+    for (const attribute of Array.from(source.attributes)) {
+      if (attribute.name.startsWith(ARM_BOTTOM_PREFIX)) layer.setAttribute(attribute.name, attribute.value);
+    }
 
     // Legacy editable artwork names Eurostile, which is not bundled with the app.
     // Use the same installed font as the surrounding generated sheet.
@@ -445,7 +457,7 @@ export class PaperdollGenerator {
       ...sourceGroup.querySelectorAll<SVGGraphicsElement>(`[id^="paperdoll-art-${type}-"]`),
       ...sourceGroup.querySelectorAll<SVGGraphicsElement>(type === 'armor' ? '[id^="armor"]' : '[id^="is"]'),
       ...sourceGroup.querySelectorAll<SVGGraphicsElement>(
-        '[data-location]:not([data-canon]):not([data-fill]):not([data-rail])',
+        '[data-location]:not([data-canon]):not([data-fill])',
       ),
     ]);
     elements.forEach((element) => {
@@ -472,7 +484,13 @@ export class PaperdollGenerator {
     const requestedLayout = options.pipLayout ?? 'distributed';
     const blockedKeys = new Set<string>();
 
-    this.renderRailGroups(collection.rails, requestedLayout, context, blockedKeys);
+    if (requestedLayout === 'canon') {
+      // The authored map covers the art as drawn in full: a location without its rectangle (a shortened arm) is
+      // filled by its area instead.
+      const mapped = new Set(collection.bounds.map((group) => this.getPlaceholderKey(group.type, group.location)));
+      const unmapped = collection.fills.filter((group) => !mapped.has(this.getPlaceholderKey(group.type, group.location)));
+      this.renderFillGroups(unmapped, 'distributed', context, blockedKeys);
+    }
     this.renderFillGroups(collection.fills, requestedLayout, context, blockedKeys);
     if (options.showFillPlaceholders && options.generateFillRows !== false) {
       this.renderFillPlaceholderRows(collection.fills, options);
@@ -484,33 +502,23 @@ export class PaperdollGenerator {
 
   private static collectPlaceholderGroups(sourceGroup: SVGGElement): PlaceholderCollection {
     const collection: PlaceholderCollection = {
-      placeholders: Array.from(sourceGroup.querySelectorAll<SVGElement>('[data-canon], [data-rail], [data-fill]')),
+      placeholders: Array.from(sourceGroup.querySelectorAll<SVGElement>('[data-canon], [data-fill]')),
       bounds: [],
       shields: [],
-      rails: [],
       fills: [],
     };
-    const seenRails = new Set<SVGGeometryElement>();
     for (const element of collection.placeholders) {
-      this.collectPlaceholder(element, collection, seenRails);
+      this.collectPlaceholder(element, collection);
     }
     return collection;
   }
 
-  private static collectPlaceholder(
-    element: SVGElement,
-    collection: PlaceholderCollection,
-    seenRails: Set<SVGGeometryElement>,
-  ): void {
+  private static collectPlaceholder(element: SVGElement, collection: PlaceholderCollection): void {
     const context = this.readPlaceholderContext(element);
     if (!context) {
       return;
     }
     const rectangles = this.readPlaceholderRectangles(element);
-    if (context.rail) {
-      this.addRailPlaceholder(element, context, collection.rails, seenRails);
-    }
-
     const shieldRows = this.isShieldPlaceholderType(context.type) ? this.readShieldRows(element, rectangles) : [];
     if (context.fill && !this.isShieldPlaceholderType(context.type)) {
       this.addFillPlaceholder(element, context, collection.fills);
@@ -596,56 +604,6 @@ export class PaperdollGenerator {
     return element.getAttribute('data-multisection') === 'true';
   }
 
-  private static addRailPlaceholder(
-    element: SVGElement,
-    context: PlaceholderContext,
-    groups: RailGroup[],
-    seenRails: Set<SVGGeometryElement>,
-  ): void {
-    const geometries = this.readRailGeometries(element).filter((geometry) => {
-      if (seenRails.has(geometry)) {
-        return false;
-      }
-      seenRails.add(geometry);
-      return true;
-    });
-    if (geometries.length === 0) {
-      return;
-    }
-
-    const set = this.parsePositiveInteger(element.getAttribute('data-rail-set')) ?? 1;
-    let group = groups.find(
-      (candidate) => candidate.type === context.type && candidate.location === context.location && candidate.set === set,
-    );
-    if (!group) {
-      const createdGroup: RailGroup = {
-        type: context.type,
-        location: context.location,
-        set,
-        rails: [],
-        elements: [],
-      };
-      groups.push(createdGroup);
-      group = createdGroup;
-    }
-    for (const geometry of geometries) {
-      const parent = geometry.parentElement instanceof SVGElement ? geometry.parentElement : null;
-      if (!parent) {
-        continue;
-      }
-      group.rails.push({
-        geometry,
-        parent,
-        transform: geometry.getAttribute('transform'),
-        capacity: this.parsePositiveInteger(geometry.getAttribute('data-rail-capacity')) ?? context.capacity,
-        index: this.parseNonNegativeInteger(geometry.getAttribute('data-rail-index')) ?? context.index,
-        band: this.parseNonNegativeInteger(geometry.getAttribute('data-rail-band')),
-        order: group.rails.length,
-      });
-      group.elements.push(geometry);
-    }
-  }
-
   private static addShieldPlaceholder(
     element: SVGElement,
     type: 'shield-dc' | 'shield-da',
@@ -726,44 +684,17 @@ export class PaperdollGenerator {
     return element.parentNode instanceof SVGElement ? element.parentNode : null;
   }
 
-  private static renderRailGroups(
-    groups: readonly RailGroup[],
-    requestedLayout: PaperdollPipLayout,
-    context: PlaceholderRenderContext,
-    blockedKeys: Set<string>,
-  ): void {
-    if (requestedLayout !== 'rail') {
-      return;
-    }
-    for (const group of [...groups].sort((first, second) => first.set - second.set)) {
-      const key = this.getPlaceholderKey(group.type, group.location);
-      if (blockedKeys.has(key)) {
-        continue;
-      }
-      const count = this.readPlaceholderPipCount(
-        group.type,
-        group.location,
-        context.armor,
-        context.structureCounts,
-        context.options,
-      );
-      if (typeof count === 'number' && this.appendRailPips(group, count, context.options)) {
-        blockedKeys.add(key);
-      }
-    }
-  }
-
   private static renderFillGroups(
     groups: readonly FillPlaceholderGroup[],
     requestedLayout: PaperdollPipLayout,
     context: PlaceholderRenderContext,
     blockedKeys: Set<string>,
   ): void {
-    // Authored rails win above; uncovered locations still use their editable fill areas.
-    const fillLayout = requestedLayout === 'rail' ? 'distributed' : requestedLayout;
-    if (fillLayout !== 'classic' && fillLayout !== 'distributed' && fillLayout !== 'generic') {
+    if (requestedLayout !== 'classic' && requestedLayout !== 'distributed' && requestedLayout !== 'generic' && requestedLayout !== 'grouped') {
       return;
     }
+    // A location whose count does not fit in fives is distributed over its area instead.
+    const layouts: PaperdollPipLayout[] = requestedLayout === 'grouped' ? ['grouped', 'distributed'] : [requestedLayout];
     for (const group of groups) {
       const key = this.getPlaceholderKey(group.type, group.location);
       if (blockedKeys.has(key)) {
@@ -776,8 +707,10 @@ export class PaperdollGenerator {
         context.structureCounts,
         context.options,
       );
-      const pips =
-        typeof count === 'number' ? this.createFillPlaceholderPips(group, count, fillLayout, context.options) : null;
+      let pips: SVGGElement | null = null;
+      for (const layout of typeof count === 'number' ? layouts : []) {
+        pips ??= this.createFillPlaceholderPips(group, count!, layout, context.options);
+      }
       if (!pips) {
         continue;
       }
@@ -807,7 +740,7 @@ export class PaperdollGenerator {
     blockedKeys: Set<string>,
   ): void {
     const shieldLayout =
-      requestedLayout === 'canon' || requestedLayout === 'rail' || requestedLayout === 'capital-grid'
+      requestedLayout === 'canon' || requestedLayout === 'grouped' || requestedLayout === 'capital-grid'
         ? 'distributed'
         : requestedLayout;
     for (const group of groups) {
@@ -870,7 +803,7 @@ export class PaperdollGenerator {
       : null;
     const fallbackLayout =
       context.options.fallbackPipLayout ??
-      (requestedLayout === 'rail' || requestedLayout === 'canon' ? 'distributed' : undefined);
+      (requestedLayout === 'grouped' || requestedLayout === 'canon' ? 'distributed' : undefined);
     if (primaryPips || !fallbackLayout || fallbackLayout === requestedLayout) {
       return primaryPips;
     }
@@ -954,11 +887,12 @@ export class PaperdollGenerator {
     options: PaperdollOptions,
   ): SVGGElement | null {
     const pipOptions = this.getPlaceholderPipOptions(group.type, options);
-    const multiSectionPips = this.createMultiSectionFillPips(group, count, layout, pipOptions);
+    // Authored row profiles are read row by row; the Grouped layout reads an area's outline.
+    const multiSectionPips = layout === 'grouped' ? null : this.createMultiSectionFillPips(group, count, layout, pipOptions);
     if (multiSectionPips) {
       return multiSectionPips;
     }
-    const profiledPips = this.createProfiledFillPips(group, count, layout, pipOptions);
+    const profiledPips = layout === 'grouped' ? null : this.createProfiledFillPips(group, count, layout, pipOptions);
     if (profiledPips) {
       return profiledPips;
     }
@@ -1203,6 +1137,12 @@ export class PaperdollGenerator {
     location: string,
   ): SVGGElement | null {
     const options = this.getPlaceholderPipOptions(type, layerOptions);
+    if (layout === 'grouped') {
+      const pips = GroupedPipRenderer.createPips(geometry, count, options, type, location);
+      const transform = pips && PipShapeProfileGenerator.getEffectiveTransform(geometry);
+      if (pips && transform) pips.setAttribute('transform', transform);
+      return pips;
+    }
     const rowHeight = this.fillRowHeight(geometry, options.rowHeight);
     // The Distributed layout places its own rows and only asks the outline where a pip fits: it reads the outline
     // in rows a fraction of a pip tall, so a rounded or slanted border is followed closely.
@@ -1400,22 +1340,19 @@ export class PaperdollGenerator {
   }
 
   private static cleanupPlaceholders(collection: PlaceholderCollection): void {
-    const groups = [...collection.bounds, ...collection.shields, ...collection.rails, ...collection.fills];
+    const groups = [...collection.bounds, ...collection.shields, ...collection.fills];
     const removable = new Set<SVGElement>();
     const preservedParents = new Set<SVGElement>();
     for (const group of groups) {
       group.elements.forEach((element) => removable.add(element));
     }
-    for (const group of [...collection.bounds, ...collection.shields, ...collection.fills]) {
+    for (const group of groups) {
       preservedParents.add(group.parent);
-    }
-    for (const group of collection.rails) {
-      group.rails.forEach((rail) => preservedParents.add(rail.parent));
     }
     removable.forEach((element) => element.remove());
 
     for (const placeholder of collection.placeholders) {
-      if (this.isPlaceholderGraphic(placeholder) || !preservedParents.has(placeholder)) {
+      if (this.isFillGeometry(placeholder) || !preservedParents.has(placeholder)) {
         placeholder.remove();
         continue;
       }
@@ -1425,24 +1362,15 @@ export class PaperdollGenerator {
 
   private static clearPlaceholderAttributes(element: SVGElement): void {
     element.removeAttribute('data-canon');
-    element.removeAttribute('data-rail');
-    element.removeAttribute('data-rail-set');
     element.removeAttribute('data-fill');
     element.removeAttribute('data-location');
-    element.removeAttribute('data-rail-index');
-    element.removeAttribute('data-rail-capacity');
-    element.removeAttribute('data-rail-band');
-  }
-
-  private static isPlaceholderGraphic(element: SVGElement): boolean {
-    return this.isFillGeometry(element) || this.isRailGeometry(element);
   }
 
   private static containsImportedAssetContent(element: Element): boolean {
     return (
       element.tagName.toLowerCase() === 'defs' ||
-      element.matches('[data-canon], [data-fill], [data-rail]') ||
-      element.querySelector('[data-canon], [data-fill], [data-rail]') !== null ||
+      element.matches('[data-canon], [data-fill]') ||
+      element.querySelector('[data-canon], [data-fill]') !== null ||
       element.matches('[data-mekbay-paperdoll-overlay]') ||
       element.querySelector('[data-mekbay-paperdoll-overlay]') !== null
     );
@@ -1504,128 +1432,6 @@ export class PaperdollGenerator {
     };
   }
 
-  private static appendRailPips(group: RailGroup, count: number, options: PaperdollOptions): boolean {
-    const defaultCapacity = Number.isFinite(options.railPipsPerPath)
-      ? Math.max(1, Math.floor(options.railPipsPerPath ?? 5))
-      : 5;
-    const rails = [...group.rails].sort((first, second) => {
-      if (first.index === undefined && second.index === undefined) {
-        return first.order - second.order;
-      }
-      if (first.index === undefined) {
-        return 1;
-      }
-      if (second.index === undefined) {
-        return -1;
-      }
-      return first.index - second.index || first.order - second.order;
-    });
-    const totalCapacity = rails.reduce((total, rail) => total + (rail.capacity ?? defaultCapacity), 0);
-    if (count <= 0 || totalCapacity < count) {
-      return false;
-    }
-
-    const pipOptions = this.getPlaceholderPipOptions(group.type, options);
-    const assignedRails: Array<{ rail: RailDefinition; capacity: number; count: number }> = [];
-    let remaining = count;
-    // Rails that share an index are mirror images of each other.
-    type Fill = { rail: RailDefinition; capacity: number; count: number };
-    const sets: Fill[][] = [];
-    for (let start = 0; start < rails.length; ) {
-      let end = start + 1;
-      while (end < rails.length && rails[start].index !== undefined && rails[end].index === rails[start].index) {
-        end++;
-      }
-      sets.push(rails.slice(start, end).map((rail) => ({ rail, capacity: rail.capacity ?? defaultCapacity, count: 0 })));
-      start = end;
-    }
-    const capacityOf = (units: Fill[][]) => units.reduce((total, unit) => total + unit.reduce((sum, item) => sum + item.capacity, 0), 0);
-    const fillInOrder = (items: Fill[]) => {
-      for (const item of items) {
-        item.count = Math.min(item.capacity, remaining);
-        remaining -= item.count;
-      }
-    };
-    if (rails.some((rail) => rail.band !== undefined)) {
-      // A location on the axis fills band by band. A band it fills only in part uses the fewest of its units (a
-      // mirrored pair, a rail on the axis) that hold the rest, so what shows stays symmetric: the pairs whole, one
-      // rail after the other, and a rail on the axis last, as the one in part.
-      const bands = new Map<number, Fill[][]>();
-      for (const set of sets) {
-        const band = set[0].rail.band ?? -1;
-        bands.set(band, [...(bands.get(band) ?? []), set]);
-      }
-      for (const units of bands.values()) {
-        let chosen = units;
-        if (remaining < capacityOf(units)) {
-          let best: Fill[][] | null = null;
-          for (let mask = 1; mask < 1 << units.length; mask++) {
-            const subset = units.filter((_, unit) => mask & (1 << unit));
-            const capacity = capacityOf(subset);
-            if (capacity >= remaining && (!best || capacity < capacityOf(best))) best = subset;
-          }
-          chosen = best ?? units;
-        }
-        fillInOrder([...chosen.filter((unit) => unit.length > 1), ...chosen.filter((unit) => unit.length === 1)].flat());
-        assignedRails.push(...chosen.flat().filter((item) => item.count > 0));
-      }
-    } else {
-      // Mirrored rails elsewhere (the two legs of one location) fill together, a pip each in turn.
-      for (const tied of sets) {
-        while (remaining > 0 && tied.some((item) => item.count < item.capacity)) {
-          for (const item of tied) {
-            if (remaining > 0 && item.count < item.capacity) {
-              item.count++;
-              remaining--;
-            }
-          }
-        }
-        assignedRails.push(...tied.filter((item) => item.count > 0));
-      }
-    }
-    if (remaining > 0) {
-      return false;
-    }
-
-    const railRadius = Math.min(
-      ...assignedRails.map(({ rail, capacity }) => {
-        try {
-          return RailPipRenderer.getPipRadius(rail.geometry.getTotalLength(), capacity, pipOptions);
-        } catch {
-          return 0;
-        }
-      }),
-    );
-    if (!Number.isFinite(railRadius) || railRadius <= 0) {
-      return false;
-    }
-    const railPipOptions: PipRenderOptions = {
-      ...pipOptions,
-      pipRadius: railRadius,
-    };
-    const rendered: Array<{ parent: SVGElement; transform: string | null; pips: SVGGElement }> = [];
-    for (const assignment of assignedRails) {
-      const { rail, capacity, count: railCount } = assignment;
-      const pips = RailPipRenderer.createPips(
-        rail.geometry,
-        railCount,
-        railPipOptions,
-        group.type,
-        group.location,
-        capacity,
-      );
-      if (!pips) {
-        return false;
-      }
-      rendered.push({ parent: rail.parent, transform: rail.transform, pips });
-    }
-
-    for (const item of rendered) {
-      this.appendPipZone(item.parent, group.type, group.location, item.pips, item.transform, 'rail');
-    }
-    return true;
-  }
-
   private static readPlaceholderPipCount(
     placeholderType: PaperdollPlaceholderType,
     location: string,
@@ -1662,18 +1468,6 @@ export class PaperdollGenerator {
     );
   }
 
-  private static readRailGeometries(element: SVGElement): SVGGeometryElement[] {
-    const geometries: SVGGeometryElement[] = [];
-    const addGeometry = (candidate: SVGElement): void => {
-      if (this.isRailGeometry(candidate)) {
-        geometries.push(candidate);
-      }
-    };
-    addGeometry(element);
-    element.querySelectorAll<SVGElement>('path, line, polyline').forEach(addGeometry);
-    return geometries;
-  }
-
   private static readShieldRows(element: SVGElement, rectangles: SVGRectElement[]): PipShapeSpan[] {
     if (rectangles.length > 0) {
       return rectangles.map((rectangle) => {
@@ -1686,7 +1480,7 @@ export class PaperdollGenerator {
         };
       });
     }
-    if (!this.isRailGeometry(element)) {
+    if (!this.isFillGeometry(element)) {
       return [];
     }
     try {
@@ -1763,11 +1557,6 @@ export class PaperdollGenerator {
     }
   }
 
-  private static isRailGeometry(element: SVGElement): element is SVGGeometryElement {
-    const tagName = element.tagName.toLowerCase();
-    return tagName === 'path' || tagName === 'line' || tagName === 'polyline';
-  }
-
   private static findArtRoot(source: SVGSVGElement, type: 'armor' | 'structure'): SVGGElement | SVGSVGElement {
     return (
       source.querySelector<SVGGElement>(`[id="paperdoll-art-${type}"]`) ??
@@ -1777,40 +1566,19 @@ export class PaperdollGenerator {
   }
 
   private static readPlaceholderContext(element: SVGElement): PlaceholderContext | null {
-    const railType = element.getAttribute('data-rail');
     const fillType = element.getAttribute('data-fill');
     const canonType = element.getAttribute('data-canon');
-    const type = [railType, canonType, fillType].find((candidate) => this.isPlaceholderType(candidate));
+    const type = [canonType, fillType].find((candidate) => this.isPlaceholderType(candidate));
     const location = element.getAttribute('data-location');
     if (!this.isPlaceholderType(type) || !location) {
       return null;
     }
-    const capacity = element.getAttribute('data-rail-capacity');
     return {
       type,
       location: location.toUpperCase(),
-      rail: railType !== null,
       fill: fillType !== null,
       canon: canonType !== null,
-      capacity: this.parsePositiveInteger(capacity),
-      index: this.parseNonNegativeInteger(element.getAttribute('data-rail-index')),
     };
-  }
-
-  private static parseNonNegativeInteger(value: string | null): number | undefined {
-    if (value === null) {
-      return undefined;
-    }
-    const parsed = Number(value);
-    return Number.isInteger(parsed) && parsed >= 0 ? parsed : undefined;
-  }
-
-  private static parsePositiveInteger(value: string | null): number | undefined {
-    if (value === null) {
-      return undefined;
-    }
-    const parsed = Number(value);
-    return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
   }
 
   private static isPlaceholderType(value: string | null | undefined): value is PaperdollPlaceholderType {

@@ -1,5 +1,5 @@
 // Samples which location is visible and free of artwork at every point of the paperdolls, as the
-// app's hit testing and the eye see it, so build.mjs can size fill areas and rails to the real outlines.
+// app's hit testing and the eye see it, so build.mjs and areas.mjs can size fill areas to the real outlines.
 //
 //   node scripts/paperdolls/masks.mjs [file ...]
 //   ART=1 node scripts/paperdolls/masks.mjs biped-armor.svg biped-structure.svg biped-armor-back.svg
@@ -13,7 +13,7 @@ import path from 'node:path';
 const { chromium } = await import(process.env.PLAYWRIGHT_CORE ?? 'playwright-core');
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const srcDir = path.join(ROOT, 'public/images/paperdolls');
-// ART=1 also keeps the biped samples clear of drawn lines (for biped-areas.mjs), in a folder of their own.
+// ART=1 also keeps the biped samples clear of drawn lines (for areas.mjs), in a folder of their own.
 const bipedArt = process.env.ART === '1';
 const outDir = path.join(ROOT, bipedArt ? 'tmp/paperdolls/masks-art' : 'tmp/paperdolls/masks');
 const only = process.argv.slice(2);
@@ -37,11 +37,11 @@ for (const file of files) {
   const sized = source.replace(/<svg\b([^>]*)>/, (match, attributes) =>
     `<svg${attributes.replace(/\s(width|height)="[^"]*"/g, '')} width="${viewBox[2] * scale}" height="${viewBox[3] * scale}" preserveAspectRatio="xMinYMin meet">`);
   await page.setContent(`<body style="margin:0">${sized}</body>`);
-  // Biped rails keep clear of the drawn outline by a fixed distance; the other diagrams' rows are
-  // stretched up to the artwork, so there a sample under any drawn line is not free.
+  // The plain biped samples are the whole location shapes; the other diagrams' rows are stretched up to the
+  // artwork, so there a sample under any drawn line is not free.
   const result = await page.evaluate(async ({ width, height, withArt }) => {
     const svg = document.querySelector('svg');
-    svg.querySelectorAll('[data-fill], [data-rail], [data-canon]').forEach((element) => element.remove());
+    svg.querySelectorAll('[data-fill], [data-canon]').forEach((element) => element.remove());
     let dark = null;
     if (withArt) {
       const image = new Image();

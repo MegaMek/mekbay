@@ -1605,7 +1605,7 @@ describe('RecordSheetSvgGenerator', () => {
     });
 
     it('forwards selected custom pip layouts to biped and vehicle paperdolls', async () => {
-        for (const pipLayout of ['distributed', 'rail'] as const) {
+        for (const pipLayout of ['distributed', 'grouped'] as const) {
             for (const entity of [new TestBipedMekEntity(), new TestTankEntity()]) {
                 entity.damageLocations().forEach(location => entity.setArmorValue(location.code, 'front', 10));
                 const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', pipLayout });

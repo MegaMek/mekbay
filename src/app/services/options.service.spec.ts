@@ -155,7 +155,7 @@ describe('OptionsService theme migration', () => {
         expect(service.options().recordSheetPipLayout).toBe('classic');
     });
 
-    for (const value of ['classic', 'distributed', 'rail'] as const) {
+    for (const value of ['classic', 'distributed', 'grouped'] as const) {
         it(`restores and persists the ${value} record-sheet pip layout`, async () => {
             savedOptions = { recordSheetPipLayout: value };
             const service = await createService();
@@ -168,7 +168,7 @@ describe('OptionsService theme migration', () => {
         });
     }
 
-    for (const value of ['generic', 'canon', 'invalid']) {
+    for (const value of ['generic', 'canon', 'rail', 'invalid']) {
         it(`defaults unsupported ${value} record-sheet pip layouts to Canon`, async () => {
             savedOptions = { recordSheetPipLayout: value };
             const service = await createService();

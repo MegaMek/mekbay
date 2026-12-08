@@ -1,7 +1,10 @@
 import type { MekEntity } from '../../models/entity/entities/mek/mek-entity';
 import type { MekConfig } from '../../models/entity/types/mek';
+import { isMekWithArmsEntity } from '../../models/entity/utils/entity-type-guards';
 import { CanonPipRenderer } from './canon-pip-renderer';
-import { PaperdollGenerator, type PaperdollOptions, type PaperdollPipCounts } from './paperdoll-generator';
+import {
+    PaperdollGenerator, type PaperdollArmEnd, type PaperdollOptions, type PaperdollPipCounts,
+} from './paperdoll-generator';
 
 const STRUCTURE_LOCATIONS = ['HD', 'CT', 'LT', 'RT', 'LA', 'RA', 'LL', 'RL'] as const;
 export type MekStructureTonnage = number | Readonly<Record<string, number>>;
@@ -15,6 +18,15 @@ export interface MekPaperdollOptions extends Omit<PaperdollOptions, 'type' | 'ca
 /** LAMs share the biped silhouettes, views and canonical pip map. */
 export function usesBipedMekPaperdoll(chassis: MekEntity['chassisConfig']): boolean {
     return chassis === 'Biped' || chassis === 'LAM';
+}
+
+/** Where each arm of a Mek's paperdoll ends: at its lowest actuator. */
+export function mekPaperdollArmEnds(entity: MekEntity): Readonly<Record<string, PaperdollArmEnd>> | undefined {
+    if (!isMekWithArmsEntity(entity)) return undefined;
+    const lowerArms = entity.hasLowerArmActuator(), hands = entity.hasHandActuator();
+    const end = (side: 'left' | 'right'): PaperdollArmEnd =>
+        hands[side] ? 'hand' : lowerArms[side] ? 'lower-arm' : 'upper-arm';
+    return { LA: end('left'), RA: end('right') };
 }
 
 /** Mek-specific defaults and the authored biped map; each view has its own output. */

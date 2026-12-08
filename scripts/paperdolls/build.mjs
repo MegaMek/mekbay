@@ -1,31 +1,27 @@
-// Regenerates the pip placeholders of public/images/paperdolls: one blue data-fill outline per
-// location and green five-pip data-rail segments (the Grouped pip layout).
+// Regenerates the pip areas of public/images/paperdolls: the blue data-fill outlines the pip layouts fill.
 //
 //   node scripts/paperdolls/masks.mjs                (once, and after artwork changes: needs playwright-core)
 //   node scripts/paperdolls/build.mjs [outDir] [file ...]
 //
-// Writes <outDir>/<file>, previews with every rail of a set filled in <outDir>/preview, and report.txt;
-// outDir defaults to tmp/paperdolls/out. Copy the results over public/images/paperdolls when happy.
+// Writes <outDir>/<file>, the same on a white ground in <outDir>/preview, and report.txt; outDir defaults to
+// tmp/paperdolls/out. Copy the results over public/images/paperdolls when happy, then run areas.mjs and arms.mjs.
 //
-// Bipeds: the blue areas, canon rectangles and the hand-made LT/RT rails of biped-armor.svg are kept;
-// the other rails are laid out inside the location silhouettes sampled by masks.mjs.
-// Everything else: outlines and rails come from the MegaMekLab row rectangles, stretched out to the
-// location outlines sampled by masks.mjs and trimmed by them, so every shape follows the drawn border
-// at an even distance. The converted files no longer contain the rows; they are
-// read from the last commit that had them (ROWS_COMMIT), or from scripts/paperdolls/sources where the
-// artwork was edited since (ProtoMeks: the outlines of the current MegaMekLab templates, internal
-// structure in an enclosed sub-area of each location).
-// The capital-ship grids (jumpship, warship, spacestation) and the damage-transfer images are left alone.
+// The outlines come from the MegaMekLab row rectangles, stretched out to the location outlines sampled by
+// masks.mjs and trimmed by them, so every shape follows the drawn border at an even distance. The converted
+// files no longer contain the rows; they are read from the last commit that had them (ROWS_COMMIT), or from
+// scripts/paperdolls/sources where the artwork was edited since (ProtoMeks: the outlines of the current
+// MegaMekLab templates, internal structure in an enclosed sub-area of each location).
+// The bipeds (their areas are areas.mjs's and hand-made), the capital-ship grids (jumpship, warship,
+// spacestation) and the damage-transfer images are left alone.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  applyMatrix, flattenPath, loopsBounds, loopsToPath, multiply, parseTransform, rectUnionLoops, round,
+  ancestorMatrix, applyMatrix, elements, loopsBounds, loopsToPath, multiply, parseTransform, rectUnionLoops, round,
   erodeRects, fitToFree, insideLoops, signedArea, simplifyLoop, smoothStairs, splitSections,
 } from './geom.mjs';
-import { generateRails, regionFromLoops } from './rails.mjs';
 
 const { parseDocument } = createRequire(import.meta.url)('htmlparser2');
 
@@ -36,8 +32,7 @@ const MASKS = path.join(ROOT, 'tmp/paperdolls/masks');
 /** Row-bearing sources whose artwork was edited after the conversion; they replace the pinned commit's. */
 const SOURCES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'sources');
 const [outDir = path.join(ROOT, 'tmp/paperdolls/out'), ...only] = process.argv.slice(2);
-const SKIP = /transfer|^jumpship|^warship|^spacestation/;
-const STROKE_RATIO = 0.21, PIP_GAP = 0.2;
+const SKIP = /transfer|^biped-|^jumpship|^warship|^spacestation/;
 
 /** Artwork the authored rows run underneath, in the coordinates of the pip group (measured in the browser). */
 const OBSTACLES = {
@@ -45,421 +40,23 @@ const OBSTACLES = {
   'fighter-conventional.svg|armor|NOS': { x0: 105.44, x1: 172.52, y0: 170.86, y1: 224.25 },
 };
 
-/** Requested pip radius of each sheet family, in asset units (see the record sheet layouts). */
-function requestedRadius(file, type) {
-  if (file.startsWith('biped-')) return type === 'structure' ? 1.55 : 2.15;
-  if (/^(quad|quadvee|tripod)-/.test(file)) return 2.45;
-  if (file.startsWith('protomek-')) return 3;
-  if (/^(fighter|smallcraft|dropship)-/.test(file)) return 3;
-  return 4;
-}
-
-/** Pip pitch along a rail; bipeds follow the hand-made torso rails, the rest their authored row height. */
-function basePitch(file, type, rowHeight) {
-  if (file.startsWith('biped-')) return type === 'structure' ? 4.3 : 5.93;
-  return rowHeight;
-}
-
-/** Clear space between a pip and the drawn silhouette of a biped location (half the outline plus air). */
 /**
- * Share of a row height the merged fill outlines keep clear of their authored rows, which run up to the border:
- * the same air as the rails start with, so a pip of the filler never sits against the drawn outline.
+ * Share of a row height the merged fill outlines keep clear of their authored rows, which run up to the border,
+ * so a pip never sits against the drawn outline.
  */
 const FILL_CLEARANCE = 0.25;
-/** Rails are laid out by hand-like rules; they give their air up only when a location needs the room. */
-const RAIL_CLEARANCES = [0.25, 0.12, 0];
 /** Share of a row height below which a part of a shape is too narrow for a pip and is left out. */
 const MIN_WIDTH = 0.7;
-/** Pip sizes tried from the largest down, as shares of the authored row height. */
-const SCALES = [1, 0.94, 0.88, 0.82, 0.76, 0.7, 0.64, 0.58, 0.52];
-const LARGER_SCALES = [1.3, 1.15];
-/** Biped pips keep their size; only their spacing may tighten toward the hand-made torso rails' limit. */
-const BIPED_SCALES = [1, 0.95, 0.9, 0.86];
-/** A further rail set must hold this much more than the one before it. */
-const SET_STEP = 1.3;
-/** Hundreds of pips are not counted in fives: such locations stop at this size and leave the rest to the filler. */
-const LARGE_TARGET = 200, LARGE_SCALE = 0.76;
-const SILHOUETTE_CLEARANCE = 2.1;
-/** Extra room from the outline for rails in a small, jagged location. */
-const EDGE_ROOM = 0.8;
 
-function pipMetrics(file, type, pitch) {
-  const footprint = 1 + STROKE_RATIO / 2;
-  const radius = Math.min(requestedRadius(file, type), (pitch - PIP_GAP) / (2 * footprint));
-  const diameter = 2 * radius * footprint;
-  const biped = file.startsWith('biped-');
-  const clearance = biped ? SILHOUETTE_CLEARANCE * (type === 'structure' ? 0.7 : 1) : 0;
-  return { pitch, radius, columnPitch: diameter + PIP_GAP, margin: diameter / 2 + clearance };
-}
-
-/** The visible silhouette of a location, as sampled in the browser by masks.mjs. */
-function regionFromMask(mask, key) {
-  const code = String.fromCharCode(48 + mask.keys.indexOf(key) + 1);
-  const { width, height, scale, viewBox } = mask;
-  let x0 = width, x1 = -1, y0 = height, y1 = -1;
-  const inside = new Uint8Array(width * height);
-  for (let y = 0; y < height; y++) {
-    const row = mask.rows[y];
-    for (let x = 0; x < width; x++) {
-      if (row[x] !== code) continue;
-      inside[y * width + x] = 1;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-    }
-  }
-  if (x1 < 0) throw new Error(`no silhouette for ${key}`);
-  const at = (x, y) => (x >= 0 && x < width && y >= 0 && y < height ? inside[y * width + x] : 0);
-  const edge = [];
-  for (let y = y0 - 1; y <= y1 + 1; y++) {
-    for (let x = x0 - 1; x <= x1 + 1; x++) {
-      if (!at(x, y) && (at(x - 1, y) || at(x + 1, y) || at(x, y - 1) || at(x, y + 1))) edge.push([x, y]);
-    }
-  }
-  // Distance of each inside sample to the silhouette edge, in asset units.
-  const w = x1 - x0 + 1, h = y1 - y0 + 1;
-  const distance = new Float32Array(w * h);
-  for (let y = y0; y <= y1; y++) {
-    for (let x = x0; x <= x1; x++) {
-      if (!inside[y * width + x]) continue;
-      let nearest = Infinity;
-      for (const [ex, ey] of edge) {
-        const d = (ex - x) * (ex - x) + (ey - y) * (ey - y);
-        if (d < nearest) nearest = d;
-      }
-      distance[(y - y0) * w + (x - x0)] = (Math.sqrt(nearest) - 0.5) / scale;
-    }
-  }
-  const sample = (x, y) => (x >= 0 && x < w && y >= 0 && y < h ? distance[y * w + x] : 0);
-  return {
-    bounds: { x0: viewBox[0] + x0 / scale, x1: viewBox[0] + (x1 + 1) / scale, y0: viewBox[1] + y0 / scale, y1: viewBox[1] + (y1 + 1) / scale },
-    valid: (ux, uy, margin) => {
-      const px = (ux - viewBox[0]) * scale - 0.5 - x0, py = (uy - viewBox[1]) * scale - 0.5 - y0;
-      const fx = Math.floor(px), fy = Math.floor(py), tx = px - fx, ty = py - fy;
-      const value = sample(fx, fy) * (1 - tx) * (1 - ty) + sample(fx + 1, fy) * tx * (1 - ty)
-        + sample(fx, fy + 1) * (1 - tx) * ty + sample(fx + 1, fy + 1) * tx * ty;
-      return value >= margin;
-    },
-  };
-}
-
-/**
- * Vehicle and aerospace armor has no limit per location in the rules: the most that 99 of 100 canon
- * units carry there (mm-data unit files, November 2026). Heavier ones fall back to the distributed layout.
- */
-const CANON_ARMOR = [
-  [/^vtol-/, { FR: 36, RS: 28, LS: 28, RR: 24, TU: 20 }],
-  [/^(vehicle|naval|wige)-superheavy-/, { FR: 136, FRRS: 104, FRLS: 104, RRRS: 92, RRLS: 92, RR: 64, TU: 110, FT: 110, RT: 66 }],
-  [/^vehicle-/, { FR: 86, RS: 66, LS: 66, RR: 51, TU: 67, FT: 67, RT: 60 }],
-  [/^naval-/, { FR: 80, RS: 66, LS: 66, RR: 55, TU: 60, FT: 60, RT: 60 }],
-  [/^wige-/, { FR: 65, RS: 62, LS: 62, RR: 49, TU: 30, FT: 30, RT: 30 }],
-  [/^fighter-aerospace/, { NOS: 121, RWG: 86, LWG: 86, AFT: 82 }],
-  [/^fighter-conventional/, { NOS: 34, RWG: 33, LWG: 33, AFT: 33 }],
-  [/^smallcraft-/, { NOS: 248, RS: 162, LS: 162, AFT: 120 }],
-  [/^dropship-/, { NOS: 810, RS: 750, LS: 750, AFT: 705 }],
-];
-
-/**
- * The most pips a location is expected to hold: rails beyond it are never used.
- * Meks: 100 tons, tripods 200 (armor twice the internal structure, head 9; a torso shares its total with the rear).
- * ProtoMeks: 15 tons. Vehicles: internal structure of the heaviest chassis of the diagram, armor of the
- * canon units. Aerospace: structural integrity of typical designs.
- */
-function locationMaximum(file, type, location) {
-  const armor = type === 'armor';
-  if (/^(biped|quad|quadvee|tripod)-/.test(file)) {
-    // Nearly every canon tripod is superheavy: its diagram plans for 200 tons (Interstellar Operations:
-    // Alternate Eras, Superheavy 'Mech Structure Table: head 4, center torso 60, side torsos 42,
-    // arms 33, legs 42; head armor 12).
-    const superheavy = file.startsWith('tripod-');
-    if (location === 'CT_R') return superheavy ? 60 : 30;
-    if (location.endsWith('_R')) return superheavy ? 42 : 20;
-    const structure = location === 'HD' ? (superheavy ? 4 : 3)
-      : location === 'CT' ? (superheavy ? 60 : 31)
-        : location === 'LT' || location === 'RT' ? (superheavy ? 42 : 21)
-          : location === 'LA' || location === 'RA' ? (superheavy ? 33 : 17)
-            : superheavy ? 42 : 21;
-    if (!armor) return structure;
-    if (location === 'HD') return superheavy ? 12 : 9;
-    // A 100-ton torso keeps points for its rear, as the hand-made biped rails assume.
-    if (!superheavy && location === 'CT') return 55;
-    if (!superheavy && (location === 'LT' || location === 'RT')) return 40;
-    return structure * 2;
-  }
-  if (file.startsWith('protomek-')) {
-    const quad = file === 'protomek-quad.svg';
-    const table = armor
-      ? { HD: 9, T: 30, RA: 6, LA: 6, L: quad ? 28 : 16, MG: 6 }
-      : { HD: 4, T: 15, RA: 4, LA: 4, L: quad ? 14 : 8, MG: 2 };
-    return table[location] ?? null;
-  }
-  if (location === 'RO') return armor ? 2 : 3;
-  if (armor) return CANON_ARMOR.find(([family]) => family.test(file))?.[1][location] ?? null;
-  if (location === 'SI') return file.startsWith('fighter-') ? 15 : file.startsWith('smallcraft-') ? 20 : 40;
-  if (file.startsWith('vtol-')) return 6;
-  if (file.startsWith('wige-')) return 8;
-  if (file.startsWith('naval-superheavy-')) return 56;
-  if (file.startsWith('naval-')) return 30;
-  if (file.startsWith('vehicle-superheavy-')) return 30;
-  if (file.startsWith('vehicle-')) return 10;
-  return null;
-}
-
-/**
- * Pips per rail. Five everywhere, but a ProtoMek location that never holds more than six (the armor of
- * the main gun and of an arm) takes two rows of three: they fill it evenly at full size, where five
- * and one would not. A ProtoMek's legs that never fill two fives (a biped's leg structure) share
- * their count between one rail on each leg.
- */
-function railGroup(file, target, legs) {
-  if (legs && target > 5 && target < 10) return Math.ceil(target / 2);
-  return file.startsWith('protomek-') && target === 6 ? 3 : 5;
-}
-
-/**
- * A location on the axis keeps every count symmetric. Its rails come in bands across it, filled from the top; in each
- * band its mirrored pairs, the unshifted (alternate) columns before the shifted ones and each from the middle outward,
- * the left rail of each pair first, and then its rails on the axis.
- * `pairRails` gives each pair one index, and the sheet fills a band it cannot fill whole from the fewest of these
- * that hold the rest (see the rail renderer).
- */
-function symmetricOrder(rails, axis, pitch) {
-  const middle = (rail) => (rail.from[0] + rail.to[0]) / 2;
-  const top = (rail) => Math.min(rail.from[1], rail.to[1]);
-  const bands = [];
-  // Interlocked rails start half a pitch apart; a row of a head is a band of its own.
-  for (const rail of [...rails].sort((a, b) => top(a) - top(b))) {
-    const band = bands[bands.length - 1];
-    if (band && top(rail) - top(band[0]) < pitch * 0.6) band.push(rail);
-    else bands.push([rail]);
-  }
-  const apart = (rail) => Math.round(Math.abs(middle(rail) - axis) / (pitch / 4));
-  return bands.flatMap((band, index) => {
-    const shifted = (rail) => Number(top(rail) - Math.min(...band.map(top)) >= pitch / 4);
-    return band
-      .sort((a, b) => Number(apart(a) === 0) - Number(apart(b) === 0) || shifted(a) - shifted(b) || apart(a) - apart(b)
-        || middle(a) - middle(b))
-      .map((rail) => Object.assign(rail, { band: index + 1 }));
-  });
-}
-
-/** Whether a band of these rails, as `symmetricOrder` numbered them, holds five columns or more. */
-function dense(rails) {
-  const bands = new Map();
-  for (const rail of rails) if (rail.band) bands.set(rail.band, (bands.get(rail.band) ?? 0) + 1);
-  return [...bands.values()].some((count) => count >= 5);
-}
-
-/** Every other column of each band, from its outer ones, a lane apart: fresh copies, to be numbered again. */
-function alternateRails(rails) {
-  const middle = (rail) => (rail.from[0] + rail.to[0]) / 2;
-  const kept = new Set();
-  for (const band of new Set(rails.map((rail) => rail.band))) {
-    rails.filter((rail) => rail.band === band).sort((a, b) => middle(a) - middle(b))
-      .forEach((rail, column) => { if (column % 2 === 0) kept.add(rail); });
-  }
-  return rails.filter((rail) => kept.has(rail)).map((rail) => ({ ...rail, index: undefined, band: undefined }));
-}
-
-/**
- * Mirrored rails fill together: they share an index and run the same way from the axis, so the sheet deals their
- * pips out in turn (a ProtoMek's two legs, the pairs of a location on the axis).
- */
-function pairRails(rails, axis, tolerance) {
-  const middle = (rail) => [(rail.from[0] + rail.to[0]) / 2, (rail.from[1] + rail.to[1]) / 2];
-  let next = 0;
-  for (const rail of rails) {
-    if (rail.index !== undefined) continue;
-    rail.index = ++next;
-    const [x, y] = middle(rail);
-    const partner = rails.find((other) => other.index === undefined
-      && Math.hypot(middle(other)[0] - (2 * axis - x), middle(other)[1] - y) <= tolerance);
-    if (!partner) continue;
-    partner.index = rail.index;
-    if (Math.abs(partner.from[0] - (2 * axis - rail.from[0])) > tolerance) {
-      [partner.from, partner.to] = [partner.to, partner.from];
-      partner.pips = partner.pips.slice().reverse();
-    }
-  }
-}
-
-/** A location that never fills its second rail (a Mek head's nine): that rail holds exactly the rest, centred. */
-function trimToTarget(result, target, pitch) {
-  let filled = 0;
-  for (const rail of result.rails) {
-    const rest = target - filled;
-    if (rest > 0 && rest < rail.capacity) {
-      const middle = [(rail.from[0] + rail.to[0]) / 2, (rail.from[1] + rail.to[1]) / 2];
-      const length = Math.hypot(rail.to[0] - rail.from[0], rail.to[1] - rail.from[1]);
-      const direction = [(rail.to[0] - rail.from[0]) / length, (rail.to[1] - rail.from[1]) / length];
-      const at = (distance) => [middle[0] + direction[0] * distance, middle[1] + direction[1] * distance];
-      rail.capacity = rest;
-      rail.from = at(-rest * pitch / 2);
-      rail.to = at(rest * pitch / 2);
-      rail.pips = Array.from({ length: rest }, (_, index) => at((index - (rest - 1) / 2) * pitch));
-    }
-    filled += rail.capacity;
-  }
-  result.capacity = result.rails.reduce((sum, rail) => sum + rail.capacity, 0);
-}
-
-/**
- * The rail sets of a location, largest pips first: the renderer uses the first that holds the count,
- * so light units keep large pips and heavy ones still group in fives. The last set holds the target
- * when the location has the room.
- */
-function chooseRails(file, location, pitch, outer, symmetric = false) {
-  const biped = file.startsWith('biped-');
-  const target = locationMaximum(file, location.type, location.location) ?? location.nominal;
-  const head = /^(biped|quad|quadvee|tripod)-/.test(file) && location.type === 'armor' && location.location === 'HD';
-  // Two rails that never both fill sit level, the short one centred on the five, which already interlocks them.
-  const single = target < 10;
-  // Two separate areas on the axis (ProtoMek legs: a structure sub-area per side) mirror each other.
-  const halves = symmetric && location.areas?.length === 2;
-  // A ProtoMek's two legs are one location and fill side by side. Elsewhere a full five on one side
-  // comes first.
-  const legs = halves && file.startsWith('protomek-');
-  const axis = (location.regions[0].bounds.x0 + location.regions[0].bounds.x1) / 2;
-  const group = railGroup(file, target, legs);
-  // A biped's limbs, rear armor and structure side torsos take their fives in blocks: interlocked pairs set
-  // close together along the limb, as hand-drawn sheets group them. Its head and front torsos keep their lanes.
-  const blocks = biped && !head && !(location.type === 'armor' ? ['CT', 'LT', 'RT'] : ['HD', 'CT']).includes(location.location);
-  // An arm or a leg has one direction, and all its rails run that way.
-  const limb = /^[LR][AL]$/.test(location.location);
-  const cache = new Map();
-  const attempt = (level, scale, oddColumns = false) => {
-    const key = `${level}:${scale}:${oddColumns}`;
-    if (!cache.has(key)) {
-      const metrics = pipMetrics(file, location.type, pitch * scale);
-      // A biped's structure side torsos are small and jagged: their rails keep further from the outline.
-      if (blocks && location.type === 'structure' && /^[LR]T$/.test(location.location)) metrics.margin += EDGE_ROOM;
-      // ProtoMeks have little room: their rails fill in reading order rather than a lane apart.
-      const sequence = file.startsWith('protomek-');
-      const options = { ...metrics, outer, target, symmetric, halves, sequence, stagger: !single, blocks, tracks: blocks && limb, oddColumns,
-        ...(group < 5 && { group }), rails: Math.ceil(target / group) };
-      // A head's fives lie across it; so do those of a biped's rear side torso, which is wide and short: its
-      // first pair of rows then sits in the middle of the torso instead of at one side.
-      const across = head || blocks && /^[LR]T_R$/.test(location.location);
-      let result = generateRails(location.regions[level], across ? { ...options, mode: 'H' } : options);
-      if (across && result.capacity < target) result = generateRails(location.regions[level], options);
-      // Where no group of five fits, one shorter rail serves the counts it holds.
-      if (!result.full) {
-        result = generateRails(location.regions[level], { ...options, mode: result.mode, rails: 1 });
-        // Shorter rails only serve counts below five.
-        let held = 0;
-        const rails = result.rails.filter((rail) => (held += rail.capacity) <= 4);
-        result = { ...result, rails, capacity: rails.reduce((sum, rail) => sum + rail.capacity, 0) };
-      }
-      if (single && group === 5 && target > 5 && result.full && result.rails.length === 1) {
-        // The second rail only ever holds the rest: it is laid out on its own, beside the five.
-        const region = location.regions[level], [five] = result.rails, clear = metrics.columnPitch - 1e-6;
-        const beside = { bounds: region.bounds,
-          valid: (x, y, margin) => region.valid(x, y, margin) && five.pips.every(([px, py]) => Math.hypot(px - x, py - y) >= clear) };
-        const rest = generateRails(beside, { ...options, mode: result.mode, target: target - 5, rails: undefined });
-        const middle = (rail) => [(rail.from[0] + rail.to[0]) / 2, (rail.from[1] + rail.to[1]) / 2];
-        const apart = (rail) => Math.hypot(middle(rail)[0] - middle(five)[0], middle(rail)[1] - middle(five)[1]);
-        const short = rest.rails.filter((rail) => rail.capacity >= target - 5).sort((a, b) => apart(a) - apart(b))[0];
-        if (short) result = { ...result, rails: [five, short], capacity: 5 + short.capacity };
-      }
-      if (single && target >= 5 && result.full) trimToTarget(result, target, metrics.pitch);
-      if (symmetric && !legs) result.rails = symmetricOrder(result.rails, axis, metrics.pitch);
-      if (symmetric) pairRails(result.rails, axis, metrics.pitch / 2);
-      cache.set(key, { scale, level, metrics, result });
-    }
-    return cache.get(key);
-  };
-  if (biped) {
-    // Bipeds keep the spacing of the hand-made torso rails unless that leaves a location well short.
-    const candidates = BIPED_SCALES.map((scale) => attempt(0, scale));
-    // A limb takes the spacing at which the fewest of its rails lie beside its run of pairs, the widest of those: a
-    // single run of pairs down the limb is worth a slightly tighter five.
-    const onTracks = candidates.filter((candidate) => candidate.result.onTracks && candidate.result.capacity >= target);
-    const chosen = (blocks && limb && onTracks.length
-      ? onTracks.reduce((top, candidate) => (candidate.result.besides < top.result.besides ? candidate : top)) : null)
-      ?? (candidates[0].result.full && candidates[0].result.capacity >= target * 0.8 ? candidates[0] : null)
-      ?? candidates.find((candidate) => candidate.result.full && candidate.result.capacity >= target)
-      ?? candidates.reduce((top, candidate) => (candidate.result.capacity > top.result.capacity ? candidate : top));
-    if (!symmetric || !dense(chosen.result.rails)) return { sets: [chosen], target };
-    // A dense location on the axis (five interlocked columns or more in a band) takes an odd number of columns in
-    // each band, so every one is staggered. A lighter count shows on its alternate columns alone, a lane apart, band
-    // by band; past those it takes all its columns. Should those fall short of the most it ever holds, the even
-    // number of columns follows, for the few that need it.
-    const odd = attempt(0, chosen.scale, true);
-    const alternate = alternateRails(odd.result.rails);
-    symmetricOrder(alternate, axis, odd.metrics.pitch);
-    pairRails(alternate, axis, odd.metrics.pitch / 2);
-    const sets = [{ ...odd, result: { ...odd.result, rails: alternate, capacity: alternate.reduce((sum, rail) => sum + rail.capacity, 0) } }, odd];
-    if (chosen.result.capacity > odd.result.capacity) sets.push(chosen);
-    return { sets, target };
-  }
-  // Larger than the authored rows where the sheet asks for larger pips and the location has the room.
-  const footprint = 1 + STROKE_RATIO / 2;
-  const fullSize = (2 * requestedRadius(file, location.type) * footprint + PIP_GAP) / pitch;
-  const larger = [...new Set(LARGER_SCALES.map((scale) => round(Math.min(scale, fullSize), 2)))].filter((scale) => scale > 1.05);
-  const scales = [...larger, ...SCALES.filter((scale) => target <= LARGE_TARGET || scale >= LARGE_SCALE)];
-  const levels = location.regions.map((_, level) => level);
-  // The last level has no clearance left (unless the location only exists without one).
-  const cleared = levels.length > 1 ? levels.slice(0, -1) : levels;
-  const sets = [];
-  const held = () => (sets.length ? sets[sets.length - 1].result.capacity : 0);
-  const clearlyMore = (capacity, than) => capacity >= Math.max(than + 1, Math.floor(than * SET_STEP));
-  // Only a set of full rails settles the target.
-  const reached = () => sets.some((set) => set.result.full && set.result.capacity >= target);
-  const offer = (candidate) => {
-    const { capacity, full } = candidate.result;
-    if (!clearlyMore(capacity, held()) && !(full && capacity >= target)) return;
-    sets.push(candidate);
-  };
-  // At each pip size the clearance from the border shrinks only when that holds clearly more.
-  const offerAll = (someLevels) => {
-    for (const scale of scales) {
-      if (reached()) return;
-      offer(someLevels.map((level) => attempt(level, scale))
-        .reduce((top, candidate) => (clearlyMore(candidate.result.capacity, top.result.capacity) ? candidate : top)));
-    }
-  };
-  offerAll(cleared);
-  // No clearance at all only where no group of five fits with one.
-  if (!sets.some((set) => set.result.full)) offerAll(levels.filter((level) => !cleared.includes(level)));
-  return { sets, target };
-}
-
-const elements = (node, out = []) => {
-  for (const child of node.children ?? []) {
-    if (child.type === 'tag') {
-      out.push(child);
-      elements(child, out);
-    }
-  }
-  return out;
-};
-const ancestorMatrix = (node, stop = null) => {
-  let matrix = [1, 0, 0, 1, 0, 0];
-  for (let current = node.parent; current && current !== stop && current.type === 'tag'; current = current.parent) {
-    matrix = multiply(parseTransform(current.attribs.transform), matrix);
-  }
-  return matrix;
-};
-const invert = ([a, b, c, d, e, f]) => {
-  const det = a * d - b * c;
-  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
-};
 const indentOf = (source, index) => {
   const lineStart = source.lastIndexOf('\n', index - 1) + 1;
   return /^[ \t]*/.exec(source.slice(lineStart, index))[0];
 };
-const styleValue = (style, name) => new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`).exec(style ?? '')?.[1].trim();
 
 /** Without mirrored pairs the widest location (a torso, the legs) marks the diagram's axis: an off-centre gun does not. */
 function middleOfWidest(bounds) {
   const widest = bounds.reduce((top, item) => (!top || item.x1 - item.x0 > top.x1 - top.x0 ? item : top), null);
   return widest ? (widest.x0 + widest.x1) / 2 : 0;
-}
-
-function mirrorRegion(region, axis) {
-  const { bounds } = region;
-  return {
-    bounds: { ...bounds, x0: Math.max(bounds.x0, 2 * axis - bounds.x1), x1: Math.min(bounds.x1, 2 * axis - bounds.x0) },
-    valid: (x, y, margin) => region.valid(x, y, margin) && region.valid(2 * axis - x, y, margin),
-  };
 }
 
 function mirrorOf(first, second, tolerance = 0.3) {
@@ -470,26 +67,6 @@ function mirrorOf(first, second, tolerance = 0.3) {
   if (pointsA.length !== pointsB.length) return null;
   const matches = pointsA.every(([x, y]) => pointsB.some(([bx, by]) => Math.hypot(2 * axis - x - bx, y - by) <= tolerance));
   return matches ? axis : null;
-}
-
-function railMarkup(location, type, rails, indent, digits, strokeWidth, set = 1) {
-  if (rails.length === 0) return '';
-  const style = `fill: none; stroke: rgb(0, 255, 0); stroke-width: ${strokeWidth}; stroke-linecap: round; stroke-dasharray: ${round(strokeWidth * 2, 2)};`;
-  const lines = rails.map((rail, index) =>
-    `${indent}  <path d="M ${round(rail.from[0], digits)} ${round(rail.from[1], digits)} L ${round(rail.to[0], digits)} ${round(rail.to[1], digits)}" style="${style}" data-rail-capacity="${rail.capacity}" data-rail-index="${rail.index ?? index + 1}"${rail.band ? ` data-rail-band="${rail.band}"` : ''}/>`);
-  return `${indent}<g data-rail="${type}" data-location="${location}"${set > 1 ? ` data-rail-set="${set}"` : ''}>\n${lines.join('\n')}\n${indent}</g>`;
-}
-
-function previewPips(rails, radius, limit) {
-  let remaining = limit;
-  const circles = [];
-  for (const rail of rails) {
-    for (const [x, y] of rail.pips.slice(0, Math.max(0, remaining))) {
-      circles.push(`<circle cx="${round(x)}" cy="${round(y)}" r="${round(radius)}" fill="#fff" stroke="#000" stroke-width="${round(radius * STROKE_RATIO)}"/>`);
-    }
-    remaining -= rail.capacity;
-  }
-  return `<g data-preview="1">${circles.join('')}</g>`;
 }
 
 /** Whether the mask shows a location, free of artwork, at a point of the diagram. */
@@ -506,7 +83,7 @@ function maskReader(mask, key) {
 /**
  * The authored rows stop short of much of their location (a strip in a wide box, stair steps in a
  * corner). Each row runs out sideways to the location's outline, and the top and bottom rows take up
- * to a row of free height, so fill areas and rails use the room the artwork gives.
+ * to a row of free height, so fill areas use the room the artwork gives.
  * Mirrored locations stretch as one: the left one against both outlines, the right one as its mirror;
  * a location on the axis only where both of its halves are free.
  */
@@ -672,58 +249,10 @@ function stretchRows(file, entries, mask) {
   }
 }
 
-/** Fill outline of one location, in the coordinates of the element that will hold its rails. */
+/** The fill areas of each location, from its authored rows. */
 function collectLocations(file, document, mask) {
   const locations = [];
   const all = elements(document);
-  if (file.startsWith('biped-')) {
-    const railGroups = all.filter((node) => node.attribs['data-rail'] && node.name === 'g');
-    for (const node of all) {
-      const type = node.attribs['data-fill'];
-      if (type !== 'armor' && type !== 'structure') continue;
-      const location = node.attribs['data-location'];
-      // One group per rail set, written one after the other: they are replaced together.
-      const sets = railGroups.filter((group) => group.attribs['data-rail'] === type && group.attribs['data-location'] === location);
-      const railGroup = sets[0];
-      if (!railGroup) throw new Error(`${file}: no rail group for ${type} ${location}`);
-      let loops;
-      if (node.name === 'rect') {
-        const x = Number(node.attribs.x), y = Number(node.attribs.y), w = Number(node.attribs.width), h = Number(node.attribs.height);
-        loops = [[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]];
-      } else {
-        loops = flattenPath(node.attribs.d);
-      }
-      let matrix = parseTransform(node.attribs.transform);
-      if (node.attribs.transform) {
-        // Boxy SVG keeps the pivot in CSS.
-        const origin = styleValue(node.attribs.style, 'transform-origin');
-        let pivot = [0, 0];
-        if (origin) {
-          if (origin.includes('%')) {
-            const bounds = loopsBounds(loops);
-            pivot = [(bounds.x0 + bounds.x1) / 2, (bounds.y0 + bounds.y1) / 2];
-          } else {
-            pivot = origin.split(/\s+/).map((value) => parseFloat(value));
-          }
-        }
-        matrix = multiply(multiply([1, 0, 0, 1, pivot[0], pivot[1]], matrix), [1, 0, 0, 1, -pivot[0], -pivot[1]]);
-      }
-      const toRailParent = multiply(invert(ancestorMatrix(railGroup)), multiply(ancestorMatrix(node), matrix));
-      locations.push({
-        type, location, rowHeight: null,
-        loops: loops.map((loop) => loop.map((point) => applyMatrix(toRailParent, point))),
-        replace: { start: railGroup.startIndex, end: sets[sets.length - 1].endIndex + 1 },
-        keepRails: file === 'biped-armor.svg' && (location === 'LT' || location === 'RT'),
-        writeFill: false,
-        maskKey: `${type}:${location}`,
-      });
-      if (ancestorMatrix(railGroup).some((value, index) => Math.abs(value - [1, 0, 0, 1, 0, 0][index]) > 1e-9)) {
-        throw new Error(`${file}: rails of ${location} sit in a transformed group`);
-      }
-    }
-    return locations;
-  }
-
   const byKey = new Map();
   const profiles = all.filter((node) => node.name === 'g' && /(^|\s)paperdoll-pip-profile(\s|$)/.test(node.attribs.class ?? ''));
   for (const profile of profiles) {
@@ -733,7 +262,7 @@ function collectLocations(file, document, mask) {
       if (type !== 'armor' && type !== 'structure') throw new Error(`${file}: unexpected rect in profile`);
       const location = rect.attribs['data-location'];
       const key = `${profile.parent.startIndex}|${type}|${location}`;
-      if (!byKey.has(key)) byKey.set(key, { type, location, frames: new Map(), profiles: new Set(), heights: [], nominal: 0 });
+      if (!byKey.has(key)) byKey.set(key, { type, location, frames: new Map(), profiles: new Set(), heights: [] });
       const entry = byKey.get(key);
       entry.profiles.add(profile);
       const matrix = multiply(ancestorMatrix(rect, profile.parent), parseTransform(rect.attribs.transform));
@@ -760,7 +289,6 @@ function collectLocations(file, document, mask) {
           x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by),
           ...(split && { fixed: inner === Math.min(ax, bx) ? 'x0' : 'x1' }),
         });
-        entry.nominal += Math.floor((to - from) / h + 1e-6);
       }
       entry.heights.push(h);
     }
@@ -810,7 +338,7 @@ function collectLocations(file, document, mask) {
   const usedProfiles = new Set();
   const cell = 1 / mask.scale;
   const shapes = new Map();
-  /** The rail regions and fill areas of one location's rows. */
+  /** The fill areas of one location's rows. */
   const shapeOf = (entry) => {
     if (shapes.has(entry)) return shapes.get(entry);
     shapes.set(entry, entry.mirrorOf ? mirroredShape(entry) : rowShape(entry));
@@ -819,9 +347,7 @@ function collectLocations(file, document, mask) {
   // The right one of a mirrored pair is the left one's image, point for point.
   const mirroredShape = (entry) => {
     const { axis } = entry.mirrorOf, source = shapeOf(entry.mirrorOf.entry);
-    const flip = (loop) => loop.map(([x, y]) => [2 * axis - x, y]).reverse();
     return {
-      levels: source.levels.map((loops) => loops.map(flip)),
       // The filler reads each area on its own: the same outline, placed by a mirror, gives both sides the same pips.
       areas: source.areas.map((area) => {
         const mirror = [-1, 0, 0, 1, 2 * axis, 0];
@@ -863,11 +389,7 @@ function collectLocations(file, document, mask) {
     };
     // The shapes keep clear of the location border by a share of the row height.
     const erode = (share) => widened.map((frame) => ({ ...frame, rects: erodeRects(frame.rects, share * rowHeight) }));
-    const placed = (frame, loops) => (frame.matrix ? loops.map((loop) => loop.map((point) => applyMatrix(frame.matrix, point))) : loops);
-    // Rails see the whole location; the filler needs each notch-free piece as its own area.
-    const levels = RAIL_CLEARANCES
-      .map((share) => erode(share).flatMap((frame, index) => (frame.rects.length ? placed(frame, fitted(index, frame.rects, share * rowHeight)) : [])))
-      .filter((loops) => loops.length > 0);
+    // The filler needs each notch-free piece as its own area.
     const areasAt = (share) => {
       const pieces = erode(share).flatMap((frame, index) => splitSections(frame.rects)
         .flatMap((section) => fitted(index, section, share * rowHeight).filter((loop) => signedArea(loop) > 0))
@@ -888,17 +410,17 @@ function collectLocations(file, document, mask) {
     const choices = [FILL_CLEARANCE, FILL_CLEARANCE / 2, 0].map(areasAt).filter(Boolean);
     if (choices.length === 0) throw new Error(`${file}: ${entry.type} ${entry.location} has no fill area`);
     const fewest = Math.min(...choices.map((choice) => choice.areas.length));
-    return { levels, ...choices.find((choice) => choice.areas.length === fewest) };
+    return choices.find((choice) => choice.areas.length === fewest);
   };
   for (const entry of byKey.values()) {
-    const { levels, areas, droppedShare } = shapeOf(entry);
+    const { areas, droppedShare } = shapeOf(entry);
     const ordered = [...entry.profiles].sort((a, b) => a.startIndex - b.startIndex);
     const replacements = ordered.map((profile, index) => {
       if (usedProfiles.has(profile)) throw new Error(`${file}: profile shared by several locations`);
       usedProfiles.add(profile);
       return { start: profile.startIndex, end: profile.endIndex + 1, first: index === 0 };
     });
-    locations.push({ type: entry.type, location: entry.location, rowHeight: entry.rowHeight, loops: levels[0], levels, areas, replacements, writeFill: true, nominal: entry.nominal, droppedShare });
+    locations.push({ type: entry.type, location: entry.location, rowHeight: entry.rowHeight, areas, replacements, droppedShare });
   }
   return locations;
 }
@@ -930,127 +452,50 @@ function drawPipsLast(text) {
 }
 
 async function processFile(file) {
-  const source = file.startsWith('biped-')
-    ? fs.readFileSync(path.join(ROOT, ASSETS, file), 'utf8')
-    : fs.existsSync(path.join(SOURCES, file)) ? fs.readFileSync(path.join(SOURCES, file), 'utf8')
+  const source = fs.existsSync(path.join(SOURCES, file)) ? fs.readFileSync(path.join(SOURCES, file), 'utf8')
     : execFileSync('git', ['show', `${ROWS_COMMIT}:${ASSETS}/${file}`], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const document = parseDocument(source, { xmlMode: true, withStartIndices: true, withEndIndices: true });
   const mask = JSON.parse(fs.readFileSync(path.join(MASKS, `${file}.json`), 'utf8'));
   const locations = collectLocations(file, document, mask);
   const report = [];
 
+  // How the outlines of each kind are written: by the row height most of its locations have.
+  const formats = new Map();
   for (const type of ['armor', 'structure']) {
-    const group = locations.filter((location) => location.type === type);
-    if (group.length === 0) continue;
     const heights = new Map();
-    group.forEach((location) => heights.set(location.rowHeight, (heights.get(location.rowHeight) ?? 0) + 1));
-    const dominantHeight = [...heights].sort((a, b) => b[1] - a[1])[0][0];
-    const pitch = basePitch(file, type, dominantHeight);
-    const allBounds = group.map((location) => loopsBounds(location.loops));
-    for (const location of group) {
-      location.basePitch = pitch;
-      // Biped rails may use the whole silhouette of the location; the rest keep to their authored rows.
-      location.regions = location.maskKey ? [regionFromMask(mask, location.maskKey)] : location.levels.map(regionFromLoops);
-      if (location.maskKey && /^[LR][AL]$/.test(location.location)) {
-        // A limb's rails also keep to its fill area, which leaves out the hand and every drawn line; a pip may
-        // reach that area's edge.
-        const [silhouette] = location.regions, area = regionFromLoops(location.loops);
-        const clearance = SILHOUETTE_CLEARANCE * (type === 'structure' ? 0.7 : 1);
-        location.regions = [{ bounds: silhouette.bounds,
-          valid: (x, y, margin) => silhouette.valid(x, y, margin) && area.valid(x, y, Math.max(0, margin - clearance)) }];
-      }
-    }
-    // The diagram's axis: where its mirrored pairs meet, else the middle of its widest location.
-    const pairAxes = group.flatMap((location) => group.map((other) => (other === location ? null : mirrorOf(location.loops, other.loops))))
-      .filter((value) => value !== null);
-    const axis = pairAxes.length ? pairAxes.reduce((sum, value) => sum + value, 0) / pairAxes.length : middleOfWidest(allBounds);
-    const done = new Set();
-    for (const location of group) {
-      if (done.has(location)) continue;
-      const bounds = loopsBounds(location.loops);
-      const partner = group.find((other) => other !== location && !done.has(other) && mirrorOf(location.loops, other.loops) !== null);
-      if (partner) {
-        const axis = mirrorOf(location.loops, partner.loops);
-        const [left, right] = bounds.x0 < loopsBounds(partner.loops).x0 ? [location, partner] : [partner, location];
-        const chosen = chooseRails(file, left, pitch, 'min');
-        Object.assign(left, chosen);
-        const flip = ([x, y]) => [2 * axis - x, y];
-        const mirrored = chosen.sets.map((set) => ({ ...set, result: { ...set.result,
-          rails: set.result.rails.map((rail) => ({ ...rail, from: flip(rail.from), to: flip(rail.to), pips: rail.pips.map(flip) })) } }));
-        const fits = mirrored.every((set) => set.result.rails.every((rail) =>
-          rail.pips.every(([x, y]) => right.regions[set.level].valid(x, y, set.metrics.margin - 0.45))));
-        if (fits) Object.assign(right, chosen, { sets: mirrored });
-        else {
-          console.error(`${file}: ${right.location} is not a mirror of ${left.location}; laid out on its own`);
-          Object.assign(right, chooseRails(file, right, pitch, 'max'));
-        }
-        done.add(left).add(right);
-      } else {
-        const middle = (bounds.x0 + bounds.x1) / 2;
-        const onAxis = Math.abs(middle - axis) <= location.basePitch;
-        // A location on the axis mirrors itself: its rails use only the room both halves have.
-        if (onAxis) location.regions = location.regions.map((region) => mirrorRegion(region, axis));
-        Object.assign(location, chooseRails(file, location, pitch, middle > axis + 1 ? 'max' : 'min', onAxis));
-        done.add(location);
-      }
-    }
+    for (const location of locations) if (location.type === type) heights.set(location.rowHeight, (heights.get(location.rowHeight) ?? 0) + 1);
+    if (heights.size === 0) continue;
+    const height = [...heights].sort((a, b) => b[1] - a[1])[0][0];
+    formats.set(type, { digits: height < 4.5 ? 3 : 2, strokeWidth: round(Math.max(0.3, Math.min(1.5, height / 6)), 2) });
   }
 
-  // Each edit writes its text for the asset, or for the preview of one rail set filled with pips.
   const edits = [];
   for (const location of locations) {
-    const { sets } = location;
-    const digits = location.basePitch < 4.5 ? 3 : 2;
-    const strokeWidth = round(Math.max(0.3, Math.min(1.5, location.basePitch / 6)), 2);
-    const outer = location.loops.filter((loop) => signedArea(loop) > 0).length;
-    const last = sets[sets.length - 1];
-    report.push(`${file} ${location.type} ${location.location}: target ${location.target} sets ${sets.map((set) =>
-      `${set.result.capacity}${set.result.full ? '' : '(short)'}=${set.result.rails.length}${set.result.mode}@${set.scale}/L${set.level}/r${round(set.metrics.radius, 2)}`).join(' ')}${
-      !last || last.result.capacity < location.target ? ' SHORT' : ''} loops ${location.loops.length}${location.loops.length > 1 ? ` (outer ${outer})` : ''} areas ${location.areas?.length ?? 1} dropped ${round((location.droppedShare ?? 0) * 100, 0)}%`);
-    const markup = (indent, index, number) =>
-      railMarkup(location.location, location.type, sets[index].result.rails, indent, digits, strokeWidth, number);
-    const rails = (indent, shown) => {
-      if (shown === undefined) return sets.map((_, index) => markup(indent, index, index + 1)).filter(Boolean).join('\n');
-      const index = Math.min(shown, sets.length) - 1;
-      return index < 0 ? '' : `${markup(indent, index, 1)}\n${previewPips(sets[index].result.rails, sets[index].metrics.radius, Infinity)}`;
-    };
-    if (location.writeFill) {
-      location.replacements.forEach((replacement) => {
-        const indent = indentOf(source, replacement.start);
-        if (!replacement.first) {
-          // Drop the whole line of a profile group merged into an earlier one.
-          edits.push({ start: source.lastIndexOf('\n', replacement.start - 1), end: replacement.end, text: () => '' });
-          return;
-        }
-        const fill = location.areas.map((area) =>
-          `<path data-fill="${location.type}" data-location="${location.location}" d="${loopsToPath(area.loops, digits)}"${area.matrix ? ` transform="matrix(${area.matrix.map((value) => round(value, 6)).join(' ')})"` : ''} style="fill: none; stroke: rgb(0, 0, 255); stroke-width: ${strokeWidth}; stroke-dasharray: ${round(strokeWidth * 2, 2)};"/>`)
-          .join(`\n${indent}`);
-        edits.push({ start: replacement.start, end: replacement.end,
-          text: (shown) => [fill, rails(indent, shown)].filter(Boolean).join('\n') });
-      });
-    } else if (!location.keepRails) {
-      // Replace the group's whole line, indented like its closing tag, so reruns leave the file unchanged.
-      const indent = indentOf(source, location.replace.end - '</g>'.length);
-      edits.push({ start: source.lastIndexOf('\n', location.replace.start - 1) + 1, end: location.replace.end,
-        text: (shown) => rails(indent, shown) });
-    }
+    const { digits, strokeWidth } = formats.get(location.type);
+    report.push(`${file} ${location.type} ${location.location}: areas ${location.areas.length} dropped ${round(location.droppedShare * 100, 0)}%`);
+    location.replacements.forEach((replacement) => {
+      if (!replacement.first) {
+        // Drop the whole line of a profile group merged into an earlier one.
+        edits.push({ start: source.lastIndexOf('\n', replacement.start - 1), end: replacement.end, text: '' });
+        return;
+      }
+      const indent = indentOf(source, replacement.start);
+      const fill = location.areas.map((area) =>
+        `<path data-fill="${location.type}" data-location="${location.location}" d="${loopsToPath(area.loops, digits)}"${area.matrix ? ` transform="matrix(${area.matrix.map((value) => round(value, 6)).join(' ')})"` : ''} style="fill: none; stroke: rgb(0, 0, 255); stroke-width: ${strokeWidth}; stroke-dasharray: ${round(strokeWidth * 2, 2)};"/>`)
+        .join(`\n${indent}`);
+      edits.push({ start: replacement.start, end: replacement.end, text: fill });
+    });
   }
-  const apply = (shown) => drawPipsLast([...edits].sort((a, b) => b.start - a.start)
-    .reduce((text, edit) => text.slice(0, edit.start) + edit.text(shown) + text.slice(edit.end), source));
+  const result = drawPipsLast([...edits].sort((a, b) => b.start - a.start)
+    .reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), source));
   fs.mkdirSync(path.join(outDir, 'preview'), { recursive: true });
-  fs.writeFileSync(path.join(outDir, file), apply());
+  fs.writeFileSync(path.join(outDir, file), result);
 
-  // One preview per rail set, every rail of that set filled (a location with fewer sets shows its last).
+  // The preview: the same, sized for the screen on a white ground.
   const viewBox = /viewBox="([^"]+)"/.exec(source)[1].split(/[\s,]+/).map(Number);
   const zoom = Math.min(6, 1400 / Math.max(viewBox[2], viewBox[3]));
-  const setCount = Math.max(...locations.map((location) => location.sets.length));
-  for (let shown = 1; shown <= setCount; shown++) {
-    const preview = apply(shown)
-      .replace(/<svg\b([^>]*)>/, (match, attributes) =>
-        `<svg${attributes.replace(/\s(width|height)="[^"]*"/g, '')} width="${Math.round(viewBox[2] * zoom)}" height="${Math.round(viewBox[3] * zoom)}"><rect x="${viewBox[0]}" y="${viewBox[1]}" width="${viewBox[2]}" height="${viewBox[3]}" fill="#fff"/>`)
-      .replace(/visibility="hidden" data-mekbay-shield/g, 'display="none" data-mekbay-shield');
-    fs.writeFileSync(path.join(outDir, 'preview', shown === 1 ? file : file.replace('.svg', `.set${shown}.svg`)), preview);
-  }
+  fs.writeFileSync(path.join(outDir, 'preview', file), result.replace(/<svg\b([^>]*)>/, (match, attributes) =>
+    `<svg${attributes.replace(/\s(width|height)="[^"]*"/g, '')} width="${Math.round(viewBox[2] * zoom)}" height="${Math.round(viewBox[3] * zoom)}"><rect x="${viewBox[0]}" y="${viewBox[1]}" width="${viewBox[2]}" height="${viewBox[3]}" fill="#fff"/>`));
   return report;
 }
 

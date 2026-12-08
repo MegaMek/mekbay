@@ -44,7 +44,7 @@ parity claim for these designs, and missing construction values are not invented
   biped pip map; it does not own layout coordinates.
 - Every Mek has independent front armor, rear armor and structure views. The
   Quad, QuadVee, Tripod and LAM rear artwork is separated without duplicating
-  the original leaves. Biped rails cover all relevant locations/views.
+  the original leaves.
 - Paperdoll assets retain real location hit regions, labels and fixed artwork.
   Vehicle hull selection covers large support hulls as well as superheavy combat
   hulls. Turret/rotor controls preserve their component and location identities.
@@ -56,9 +56,10 @@ parity claim for these designs, and missing construction values are not invented
   MegaMekLab does. Aero sheets have separate visible artwork regions; the Mek
   center-table replacement preference does not hide those illustrations.
 - Options / Classic exposes exactly **Canon**, **Distributed**, **Grouped**,
-  stored as `classic`, `distributed`, `rail`. Canon uses the canonical map only
-  for biped Meks up to 100 tons. Other units use distribution; Grouped uses
-  authored rails and falls back to distribution where rail geometry is absent.
+  stored as `classic`, `distributed`, `grouped`. Canon uses the canonical map only
+  for biped Meks up to 100 tons. Other units use distribution; Grouped lays each
+  fill area out in fives at run time and falls back to distribution where a
+  count does not fit.
 - Fixed infantry strength slots, Battle Armor rows, ammunition lanes and system
   tracks retain their semantic arrangements. Alternative pip distribution is an
   intentional optical exception to reference parity.

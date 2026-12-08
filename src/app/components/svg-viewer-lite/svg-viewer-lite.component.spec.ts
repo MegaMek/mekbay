@@ -347,10 +347,10 @@ describe('SvgViewerLiteComponent', () => {
             printAllOptions: { paperSize: 'letter' as 'a4' | 'letter', recordSheetCenterPanelContent: 'fluffImage' } }));
         await fixture.whenStable();
         expect(recordSheets.load).toHaveBeenCalledTimes(1);
-        options.update(current => ({ ...current, recordSheetPipLayout: 'rail' }));
+        options.update(current => ({ ...current, recordSheetPipLayout: 'grouped' }));
         await fixture.whenStable();
         expect(recordSheets.load).toHaveBeenCalledTimes(2);
-        expect(recordSheets.load.calls.mostRecent().args[1]).toEqual({ pipLayout: 'rail', showQuirks: true, groupWeapons: false, format: 'letter', pageFormat: 'letter' });
+        expect(recordSheets.load.calls.mostRecent().args[1]).toEqual({ pipLayout: 'grouped', showQuirks: true, groupWeapons: false, format: 'letter', pageFormat: 'letter' });
         expect(nativeEntities.load).toHaveBeenCalledTimes(2);
         expect(fixture.nativeElement.querySelector('svg')).not.toBe(svg);
     });

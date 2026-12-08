@@ -78,7 +78,7 @@ import {
     type AimedShotDialogData,
 } from '../components/aimed-shot-dialog/aimed-shot-dialog.component';
 import { ATTACK_ARC_LABELS } from '../components/attack-report/attack-report.component';
-import { MekPaperdollGenerator } from '../utils/sheets/mek-paperdoll-generator';
+import { mekPaperdollArmEnds, MekPaperdollGenerator } from '../utils/sheets/mek-paperdoll-generator';
 import { isNavalRecordSheetEntity } from '../utils/sheets/layouts/naval-record-sheet-layout';
 import { combatVehiclePaperdollAsset, navalPaperdollAsset } from '../utils/sheets/layouts/vehicle-paperdoll-asset';
 import { roll2D6, rollD6 } from '../models/runtime/mek-automation-rules';
@@ -211,6 +211,7 @@ export class AttackResolutionService {
                     direction: ATTACK_ARC_LABELS[arc],
                     assetUrl,
                     ...(mekConfig === null ? {} : { rearAssetUrl: MekPaperdollGenerator.armorAsset(mekConfig, true) }),
+                    ...(entity && isMekEntity(entity) ? { armEnds: mekPaperdollArmEnds(entity) } : {}),
                     choices,
                 },
             });

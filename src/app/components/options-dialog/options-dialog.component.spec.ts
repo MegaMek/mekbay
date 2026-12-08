@@ -225,7 +225,7 @@ describe('OptionsDialogComponent', () => {
         }
     });
 
-    for (const value of ['classic', 'distributed', 'rail']) {
+    for (const value of ['classic', 'distributed', 'grouped']) {
         it(`persists the selected ${value} record-sheet pip layout`, () => {
             const setOption = jasmine.createSpy('setOption');
             const component = configureComponent({ options: () => ({}), setOption });

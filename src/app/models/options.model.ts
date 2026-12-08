@@ -22,7 +22,7 @@ export const OPTION_VALUES = {
     forceViewerBVPVDisplay: ['adjustedPostSkill', 'adjustedPreSkill', 'both'],
     forceViewerBVPVDisplayDamage: ['damaged', 'pristine'],
     recordSheetDoubleTapZoomReset: ['disabled', 'fit-to-screen', 'full-width', 'contextual'],
-    recordSheetPipLayout: ['classic', 'distributed', 'rail'],
+    recordSheetPipLayout: ['classic', 'distributed', 'grouped'],
     recordSheetGroupWeapons: ['disabled', 'previews', 'enabled'],
     unitSearchExpandedViewLayout: ['panel-list-filters', 'filters-list-panel'],
     unitSearchViewMode: ['list', 'card', 'chassis', 'table'],

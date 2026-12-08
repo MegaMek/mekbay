@@ -23,7 +23,7 @@
 //
 // 6. Reads every tripod, quad and ProtoMek area in fine rows.
 //
-// The canon rectangles and every rail are left alone.
+// The canon rectangles are left alone.
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';

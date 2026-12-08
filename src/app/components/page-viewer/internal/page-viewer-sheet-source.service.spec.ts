@@ -155,10 +155,10 @@ describe('PageViewerSheetSourceService', () => {
         const member = createMember('Tank', new TestTankEntity());
         await service.load(member);
         const first = member.recordSheet();
-        options.update(value => ({ ...value, recordSheetPipLayout: 'rail' }));
+        options.update(value => ({ ...value, recordSheetPipLayout: 'grouped' }));
         await service.load(member);
         expect(member.recordSheet()).not.toBe(first);
-        expect(source.load.calls.mostRecent().args[1]).toEqual({ pipLayout: 'rail', showQuirks: true, groupWeapons: false, format: 'letter', pageFormat: 'letter', fluffImageUrl: null, ruleset: 'total-warfare' });
+        expect(source.load.calls.mostRecent().args[1]).toEqual({ pipLayout: 'grouped', showQuirks: true, groupWeapons: false, format: 'letter', pageFormat: 'letter', fluffImageUrl: null, ruleset: 'total-warfare' });
     });
 
     it('regenerates cached pages when identical weapons become grouped or ungrouped', async () => {

@@ -75,7 +75,7 @@
 
 // The art and its labels are built at run time, outside the component's style scope. Only the locations are drawn,
 // one outline each on the dark ground: faint, and green where a shot may be aimed. The rest of the sheet's line art
-// (its second contour, pip rails, transfer arrows) is left out.
+// (its second contour, transfer arrows) is left out.
 :host ::ng-deep .aim-doll {
     path,
     polygon,

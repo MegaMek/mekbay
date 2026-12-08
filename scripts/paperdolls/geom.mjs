@@ -1,4 +1,4 @@
-// Geometry helpers for the paperdoll rail/fill generator.
+// Geometry helpers for the paperdoll fill-area generators.
 
 export const round = (value, digits = 3) => {
   const factor = 10 ** digits;
@@ -527,3 +527,28 @@ export function fitToFree(loops, free, clearance, cell, tolerance, minArea, minW
     return (signedArea(loop) > 0) === hole ? loop.slice().reverse() : loop;
   });
 }
+
+export const invert = ([a, b, c, d, e, f]) => {
+  const det = a * d - b * c;
+  return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det];
+};
+
+/** Every element of a parsed document (htmlparser2), in document order. */
+export const elements = (node, out = []) => {
+  for (const child of node.children ?? []) {
+    if (child.type === 'tag') {
+      out.push(child);
+      elements(child, out);
+    }
+  }
+  return out;
+};
+
+/** The transform an element's ancestors give it, up to `stop`. */
+export const ancestorMatrix = (node, stop = null) => {
+  let matrix = [1, 0, 0, 1, 0, 0];
+  for (let current = node.parent; current && current !== stop && current.type === 'tag'; current = current.parent) {
+    matrix = multiply(parseTransform(current.attribs.transform), matrix);
+  }
+  return matrix;
+};

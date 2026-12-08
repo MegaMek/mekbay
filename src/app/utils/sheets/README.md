@@ -64,10 +64,6 @@ uses `CT_R`, `LT_R`, `RT_R`. The editable geometry declares these contracts:
 - `data-fill="armor"` or `"structure"` defines a pip area; rectangles and shape
   outlines can be authored directly in a drawing program.
 - `data-canon` supplies the classic biped placement bounds.
-- `data-rail` supplies authored rails for rail placement.
-  A location may carry several rail groups as alternatives, numbered by
-  `data-rail-set` (default 1) with the largest pips first: the first set that
-  holds the count renders, so light units keep large pips.
 - `.unitLocation.armor` / `.unitLocation.structure` with `data-loc` defines each
   location's silhouette hit region. A location may have multiple path fragments;
   bind and highlight all of them. Rear Mek armor also has `data-rear="1"`.
@@ -77,14 +73,30 @@ uses `CT_R`, `LT_R`, `RT_R`. The editable geometry declares these contracts:
 - `data-multisection="true"` groups disconnected pip profiles into one count;
   `data-gap="left,right"` reserves a gap within a row.
 - Shield art uses `data-mekbay-shield="LA"` / `"RA"`; shield capacity and
-  absorption placeholders use `data-fill="shield-dc"` / `"shield-da"`.
+  absorption placeholders use `data-fill="shield-dc"` / `"shield-da"`. A
+  shield is only a plate, behind the biped's arm and beside the tripod's: it
+  draws no arm of its own, so it goes with every form of the arm, and its
+  placeholders keep to the part of the plate the arm leaves in view.
+- A Mek arm is drawn to its lowest actuator: with its hand (`hand`), to the
+  wrist (`lower-arm`) or with half its forearm (`upper-arm`). Arm art and its
+  pip placeholders carry `data-mekbay-arm="LA"` / `"RA"` and, in
+  `data-mekbay-arm-ends`, the forms they belong to; the `armEnds` option keeps
+  one form per arm (`mekPaperdollArmEnds(entity)`). The short form has no
+  canon rectangle, so Canon fills it from its area.
+  `data-mekbay-arm-bottom-la` / `-ra` on the root give where each
+  form ends, and `paperdollArmRise` turns that into how far an arm label moves
+  up. `scripts/paperdolls/arms.mjs` writes all of this from the long arm; run
+  it last, after `build.mjs` and `areas.mjs`.
 
 `MekPaperdollGenerator` adds Mek defaults, independent armor-front/armor-rear/
 structure APIs and the biped canonical pip map. `recordSheetPipLayout` is the saved
-preference: Canon (`classic`), Distributed (`distributed`) or Grouped (`rail`).
+preference: Canon (`classic`), Distributed (`distributed`) or Grouped (`grouped`).
 The generator resolves Canon to the canonical map only for biped Meks up to 100
-tons; all other units use distributed pips. Grouped uses authored rails and falls
-back to distribution for locations without sufficient rail geometry. Fixed
+tons; all other units use distributed pips. Grouped lays each location's pips out
+in fives from its fill area alone (`grouped-pip-layout.ts`): rails along a limb
+or upright in a torso, in interlocked pairs, mirrored in a location on the axis,
+at the largest pip size that holds the count. A location whose count does not
+fit in fives, or runs to hundreds, is distributed instead. Fixed
 infantry strength boxes, Battle Armor rows, ammo lanes and system damage tracks
 retain their semantic arrangement. Exact internal counts come from the entity.
 

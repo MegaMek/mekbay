@@ -7,7 +7,7 @@ import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 
 describe('capital-vessel record sheet grids', () => {
     for (const Family of [TestJumpShipEntity, TestWarShipEntity, TestSpaceStationEntity]) {
-        for (const pipLayout of ['classic', 'distributed', 'rail'] as const) {
+        for (const pipLayout of ['classic', 'distributed', 'grouped'] as const) {
             it(`${Family.name}: always renders square blocks in ${pipLayout} mode`, async () => {
                 const entity = new Family();
                 entity.setTonnage(460_000);
@@ -66,7 +66,7 @@ describe('capital-vessel record sheet grids', () => {
         const entity = new TestWarShipEntity();
         entity.setArmorValue('Nose', 'front', 101);
         entity.structuralIntegrity.set(150);
-        const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', pipLayout: 'rail' });
+        const sheet = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', pipLayout: 'grouped' });
         expect(sheet.querySelector('.capital-pip-grid.armor[data-loc="NOS"]')).not.toBeNull();
         expect(sheet.querySelector('.capital-pip-grid.structure[data-loc="SI"]')).not.toBeNull();
         expect(sheet.querySelector('.pip.armor, .pip.structure')).toBeNull();

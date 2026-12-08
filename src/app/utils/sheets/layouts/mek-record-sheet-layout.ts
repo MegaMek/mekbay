@@ -1064,7 +1064,7 @@ export async function drawMekPaperdolls(svg: SVGSVGElement, entity: MekEntity, b
         const arm = mount.getOccupiedLocations().find(location => location === 'LA' || location === 'RA');
         return shield && arm ? [[arm, { da: shield.damageAbsorption, dc: shield.damageCapacity }]] : [];
     }));
-    const armEnds = mekPaperdollArmEnds(entity, shieldValues);
+    const armEnds = mekPaperdollArmEnds(entity);
     if (!usesBipedMekPaperdoll(entity.chassisConfig)) {
         await drawProfiledMekPaperdolls(svg, entity, box, pipLayout, shieldValues, armEnds);
         return;

@@ -105,7 +105,7 @@ describe('CBTForceMember record-sheet ownership', () => {
         const canon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         const grouped = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         await member.loadRecordSheets(async () => [canon], 'classic');
-        await member.loadRecordSheets(async () => [grouped], 'rail');
+        await member.loadRecordSheets(async () => [grouped], 'grouped');
         expect(member.recordSheet()).toBe(grouped);
     });
 

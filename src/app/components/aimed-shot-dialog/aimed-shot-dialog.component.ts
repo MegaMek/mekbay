@@ -5,7 +5,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, viewChild } from '@angular/core';
 
 import type { AimedShotChoice, AimedShotChoices } from '../../models/runtime/aimed-shot-choices';
-import { PaperdollGenerator } from '../../utils/sheets/paperdoll-generator';
+import { PaperdollGenerator, type PaperdollOptions } from '../../utils/sheets/paperdoll-generator';
 
 export interface AimedShotDialogData {
     readonly weapon: string;
@@ -16,6 +16,8 @@ export interface AimedShotDialogData {
     readonly assetUrl: string;
     /** A 'Mech's rear armor diagram, shown beside the front one while the attack strikes its rear. */
     readonly rearAssetUrl?: string;
+    /** Where each arm of a 'Mech's diagram ends, as on its record sheet. */
+    readonly armEnds?: PaperdollOptions['armEnds'];
     readonly choices: AimedShotChoices;
 }
 
@@ -77,7 +79,7 @@ export class AimedShotDialogComponent {
         rearDoll: boolean,
     ): Promise<void> {
         const art = await PaperdollGenerator.createPaperdoll(assetUrl, width, height, {}, {
-            centeredHorizontally: true, centeredVertically: true, pipOptions: { inset: 8 },
+            centeredHorizontally: true, centeredVertically: true, pipOptions: { inset: 8 }, armEnds: this.data.armEnds,
         });
         // The sheet's random-hit die has no use here.
         art.querySelectorAll('.mek-random-hit-button').forEach(button => button.remove());
