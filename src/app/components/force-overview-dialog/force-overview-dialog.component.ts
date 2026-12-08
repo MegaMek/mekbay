@@ -12,6 +12,7 @@ import { ASForceUnit } from '../../models/as-force-unit.model';
 import { ASForce } from '../../models/as-force.model';
 import type { UnitSummary } from '../../models/unit-summary.model';
 import {
+    forceMemberAlias,
     isCBTForceMember,
     isCBTMekForceMember,
     type CBTForceMember,
@@ -847,9 +848,7 @@ export class ForceOverviewDialogComponent {
         return isCBTForceMember(member) ? this.resolveCBTCatalogSummary(member) : member;
     }
 
-    memberAlias(member: ForceMember): string | null {
-        return isCBTForceMember(member) ? null : member.alias() ?? null;
-    }
+    protected readonly memberAlias = forceMemberAlias;
 
     memberGunnery(member: ForceMember): number {
         if (!isCBTForceMember(member)) {

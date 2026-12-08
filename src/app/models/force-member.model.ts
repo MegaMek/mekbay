@@ -288,8 +288,10 @@ export function forceMemberModel(value: ForceMember): string {
     return isCBTForceMember(value) ? value.entity.model() : value.getSummary().model;
 }
 
+/** Name of whoever holds the unit's first crew station: the pilot, never the rest of the crew. */
 export function forceMemberAlias(value: ForceMember): string | undefined {
-    return isCBTForceMember(value) ? undefined : value.alias();
+    const station = value.force.getUnitCrewPolicy(value.id).positions[0];
+    return (station && value.force.getAssignedPerson(value.id, station.positionId)?.name) || undefined;
 }
 
 export function forceMemberDestroyed(value: ForceMember): boolean {

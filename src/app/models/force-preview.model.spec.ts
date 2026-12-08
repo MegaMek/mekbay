@@ -158,8 +158,14 @@ describe('createForcePreviewEntryFromForce', () => {
                 units: () => [],
             }],
             getUnitCrewAssignment: () => ({
-                positions: [{ positionId: 'crew:pilot', name: 'Ace', gunnery: 3, piloting: 4 }],
+                positions: [
+                    { positionId: 'crew:0', name: 'Ace', gunnery: 3, piloting: 4 },
+                    { positionId: 'crew:1', name: 'Gunner', gunnery: 4, piloting: 5 },
+                ],
             }),
+            getUnitCrewPolicy: () => ({ positions: [{ positionId: 'crew:0' }, { positionId: 'crew:1' }] }),
+            getAssignedPerson: (_unitId: string, positionId: string) =>
+                ({ name: positionId === 'crew:0' ? 'Ace' : 'Gunner' }),
             getUnitDestroyed: () => true,
             getUnitCustomSource: () => undefined,
             isUnitCommander: () => true,
@@ -190,6 +196,7 @@ describe('createForcePreviewEntryFromForce', () => {
             force: result,
             units: [jasmine.objectContaining({
                 unit: resolvedUnit,
+                alias: 'Ace',
                 destroyed: true,
                 commander: true,
                 gunnery: 3,

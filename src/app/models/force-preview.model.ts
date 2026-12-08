@@ -14,6 +14,7 @@ import type {
 } from './force-serialization';
 import {
     forceMemberAdjustedValue,
+    forceMemberAlias,
     isCBTForceMember,
     type ForceMember,
 } from './force-member.model';
@@ -218,6 +219,7 @@ export function createForcePreviewUnitFromForceMember(
             destroyed: member.force.getUnitDestroyed(member.id) ?? false,
             lockKey: member.id,
         };
+        assignForcePreviewUnitField(previewUnit, 'alias', forceMemberAlias(member));
         if (crew.length > 0) {
             const skills = crew.map(position => crewSkillsForUnit(position, member.entity.unitType(), member.entity.unitSubtype()));
             assignForcePreviewUnitField(previewUnit, 'gunnery', Math.min(...skills.map(position => position.gunnery)));

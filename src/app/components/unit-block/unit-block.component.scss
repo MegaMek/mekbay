@@ -394,7 +394,8 @@ commander-icon {
 .unit-actions {
     float: right;
     position: relative;
-    top: -4px;
+    // A margin, not an offset: the float must end above the name line, which then keeps the full width.
+    margin-top: -4px;
     right: 2px;
     display: flex;
     flex-direction: row;

@@ -19,6 +19,7 @@ import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import type { ASForceUnit } from '../../models/as-force-unit.model';
 import { CBTForce } from '../../models/cbt-force.model';
 import {
+    forceMemberAlias,
     isCBTForceMember,
     isCBTMekForceMember,
     type CBTForceMember,
@@ -314,7 +315,7 @@ export class C3NetworkDialogComponent implements AfterViewInit {
                         tons: member.entity.tonnage(),
                         walk: member.entity.walkMP(),
                     }),
-                    alias: () => '',
+                    alias: () => forceMemberAlias(member),
                     c3Position: () => member.force.c3EncounterPosition(member.id),
                     isC3Jammed: () => member.force.getUnitConditions(member.id)?.includes('jammed') === true,
                     isC3EndpointOperational: (_index: number, endpoint: C3Component) => endpoint.componentId !== undefined
