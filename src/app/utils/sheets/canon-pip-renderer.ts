@@ -10,6 +10,14 @@ import type {
 import { PipRendererShared } from './pip-renderer.shared';
 
 const DEFAULT_USE_CANON_PIP_RADIUS = false;
+/**
+ * The canon maps draw the pips of the arms and legs larger than those of the torsos and crowd them at high counts,
+ * until they touch. There the pips shrink, in place, to keep this share of their radius clear between the outlines
+ * of neighbours.
+ */
+const CANON_LIMB_CLEARANCE = 0.5;
+const CANON_LIMBS: ReadonlySet<string> = new Set(['LA', 'RA', 'LL', 'RL']);
+const UNBOUNDED: PipBounds = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
 
 export class CanonPipRenderer {
 
@@ -104,7 +112,10 @@ export class CanonPipRenderer {
             ? (layout.stroke ?? 0) / bakedRadius
             : strokeWidthRatio;
         const localRadius = useCanonPipRadius
-            ? bakedRadius
+            ? Math.min(bakedRadius, CANON_LIMBS.has(location)
+                ? PipRendererShared.getMaximumRadiusForPoints(
+                    layout.points.map(([x, y]) => ({ x, y })), UNBOUNDED, bakedStrokeRatio, 0, 0, CANON_LIMB_CLEARANCE)
+                : Infinity)
             : (() => {
                 const maximumRadius = PipRendererShared.getMaximumRadiusForPoints(
                     renderedPoints,
