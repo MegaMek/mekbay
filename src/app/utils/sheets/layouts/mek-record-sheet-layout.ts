@@ -1939,33 +1939,41 @@ function drawCanonicalMekSystemDamage(
     });
     systemGroup.appendChild(backing);
     const capacity = mekSystemDamageDisplayCapacities(entity);
-    const systems: readonly [string, string, number, number][] = [
-        ['Engine Hits', 'engine_hit_', capacity['engine'], 41.995],
-        ['Gyro Hits', 'gyro_hit_', capacity['gyro'], 34.811],
-        ['Sensor Hits', 'sensor_hit_', capacity['sensors'], 43.825],
-        ['Life Support', 'life_support_hit_', capacity['life-support'], 45.633],
-    ];
-    systems.forEach(([label, prefix, count, textLength], rowIndex) => {
-        const baseline = 12 + rowIndex * 9;
-        const labelText = addText(systemGroup, label, x(55.93), y(baseline), {
-            size: font(RECORD_SHEET_FONT.section),
-            weight: 700,
-            anchor: 'end',
+    drawSystemDamageRows(systemGroup, [
+        ['Engine Hits', 'engine_hit_', capacity['engine']],
+        ['Gyro Hits', 'gyro_hit_', capacity['gyro']],
+        ['Sensor Hits', 'sensor_hit_', capacity['sensors']],
+        ['Life Support', 'life_support_hit_', capacity['life-support']],
+    ], 56.14, scale);
+    group.appendChild(systemGroup);
+}
+
+/**
+ * One row per system: its caption ending at `labelEnd`, then a pip for each hit the system can take.
+ * `labelEnd` leaves the longest caption and a four-pip row the same margin to the frame.
+ */
+function drawSystemDamageRows(
+    systemGroup: SVGGElement,
+    systems: readonly (readonly [label: string, pipIdPrefix: string, hits: number])[],
+    labelEnd: number,
+    scale: { readonly sx: number; readonly sy: number; readonly fontScale: number },
+): void {
+    const { sx, sy, fontScale } = scale;
+    systems.forEach(([label, prefix, count], rowIndex) => {
+        addText(systemGroup, label, labelEnd * sx, (12 + rowIndex * 9) * sy, {
+            size: RECORD_SHEET_FONT.section * fontScale, weight: 700, anchor: 'end',
         });
-        labelText.setAttribute('textLength', formatNumber(x(textLength)));
-        labelText.setAttribute('lengthAdjust', 'spacingAndGlyphs');
         for (let index = 0; index < count; index++) {
             const pip = circle(
-                x(61.53 + index * Math.min(9.2, 24 / Math.max(1, count - 1))),
-                y(9.2 + rowIndex * 9),
-                font(2.8),
+                (labelEnd + 5.6 + index * Math.min(9.2, 24 / Math.max(1, count - 1))) * sx,
+                (9.2 + rowIndex * 9) * sy,
+                2.8 * fontScale,
                 'pip systemHitPip',
             );
             pip.id = `${prefix}${index + 1}`;
             systemGroup.appendChild(pip);
         }
     });
-    group.appendChild(systemGroup);
 }
 
 function drawCanonicalLamSystemDamage(
@@ -1988,33 +1996,14 @@ function drawCanonicalLamSystemDamage(
     });
     systemGroup.appendChild(backing);
     const capacity = mekSystemDamageDisplayCapacities(entity);
-    const systems: readonly [string, string, number, number][] = [
-        ['Avionics Hits', 'avionics_hit_', capacity['avionics'], 47.966],
-        ['Engine Hits', 'engine_hit_', capacity['engine'], 41.995],
-        ['Gyro Hits', 'gyro_hit_', capacity['gyro'], 34.811],
-        ['Sensor Hits', 'sensor_hit_', capacity['sensors'], 43.825],
-        ['Landing Gear', 'landing_gear_hit_', capacity['landing-gear'], 49.036],
-        ['Life Support', 'life_support_hit_', capacity['life-support'], 45.633],
-    ];
-    systems.forEach(([label, prefix, count, textLength], rowIndex) => {
-        const baseline = 12 + rowIndex * 9;
-        const labelText = addText(systemGroup, label, x(59.333), y(baseline), {
-            size: font(RECORD_SHEET_FONT.section), weight: 700, anchor: 'end',
-        });
-        labelText.setAttribute('textLength', formatNumber(x(textLength)));
-        labelText.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-        for (let index = 0; index < count; index++) {
-            const pip = circle(
-                x(64.933 + index * Math.min(9.2, 24 / Math.max(1, count - 1))),
-                y(9.2 + rowIndex * 9),
-                font(2.8),
-                'pip systemHitPip',
-            );
-            setAttributes(pip, { fill: '#fff', stroke: '#000', 'stroke-width': font(1.72) });
-            pip.id = `${prefix}${index + 1}`;
-            systemGroup.appendChild(pip);
-        }
-    });
+    drawSystemDamageRows(systemGroup, [
+        ['Avionics Hits', 'avionics_hit_', capacity['avionics']],
+        ['Engine Hits', 'engine_hit_', capacity['engine']],
+        ['Gyro Hits', 'gyro_hit_', capacity['gyro']],
+        ['Sensor Hits', 'sensor_hit_', capacity['sensors']],
+        ['Landing Gear', 'landing_gear_hit_', capacity['landing-gear']],
+        ['Life Support', 'life_support_hit_', capacity['life-support']],
+    ], 59.7, scale);
 
     // The caption and each row of pips are centered in the frame.
     const center = frame.x + frame.width / 2;
