@@ -1025,6 +1025,34 @@ function putComponentState(
     else components.delete(componentId);
 }
 
+/**
+ * Takes a weapon that is no longer available (destroyed or disabled, by whatever cause) out of what is selected to
+ * fire, and a physical weapon out of the declared physical attacks. Its ammunition choice stays.
+ */
+export function deselectUnavailableWeapons(
+    state: AttackerTargetingState,
+    available: (componentId: ComponentId) => boolean,
+): AttackerTargetingState {
+    let components: Map<ComponentId, AttackerComponentState> | undefined;
+    for (const [componentId, component] of state.components) {
+        if (component.selection === undefined || available(componentId)) continue;
+        components ??= new Map(state.components);
+        if (component.ammo === undefined) components.delete(componentId);
+        else components.set(componentId, Object.freeze({ ammo: component.ammo }));
+    }
+    let actions: Map<string, AttackerActionState> | undefined;
+    for (const [key, action] of state.actions) {
+        if (action.target.kind !== 'component' || available(action.target.componentId)) continue;
+        actions ??= new Map(state.actions);
+        actions.delete(key);
+    }
+    return components === undefined && actions === undefined ? state : freezeAttackerTargetingState({
+        ...state,
+        ...(components && { components }),
+        ...(actions && { actions }),
+    });
+}
+
 /** Canonical identity shared by the runtime state, record sheet, and codec. */
 export function attackerActionTargetKey(target: AttackerActionTarget): string {
     const canonical = canonicalActionTarget(target);

@@ -943,7 +943,7 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
     const infantry = isInfantryFamilyEntity(binding.entity) ? projectInfantryRuntimeRules(binding.entity, binding.index, state) : null;
     const protoMek = query.projection().protoMek;
     // The volley is what the equipment panel shows as about to fire: a selected weapon that cannot fire now (already
-    // fired this turn, destroyed, jammed, blocked) stays selected and is left out, so the player fires in steps.
+    // fired this turn, jammed, blocked) stays selected and is left out, so the player fires in steps.
     const alreadyFired = new Set(state.turn.firedWeapons);
     const selected = [...state.attackerTargeting.components]
         .filter(([weaponId, component]) => component.selection !== undefined && !alreadyFired.has(weaponId)

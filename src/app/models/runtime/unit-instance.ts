@@ -902,7 +902,7 @@ function reduceSelectedWeaponFire(
         !== state.attackerTargeting) return unchanged(state);
 
     // The volley is what the equipment panel shows as about to fire: a selected weapon that cannot fire now (already
-    // fired this turn, destroyed, jammed) stays selected and is left out, so the player fires in steps. Under the
+    // fired this turn, jammed) stays selected and is left out, so the player fires in steps. Under the
     // full phase system the weapons fire in their phase and a Spot Welder, a physical attack, in its own.
     const alreadyFired = new Set(state.turn.firedWeapons);
     const selected = command.attacks === 'physical' ? [] : [...state.attackerTargeting.components]

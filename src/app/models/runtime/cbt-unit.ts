@@ -8,10 +8,11 @@ import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import type { PinnedCustomUnitSource } from '../pinned-custom-unit-source';
 import type { CBTRuleset } from '../cbt-ruleset.model';
 import type { BaseEntity } from '../entity/base-entity';
+import type { ComponentId } from '../entity/entity-identifiers';
 import type { MekEntity } from '../entity/entities/mek/mek-entity';
 import { cloneNativeUnitSourceHandle,pinnedCustomSourceForHandle,type NativeUnitSourceHandle } from '../native-unit-source-handle';
 import type { PrototypeLaserHeatResult } from '../prototype-laser-heat.model';
-import type { AttackerTargetingState } from './attacker-targeting-state';
+import { deselectUnavailableWeapons,type AttackerTargetingState } from './attacker-targeting-state';
 import { hydrateInternalPassengerSpaces } from './internal-bay-loads';
 import { followCalculatedHeat,type CBTUnitCommandResult,type CBTUnitQueryPort,type CBTUnitRuntimeReadModel,type CBTUnitRuntimeState } from './cbt-unit-runtime';
 import { assignedCrewRuntimeState,canonicalizeCrewAssignment,type CrewAssignment } from './crew-assignment';
@@ -245,19 +246,37 @@ export class CBTUnit<F extends CBTUnitFamily = CBTUnitFamily> {
         // stands: the value saved, sent and shown is the same everywhere.
         if (runtime.kind === 'mek') {
             if (!('slots' in next)) throw new Error('Slot mechanics returned an incompatible snapshot');
-            const state = freezeRuntimeState(next as MekUnitRuntimeState);
+            const state = withUnavailableWeaponsDeselected(freezeRuntimeState(next as MekUnitRuntimeState), this.getIndex(),
+                snapshot => queryMekRuntime(runtime.binding, snapshot), freezeRuntimeState);
             const calculated = state.heat.pendingOffset === undefined ? undefined : mekNextHeatBasis(runtime.binding, state);
             this.#runtime = { ...runtime, state: calculated === undefined
                 ? state : followNextHeat(state, calculated, freezeRuntimeState) };
         } else {
             if (!('damageTracks' in next)) throw new Error('System mechanics returned an incompatible snapshot');
-            const state = freezeNonMekUnitState(next as NonMekUnitRuntimeState);
+            const state = withUnavailableWeaponsDeselected(freezeNonMekUnitState(next as NonMekUnitRuntimeState), this.getIndex(),
+                snapshot => queryNonMekRuntime(runtime.binding, snapshot), freezeNonMekUnitState);
             const calculated = state.heat.pendingOffset === undefined ? undefined
                 : projectNonMekEndTurnHeat(runtime.binding.entity, runtime.binding.index, state, runtime.binding.ruleset)?.calculated;
             this.#runtime = { ...runtime, state: calculated === undefined
                 ? state : followNextHeat(state, calculated, freezeNonMekUnitState) };
         }
     }
+}
+
+/**
+ * A weapon that is destroyed or disabled, itself or with its location, is no longer selected to fire. Damage still
+ * pending leaves it selected: it fires this phase.
+ */
+function withUnavailableWeaponsDeselected<S extends CBTUnitRuntimeState>(
+    state: S,
+    index: { readonly components: { has(componentId: ComponentId): boolean } },
+    queryOf: (state: S) => Pick<CBTUnitQueryPort, 'componentStatus'>,
+    freeze: (state: S) => S,
+): S {
+    let query: Pick<CBTUnitQueryPort, 'componentStatus'> | undefined;
+    const attackerTargeting = deselectUnavailableWeapons(state.attackerTargeting, componentId =>
+        !index.components.has(componentId) || (query ??= queryOf(state)).componentStatus(componentId, 'committed') === 'available');
+    return attackerTargeting === state.attackerTargeting ? state : freeze({ ...state, attackerTargeting });
 }
 
 function followNextHeat<S extends CBTUnitRuntimeState>(state: S, calculated: number, freeze: (state: S) => S): S {

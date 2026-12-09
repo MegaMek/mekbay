@@ -9,6 +9,8 @@ import {
     createPristineAttackerTargetingState,
     freezeAttackerTargetingState,
     attackerActionSelection,
+    attackerActionTargetKey,
+    deselectUnavailableWeapons,
     planAttackerTargetingCommand,
     reconcileAttackerTargetingState,
     reduceAttackerTargetingCommand,
@@ -460,6 +462,30 @@ describe('attacker-local targeting state', () => {
             target: { kind: 'intrinsic', actionId: 'Kick' },
             selection: { kind: 'manual-range', range: 'short' },
         } as never))).toEqual(jasmine.objectContaining({ reason: 'INVALID_RANGE' }));
+    });
+
+    it('deselects weapons that are no longer available and keeps their ammunition choice', () => {
+        const club = { kind: 'component', componentId: PHYSICAL_COMPONENT } as const;
+        const kick = { kind: 'intrinsic', actionId: 'Kick' } as const;
+        const selection = { kind: 'target', targetId: TARGET_ALPHA } as const;
+        const state = freezeAttackerTargetingState({
+            components: new Map([
+                [WEAPON_ALPHA, { selection, ammo: { munitionKey: 'standard' } }],
+                [WEAPON_BETA, { selection }],
+            ]),
+            actions: new Map([
+                [attackerActionTargetKey(club), { target: club, selection: { kind: 'selected' as const } }],
+                [attackerActionTargetKey(kick), { target: kick, selection: { kind: 'selected' as const } }],
+            ]),
+            targets: new Map(),
+        });
+
+        expect(deselectUnavailableWeapons(state, () => true)).toBe(state);
+        const next = deselectUnavailableWeapons(state, componentId => componentId === WEAPON_BETA);
+        expect(next.components.get(WEAPON_ALPHA)).toEqual({ ammo: { munitionKey: 'standard' } });
+        expect(next.components.get(WEAPON_BETA)).toEqual({ selection });
+        expect([...next.actions.values()].map(action => action.target)).toEqual([kick]);
+        expect(deselectUnavailableWeapons(state, () => false).components.has(WEAPON_BETA)).toBeFalse();
     });
 });
 

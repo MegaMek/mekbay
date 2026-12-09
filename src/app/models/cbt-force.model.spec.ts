@@ -451,6 +451,34 @@ describe('CBTForce rules switch', () => {
         expect((await select(null)).changed).toBeTrue();
     });
 
+    it('deselects a weapon once it is destroyed or disabled, not while that damage is pending', async () => {
+        const laser = new WeaponEquipment({ id: 'LostLaser', name: 'Lost Laser', type: 'weapon',
+            weapon: { ammoType: 'NA', damage: 5, heat: 1, ranges: [3, 6, 9, 12] } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [laser.id]: laser }));
+        const componentId = asComponentId(addTestEquipment(entity, laser, { location: 'Front' }).mountId);
+        const { force, instanceId } = await readyEntityForce({ entity });
+        const targetId = asEncounterTargetId('target:A');
+        force.dispatchInventoryControlTargetRegistry({ kind: 'create-target', target: { id: targetId, letter: 'A', name: 'A', color: '#123456' } });
+        const selected = { kind: 'target', targetId } as const;
+        const select = () => force.dispatchAttackerTargeting(instanceId, { type: 'edit-attacker-targeting',
+            edit: { kind: 'set-component-selection', componentId, selection: selected } });
+        const selection = () => force.getAttackerTargeting(instanceId)?.state.components.get(componentId)?.selection;
+        const setStatus = (status: 'available' | 'disabled' | 'destroyed', target: 'committed' | 'pending') =>
+            force.dispatchUnitCommand(instanceId, { type: 'set-component-status', componentId, status, target });
+
+        expect((await select()).changed).toBeTrue();
+        expect((await setStatus('destroyed', 'pending')).changed).toBeTrue();
+        expect(selection()).toEqual(selected);
+        expect((await setStatus('destroyed', 'committed')).changed).toBeTrue();
+        expect(selection()).toBeUndefined();
+
+        expect((await setStatus('available', 'committed')).changed).toBeTrue();
+        expect(selection()).toBeUndefined();
+        expect((await select()).changed).toBeTrue();
+        expect((await setStatus('disabled', 'committed')).changed).toBeTrue();
+        expect(selection()).toBeUndefined();
+    });
+
     it('keeps a declared physical attack when a sheet clears it at To-Hit', async () => {
         const options = optionsService.options();
         spyOn(optionsService, 'options').and.returnValue({ ...options, realPhases: true, trackPhaseAndTurn: true });
