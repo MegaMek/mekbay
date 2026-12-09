@@ -15,7 +15,7 @@ import type { NonMekRecordSheetComponent } from '../../../models/runtime/non-mek
 import { recordSheetAmmoName } from '../../record-sheet-ammo.util';
 import { clusterTableForEntity } from '../../record-sheet-reference-table';
 import { GenericPipRenderer } from '../generic-pip-renderer';
-import { appendEmbeddedSvgDefinition, appendMastheadArt } from '../record-sheet-embedded-art';
+import { appendEmbeddedSvgDefinition, appendFireControlsUnderNotch, appendMastheadArt } from '../record-sheet-embedded-art';
 import {
     type RecordSheetLayoutProfile,
     type RecordSheetPageFormat,
@@ -124,6 +124,7 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
         appendBattleValue(group, entity.battleValue(request.ruleset), { x: 530.06, valueX: 545.836, y: 19.491, size: 8.2 });
         // Over the strip's lowered top edge, right of the title.
         addIssuesNote(group, entity, BLOCK_WIDTH - 4, 4.3, 5);
+
 
         // This strip is no paperdoll: every pip layout distributes over its rectangle.
         const armor = makeDistributedPips(entity.getArmorValue('Gun'), 160, 34.94 + extra, 'armor', 'GUN');
@@ -302,11 +303,10 @@ function drawHandheldFrames(group: SVGGElement, extra: number): void {
     const ammoX = armorX + armorWidth + gap;
     const panelTop = gap * 2;
     const height = STANDARD_HEIGHT + extra;
-    group.appendChild(SvgFrameUtil.createSVGFrame('', BLOCK_WIDTH, height, {
-        headerStyle: 'outline',
-        headerWidth: inventoryWidth,
-        bottomLeftNotchWidth: inventoryWidth,
-    }));
+    const frameOptions = { headerStyle: 'outline' as const, headerWidth: inventoryWidth, bottomLeftNotchWidth: inventoryWidth };
+    group.appendChild(SvgFrameUtil.createSVGFrame('', BLOCK_WIDTH, height, frameOptions));
+    // The strip is full: the fire controls hang under the inventory's notch.
+    appendFireControlsUnderNotch(group, SvgFrameUtil.bottomTab(BLOCK_WIDTH, height, frameOptions));
     for (const [x, width] of [[armorX, armorWidth], [ammoX, BLOCK_WIDTH - ammoX - gap]]) {
         const panel = SvgFrameUtil.createSVGFrame('', width, height - panelTop - gap, {
             headerStyle: 'outline',

@@ -5,7 +5,7 @@ import { formatInventoryTargetSignedModifier, inventoryTargetRangeModifier } fro
 import { measureSvgTextCanvas } from '../svg-text.util';
 import { isMapsheetRange } from '../../models/rules/artillery-range';
 import { addText, formatNumber, setAttributes, svgElement, transparentRect, valueXAfterCaptions } from './record-sheet-svg-rendering';
-import { INVENTORY_BADGE, RECORD_SHEET_FONT } from './record-sheet-typography';
+import { INVENTORY_BADGE, RECORD_SHEET_CAP_HEIGHT, RECORD_SHEET_FONT } from './record-sheet-typography';
 
 export const MIN_INVENTORY_FONT = 4.5;
 export const MIN_INVENTORY_LINE_RATIO = 0.93;
@@ -183,16 +183,15 @@ const RANGE_MODIFIER_LABELS = Object.freeze((['short', 'medium', 'long', 'extrem
 
 /**
  * Range to-hit modifiers centred over range columns at `xs` (sheet units), short range first, on the row of an
- * inventory's start-anchored `title`: only where the first clears the title by a space.
+ * inventory's start-anchored `title` of font `size`: the sheet's modifier badges, only where the first clears the
+ * title by a space.
  */
 export function appendRangeModifiers(title: SVGTextElement, xs: readonly number[], size: number): void {
-    const probe = svgElement('text');
-    probe.setAttribute('font-size', String(size));
-    probe.setAttribute('font-family', 'Roboto, Arial, sans-serif');
-    if (xs[0] - measureSvgTextCanvas(probe, RANGE_MODIFIER_LABELS[0]) / 2 < valueXAfterCaptions([title])) return;
-    const baseline = Number(title.getAttribute('y'));
-    xs.forEach((x, index) => addText(title.parentNode as SVGElement, RANGE_MODIFIER_LABELS[index], x, baseline,
-        { size, anchor: 'middle' }));
+    const badge = recordSheetBadgeSize(size / RECORD_SHEET_FONT.inventory, Infinity);
+    if (xs[0] - badge.width / 2 < valueXAfterCaptions([title])) return;
+    // Centred on the title's capitals.
+    const center = Number(title.getAttribute('y')) - size * RECORD_SHEET_CAP_HEIGHT / 2;
+    xs.forEach((x, index) => appendRecordSheetBadge(title.parentNode as SVGElement, x, center, badge, RANGE_MODIFIER_LABELS[index]));
 }
 
 /** The row band and the Sht/Med/Lng (and Ext) boxes through a layout's template-to-sheet x scale. */
@@ -258,19 +257,27 @@ export function recordSheetBadgeSize(scale: number, lineHeight: number): {
     return { scale: badgeScale, width: INVENTORY_BADGE.width * badgeScale, height, fontSize: INVENTORY_BADGE.fontSize * badgeScale };
 }
 
+/**
+ * One modifier badge centred on a point: a black box with bold white monospace text, or, `outlined`, a white box
+ * with a black border and text. Returns its box and its text.
+ */
+export function appendRecordSheetBadge(parent: SVGElement, x: number, center: number,
+    size: ReturnType<typeof recordSheetBadgeSize>, label = '', outlined = false): readonly [SVGRectElement, SVGTextElement] {
+    const rect = svgElement('rect');
+    setAttributes(rect, { x: x - size.width / 2, y: center - size.height / 2, width: size.width, height: size.height,
+        fill: outlined ? '#fff' : '#000', stroke: outlined ? '#000' : undefined, 'stroke-width': outlined ? 0.8 * size.scale : undefined });
+    parent.appendChild(rect);
+    const text = addText(parent, label, x, center + size.fontSize / 3, {
+        size: size.fontSize, weight: 700, fill: outlined ? undefined : '#fff', anchor: 'middle' });
+    text.setAttribute('font-family', 'monospace');
+    return [rect, text];
+}
+
 function appendInventoryBadge(parent: SVGElement, kind: 'hitMod' | 'targetTn', x: number, baseline: number, scale: number,
     lineHeight: number): void {
-    const { scale: badgeScale, width, height, fontSize } = recordSheetBadgeSize(scale, lineHeight);
-    const center = inventoryLineMiddle(baseline, scale);
-    const hitModifier = kind === 'hitMod';
-    const rect = svgElement('rect');
-    setAttributes(rect, { x: x - width / 2, y: center - height / 2, width, height,
-        fill: hitModifier ? '#000' : '#fff', stroke: hitModifier ? undefined : '#000',
-        'stroke-width': hitModifier ? undefined : 0.8 * badgeScale, class: `${kind}-rect`, display: 'none' });
-    parent.appendChild(rect);
-    const text = addText(parent, '', x, center + fontSize / 3, {
-        class: `${kind}-text`, size: fontSize, weight: 700,
-        fill: hitModifier ? '#fff' : undefined, anchor: 'middle' });
-    text.setAttribute('font-family', 'monospace');
-    text.setAttribute('display', 'none');
+    const [rect, text] = appendRecordSheetBadge(parent, x, inventoryLineMiddle(baseline, scale),
+        recordSheetBadgeSize(scale, lineHeight), '', kind === 'targetTn');
+    rect.setAttribute('class', `${kind}-rect`);
+    text.setAttribute('class', `${kind}-text`);
+    for (const part of [rect, text]) part.setAttribute('display', 'none');
 }

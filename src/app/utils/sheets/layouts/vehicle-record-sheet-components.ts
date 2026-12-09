@@ -206,7 +206,7 @@ export function drawCompactVehicleDataPanel(
     drawRecordSheetInventory(content, groupWeapons, (parent, stateKey) =>
         appendCompactVehicleInventory(parent, entity, { x, y, font }, box, presentation, columns, stateKey));
     appendDataPanelFooter(svg, content, { battleValue: entity.battleValue(presentation.ruleset), year: entity.year() },
-        { height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
+        { width: box.width, height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
     return group;
 }
 

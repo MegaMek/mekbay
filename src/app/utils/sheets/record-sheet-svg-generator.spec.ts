@@ -1222,6 +1222,35 @@ describe('RecordSheetSvgGenerator', () => {
         expect(pages[1].dataset['mekbayPartialSheet']).toBe('1');
     });
 
+    /** The sheet's one group of fire controls: hidden until a weapon is selected, and never printed. */
+    function fireControls(svg: SVGSVGElement, sheet: string): Element {
+        const controls = svg.querySelectorAll('.fireControls');
+        expect(controls.length).withContext(sheet).toBe(1);
+        expect(controls[0].getAttribute('display')).toBe('none');
+        expect(['screen-only', 'edit-only'].every(name => controls[0].classList.contains(name))).toBeTrue();
+        expect(Array.from(controls[0].querySelectorAll('[data-mekbay-fire-control]'),
+            control => `${control.getAttribute('data-mekbay-fire-control')}:${control.querySelector('text')?.textContent}`))
+            .withContext(sheet).toEqual(['clear:CLEAR', 'fire:FIRE']);
+        return controls[0];
+    }
+
+    it('gives every data panel its two fire controls, beside the notch of its frame', async () => {
+        for (const entity of [new TestQuadMekEntity(), new TestTankEntity(), new TestAeroSpaceFighterEntity(), new TestDropShipEntity()]) {
+            const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
+            expect(fireControls(svg, entity.constructor.name).closest('[data-mekbay-frame-width]'))
+                .toBe(svg.getElementById('bv')!.closest('[data-mekbay-frame-width]'));
+        }
+    });
+
+    it('gives a sheet with no room beside a notch its two fire controls all the same', async () => {
+        const protoMek = new TestProtoMekEntity();
+        addTestEquipment(protoMek, new WeaponEquipment({
+            id: 'Test Medium Laser', name: 'Medium Laser', type: 'weapon', weapon: { damage: 5, heat: 3, ranges: [3, 6, 9] },
+        }), { location: 'Torso' });
+        for (const entity of [protoMek, new TestBattleArmorEntity(), new TestHandheldWeaponEntity()]) {
+            fireControls(await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format: 'compact' }), entity.constructor.name);
+        }
+    });
     it('generates runtime binding anchors without a downloaded sheet', async () => {
         const svg = await RecordSheetSvgGenerator.generate(new TestQuadMekEntity(), { ruleset: 'total-warfare' });
 

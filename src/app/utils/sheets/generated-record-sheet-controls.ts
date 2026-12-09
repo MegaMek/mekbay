@@ -32,7 +32,8 @@ import {
   transparentRect,
 } from './record-sheet-svg-rendering';
 import { applyRecordSheetPipMaterials } from './record-sheet-pip-materials';
-import { recordSheetBadgeSize } from './inventory-text-layout';
+import { appendRecordSheetBadge, recordSheetBadgeSize } from './inventory-text-layout';
+import { appendFireControlTabs } from './record-sheet-embedded-art';
 import { INVENTORY_BADGE, RECORD_SHEET_CAP_HEIGHT, RECORD_SHEET_FONT } from './record-sheet-typography';
 import type { MotiveModes } from '../../models/motiveModes.model';
 import { nonMekMotiveType } from '../../models/runtime/non-mek-airborne-state';
@@ -57,6 +58,7 @@ export function renderGeneratedRecordSheetControls(
   options: GeneratedRecordSheetControlOptions,
 ): void {
   appendUnitConditionPresentation(svg, generatedUnitConditionControls(entity, options.ruleset));
+  appendTopBorderFireControls(svg);
   appendMovementPresentation(svg, entity);
   appendCrewStateMenuIndicators(svg, entity);
   appendCrewVacancyPresentation(svg);
@@ -83,6 +85,25 @@ export function generatedUnitConditionControls(
 function appendUnitConditionPresentation(svg: SVGSVGElement, controls: readonly UnitConditionControl[]): void {
   appendConditionButtons(svg, controls);
   appendConditionBanners(svg);
+}
+
+/**
+ * A sheet with weapon rows but no fire controls beside its data panel's notch takes them on that panel's top border:
+ * at its right end, or left of the condition buttons where those stand there.
+ */
+function appendTopBorderFireControls(svg: SVGSVGElement): void {
+  if (svg.querySelector('.fireControls') || !svg.querySelector('.inventoryEntry')) return;
+  const panel = svg.getElementById('type')?.closest<SVGGElement>('[data-mekbay-frame-width]') ?? null;
+  if (!panel) return;
+  const height = 12, width = 62;
+  // A frame whose top-right corner is taken (a diagram's title) names where the controls end instead.
+  let end = Number(panel.dataset['mekbayFireControlsEnd'] ?? Number(panel.dataset['mekbayFrameTopEnd']) - 7);
+  const y = Number(panel.dataset['mekbayControlsY'] ?? panel.dataset['mekbayFrameTop']) - height / 2;
+  const conditions = [...panel.querySelectorAll<SVGRectElement>(':scope > .unitConditionWrapper rect')]
+    .map((rect) => ({ start: Number(rect.getAttribute('x')), end: Number(rect.getAttribute('x')) + Number(rect.getAttribute('width')) }));
+  // The condition buttons at that end keep it: the fire controls stand to their left.
+  if (conditions.some((button) => button.end > end - width)) end = Math.min(...conditions.map((button) => button.start)) - 4;
+  appendFireControlTabs(panel, { x: end - width, y, width, height });
 }
 
 function appendConditionButtons(svg: SVGSVGElement, controls: readonly UnitConditionControl[]): void {
@@ -378,25 +399,10 @@ function appendMovementPresentation(svg: SVGSVGElement, entity: BaseEntity): voi
     const badgeGroup = svgElement('g');
     badgeGroup.setAttribute('class', 'movementModifier no-autocolor');
     badgeGroup.setAttribute('display', 'none');
-    const badge = svgElement('rect');
+    // Centred on the row's digits. The binder supplies rule-derived modifiers from the unit runtime.
+    const [badge] = appendRecordSheetBadge(badgeGroup, badgeX + badgeWidth / 2,
+      valueY - fontSize * RECORD_SHEET_CAP_HEIGHT / 2, badgeSize);
     badge.id = `${movement.id}-turnState-move-rect`;
-    // Centred on the row's digits.
-    const badgeCenterY = valueY - fontSize * RECORD_SHEET_CAP_HEIGHT / 2;
-    setAttributes(badge, {
-      x: badgeX,
-      y: badgeCenterY - badgeSize.height / 2,
-      width: badgeWidth,
-      height: badgeSize.height,
-      fill: '#000',
-    });
-    badgeGroup.appendChild(badge);
-    // The binder supplies rule-derived modifiers from the unit runtime.
-    addText(badgeGroup, '', badgeX + badgeWidth / 2, badgeCenterY + badgeSize.fontSize / 3, {
-      size: badgeSize.fontSize,
-      weight: 700,
-      fill: '#fff',
-      anchor: 'middle',
-    }).setAttribute('font-family', 'monospace');
     control.appendChild(badgeGroup);
     parent.appendChild(control);
 

@@ -3,6 +3,7 @@
 
 import {
     addLine,
+    addText,
     appendBattleValue,
     type Box,
     setAttributes,
@@ -75,6 +76,120 @@ export function appendRecordSheetEraIcon(
         : appendEmbeddedRasterUse(svg, parent, asset, box, 'record-sheet-era-icon');
 }
 
+/** The clear space around a fire control, and the width of its outline, at a type scale of one. */
+const FIRE_CONTROL_GAP = 1.5;
+const FIRE_CONTROL_STROKE = 1.2;
+
+/** The width of the outline of a fire control `height` tall. */
+const fireControlStroke = (height: number, scale: number): number => FIRE_CONTROL_STROKE * Math.min(scale, height / 12);
+
+/** The group of the two fire controls: for the screen only, and hidden until the binder shows them. */
+function fireControlsGroup(): SVGGElement {
+    const controls = svgElement('g');
+    setAttributes(controls, { class: 'fireControls screen-only edit-only', display: 'none' });
+    return controls;
+}
+
+/** One fire control: its outline `d`, and its word centred between `from` and `to` on the `middle` line of a control `height` tall. */
+function appendFireControl(controls: SVGGElement, kind: 'clear' | 'fire', d: string, from: number, to: number, middle: number,
+    height: number, scale: number): void {
+    const fire = kind === 'fire';
+    // The longest word a control shows (FIRED) fits its width, and any word its height.
+    const size = Math.min((fire ? 9.4 : 6.6) * scale, (to - from) / 3.4, height * 0.62);
+    const button = svgElement('g');
+    setAttributes(button, {
+        class: fire ? 'fireControl no-autocolor' : 'fireControl', 'data-mekbay-fire-control': kind,
+        role: 'button', 'aria-label': fire ? 'Fire the selected weapons' : 'Unselect all weapons',
+    });
+    const shape = svgElement('path');
+    setAttributes(shape, { d, fill: fire ? '#c62828' : '#fff', stroke: '#000',
+        'stroke-width': fireControlStroke(height, scale), 'stroke-linejoin': 'round' });
+    button.appendChild(shape);
+    addText(button, fire ? 'FIRE' : 'CLEAR', (from + to) / 2, middle + size * RECORD_SHEET_CAP_HEIGHT / 2,
+        { size, weight: 700, anchor: 'middle', fill: fire ? '#fff' : undefined });
+    controls.appendChild(button);
+}
+
+/**
+ * The sheet's two fire controls, for the screen only and hidden until the binder shows them. They fill the room
+ * beside the frame's bottom-left notch (`tab`: `SvgFrameUtil.bottomTab`) below `top`, each following the border it
+ * lies against: CLEAR the notch's slope, FIRE the frame's cut corner. They cover what is printed there (the era
+ * icon), which shows again when they go. `scale` is the layout's type scale. Where something is printed in that room,
+ * `width` keeps them to its right end, and CLEAR stands straight.
+ */
+export function appendFireControls(parent: SVGElement, frameTab: ReturnType<typeof SvgFrameUtil.bottomTab>, top: number, scale = 1,
+    width?: number): void {
+    const tab = width === undefined || frameTab.right - frameTab.left <= width ? frameTab
+        : { ...frameTab, left: frameTab.right - width, slope: { x: 0, y: 0 } };
+    // A slanted border lies further off sideways than it does straight across.
+    const lean = (cut: { readonly x: number; readonly y: number }) => (cut.y === 0 ? 1 : Math.hypot(cut.x, cut.y) / cut.y);
+    const rise = (cut: { readonly x: number; readonly y: number }) => (cut.y === 0 ? 0 : cut.x / cut.y);
+    /** The room at `inset` from the centre of each border, below `ceiling`: its corners, clockwise from the top left. */
+    const room = (inset: number, ceiling: number) => {
+        const left = tab.left + inset * lean(tab.slope), right = tab.right - inset, bottom = tab.bottom - inset;
+        const cornerFoot = tab.right - tab.corner.x - inset * lean(tab.corner) + rise(tab.corner) * inset;
+        const cornerTop = Math.max(ceiling, bottom - (right - cornerFoot) / (rise(tab.corner) || 1));
+        const slopeTop = Math.max(ceiling, tab.slopeTop);
+        return { left, right, bottom, ceiling, cornerFoot, cornerTop, slopeTop,
+            slopeHead: left + rise(tab.slope) * (slopeTop - tab.slopeTop), slopeFoot: left + rise(tab.slope) * (bottom - tab.slopeTop) };
+    };
+    const controls = fireControlsGroup();
+    const cover = room(tab.stroke / 2, top);
+    const backing = svgElement('path');
+    setAttributes(backing, {
+        d: `M${cover.slopeHead} ${cover.ceiling}H${cover.right}V${cover.cornerTop}L${cover.cornerFoot} ${cover.bottom}H${cover.slopeFoot}L${cover.slopeHead} ${cover.slopeTop}Z`,
+        fill: '#fff',
+    });
+    controls.appendChild(backing);
+
+    const clearance = (FIRE_CONTROL_GAP + FIRE_CONTROL_STROKE / 2) * scale;
+    const { left, right, bottom, ceiling, cornerFoot, cornerTop, slopeTop, slopeHead, slopeFoot } = room(tab.stroke / 2 + clearance, top + clearance);
+    // A third of the room for CLEAR, or what its word needs.
+    const split = left + Math.max((right - left) * 0.33, 25 * scale), gap = FIRE_CONTROL_GAP * 1.4 * scale, middle = (ceiling + bottom) / 2;
+    appendFireControl(controls, 'clear', `M${slopeHead} ${ceiling}H${split}V${bottom}H${slopeFoot}L${slopeHead} ${slopeTop}Z`,
+        Math.max(left, (slopeHead + slopeFoot) / 2), split, middle, bottom - ceiling, scale);
+    appendFireControl(controls, 'fire', `M${split + gap} ${ceiling}H${right}V${cornerTop}L${cornerFoot} ${bottom}H${split + gap}Z`,
+        split + gap, right, middle, bottom - ceiling, scale);
+    parent.appendChild(controls);
+}
+
+/** How far the grey edge of a frame reaches beyond the centre of its black border. */
+const FRAME_SHADOW_REACH = 4.1;
+
+/**
+ * The same two controls slotted into the recess under a frame's raised bottom-left notch, for a sheet whose frame
+ * has no free room inside: they lie against the notch's border and FIRE against its slope, sharing the frame's
+ * black line, and they end level with the frame's grey edge.
+ */
+export function appendFireControlsUnderNotch(parent: SVGElement, tab: ReturnType<typeof SvgFrameUtil.bottomTab>, scale = 1): void {
+    // From the outer edge of the notch's border down to the frame's grey edge.
+    const height = tab.bottom + FRAME_SHADOW_REACH - tab.slopeTop - tab.stroke / 2;
+    // The controls' outline runs inside the frame's wider border, along its outer edge.
+    const inset = (tab.stroke - fireControlStroke(height, scale)) / 2, top = tab.slopeTop + inset, bottom = top + height;
+    const lean = tab.slope.y === 0 ? 1 : Math.hypot(tab.slope.x, tab.slope.y) / tab.slope.y;
+    const rise = tab.slope.y === 0 ? 0 : tab.slope.x / tab.slope.y;
+    const edge = (y: number) => tab.left + rise * (y - tab.slopeTop) - inset * lean;
+    const cut = height * 0.3, fireLeft = edge(top) - 30 * scale, clearLeft = fireLeft - 27 * scale;
+    const controls = fireControlsGroup();
+    appendFireControl(controls, 'clear', `M${clearLeft} ${top}H${fireLeft}V${bottom}H${clearLeft + cut}L${clearLeft} ${bottom - cut}Z`,
+        clearLeft, fireLeft, (top + bottom) / 2, height, scale);
+    appendFireControl(controls, 'fire', `M${fireLeft} ${top}H${edge(top)}L${edge(bottom)} ${bottom}H${fireLeft}Z`,
+        fireLeft, (edge(top) + edge(bottom)) / 2, (top + bottom) / 2, height, scale);
+    parent.appendChild(controls);
+}
+
+/**
+ * The same two controls as a pair of small tabs in `box`, for a sheet with no room beside its notch: they stand on
+ * the frame's top border, as its condition buttons do.
+ */
+export function appendFireControlTabs(parent: SVGElement, box: Box, scale = 1): void {
+    const clearance = (FIRE_CONTROL_GAP + FIRE_CONTROL_STROKE / 2) * scale, cut = box.height * 0.3;
+    appendFireControls(parent, {
+        left: box.x - clearance, right: box.x + box.width + clearance, bottom: box.y + box.height + clearance,
+        slopeTop: box.y + box.height - cut, slope: { x: cut, y: cut + clearance }, corner: { x: cut, y: cut }, stroke: 0,
+    }, box.y - clearance, scale * 0.82);
+}
+
 /** The Mek template's rule, centred this far above the border of its frame's notch. */
 const DATA_PANEL_RULE_ABOVE_NOTCH = 14.583;
 const DATA_PANEL_RULE_WIDTH = 1.932;
@@ -82,14 +197,15 @@ const DATA_PANEL_BV_SIZE = 9.67;
 
 /**
  * The row closing the Mek, vehicle and aero data panels, alike on each: a rule, the BV centred between it and the
- * border of the frame's bottom-left notch, and the 20-point era icon in the 158.563 column. `font` scales sizes and
- * the row's height with the panel's width, as every panel scales its type.
+ * border of the frame's bottom-left notch, and the 20-point era icon in the 158.563 column, with the fire controls
+ * over it, filling the room beside the notch. `font` scales sizes and the row's height with the panel's width, as
+ * every panel scales its type.
  */
 export function appendDataPanelFooter(
     svg: SVGSVGElement,
     parent: SVGElement,
     unit: { readonly battleValue: number; readonly year: number },
-    frame: { readonly height: number; readonly options: SVGFrameOptions },
+    frame: { readonly width: number; readonly height: number; readonly options: SVGFrameOptions },
     { x, font }: { readonly x: (value: number) => number; readonly font: (value: number) => number },
     ruleRight: number,
 ): void {
@@ -100,6 +216,8 @@ export function appendDataPanelFooter(
     const baseline = (ruleY + font(DATA_PANEL_RULE_WIDTH) / 2 + notch + RECORD_SHEET_CAP_HEIGHT * size) / 2;
     appendBattleValue(parent, unit.battleValue, { x: x(13.845), valueX: x(32.79), y: baseline, size });
     appendRecordSheetEraIcon(svg, parent, unit.year, { x: x(158.563), y: ruleY + font(3.107), width: x(20), height: font(20) });
+    appendFireControls(parent, SvgFrameUtil.bottomTab(frame.width, frame.height, frame.options),
+        ruleY + font(DATA_PANEL_RULE_WIDTH) / 2, font(1));
 }
 
 function recordSheetEraArt(year: number): EmbeddedRecordSheetRaster | null {

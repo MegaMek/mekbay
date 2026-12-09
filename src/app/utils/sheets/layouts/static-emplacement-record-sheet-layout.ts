@@ -22,6 +22,7 @@ import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { buildingInventoryPages, drawBuildingInventory, type BuildingInventoryPage } from './building-sheet-inventory';
 import { buildingTemplatePages } from './building-template';
 import { BUILDING_MAP_KEY as MAP_KEY, buildingMapFeatures, buildingMapDoors, buildingMapFill, buildingDoorPoints, type BuildingMapSymbol as MapSymbol } from '../../building-map-presentation';
+import { appendFireControls } from '../record-sheet-embedded-art';
 import { SvgFrameUtil } from '../svg-frame.util';
 import type { RecordSheetLayout, RecordSheetLayoutRequest } from './record-sheet-layout';
 
@@ -96,8 +97,9 @@ function buildingInventoryHeight(box: Box): number {
 
 function drawBuildingData(svg: SVGSVGElement, entity: StaticEmplacementEntity, box: Box,
     inventoryPage: BuildingInventoryPage | undefined, ruleset: CBTRuleset, extremeRange: boolean): void {
-    const group = addFrame(svg, 'STRUCTURE DATA', box, { headerWidth: 112, headerHeight: 12, headerFontSize: 10,
-        bottomLeftNotchWidth: box.width * .45, cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 45 } });
+    const frameOptions = { headerWidth: 112, headerHeight: 12, headerFontSize: 10,
+        bottomLeftNotchWidth: box.width * .45, cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 45 } };
+    const group = addFrame(svg, 'STRUCTURE DATA', box, frameOptions);
     const right = box.width * .66;
     const size = RECORD_SHEET_FONT.body;
     // The 'Mek data panels' rows: body type nine points apart, condensed captions, values a space after them.
@@ -135,6 +137,8 @@ function drawBuildingData(svg: SVGSVGElement, entity: StaticEmplacementEntity, b
     try { cost = entity.cost().toLocaleString('en-US'); } catch { /* An unresolved design still has a printable inventory. */ }
     addText(group, cost, 32, box.height - 12, { size: 7, maxWidth: 80 }).id = 'cost';
     appendBattleValue(group, entity.battleValue(ruleset), { x: 123, valueX: 140, y: box.height - 12, size: 7, maxWidth: box.width - 151 });
+    // Right of the BV, in the room beside the frame's notch.
+    appendFireControls(group, SvgFrameUtil.bottomTab(box.width, box.height, frameOptions), box.height - 24 + 0.65, 1, box.width - 160);
 }
 
 function drawBuildingProtection(svg: SVGSVGElement, entity: StaticEmplacementEntity, box: Box,

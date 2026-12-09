@@ -209,6 +209,20 @@ $outlined-controls: '.crewNameButton, .velocityCell, .elevationTrackCell';
       }
     }
 
+    .fireControl.interactive {
+      path {
+        transition: filter 0.2s;
+      }
+
+      &:hover path {
+        filter: brightness(1.2);
+      }
+
+      &:not(.no-autocolor):hover path {
+        fill: var(--highlight-color);
+      }
+    }
+
     .heatApplicationAvailable #applyHeatButton.interactive {
       path {
         transition: filter 0.2s;

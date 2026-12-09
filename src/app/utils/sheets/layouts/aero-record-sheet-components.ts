@@ -391,7 +391,7 @@ export function drawAeroDataPanel(
     drawRecordSheetInventory(group, content.groupWeapons, (parent, stateKey) => drawAeroDataInventory(parent, entity, box,
         referenceHeight, content, { x, y, font, fontScale, inventoryY, largeVesselFooterShift }, columns, stateKey));
     appendDataPanelFooter(svg, group, { battleValue: entity.battleValue(content.ruleset), year: entity.year() },
-        { height: box.height, options: frameOptions }, { x, font }, x(219.4));
+        { width: box.width, height: box.height, options: frameOptions }, { x, font }, x(219.4));
     return group;
 }
 

@@ -82,6 +82,7 @@ NO_INVENTORY_SELECTION,
 projectRecordSheetWeaponSelection,
 readRecordSheetComponentIds,
 recordSheetInventoryStateKey,
+renderRecordSheetFireControls,
 renderRecordSheetHeatProfile,
 renderRecordSheetInventorySelection,
 writeRecordSheetComponentIds,
@@ -178,6 +179,7 @@ export function bindMekRecordSheet(
         renderIdentity(svg, snapshot);
         renderConditions(svg, snapshot, bind, context, inventory?.swarmedBy);
         renderHeatSinks(svg, manifest, snapshot, inventory);
+        renderRecordSheetFireControls(svg, inventory, bind, context);
 
         for (const location of snapshot.locations) {
             renderLocation(highlights, svg, location, issues, bind, context, markChanges);

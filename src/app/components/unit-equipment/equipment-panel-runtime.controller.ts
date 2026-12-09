@@ -28,7 +28,7 @@ EquipmentPanelSnapshot,
 MekPhysicalAttackRow,
 } from '../../models/runtime/equipment-panel';
 import type { BombLoad, BombLoadChoice } from '../../models/aerospace-bomb.model';
-import { equipmentPanelWeapons, selectedWeaponHeat, selectedWeaponRows } from '../../models/runtime/equipment-panel';
+import { equipmentPanelCanFire, equipmentPanelHasSelections, equipmentPanelWeapons, selectedWeaponHeat, selectedWeaponRows } from '../../models/runtime/equipment-panel';
 import { projectTurnHeatIfFired, type TurnHeatBasis } from '../../models/runtime/turn-heat-ledger';
 
 import { isAntiMekAttack } from '../../models/rules/anti-mek-attack-rules';
@@ -82,8 +82,7 @@ export class EquipmentPanelRuntimeController {
     private readonly forceChanges: Subscription;
 
     public hasSelections(): boolean {
-        return this.weapons().some(row => row.weapon?.selection !== undefined)
-            || this.snapshot().physicalAttacks.some(row => row.selection !== undefined);
+        return equipmentPanelHasSelections(this.snapshot());
     }
 
     public selectedHeatProjection(): Readonly<{ selection: number; final: number }> | null {
@@ -581,12 +580,7 @@ export class EquipmentPanelRuntimeController {
     }
 
     public canFireSelectedWeapons(): boolean {
-        const snapshot = this.snapshot();
-        return selectedWeaponHeat(snapshot).hasSelection
-            || (this.attacks?.resolvesAttacks() === true
-                // A swarming unit's attacks are at the unit it clings to, whatever its row is selected with.
-                && snapshot.physicalAttacks.some(row => row.available && row.selectable
-                    && (row.selection?.kind === 'target' || (row.selection !== undefined && row.onlyTarget !== undefined))));
+        return equipmentPanelCanFire(this.snapshot(), this.attacks?.resolvesAttacks() === true);
     }
 
     private async dispatchTargeting(

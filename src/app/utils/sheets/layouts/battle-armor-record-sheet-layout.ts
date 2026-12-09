@@ -57,10 +57,12 @@ import {
 import {
     BATTLE_ARMOR_DEFAULT_ART,
     appendEmbeddedSvgDefinition,
+    appendFireControlsUnderNotch,
     appendMastheadArt,
     appendEmbeddedRasterUse,
     appendRecordSheetEraIcon,
 } from '../record-sheet-embedded-art';
+import { SvgFrameUtil } from '../svg-frame.util';
 import { CompactRecordSheetLayout, type RecordSheetLayoutRequest } from './record-sheet-layout';
 import {
     canonicalReferenceContent,
@@ -124,10 +126,8 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
         const frameBox = at({ x: 0, y: 0, width: 384, height: 136.2 });
         const formation = ({ 1: 'SUIT', 3: 'UN', 5: 'POINT', 6: 'LEVEL I' } as Record<number, string>)[entity.trooperCount()] ?? 'SQUAD';
         svg.setAttribute('data-mekbay-numbered-title-prefix', `BATTLE ARMOR: ${formation} `);
-        const group = addFrame(svg, `BATTLE ARMOR: ${formation} 1`, frameBox, {
-        bottomLeftNotchWidth: 145,
-        cornerAngleDegrees: { topRight: 45, bottomLeft: 45 },
-    });
+        const frameOptions = { bottomLeftNotchWidth: 145, cornerAngleDegrees: { topRight: 45, bottomLeft: 45 } };
+        const group = addFrame(svg, `BATTLE ARMOR: ${formation} 1`, frameBox, frameOptions);
     group.setAttribute('class', `${group.getAttribute('class') ?? ''} compact-battle-armor-frame`.trim());
     const sx = frameBox.width / 384;
     const sy = frameBox.height / 136.2;
@@ -202,6 +202,8 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
     }, `/${formatWholeNumber(new BattleArmorBVCalculator(entity).singleTrooperBattleValue())}`);
     // The block's footer row is full, so the note takes the notch under the frame's lower left.
     addIssuesNote(group, entity, x(140), y(133.5), font(5.7));
+    // So do the fire controls, which cover the note while they show.
+    appendFireControlsUnderNotch(group, SvgFrameUtil.bottomTab(frameBox.width, frameBox.height, frameOptions), fontScale);
         await appendRecordSheetEraIcon(svg, group, entity.year(), {
             x: x(165.966), y: y(11.752), width: x(20), height: y(20),
         });

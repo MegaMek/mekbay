@@ -22,6 +22,7 @@ import { AttackResolutionService } from '../../../services/attack-resolution.ser
 import { SwarmService } from '../../../services/swarm.service';
 import { ForceWorkspaceCommandsService } from '../../../services/force-workspace-commands.service';
 import type { RecordSheetLivePlay } from '../record-sheet-inventory';
+import { EquipmentPanelRuntimeController } from '../../unit-equipment/equipment-panel-runtime.controller';
 import { projectTargetingTarget, projectWeaponTargetPresentation } from '../../../models/runtime/equipment-panel';
 import type { CBTUnitCommand } from '../../../models/runtime/unit-command';
 import { isUnitEditContextCurrent, type UnitEditContext } from '../../../models/runtime/unit-edit-context';
@@ -101,6 +102,7 @@ export class PageViewerOverlayService {
     private readonly pickerFactory = inject(PickerFactoryService);
     private readonly pilotEditor = inject(ForcePilotEditorService);
     private readonly toast = inject(ToastService);
+    private readonly firing = new Set<string>();
     private picker: OpenPicker | null = null;
     private readonly menuOwners = new Map<RecordSheetMenu, string>();
     private readonly randomHitResult = new RecordSheetRandomHitResult();
@@ -686,9 +688,41 @@ export class PageViewerOverlayService {
     livePlay(member: CBTForceMember): RecordSheetLivePlay {
         return Object.freeze({
             aiming: () => this.injector.get(AttackResolutionService).declaresAimedShots(member),
+            resolvesAttacks: () => this.injector.get(AttackResolutionService).resolvesAttacks(),
             swarmedBy: () => member.force.getUnitSnapshot(member.id)?.query.hasCondition('swarmed') === true
                 ? this.injector.get(SwarmService).swarmerName(member) : null,
         });
+    }
+
+    /**
+     * Fires what the unit has selected, as its equipment panel does: the same rolls, heat, ammunition and refusals.
+     * A second press while the first is still resolving does nothing.
+     */
+    async fireSelectedWeapons(member: CBTForceMember): Promise<void> {
+        if (this.firing.has(member.id)) return;
+        this.firing.add(member.id);
+        const panel = this.equipmentPanel(member);
+        try {
+            await panel.fire();
+        } finally {
+            panel.dispose();
+            this.firing.delete(member.id);
+        }
+    }
+
+    /** Unselects every weapon and physical attack of the unit, as its equipment panel does. */
+    async clearWeaponSelections(member: CBTForceMember): Promise<void> {
+        const panel = this.equipmentPanel(member);
+        try {
+            await panel.resetSelections();
+        } finally {
+            panel.dispose();
+        }
+    }
+
+    private equipmentPanel(member: CBTForceMember): EquipmentPanelRuntimeController {
+        return new EquipmentPanelRuntimeController(member, this.options, this.toast, this.dialogs,
+            this.injector.get(AttackResolutionService));
     }
 
     /** Selects the infantry swarming the unit, which shows its sheet. */

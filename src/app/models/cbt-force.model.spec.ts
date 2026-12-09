@@ -479,6 +479,27 @@ describe('CBTForce rules switch', () => {
         expect(selection()).toBeUndefined();
     });
 
+    it('starts a new turn with no weapon selected', async () => {
+        const laser = new WeaponEquipment({ id: 'TurnLaser', name: 'Turn Laser', type: 'weapon',
+            weapon: { ammoType: 'NA', damage: 5, heat: 1, ranges: [3, 6, 9, 12] } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [laser.id]: laser }));
+        const componentId = asComponentId(addTestEquipment(entity, laser, { location: 'Front' }).mountId);
+        const { force, instanceId } = await readyEntityForce({ entity });
+        const targetId = asEncounterTargetId('target:A');
+        force.dispatchInventoryControlTargetRegistry({ kind: 'create-target', target: { id: targetId, letter: 'A', name: 'A', color: '#123456' } });
+        const select = () => force.dispatchAttackerTargeting(instanceId, { type: 'edit-attacker-targeting',
+            edit: { kind: 'set-component-selection', componentId, selection: { kind: 'target', targetId } } });
+        const selection = () => force.getAttackerTargeting(instanceId)?.state.components.get(componentId)?.selection;
+
+        expect((await select()).changed).toBeTrue();
+        expect((await force.dispatchUnitCommand(instanceId, { type: 'end-turn', policy: 'automatic' })).changed).toBeTrue();
+        expect(selection()).toBeUndefined();
+
+        expect((await select()).changed).toBeTrue();
+        expect((await force.endTurnForAllUnits([instanceId])).accepted).toBeTrue();
+        expect(selection()).toBeUndefined();
+    });
+
     it('keeps a declared physical attack when a sheet clears it at To-Hit', async () => {
         const options = optionsService.options();
         spyOn(optionsService, 'options').and.returnValue({ ...options, realPhases: true, trackPhaseAndTurn: true });

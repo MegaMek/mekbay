@@ -397,7 +397,7 @@ export function drawMekDataPanel(
         }, stateKey, ruleset));
 
     appendDataPanelFooter(svg, group, { battleValue: entity.battleValue(ruleset), year: entity.year() },
-        { height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
+        { width: box.width, height: box.height, options: frameOptions }, { x, font }, box.width - x(3));
 }
 
 function drawLamMekDataHeader(

@@ -7,6 +7,8 @@ import { getMekLocationAbbreviation } from '../../models/entity/types/mek';
 import type { CBTForceMember } from '../../models/force-member.model';
 import { sameAttackerSelection } from '../../models/runtime/attacker-targeting-state';
 import {
+    equipmentPanelCanFire,
+    equipmentPanelHasSelections,
     equipmentWeaponToHit,
     projectTargetingTarget,
     projectWeaponTargetPresentation,
@@ -56,6 +58,8 @@ export interface RecordSheetInventorySource {
     readonly printed?: true;
     /** The unit may declare aimed shots now (`AttackResolutionService.declaresAimedShots`). */
     readonly aiming?: boolean;
+    /** Firing rolls and resolves the attacks here (`AttackResolutionService.resolvesAttacks`); else it books them fired. */
+    readonly resolvesAttacks?: boolean;
     /** The name of the infantry swarming the unit, when its force is open here (`SwarmService.swarmerName`). */
     readonly swarmedBy?: string;
 }
@@ -63,6 +67,7 @@ export interface RecordSheetInventorySource {
 /** What the sheet asks of the unit's play with others; asked only of a unit with an equipment panel. */
 export interface RecordSheetLivePlay {
     aiming(): boolean;
+    resolvesAttacks(): boolean;
     swarmedBy(): string | null;
 }
 
@@ -78,6 +83,7 @@ export function recordSheetInventorySource(
         panel,
         attack: member.force.getWeaponAttackContext(member.id, panel),
         aiming: live?.aiming() ?? false,
+        resolvesAttacks: live?.resolvesAttacks() ?? false,
         ...(swarmedBy === null ? {} : { swarmedBy }),
     });
 }
@@ -299,6 +305,40 @@ function renderStamp(row: SVGElement, className: 'firedStamp' | 'aimStamp', labe
         row.appendChild(stamp);
     }
     stamp.querySelector('text')!.textContent = label;
+}
+
+/**
+ * The sheet's two fire controls, shown while anything is selected: unselect everything, and fire the selection where
+ * it can be fired. The second reads FIRE where firing rolls and resolves the attacks, FIRED where it only books
+ * their heat and ammunition.
+ */
+export function renderRecordSheetFireControls(
+    svg: SVGSVGElement,
+    inventory: RecordSheetInventorySource | null,
+    bind: RecordSheetBind,
+    context: () => UnitEditContext,
+): void {
+    const controls = svg.querySelector<SVGElement>('.fireControls');
+    if (!controls) return;
+    const panel = inPlay(inventory) ? inventory.panel : null;
+    const resolves = inventory?.resolvesAttacks === true;
+    const show = (element: SVGElement, shown: boolean): void => {
+        if (shown) element.removeAttribute('display');
+        else element.setAttribute('display', 'none');
+    };
+    show(controls, panel !== null && equipmentPanelHasSelections(panel));
+    const clear = controls.querySelector<SVGElement>('[data-mekbay-fire-control="clear"]');
+    const fire = controls.querySelector<SVGElement>('[data-mekbay-fire-control="fire"]');
+    if (clear) {
+        bind(clear, () => Object.freeze({ kind: 'clear-weapon-selections', context: context() }), 'control');
+    }
+    if (fire) {
+        show(fire, panel !== null && equipmentPanelCanFire(panel, resolves));
+        const label = resolves ? 'FIRE' : 'FIRED';
+        fire.querySelector('text')!.textContent = label;
+        fire.setAttribute('aria-label', resolves ? 'Fire the selected weapons' : 'Mark the selected weapons fired');
+        bind(fire, () => Object.freeze({ kind: 'fire-selected-weapons', context: context() }), 'control');
+    }
 }
 
 /**

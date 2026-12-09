@@ -224,16 +224,8 @@ export class SvgFrameUtil {
         }
 
         const notchStartX = bottomLeft.x + xOffset;
-        // The notch slope follows the bottom-right angle, so the bottom details
-        // look like one drawing language instead of unrelated decorations.
-        const notchCut = this.createAngleCut(bottomRightAngle, this.bottomNotchDepth);
-        // Keep the notch inside the bottom edge even if the caller asks for a
-        // notch wider than the available space.
-        const availableNotchWidth = Math.max(width - bottomRight.x - notchStartX - notchCut.x, 0);
-        const notchWidth = Math.min(bottomLeftNotchWidth, availableNotchWidth);
-        const notchEndX = notchStartX + notchWidth;
-        const notchSlopeEndX = notchEndX + notchCut.x;
-        const notchTopY = bottomY - notchCut.y;
+        const { notchEndX, notchSlopeEndX, notchTopY } = this.bottomNotch(
+            width, bottomY, notchStartX, bottomRight, bottomRightAngle, bottomLeftNotchWidth);
 
         return [
             `L ${notchSlopeEndX} ${bottomY}`,
@@ -241,6 +233,37 @@ export class SvgFrameUtil {
             `L ${notchStartX} ${notchTopY}`,
             `l -${bottomLeft.x} -${bottomLeft.y}`
         ];
+    }
+
+    /** Where a bottom-left notch that starts at `notchStartX` ends: the top of its slope, and the foot of it. */
+    private static bottomNotch(width: number, bottomY: number, notchStartX: number, bottomRight: SVGFrameCornerCut,
+        bottomRightAngle: number, bottomLeftNotchWidth: number,
+    ): { readonly notchEndX: number; readonly notchSlopeEndX: number; readonly notchTopY: number; readonly notchCut: SVGFrameCornerCut } {
+        // The notch slope follows the bottom-right angle, so the bottom details
+        // look like one drawing language instead of unrelated decorations.
+        const notchCut = this.createAngleCut(bottomRightAngle, this.bottomNotchDepth);
+        // Keep the notch inside the bottom edge even if the caller asks for a
+        // notch wider than the available space.
+        const availableNotchWidth = Math.max(width - bottomRight.x - notchStartX - notchCut.x, 0);
+        const notchEndX = notchStartX + Math.min(bottomLeftNotchWidth, availableNotchWidth);
+        return { notchEndX, notchSlopeEndX: notchEndX + notchCut.x, notchTopY: bottomY - notchCut.y, notchCut };
+    }
+
+    /**
+     * The room beside a panel's bottom-left notch, by the centre line of its black border: from the notch's slope,
+     * which runs from (`left`, `slopeTop`) down to (`left` + `slope.x`, `bottom`), to the `right` border, whose
+     * corner is cut by `corner`; `stroke` is that border's width.
+     */
+    public static bottomTab(width: number, height: number, options: SVGFrameOptions = {}): {
+        readonly left: number; readonly slopeTop: number; readonly slope: SVGFrameCornerCut;
+        readonly bottom: number; readonly right: number; readonly corner: SVGFrameCornerCut; readonly stroke: number;
+    } {
+        const geometry = this.createFrameGeometry('', width, options);
+        const right = width - geometry.frameContract, bottom = height - geometry.frameContract;
+        const { notchEndX, notchTopY, notchCut } = this.bottomNotch(right, bottom, geometry.cornerCuts.bottomLeft.x,
+            geometry.cornerCuts.bottomRight, geometry.cornerAngles.bottomRight, geometry.bottomLeftNotchWidth);
+        return { left: notchEndX, slopeTop: notchTopY, slope: notchCut, bottom, right, corner: geometry.cornerCuts.bottomRight,
+            stroke: options.variant === 'nested' ? this.frameStrokeWidth / 2 : this.frameStrokeWidth };
     }
 
     private static createSVGFrameHeaderGroup(title: string, geometry: SVGFrameGeometry): SVGGElement {

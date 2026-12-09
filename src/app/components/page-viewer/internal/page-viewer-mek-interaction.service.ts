@@ -159,6 +159,12 @@ export class PageViewerMekInteractionService {
             case 'random-hit':
                 this.openRandomHitPicker(member, interaction, event);
                 return;
+            case 'fire-selected-weapons':
+                void this.overlays.fireSelectedWeapons(member);
+                return;
+            case 'clear-weapon-selections':
+                void this.overlays.clearWeaponSelections(member);
+                return;
             case 'crew-wounds':
             case 'heat':
             case 'apply-heat':

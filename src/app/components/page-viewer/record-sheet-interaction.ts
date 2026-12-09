@@ -80,6 +80,12 @@ export type RecordSheetInteractionPayload =
         kind: 'apply-heat';
     }>
     | Readonly<{
+        kind: 'fire-selected-weapons';
+    }>
+    | Readonly<{
+        kind: 'clear-weapon-selections';
+    }>
+    | Readonly<{
         kind: 'heat-sinks-off';
     }>
     | Readonly<{

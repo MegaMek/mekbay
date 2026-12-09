@@ -460,7 +460,7 @@ function drawCapitalAeroDataPanel(
         drawLargeAeroFooter(geometry, footer, fuelBaseline - Math.max(0, footer.length - 2) * rowStep);
     }
     appendDataPanelFooter(svg, group, { battleValue: entity.battleValue(ruleset), year: entity.year() },
-        { height: box.height, options: frameOptions }, { x, font }, x(219.4));
+        { width: box.width, height: box.height, options: frameOptions }, { x, font }, x(219.4));
     return group;
 }
 

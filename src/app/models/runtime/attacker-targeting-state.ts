@@ -1053,6 +1053,12 @@ export function deselectUnavailableWeapons(
     });
 }
 
+/** Nothing is selected to fire or declared any more; ammunition choices and what is known of each target stay. */
+export function clearAttackSelections(state: AttackerTargetingState): AttackerTargetingState {
+    const cleared = deselectUnavailableWeapons(state, () => false);
+    return cleared.actions.size === 0 ? cleared : freezeAttackerTargetingState({ ...cleared, actions: new Map() });
+}
+
 /** Canonical identity shared by the runtime state, record sheet, and codec. */
 export function attackerActionTargetKey(target: AttackerActionTarget): string {
     const canonical = canonicalActionTarget(target);

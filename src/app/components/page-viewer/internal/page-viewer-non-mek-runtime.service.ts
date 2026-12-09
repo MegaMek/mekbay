@@ -190,6 +190,14 @@ export class PageViewerNonMekRuntimeService {
             void this.applyHeat(member, snapshot);
             return;
         }
+        if (interaction.kind === 'fire-selected-weapons') {
+            void this.overlays.fireSelectedWeapons(member);
+            return;
+        }
+        if (interaction.kind === 'clear-weapon-selections') {
+            void this.overlays.clearWeaponSelections(member);
+            return;
+        }
         if (interaction.kind === 'heat-sinks-off') {
             if (!snapshot.heat.tracked) return;
             this.overlays.openActiveHeatSinksPicker(member.id, event, snapshot.heat.heatSinkCount,

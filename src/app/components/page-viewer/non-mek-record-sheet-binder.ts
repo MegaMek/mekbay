@@ -69,6 +69,7 @@ NO_INVENTORY_SELECTION,
 projectRecordSheetWeaponSelection,
 readRecordSheetComponentIds,
 recordSheetInventoryStateKey,
+renderRecordSheetFireControls,
 renderRecordSheetHeatProfile,
 renderRecordSheetInventorySelection,
 writeRecordSheetComponentIds,
@@ -235,6 +236,7 @@ export function bindNonMekRecordSheet(
             }), 'value');
         }
         renderInventorySelections(svg, inventory, bind, context);
+        renderRecordSheetFireControls(svg, inventory, bind, context);
         refreshMapsheetRangeFootnote(svg);
         renderHeat(svg, snapshot, issues, bind, bindHeatCell, context, inventory);
         renderRecordSheetDestroyed(svg, snapshot.destroyed);

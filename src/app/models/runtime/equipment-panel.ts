@@ -1382,6 +1382,24 @@ export function selectedWeaponHeat(
     });
 }
 
+/** Whether anything is selected: a weapon to fire, or a physical attack. */
+export function equipmentPanelHasSelections(snapshot: Pick<EquipmentPanelSnapshot, 'components' | 'physicalAttacks'>): boolean {
+    return equipmentPanelWeapons(snapshot).some(row => row.weapon?.selection !== undefined)
+        || snapshot.physicalAttacks.some(row => row.selection !== undefined);
+}
+
+/** Whether the selection can be fired: selected weapons or, where attacks are resolved, a targeted physical attack. */
+export function equipmentPanelCanFire(
+    snapshot: Pick<EquipmentPanelSnapshot, 'components' | 'physicalAttacks'>,
+    resolvesAttacks: boolean,
+): boolean {
+    return selectedWeaponHeat(snapshot).hasSelection
+        || (resolvesAttacks
+            // A swarming unit's attacks are at the unit it clings to, whatever its row is selected with.
+            && snapshot.physicalAttacks.some(row => row.available && row.selectable
+                && (row.selection?.kind === 'target' || (row.selection !== undefined && row.onlyTarget !== undefined))));
+}
+
 function mekTurnAttackModifiers(
     entity: MekEntity,
     index: MekRuntimeIndex,

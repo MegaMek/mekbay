@@ -12,7 +12,7 @@ import type { ComponentId } from '../entity/entity-identifiers';
 import type { MekEntity } from '../entity/entities/mek/mek-entity';
 import { cloneNativeUnitSourceHandle,pinnedCustomSourceForHandle,type NativeUnitSourceHandle } from '../native-unit-source-handle';
 import type { PrototypeLaserHeatResult } from '../prototype-laser-heat.model';
-import { deselectUnavailableWeapons,type AttackerTargetingState } from './attacker-targeting-state';
+import { clearAttackSelections,deselectUnavailableWeapons,type AttackerTargetingState } from './attacker-targeting-state';
 import { hydrateInternalPassengerSpaces } from './internal-bay-loads';
 import { followCalculatedHeat,type CBTUnitCommandResult,type CBTUnitQueryPort,type CBTUnitRuntimeReadModel,type CBTUnitRuntimeState } from './cbt-unit-runtime';
 import { assignedCrewRuntimeState,canonicalizeCrewAssignment,type CrewAssignment } from './crew-assignment';
@@ -167,10 +167,14 @@ export class CBTUnit<F extends CBTUnitFamily = CBTUnitFamily> {
 
     private reduceCommand(command: CBTUnitCommand) {
         const runtime = this.#runtime;
-        return runtime.kind === 'mek' ? reduceMekRuntime(runtime.binding, runtime.state, command)
+        const result = runtime.kind === 'mek' ? reduceMekRuntime(runtime.binding, runtime.state, command)
             : reduceNonMekRuntime(runtime.binding, runtime.state, command,
                 vehicleHotLoadBlasts(runtime.binding, runtime.state, () => this.query(), command,
                     runtime.binding.ruleset === 'core-2026' ? rollD6 : undefined));
+        // A new turn starts with nothing selected to fire and no attack declared.
+        if (!result.accepted || !result.changed || result.state.turn.turnCounter === runtime.state.turn.turnCounter) return result;
+        const attackerTargeting = clearAttackSelections(result.state.attackerTargeting);
+        return attackerTargeting === result.state.attackerTargeting ? result : { ...result, state: { ...result.state, attackerTargeting } };
     }
     endTurn(policy: HeatAutomationPolicy = 'automatic'): OwnerResult<F> {
         return this.dispatch({ type: 'end-turn', policy });

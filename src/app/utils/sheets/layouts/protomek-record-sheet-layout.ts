@@ -184,6 +184,8 @@ export class ProtoMekRecordSheetLayout extends CompactRecordSheetLayout {
     // Inner panels cover most of the frame's top border, so the unit controls sit on its free stretch between the
     // title tab and the inventory.
     outer.setAttribute('data-mekbay-controls-end', formatNumber(at({ x: 99, y: 0, width: 1, height: 1 }).x));
+    // The fire controls stand on the top border over the weapons inventory, ending with it.
+    outer.setAttribute('data-mekbay-fire-controls-end', formatNumber(at({ x: 288.527, y: 0, width: 1, height: 1 }).x - at({ x: 0, y: 0, width: 1, height: 1 }).x));
 
     // Inner panels keep a 3-point gutter from the block border and from each other. The
     // pilot tab tucks under the inventory, whose cut corner runs parallel to the tab's slope.
