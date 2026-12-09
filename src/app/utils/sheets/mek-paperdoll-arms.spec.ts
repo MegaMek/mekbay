@@ -15,7 +15,7 @@ describe('generated Mek paperdoll arms', () => {
         mounted = undefined;
     });
 
-    /** A 100-ton Mek with full armor, its arms ending at the given actuators. */
+    /** A 100-ton Mek with full armor, its arms ending as given: a claw takes the place of a missing hand. */
     function mek(chassis: 'biped' | 'tripod', left: PaperdollArmEnd, right: PaperdollArmEnd) {
         const entity = chassis === 'biped' ? new TestBipedMekEntity() : new TestTripodMekEntity();
         entity.setTonnage(100);
@@ -24,6 +24,9 @@ describe('generated Mek paperdoll arms', () => {
         }
         entity.hasLowerArmActuator.set({ left: left !== 'upper-arm', right: right !== 'upper-arm' });
         entity.hasHandActuator.set({ left: left === 'hand', right: right === 'hand' });
+        for (const [arm, end] of [['LA', left], ['RA', right]] as const) {
+            if (end === 'claw') addTestEquipmentWithFlags(entity, ['F_HAND_WEAPON', 'S_CLAW'], { location: arm });
+        }
         return entity;
     }
 
@@ -39,11 +42,11 @@ describe('generated Mek paperdoll arms', () => {
         mounted = svg;
     }
 
-    const ends: readonly PaperdollArmEnd[] = ['hand', 'lower-arm', 'upper-arm'];
+    const ends: readonly PaperdollArmEnd[] = ['hand', 'claw', 'lower-arm', 'upper-arm'];
     for (const chassis of ['biped', 'tripod'] as const) {
         for (const end of ends) {
             for (const pipLayout of ['classic', 'distributed', 'grouped'] as const) {
-                it(`draws ${chassis} arms down to the ${end} with every ${pipLayout} pip on them`, async () => {
+                it(`draws ${chassis} arms that end in a ${end} with every ${pipLayout} pip on them`, async () => {
                     const entity = mek(chassis, end, end);
                     const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', pipLayout });
                     mount(svg);
@@ -81,15 +84,16 @@ describe('generated Mek paperdoll arms', () => {
         const bottom = (arm: string) => Math.max(...[...front.querySelectorAll<SVGElement>(`[data-mekbay-arm="${arm}"]`)]
             .map(element => element.getBoundingClientRect().bottom));
         const label = (arm: string) => front.querySelector<SVGElement>(`[data-counter-id="textArmor_${arm}"]`)!.getBoundingClientRect();
-        // Each label hangs the same distance under its arm, with or without a forearm and hand.
+        // Each label hangs the same distance under its arm, whatever the arm ends in.
         expect(label('RA').top).toBeLessThan(label('LA').top);
         expect(label('RA').top).toBeGreaterThan(bottom('RA'));
         expect(label('RA').top - bottom('RA')).toBeCloseTo(label('LA').top - bottom('LA'), 0);
     });
 
-    it('ends an arm at its lowest actuator', () => {
+    it('ends an arm in its hand, its claw or at its lowest actuator', () => {
         expect(mekPaperdollArmEnds(mek('biped', 'hand', 'lower-arm'))).toEqual({ LA: 'hand', RA: 'lower-arm' });
         expect(mekPaperdollArmEnds(mek('tripod', 'upper-arm', 'hand'))).toEqual({ LA: 'upper-arm', RA: 'hand' });
+        expect(mekPaperdollArmEnds(mek('biped', 'claw', 'hand'))).toEqual({ LA: 'claw', RA: 'hand' });
     });
 
     for (const chassis of ['biped', 'tripod'] as const) {

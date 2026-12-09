@@ -1,30 +1,32 @@
-// Arm variants of the 'Mech paperdolls. An arm is drawn to its lowest actuator: with its hand, to the wrist (no hand
-// actuator), or with half its forearm (no lower arm actuator). This step tags the artwork of each arm with the
-// forms it belongs to and builds the short form from the long one: outline, shadow and blue fill area.
+// Arm forms of the 'Mech paperdolls. An arm is drawn by what it ends in: its hand, a claw (no hand actuator, a claw
+// mounted), a barrel from the elbow down (no hand actuator) or, without a lower arm actuator, as one barrel with no
+// elbow joint.
+// This step tags the artwork of each arm with the forms it belongs to and draws the other forms from the arm itself.
 //
 //   node scripts/paperdolls/arms.mjs [outDir]
 //
 // Run it last, after build.mjs and areas.mjs; it rewrites the assets in place (or into outDir) and may be run again.
 //
 // What it writes:
-// - `data-mekbay-arm="LA"` with `data-mekbay-arm-ends="hand lower-arm"`: the forms an element is kept in, named by
-//   the arm's lowest actuator (`hand`, `lower-arm`, `upper-arm`). The sheet removes the rest.
-// - The short forms are hidden (`visibility="hidden"`), so the assets still open as the full figure and masks.mjs
-//   sees only that.
-// - `data-mekbay-arm-bottom-la="hand:176.2 lower-arm:151.6 upper-arm:137.1"` on the root: where each form of the
-//   arm ends (its lowest drawn point), for labels that sit under it.
+// - `data-mekbay-arm="LA"` with `data-mekbay-arm-ends="hand claw"`: the forms an element is kept in
+//   (`hand`, `claw`, `lower-arm`, `upper-arm`, the last two named by the arm's lowest actuator). The sheet removes
+//   the rest.
+// - Everything that is not the arm with its hand is hidden (`visibility="hidden"`), so the assets still open as the
+//   full figure and masks.mjs sees only that.
+// - `data-mekbay-arm-bottom-la="hand:178.2 claw:177.1 lower-arm:165.9 upper-arm:166.0"` on the root: where each form
+//   of the arm ends (its lowest drawn point), for labels that sit under it.
 // - `data-mekbay-arm-label="LA"` on the labels the artwork itself carries for an arm.
 //
-// The short arm keeps every direction of the long one: the end of the forearm (its bottom edge and corners) moves
-// up along the forearm's two sides, and the bottom edge keeps its slant. The same move, read off the outline, takes
-// the fill area along, so it keeps its distance from the border.
+// The shapes are drawn once, for the left arm of the biped's armor diagram, in the arm's own frame (across it from
+// its outer side, along it downward) and scaled to each other arm by its width and length. Each arm's pip area
+// follows its form: it keeps the distance from the border that the area of the arm with its hand keeps.
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   ancestorMatrix, applyMatrix, boundaryDistance, elements, fitToFree, flattenPath, insideLoops, invert, multiply, parseTransform,
-  pointSegmentDistance, round, signedArea, simplifyLoop,
+  round, signedArea, simplifyLoop,
 } from './geom.mjs';
 
 const { parseDocument } = createRequire(import.meta.url)('htmlparser2');
@@ -34,25 +36,29 @@ const ASSETS = path.join(ROOT, 'public/images/paperdolls');
 const [outDir = ASSETS] = process.argv.slice(2);
 
 /**
+ * Vertices are those of the left arm's outline, counted from its first.
  * `hand`: where the left hand and its shadow are drawn, in the diagram's own units, with room on its left for the
- * right hand's shadow: the right one mirrors it. `cut`: the end of the forearm,
- * as vertices of the arm's outline counted from its first: each side's `line` runs from the vertex that stays to
- * the next one toward the end, its `cap` are the vertices that move (the corner of the bottom edge last), and the
- * vertices between them go. `remove` is how much of side `a` goes: about half the forearm.
+ * right hand's shadow: the right one mirrors it. `fist`: the hand is part of the arm's outline instead and stands
+ * for a claw as well; the forearm is taken to end this far below the second of its `end` vertices, where the fist
+ * begins to narrow.
+ * `end`: the two corners of the forearm's end, where the hand begins. `barrel`: where the barrel arm leaves the
+ * artwork, on the arm's `outer` and `inner` side (what lies between them by way of the shoulder is kept), and its
+ * `lean`, sideways per unit downward. `forearm`: the same below the elbow joint, for the arm that is a barrel
+ * only from there.
  */
-const ARMOR_CUT = { remove: 14.5, a: { line: [41, 42], cap: [42, 43] }, b: { line: [46, 45], cap: [45, 44] } };
-const STRUCTURE_CUT = { remove: 16, a: { line: [40, 41], cap: [48, 49] }, b: { line: [57, 56], cap: [53, 52, 51, 50] } };
+const STRUCTURE_ARM = { fist: 1, end: [48, 53], barrel: { outer: 13, inner: 75, lean: -0.07 }, forearm: { outer: 35, inner: 60 } };
 const FILES = [
-  { file: 'biped-armor.svg', type: 'armor', hand: { x0: 8.5, y0: 149.5, x1: 36, y1: 179.5 }, cut: ARMOR_CUT },
-  { file: 'biped-structure.svg', type: 'structure', cut: STRUCTURE_CUT },
+  { file: 'biped-armor.svg', type: 'armor', hand: { x0: 8.5, y0: 149.5, x1: 36, y1: 179.5 },
+    end: [44, 43], barrel: { outer: 9, inner: 31, lean: -0.0875 }, forearm: { outer: 46, inner: 41 } },
+  { file: 'biped-structure.svg', type: 'structure', ...STRUCTURE_ARM },
   { file: 'tripod-armor.svg', type: 'armor', hand: { x0: 22, y0: 135, x1: 51, y1: 167 },
-    cut: { remove: 15, a: { line: [16, 17], cap: [17, 18] }, b: { line: [21, 20], cap: [20, 19] } } },
-  { file: 'tripod-structure.svg', type: 'structure', cut: STRUCTURE_CUT },
+    end: [18, 19], barrel: { outer: 7, inner: 30, lean: 0.018 }, forearm: { outer: 16, inner: 21 } },
+  { file: 'tripod-structure.svg', type: 'structure', ...STRUCTURE_ARM },
 ];
 const ARMS = ['LA', 'RA'];
 /** Copies of an outline (its stroke, its shadow) match it vertex for vertex, shifted as a whole. */
 const COPY_TOLERANCE = 0.6;
-/** The grid a short area is traced on again where the cut brought it nearer its border, and how closely. */
+/** The grid an area is traced on, and how closely. */
 const TRIM_CELL = 0.1, TRIM_TOLERANCE = 0.05;
 
 // --- Paths ----------------------------------------------------------------------------------------------------------
@@ -116,6 +122,25 @@ const formatPath = (subpaths, digits = 3) => subpaths.map(({ segments, closed })
   `${segments.map(({ type, points }) => `${type}${points.map(([x, y]) => `${round(x, digits)} ${round(y, digits)}`).join(' ')}`).join('')}${closed ? 'Z' : ''}`)
   .join(' ');
 
+/** The part of a subpath that runs through the given vertices, in their order: along the path or against it. */
+function chain(subpath, indices) {
+  const { segments } = subpath, count = segments.length;
+  const vertex = (index) => segments[index].points[segments[index].points.length - 1];
+  const result = [{ type: 'M', points: [vertex(indices[0])] }];
+  for (let at = 1; at < indices.length; at++) {
+    const from = indices[at - 1], to = indices[at];
+    if (to === (from + 1) % count) {
+      // Along the path: its own segment, or the closing line back to the first vertex.
+      result.push(to === 0 ? { type: 'L', points: [vertex(0)] } : segments[to]);
+    } else {
+      // Against it: the segment that ends at `from`, turned round.
+      const { type, points } = from === 0 ? { type: 'L', points: [vertex(0)] } : segments[from];
+      result.push({ type, points: [...points.slice(0, -1).reverse(), vertex(to)] });
+    }
+  }
+  return result;
+}
+
 /** The vertices of a subpath: the end point of each segment. */
 const vertices = (subpath, matrix) => subpath.segments.map(({ points }) => applyMatrix(matrix, points[points.length - 1]));
 const boundsOf = (points) => {
@@ -124,84 +149,81 @@ const boundsOf = (points) => {
 };
 const within = (bounds, box) => bounds.x0 >= box.x0 && bounds.x1 <= box.x1 && bounds.y0 >= box.y0 && bounds.y1 <= box.y1;
 const subtract = ([ax, ay], [bx, by]) => [ax - bx, ay - by];
-const cross = ([ax, ay], [bx, by]) => ax * by - ay * bx;
 
-// --- The cut --------------------------------------------------------------------------------------------------------
+// --- The shapes -----------------------------------------------------------------------------------------------------
 
+/** The biped armor arm the shapes were drawn on: its width where the barrel begins, and from there to its wrist. */
+const DRAWN = { width: 24.68, length: 60.87 };
 /**
- * How each vertex of an outline moves when its forearm is shortened: `null` for a vertex that goes, else its shift.
- * Each cap slides along its side's line; side `b` goes as far as keeps the bottom edge, between the last vertex of
- * each cap, at its slant.
+ * The barrel arm below its shoulder, as [across, along] from the outer side; `W` is the arm's width, `L` its end.
+ * The outer side takes a small jog inward halfway, and the last stretch steps in on both sides to a slim muzzle.
  */
-function cutMoves(points, cut) {
-  const side = ({ line, cap }) => {
-    const anchor = points[line[0]], toward = subtract(points[line[1]], anchor), length = Math.hypot(...toward);
-    const direction = [toward[0] / length, toward[1] / length], first = points[cap[0]];
-    const along = (first[0] - anchor[0]) * direction[0] + (first[1] - anchor[1]) * direction[1];
-    // The first vertex of the cap, set on the line at `distance` from the anchor.
-    const shift = (distance) => [anchor[0] + direction[0] * distance - first[0], anchor[1] + direction[1] * distance - first[1]];
-    return { anchor, direction, along, shift, cap, line };
+const barrelSides = (W, L, s, t) => [
+  [W, L - 13 * t], [W - 3 * s, L - 11 * t], [W - 3 * s, L],
+  [5.6 * s, L], [5.6 * s, L - 11 * t], [2.6 * s, L - 13 * t], [2.6 * s, 31 * t], [s, 27.5 * t],
+];
+/** The same from the elbow down: straight sides, and the same slim muzzle. */
+const forearmSides = (W, L, s, t) => [
+  [W, L - 13 * t], [W - 3 * s, L - 11 * t], [W - 3 * s, L], [3 * s, L], [3 * s, L - 11 * t], [0, L - 13 * t],
+];
+/** How far past the wrist a barrel runs. */
+const BARREL_REACH = 12;
+/**
+ * The claw, as [across, along] from the middle of the forearm's end, drawn back to front: a long hook outside, a short thumb inside, and the wrist cuff over their roots.
+ * Each leaves the cuff at one of its lower corners and runs on along the cuff's side.
+ */
+const CLAW = [
+  [[-8.48, 4], [-9.6, 7.5], [-11.6, 13], [-8.6, 20.5], [-0.5, 24], [-4.6, 18], [-5.6, 12.5], [-3, 8.5], [-3, 4]],
+  [[8.48, 4], [9.6, 7.5], [9.8, 12.5], [4.2, 17.5], [5, 11.5], [3.2, 8.5], [3.2, 4]],
+  [[-6.4, -2.5], [6.4, -2.5], [9.6, 7.5], [-9.6, 7.5]],
+];
+
+/** The forms of one arm, as outlines in the diagram's units, from the vertices of its outline. */
+function armShapes(points, { fist, end, barrel, forearm }) {
+  const outer = points[barrel.outer], inner = points[barrel.inner];
+  // The right arm is the left one mirrored: its inner side lies to its left.
+  const side = Math.sign(inner[0] - outer[0]), norm = Math.hypot(barrel.lean, 1);
+  const along = [barrel.lean * side / norm, 1 / norm], across = [along[1] * side, -along[0] * side];
+  const at = (origin, a, b) => [origin[0] + across[0] * a + along[0] * b, origin[1] + across[1] * a + along[1] * b];
+  const coordinates = (origin, [x, y]) => [(x - origin[0]) * across[0] + (y - origin[1]) * across[1], (x - origin[0]) * along[0] + (y - origin[1]) * along[1]];
+  const [width] = coordinates(outer, inner);
+
+  // Of the two ways round the outline between two vertices, the one by the top of the arm.
+  const count = points.length;
+  const walk = (from, to, step) => {
+    const indices = [from];
+    while (indices[indices.length - 1] !== to) indices.push((indices[indices.length - 1] + step + count) % count);
+    return indices;
   };
-  const a = side(cut.a), b = side(cut.b);
-  const shiftA = a.shift(a.along - cut.remove);
-  const cornerA = points[a.cap[a.cap.length - 1]], cornerB = points[b.cap[b.cap.length - 1]];
-  const bottom = subtract(cornerB, cornerA);
-  // cross(cornerB + shiftB(s) - cornerA - shiftA, bottom) = 0, and shiftB is linear in s.
-  const fixed = subtract(subtract([cornerB[0] + b.shift(0)[0], cornerB[1] + b.shift(0)[1]], cornerA), shiftA);
-  const distanceB = -cross(fixed, bottom) / cross(b.direction, bottom);
-  const shiftB = b.shift(distanceB);
-  if (distanceB <= 0 || distanceB >= b.along) throw new Error('the cut leaves no forearm on one side');
-  const moves = points.map(() => [0, 0]);
-  for (const [sideOf, shift] of [[a, shiftA], [b, shiftB]]) {
-    for (const index of sideOf.cap) moves[index] = shift;
-    // What lay between the anchor and the cap is gone: on the way there, each vertex closes up onto the new edge.
-    const step = sideOf.cap[0] > sideOf.line[0] ? 1 : -1;
-    const between = [];
-    for (let index = sideOf.line[0] + step; index !== sideOf.cap[0]; index += step) between.push(index);
-    const chain = [sideOf.line[0], ...between, sideOf.cap[0]];
-    const lengths = chain.slice(1).map((index, at) => Math.hypot(...subtract(points[index], points[chain[at]])));
-    const total = lengths.reduce((sum, value) => sum + value, 0);
-    const end = [points[sideOf.cap[0]][0] + shift[0], points[sideOf.cap[0]][1] + shift[1]];
-    let run = 0;
-    between.forEach((index, at) => {
-      run += lengths[at];
-      const share = run / total;
-      const target = [sideOf.anchor[0] + (end[0] - sideOf.anchor[0]) * share, sideOf.anchor[1] + (end[1] - sideOf.anchor[1]) * share];
-      moves[index] = Object.assign(subtract(target, points[index]), { gone: true });
-    });
-  }
-  return moves;
-}
-
-/** The subpath with its forearm shortened by `moves`, which are in the coordinates `matrix` leads to. */
-function cutSubpath(subpath, matrix, moves) {
-  const back = invert(matrix);
-  const segments = [];
-  subpath.segments.forEach((segment, index) => {
-    const move = moves[index], next = moves[(index + 1) % moves.length];
-    const moved = move[0] !== 0 || move[1] !== 0;
-    if ((moved || move.gone || next.gone) && segment.type !== 'L' && segment.type !== 'M') throw new Error('a curve in the forearm');
-    if (move.gone) return;
-    if (!moved) { segments.push(segment); return; }
-    const [x, y] = applyMatrix(matrix, segment.points[0]);
-    segments.push({ type: segment.type, points: [applyMatrix(back, [x + move[0], y + move[1]])] });
-  });
-  return { segments, closed: subpath.closed };
-}
-
-/** A point carried along by the cut: it moves as the nearest point of the outline does. */
-function carried(point, outline, moves) {
-  let nearest = Infinity, shift = [0, 0];
-  for (let index = 0; index < outline.length; index++) {
-    const next = (index + 1) % outline.length, a = outline[index], b = outline[next];
-    const distance = pointSegmentDistance(point, a, b);
-    if (distance >= nearest) continue;
-    nearest = distance;
-    const dx = b[0] - a[0], dy = b[1] - a[1], lengthSquared = dx * dx + dy * dy;
-    const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lengthSquared));
-    shift = [moves[index][0] + (moves[next][0] - moves[index][0]) * t, moves[index][1] + (moves[next][1] - moves[index][1]) * t];
-  }
-  return [point[0] + shift[0], point[1] + shift[1]];
+  const top = points.reduce((best, point, index) => (point[1] < points[best][1] ? index : best), 0);
+  const byTop = (from, to) => {
+    const forward = walk(from, to, 1);
+    return forward.includes(top) ? forward : walk(from, to, -1);
+  };
+  // Where the hand begins: at the forearm's end or, for a fist, a little below where it starts to narrow.
+  const endCentre = [(points[end[0]][0] + points[end[1]][0]) / 2, (points[end[0]][1] + points[end[1]][1]) / 2];
+  const wrist = fist === undefined ? coordinates(outer, endCentre)[1] : coordinates(outer, points[end[1]])[1] + fist;
+  const s = width / DRAWN.width, t = wrist / DRAWN.length;
+  // A claw hangs square from the forearm's end, as the hand does: turned inward where that end is slanted.
+  const edge = [points[end[1]][0] - points[end[0]][0], points[end[1]][1] - points[end[0]][1]], length = Math.hypot(...edge);
+  const inward = Math.sign(edge[0] * across[0] + edge[1] * across[1]);
+  const handAcross = [edge[0] * inward / length, edge[1] * inward / length], handAlong = [-handAcross[1] * side, handAcross[0] * side];
+  const hand = (shape) => shape.map(([a, b]) => [endCentre[0] + (handAcross[0] * a + handAlong[0] * b) * s, endCentre[1] + (handAcross[1] * a + handAlong[1] * b) * s]);
+  // A barrel from two vertices of the outline down: what lies above them stays, by way of the shoulder.
+  const reach = wrist + BARREL_REACH * t;
+  const barrelFrom = (from, to, sidesOf) => {
+    const kept = byTop(from, to), [span] = coordinates(points[from], points[to]), [, begins] = coordinates(outer, points[from]);
+    const sides = sidesOf(span, reach - begins, s, t).map(([a, b]) => at(points[from], a, b));
+    return { kept, sides, outline: [...kept.map((index) => points[index]), ...sides], begins };
+  };
+  return {
+    /** How far down the arm a point lies, and the scale of the arm's length. */
+    along: (point) => coordinates(outer, point)[1], t,
+    /** The arm as a barrel from its shoulder, and from its elbow: the vertices kept, the sides added, the outline. */
+    barrels: { 'upper-arm': barrelFrom(barrel.outer, barrel.inner, barrelSides), 'lower-arm': barrelFrom(forearm.outer, forearm.inner, forearmSides) },
+    /** The claw of an arm whose hand is drawn on its own. */
+    claw: fist === undefined ? CLAW.map(hand) : [],
+  };
 }
 
 // --- The document ---------------------------------------------------------------------------------------------------
@@ -309,7 +331,7 @@ function placeholders(document, type, arm) {
   };
 }
 
-function processFile({ file, type, hand, cut }) {
+function processFile({ file, type, hand, fist, end, barrel, forearm }) {
   const source = splitShared(clean(fs.readFileSync(path.join(ASSETS, file), 'utf8')), type, hand);
   const document = parse(source);
   const paths = drawnPaths(document);
@@ -317,26 +339,24 @@ function processFile({ file, type, hand, cut }) {
   const axis = armsAxis(outlines);
   const edits = [], report = [file], bottoms = {};
   let order = 0;
-  const after = (node, text) => {
-    const indent = /[ \t]*$/.exec(source.slice(0, node.startIndex))[0];
-    edits.push({ start: node.endIndex + 1, end: node.endIndex + 1, text: `\n${indent}${text}`, order: order++ });
-  };
+  const indentOf = (node) => /[ \t]*$/.exec(source.slice(0, node.startIndex))[0];
+  const after = (node, text) => edits.push({ start: node.endIndex + 1, end: node.endIndex + 1, text: `\n${indentOf(node)}${text}`, order: order++ });
+  // Written before the element, whatever else is done to it: applied last of the edits at its start.
+  const before = (node, text) => edits.push({ start: node.startIndex, end: node.startIndex, text: `${text}\n${indentOf(node)}`, order: -1 });
   const retag = (node, arm, ends) => edits.push({ start: node.startIndex, end: source.indexOf('>', node.startIndex) + 1,
     text: tagged(source.slice(node.startIndex, source.indexOf('>', node.startIndex) + 1), arm, ends), order: order++ });
   const cloneId = (tag, node, ends) => (node.attribs.id ? setAttribute(tag, 'id', `${node.attribs.id}-${ends}`) : tag);
-  const stubs = {};
+  const shapes = {};
 
   for (const arm of ARMS) {
     const outline = outlines[arm];
     const box = handBox(hand, arm, axis);
     const inHand = (points) => Boolean(box) && within(boundsOf(points), box);
-    const moves = cutMoves(outline.points, cut);
-    // The outline after the cut, for the distance checks.
-    const stubOutline = outline.points.flatMap((point, index) => (moves[index].gone ? [] : [[point[0] + moves[index][0], point[1] + moves[index][1]]]));
-    stubs[arm] = { outline: outline.points, moves, stubOutline };
+    const shape = shapes[arm] = armShapes(outline.points, { fist, end, barrel, forearm });
 
-    // Where each form of the arm ends: its lowest drawn point, shadow included.
-    let copies = 0, hands = 0, handBottom = -Infinity, longBottom = -Infinity, shortBottom = -Infinity;
+    // The copies of the outline: what fills and strokes the arm, and its shadow, which lies shifted.
+    const bodies = [];
+    let shadow = null, hands = 0, handBottom = -Infinity, shift = [0, 0];
     for (const entry of paths) {
       const tag = tagText(source, entry.node);
       const copy = entry.subpaths.findIndex((_, sub) => isCopy(entry, sub, outline));
@@ -350,25 +370,46 @@ function processFile({ file, type, hand, cut }) {
         continue;
       }
       if (entry.subpaths.some((_, sub) => sub !== copy && !handSubs[sub])) throw new Error(`${file}: ${arm} shares a path with other artwork`);
-      copies++;
-      const short = cutSubpath(entry.subpaths[copy], entry.matrix, moves);
-      longBottom = Math.max(longBottom, boundsOf(entry.points[copy]).y1);
-      shortBottom = Math.max(shortBottom, boundsOf(vertices(short, entry.matrix)).y1);
-      const shortTag = cloneId(setAttribute(tag, 'd', formatPath([short])), entry.node, 'upper-arm');
+      const offset = subtract(entry.points[copy][0], outline.points[0]), back = invert(entry.matrix);
+      /** Points of the diagram as this copy draws them, and an outline of such points. */
+      const local = ([x, y]) => applyMatrix(back, [x + offset[0], y + offset[1]]);
+      const lines = (points, first = 'M') => points.map((point, index) => ({ type: index ? 'L' : first, points: [local(point)] }));
+      const drawn = (points) => formatPath([{ segments: lines(points), closed: true }]);
+      const subpath = entry.subpaths[copy];
+      const barrelOf = ({ kept, sides }) => formatPath([{ segments: [...chain(subpath, kept), ...lines(sides, 'L')], closed: true }]);
+      const item = { node: entry.node, tag, drawn };
+      if (Math.hypot(...offset) > 1) { shadow = item; shift = offset; } else bodies.push(item);
+      handBottom = Math.max(handBottom, boundsOf(entry.points.flat()).y1);
+
+      // With its hand; without it, for the claw; and as a barrel from the elbow or from the shoulder.
       if (handSubs.some(Boolean)) {
         // The outline with its hand: one contour per form, so each form has a single location contour.
-        handBottom = Math.max(handBottom, ...entry.points.filter((_, sub) => handSubs[sub]).map((points) => boundsOf(points).y1));
         retag(entry.node, arm, 'hand');
-        after(entry.node, tagged(cloneId(setAttribute(tag, 'd', formatPath([entry.subpaths[copy]])), entry.node, 'lower-arm'), arm, 'lower-arm', true));
+        after(entry.node, tagged(cloneId(setAttribute(tag, 'd', formatPath([entry.subpaths[copy]])), entry.node, 'claw'), arm, 'claw', true));
       } else {
-        retag(entry.node, arm, 'hand lower-arm');
+        retag(entry.node, arm, 'hand claw');
       }
-      after(entry.node, tagged(shortTag, arm, 'upper-arm', true));
+      for (const [ends, form] of Object.entries(shape.barrels)) {
+        after(entry.node, tagged(cloneId(setAttribute(tag, 'd', barrelOf(form)), entry.node, ends), arm, ends, true));
+      }
     }
-    if (copies < 2) throw new Error(`${file}: ${arm} outline has no stroke or shadow of its own`);
+    if (!shadow || bodies.length === 0) throw new Error(`${file}: ${arm} outline has no stroke or shadow of its own`);
     if (hand && hands === 0) throw new Error(`${file}: no hand found for ${arm}`);
-    bottoms[arm] = [...(hands ? [`hand:${round(handBottom, 2)}`] : []), `lower-arm:${round(longBottom, 2)}`, `upper-arm:${round(shortBottom, 2)}`].join(' ');
-    report.push(`  ${arm}: ${copies} outline paths, ${hands} hand paths, arm ends at ${round(longBottom, 2)}, short at ${round(shortBottom, 2)}`);
+
+    // The claw lies behind the arm, painted as the arm is; its shadow with the arm's own.
+    const plain = (tag) => tag.replace(/\s(?:id|class|data-loc)="[^"]*"/g, '');
+    const pieces = shape.claw, ends = 'claw';
+    if (pieces.length) {
+      before(shadow.node, pieces.map((piece) => tagged(plain(setAttribute(shadow.tag, 'd', shadow.drawn(piece))), arm, ends, true)).join(`\n${indentOf(shadow.node)}`));
+      before(bodies[0].node, pieces.flatMap((piece) => bodies.map((body) => tagged(plain(setAttribute(body.tag, 'd', body.drawn(piece))), arm, ends, true)))
+        .join(`\n${indentOf(bodies[0].node)}`));
+    }
+
+    // Where each form of the arm ends: its lowest drawn point, shadow included.
+    const lowest = (...outlinesDrawn) => round(Math.max(...outlinesDrawn.flat().map(([, y]) => y)) + Math.max(0, shift[1]), 2);
+    const clawBottom = shape.claw.length ? lowest(outline.points, ...shape.claw) : round(handBottom, 2);
+    bottoms[arm] = `hand:${round(handBottom, 2)} claw:${clawBottom} lower-arm:${lowest(shape.barrels['lower-arm'].outline)} upper-arm:${lowest(shape.barrels['upper-arm'].outline)}`;
+    report.push(`  ${arm}: ${bodies.length + 1} outline paths, ${hands} hand paths, ends at ${bottoms[arm]}`);
   }
 
   // Labels the artwork carries for an arm (its name above its counter, in one column) are marked, so the sheet can
@@ -382,49 +423,60 @@ function processFile({ file, type, hand, cut }) {
       && Math.abs(Number(node.attribs.x) - x) <= 0.5 && y - Number(node.attribs.y) > 0 && y - Number(node.attribs.y) <= 20);
     if (names.length === 0) throw new Error(`${file}: no name above the ${arm} counter`);
     for (const node of [counter, ...names]) {
-      const end = source.indexOf('>', node.startIndex) + 1;
-      edits.push({ start: node.startIndex, end, text: setAttribute(source.slice(node.startIndex, end), 'data-mekbay-arm-label', arm), order: order++ });
+      const tagEnd = source.indexOf('>', node.startIndex) + 1;
+      edits.push({ start: node.startIndex, end: tagEnd, text: setAttribute(source.slice(node.startIndex, tagEnd), 'data-mekbay-arm-label', arm), order: order++ });
     }
     report.push(`  ${arm}: ${names.length + 1} label texts`);
   }
 
-  // The pip placeholders: the long arm's are kept as they are, the short arm's follow the cut.
-  const short = {};
+  // The pip placeholders. The canon map ends above the hand, so it serves every arm with a forearm; the area is the
+  // arm's own, drawn again for each outline that differs.
+  const areas = {};
   for (const arm of ARMS) {
     const { canon, fills } = placeholders(document, type, arm);
     if (fills.length !== 1) throw new Error(`${file}: ${arm} needs one fill area`);
-    for (const node of [...canon, ...fills]) retag(node, arm, 'hand lower-arm');
+    for (const node of canon) retag(node, arm, 'hand claw lower-arm');
     const [fill] = fills;
+    retag(fill, arm, 'hand claw');
     if (/transform-origin/.test(fill.attribs.style ?? '')) throw new Error(`${file}: the ${arm} area turns about a CSS origin`);
-    const toRoot = rootMatrix(fill), fromRoot = invert(toRoot);
-    short[arm] = { fill, toRoot, fromRoot, d: fill.attribs.d };
+    areas[arm] = { fill, toRoot: rootMatrix(fill), d: fill.attribs.d };
   }
   // A right arm written as the left one's area, mirrored, stays that: both sides then get the same pips.
-  const twins = short.LA.d === short.RA.d;
+  const twins = areas.LA.d === areas.RA.d;
   for (const arm of ARMS) {
-    const entry = short[arm], { outline, moves, stubOutline } = stubs[arm];
-    const loops = flattenPath(entry.d);
-    const clearance = (areas, border) => Math.min(...areas.flat().map((point) => boundaryDistance(applyMatrix(entry.toRoot, point), [border])));
-    const before = clearance(loops, outline);
+    const entry = areas[arm], outline = outlines[arm].points, shape = shapes[arm];
+    const fromRoot = invert(entry.toRoot);
+    const whole = flattenPath(entry.d).map((loop) => loop.map((point) => applyMatrix(entry.toRoot, point)));
+    const clearance = (loops, border) => Math.min(...loops.flat().map((point) => boundaryDistance(point, [border])));
+    const kept = clearance(whole, outline);
     if (arm === 'RA' && twins) {
-      entry.loops = short.LA.loops;
+      entry.forms = areas.LA.forms;
     } else {
-      let moved = loops.map((loop) => loop.map((point) => carried(applyMatrix(entry.toRoot, point), outline, moves)));
-      // A jagged outline closes up unevenly: the area then draws back to the long arm's distance from the new border.
-      if (Math.min(...moved.flat().map((point) => boundaryDistance(point, [stubOutline]))) < before - 0.02) {
-        // One outline again: the largest loop, turning the way the area did.
-        const turn = Math.sign(signedArea(moved[0]));
-        const [largest] = fitToFree(moved, (x, y) => insideLoops([x, y], [stubOutline]), before, TRIM_CELL, TRIM_TOLERANCE, 1)
-          .sort((first, second) => Math.abs(signedArea(second)) - Math.abs(signedArea(first)));
-        moved = [Math.sign(signedArea(largest)) === turn ? largest : largest.slice().reverse()];
+      // One outline again: the largest loop, turning the way the area did.
+      const turn = Math.sign(signedArea(whole[0]));
+      const largest = (loops) => {
+        const [loop] = [...loops].sort((first, second) => Math.abs(signedArea(second)) - Math.abs(signedArea(first)));
+        return Math.sign(signedArea(loop)) === turn ? loop : loop.slice().reverse();
+      };
+      const fit = (loops, free, distance) => fitToFree(loops, free, distance, TRIM_CELL, TRIM_TOLERANCE, 1);
+      const inside = (border) => (x, y) => insideLoops([x, y], [border]);
+      const forms = [];
+      // A barrel: all of it at that distance, but above where it begins the area the arm already had.
+      for (const [ends, { outline: border, begins }] of Object.entries(shape.barrels)) {
+        const below = begins + 2 * shape.t;
+        forms.push([ends, largest(fit(fit([border], inside(border), kept), (x, y) => shape.along([x, y]) > below || insideLoops([x, y], whole), 0)), border]);
       }
-      entry.loops = moved.map((loop) => simplifyLoop(loop.map((point) => applyMatrix(entry.fromRoot, point)), 0.02));
+      entry.forms = forms.map(([ends, loop, border]) => {
+        const now = clearance([loop], border);
+        if (now < kept - 0.3) throw new Error(`${file}: the ${ends} area of ${arm} comes within ${round(now, 2)} of its border (with its hand: ${round(kept, 2)})`);
+        report.push(`  ${arm} ${ends} area: ${round(now, 2)} from the border (with its hand: ${round(kept, 2)})`);
+        return [ends, simplifyLoop(loop.map((point) => applyMatrix(fromRoot, point)), 0.02)];
+      });
     }
-    const now = clearance(entry.loops, stubOutline);
-    if (now < before - 0.3) throw new Error(`${file}: the short ${arm} area comes within ${round(now, 2)} of its border (long arm: ${round(before, 2)})`);
-    const d = entry.loops.map((loop) => `M ${loop.map(([x, y]) => `${round(x, 3)} ${round(y, 3)}`).join(' L ')} Z`).join(' ');
-    after(entry.fill, tagged(setAttribute(tagText(source, entry.fill), 'd', d), arm, 'upper-arm', true));
-    report.push(`  ${arm} area: ${entry.loops.flat().length} points, ${round(now, 2)} from the border (long arm: ${round(before, 2)})`);
+    for (const [ends, loop] of entry.forms) {
+      const d = `M ${loop.map(([x, y]) => `${round(x, 3)} ${round(y, 3)}`).join(' L ')} Z`;
+      after(entry.fill, tagged(setAttribute(tagText(source, entry.fill), 'd', d), arm, ends, true));
+    }
   }
 
   let result = applyEdits(source, edits);

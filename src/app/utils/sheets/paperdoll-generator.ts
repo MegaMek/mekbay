@@ -13,8 +13,11 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 export type PaperdollPlaceholderType = 'armor' | 'structure' | 'shield-dc' | 'shield-da';
 export type PaperdollPipCounts = Readonly<Record<string, number>>;
 export type PaperdollPipLayout = 'canon' | 'capital-grid' | 'classic' | 'distributed' | 'grouped' | 'generic';
-/** The lowest actuator of an arm: its art ends with the hand, at the wrist, or halfway down the forearm. */
-export type PaperdollArmEnd = 'hand' | 'lower-arm' | 'upper-arm';
+/**
+ * What an arm of the art ends in: its hand, a claw, or a barrel: from the elbow down (`lower-arm`: no hand
+ * actuator) or, with no lower arm actuator either, the whole arm with no elbow joint (`upper-arm`).
+ */
+export type PaperdollArmEnd = 'hand' | 'claw' | 'lower-arm' | 'upper-arm';
 
 export interface PaperdollValues {
   readonly armor?: PaperdollPipCounts;

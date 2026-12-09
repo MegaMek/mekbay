@@ -1,6 +1,7 @@
 import type { MekEntity } from '../../models/entity/entities/mek/mek-entity';
 import type { MekConfig } from '../../models/entity/types/mek';
 import { isMekWithArmsEntity } from '../../models/entity/utils/entity-type-guards';
+import { physicalEquipmentKindFromFlags } from '../../models/entity/utils/physical-weapon-kernel';
 import { CanonPipRenderer } from './canon-pip-renderer';
 import {
     PaperdollGenerator, type PaperdollArmEnd, type PaperdollOptions, type PaperdollPipCounts,
@@ -20,13 +21,16 @@ export function usesBipedMekPaperdoll(chassis: MekEntity['chassisConfig']): bool
     return chassis === 'Biped' || chassis === 'LAM';
 }
 
-/** Where each arm of a Mek's paperdoll ends: at its lowest actuator. */
+/** What each arm of a Mek's paperdoll ends in: its lowest actuator, or the claw that takes the place of its hand. */
 export function mekPaperdollArmEnds(entity: MekEntity): Readonly<Record<string, PaperdollArmEnd>> | undefined {
     if (!isMekWithArmsEntity(entity)) return undefined;
     const lowerArms = entity.hasLowerArmActuator(), hands = entity.hasHandActuator();
-    const end = (side: 'left' | 'right'): PaperdollArmEnd =>
-        hands[side] ? 'hand' : lowerArms[side] ? 'lower-arm' : 'upper-arm';
-    return { LA: end('left'), RA: end('right') };
+    const clawed = new Set(entity.equipment()
+        .filter(mount => mount.equipment && physicalEquipmentKindFromFlags(mount.equipment.flags) === 'hand-claw')
+        .flatMap(mount => mount.getOccupiedLocations()));
+    const end = (side: 'left' | 'right', arm: string): PaperdollArmEnd =>
+        hands[side] ? 'hand' : !lowerArms[side] ? 'upper-arm' : clawed.has(arm) ? 'claw' : 'lower-arm';
+    return { LA: end('left', 'LA'), RA: end('right', 'RA') };
 }
 
 /** Mek-specific defaults and the authored biped map; each view has its own output. */

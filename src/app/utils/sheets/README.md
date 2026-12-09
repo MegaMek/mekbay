@@ -77,16 +77,19 @@ uses `CT_R`, `LT_R`, `RT_R`. The editable geometry declares these contracts:
   shield is only a plate, behind the biped's arm and beside the tripod's: it
   draws no arm of its own, so it goes with every form of the arm, and its
   placeholders keep to the part of the plate the arm leaves in view.
-- A Mek arm is drawn to its lowest actuator: with its hand (`hand`), to the
-  wrist (`lower-arm`) or with half its forearm (`upper-arm`). Arm art and its
-  pip placeholders carry `data-mekbay-arm="LA"` / `"RA"` and, in
-  `data-mekbay-arm-ends`, the forms they belong to; the `armEnds` option keeps
-  one form per arm (`mekPaperdollArmEnds(entity)`). The short form has no
-  canon rectangle, so Canon fills it from its area.
+- A Mek arm is drawn by what it ends in: its hand (`hand`); a claw in place
+  of the hand (`claw`: no hand actuator, a claw mounted); a barrel from the
+  elbow joint down (`lower-arm`: no hand actuator); or, with no lower arm
+  actuator, the whole arm as one barrel with no elbow joint (`upper-arm`).
+  The internal structure diagrams draw a clawed arm as the arm with its hand.
+  Arm art and its pip placeholders carry `data-mekbay-arm="LA"` / `"RA"` and,
+  in `data-mekbay-arm-ends`, the forms they belong to; the `armEnds` option
+  keeps one form per arm (`mekPaperdollArmEnds(entity)`). An arm that is all
+  barrel has no canon rectangle, so Canon fills it from its area.
   `data-mekbay-arm-bottom-la` / `-ra` on the root give where each
   form ends, and `paperdollArmRise` turns that into how far an arm label moves
-  up. `scripts/paperdolls/arms.mjs` writes all of this from the long arm; run
-  it last, after `build.mjs` and `areas.mjs`.
+  up. `scripts/paperdolls/arms.mjs` draws every form from the arm with its
+  hand; run it last, after `build.mjs` and `areas.mjs`.
 
 `MekPaperdollGenerator` adds Mek defaults, independent armor-front/armor-rear/
 structure APIs and the biped canonical pip map. `recordSheetPipLayout` is the saved
