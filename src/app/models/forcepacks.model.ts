@@ -773,6 +773,26 @@ const FORCE_PACKS = [
       { "uuid": "019f583e-db5e-74dd-aff8-d6de1083399f" },
       { "uuid": "019f583e-d590-7d86-8992-04f30d8668d7" }
     ]
+  },
+  {
+    "name": "Starter Box Set",
+    "units": [
+      { "uuid": "019f583e-dbdc-7cee-9838-59d7ec4309f2" },
+      { "uuid": "019f583e-da4e-779b-aef9-7211b1637bc3" }
+    ]
+  },
+  {
+    "name": "Core Box Set",
+    "units": [
+      { "uuid": "019f583e-d977-7009-b121-092300be8b80" },
+      { "uuid": "019f583e-c7e7-7f97-a52a-57762c332a38" },
+      { "uuid": "019f583e-cd51-7c31-bd68-b795e4cb136b" },
+      { "uuid": "019f583e-c8a0-738e-a977-ff57f31266f6" },
+      { "uuid": "019f583e-da57-74b1-b501-31f965d391b5" },
+      { "uuid": "019f583e-cd8c-77d4-b1be-78c05f88286c" },
+      { "uuid": "019f583e-cda0-7caf-aa6d-c8a7abf6acc3" },
+      { "uuid": "019f583e-d3d2-7655-9286-6aeb55387566" }
+    ]
   }
 ] as ForcePack[];
 
