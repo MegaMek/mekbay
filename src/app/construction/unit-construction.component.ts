@@ -126,7 +126,7 @@ import {
 import type { ConstructionLocation } from './domain/construction-rules';
 import {
   planConstructionEquipmentInsertion,
-  planConstructionCaseInstallation,
+  planConstructionSpreadRelocation,
   allocationPlacements,
   constructionBlockMovePlacements,
   constructionEquipmentCandidate,
@@ -539,6 +539,8 @@ export class UnitConstructionComponent {
     { id: 'bv', label: 'BV' },
   ];
   readonly selectedLocation = signal('RT');
+  /** The inspector adds new equipment with no location, until a location is chosen again. */
+  readonly addUnallocated = linkedSignal({ source: this.selectedLocation, computation: () => false });
   readonly selectedEquipment = signal<Equipment | null>(null);
   readonly selectedMountId = signal<string | null>(null);
   // Inspecting by hover must not replace equipment explicitly chosen for placement.
@@ -630,7 +632,11 @@ export class UnitConstructionComponent {
               placements = constructionBlockMovePlacements(entity, mount, drag.sourceLocation!, location.id);
             } else {
               issue = equipmentPlacementIssues(this.entity(), eq, location.id, mount).join(' ');
-              if (!issue) placements = allocationPlacements(this.entity(), eq, location.id, shareSlotIndex, mount);
+              // Where padding first gives way, the slots are known only once it has moved.
+              const makesRoom =
+                entity instanceof MekEntity && planConstructionSpreadRelocation(entity, eq, location.id, mount).length;
+              if (!issue && !makesRoom)
+                placements = allocationPlacements(this.entity(), eq, location.id, shareSlotIndex, mount);
               // Reordering retains this mount's existing split allocation.
               if (
                 shareSlotIndex === undefined &&
@@ -1400,7 +1406,7 @@ export class UnitConstructionComponent {
                     ? candidates.filter(
                         (equipment) =>
                           caseEquipmentKind(equipment) === value &&
-                          planConstructionCaseInstallation(entity, equipment, location.id, protection[0]) !== null,
+                          !equipmentPlacementIssues(entity, equipment, location.id, protection[0]).length,
                       )
                     : [];
                   const equipment =
@@ -1795,7 +1801,10 @@ export class UnitConstructionComponent {
   });
   readonly selectedIssues = computed(() => {
     const eq = this.selectedEquipment();
-    return eq ? equipmentPlacementIssues(this.entity(), eq, this.selectedLocation()) : [];
+    if (!eq) return [];
+    return this.addUnallocated()
+      ? constructionEquipmentEligibilityIssues(this.entity(), eq)
+      : equipmentPlacementIssues(this.entity(), eq, this.selectedLocation());
   });
   readonly unallocated = computed(() => {
     const locations = this.locations();
@@ -2885,6 +2894,18 @@ export class UnitConstructionComponent {
       this.canInstall(eq),
     );
   }
+  /** Adds equipment with no location: it waits in the unallocated tray, or is installed if it needs no slot. */
+  installUnallocated(eq: Equipment): void {
+    this.change(
+      () => this.finishEquipmentEdit(installConstructionEquipment(this.entity(), eq)),
+      this.canInstall(eq),
+    );
+  }
+  /** The inspector's destination for new equipment: a location, or none (`''`). */
+  chooseInstallDestination(location: string): void {
+    if (location) this.selectedLocation.set(location);
+    this.addUnallocated.set(!location);
+  }
   installSelected(): void {
     const version = this.historyVersion();
     this.clickSlot(this.selectedLocation());
@@ -2997,11 +3018,7 @@ export class UnitConstructionComponent {
     const data = event.item.data;
     if (!data?.mountId) {
       const equipment = this.registry.findEquipment(data?.equipmentId);
-      if (equipment)
-        this.change(
-          () => this.finishEquipmentEdit(installConstructionEquipment(this.entity(), equipment)),
-          this.canInstall(equipment),
-        );
+      if (equipment) this.installUnallocated(equipment);
     } else {
       const mount = this.entity()
         .equipment()

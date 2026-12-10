@@ -3001,18 +3001,25 @@
               <select
                 class="bt-select"
                 aria-label="Install equipment location"
-                [ngModel]="selectedLocation()"
-                (ngModelChange)="selectedLocation.set($event)"
+                [ngModel]="addUnallocated() ? '' : selectedLocation()"
+                (ngModelChange)="chooseInstallDestination($event)"
               >
                 @for (location of locations(); track location.id) {
                   <option [value]="location.id">{{ locationLabel(location.id) }}</option>
                 }
+                <option value="">Unallocated</option>
               </select>
             </label>
           </div>
-          <button class="bt-button inspector-install" [disabled]="!canInstall(eq)" (click)="install(eq)">
-            + Install in {{ locationLabel(selectedLocation()) }}
-          </button>
+          @if (addUnallocated()) {
+            <button class="bt-button inspector-install" [disabled]="!canInstall(eq)" (click)="installUnallocated(eq)">
+              + Add to Unallocated
+            </button>
+          } @else {
+            <button class="bt-button inspector-install" [disabled]="!canInstall(eq)" (click)="install(eq)">
+              + Install in {{ locationLabel(selectedLocation()) }}
+            </button>
+          }
           @for (issue of selectedIssues(); track issue) {
             <p class="placement-issue">{{ issue }}</p>
           }

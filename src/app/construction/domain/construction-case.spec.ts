@@ -15,9 +15,11 @@ import {
     applyConstructionSpreadPlacements,
     constructionSpreadAllocation,
     constructionSpreadMovePlacements,
+    equipmentPlacementIssues,
     getConstructionLocations,
     installConstructionEquipment,
-    planConstructionCaseInstallation,
+    moveConstructionEquipment,
+    planConstructionSpreadRelocation,
     removeConstructionEquipment,
     setConstructionArmorMaterial,
     setConstructionCase,
@@ -178,6 +180,9 @@ describe('construction CASE installation with the real equipment catalog', () =>
         .filter(message => message.code === 'CASE_WITHOUT_EXPLOSIVES').map(message => [message.severity, message.location]);
 
     const installCase = (entity: MekEntity, id: string) => setConstructionCase(entity, 'RT', catalog.equipment[id], false);
+    /** Whether the equipment can go in the right torso, and the padding moves that make room for it there. */
+    const fits = (entity: MekEntity, id: string) => !equipmentPlacementIssues(entity, catalog.equipment[id], 'RT').length;
+    const makesRoom = (entity: MekEntity, id: string) => planConstructionSpreadRelocation(entity, catalog.equipment[id], 'RT');
     /** Medium lasers in every free slot of `locations`. */
     function fill(entity: MekEntity, locations?: readonly string[]): void {
         for (const location of getConstructionLocations(entity).filter(candidate => !locations || locations.includes(candidate.id))) {
@@ -229,7 +234,8 @@ describe('construction CASE installation with the real equipment catalog', () =>
             const inTorso = placements.filter(placement => placement.location === 'RT').length;
             // Planning moves nothing: the editor plans every choice it shows.
             const before = encodeNativeEntity(entity);
-            expect(planConstructionCaseInstallation(entity, catalog.equipment[id], 'RT')?.length).toBe(1);
+            expect(fits(entity, id)).toBeTrue();
+            expect(makesRoom(entity, id).map(move => move.count)).toEqual([1]);
             expect(encodeNativeEntity(entity)).toBe(before);
 
             expect(installCase(entity, id)).toBeTrue();
@@ -240,19 +246,39 @@ describe('construction CASE installation with the real equipment catalog', () =>
         });
     }
 
-    it('plans no CASE while no moved slot would have anywhere to go, until a slot frees', () => {
+    it('makes room for a weapon by moving just enough Endo Steel out of a full torso', () => {
+        const entity = gaussMek('IS');
+        const endo = fillTorsoWithEndoSteel(entity);
+        const total = endo().placements!.length;
+        const inTorso = () => endo().placements!.filter(placement => placement.location === 'RT').length;
+        const padding = inTorso();
+
+        const laser = installConstructionEquipment(entity, catalog.equipment['Large Laser'], 'RT');
+        expect(laser.placements!.map(placement => placement.location)).toEqual(['RT', 'RT']);
+        expect(inTorso()).toBe(padding - 2);
+
+        // An installed weapon moving in takes its room the same way.
+        const moved = moveConstructionEquipment(entity,
+            installConstructionEquipment(entity, catalog.equipment['Medium Laser'], 'LT'), 'RT');
+        expect(moved.placements!.map(placement => placement.location)).toEqual(['RT']);
+        expect(inTorso()).toBe(padding - 3);
+        expect(endo().placements!.length).toBe(total);
+        expect(validateConstruction(entity).messages.filter(message => message.category === 'crit')).toEqual([]);
+    });
+
+    it('makes no room while no moved slot would have anywhere to go, until a slot frees', () => {
         const entity = gaussMek('IS');
         fillTorsoWithEndoSteel(entity);
         fill(entity);
-        expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASE'], 'RT')).toBeNull();
-        expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASEII'], 'RT')).toBeNull();
+        for (const id of ['ISCASE', 'ISCASEII', 'Medium Laser']) expect(fits(entity, id)).withContext(id).toBeFalse();
+        expect(() => installConstructionEquipment(entity, catalog.equipment['Medium Laser'], 'RT')).toThrowError(/critical slots/);
         // Setting a CASE that cannot fit changes nothing.
         const before = encodeNativeEntity(entity);
         expect(setConstructionCase(entity, 'RT', catalog.equipment['ISCASE'], false)).toBeFalse();
         expect(encodeNativeEntity(entity)).toBe(before);
         removeConstructionEquipment(entity, entity.equipment()
             .find(mount => mount.location === 'LT' && mount.equipmentId === 'Medium Laser')!);
-        expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASE'], 'RT')?.length).toBe(1);
+        for (const id of ['ISCASE', 'Medium Laser']) expect(makesRoom(entity, id).length).withContext(id).toBe(1);
     });
 
     it('replaces CASE in its own slot even when the whole Mek is full', () => {
@@ -264,12 +290,11 @@ describe('construction CASE installation with the real equipment catalog', () =>
     });
 
     for (const prescribed of [false, true]) {
-        it(`moves no ${prescribed ? 'prescribed spread system' : 'ordinary equipment'} out of a full torso for CASE`, () => {
+        it(`moves no ${prescribed ? 'prescribed spread system' : 'ordinary equipment'} out of a full torso`, () => {
             const entity = gaussMek('IS');
             if (prescribed) setConstructionArmorMaterial(entity, catalog.equipment['IS Stealth'] as ArmorEquipment);
             fill(entity, ['RT']);
-            expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASE'], 'RT')).toBeNull();
-            expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASEII'], 'RT')).toBeNull();
+            for (const id of ['ISCASE', 'ISCASEII', 'Large Laser']) expect(fits(entity, id)).withContext(id).toBeFalse();
         });
     }
 
@@ -277,9 +302,9 @@ describe('construction CASE installation with the real equipment catalog', () =>
         const entity = gaussMek('IS', 2954);
         const rulesLevel = getConstructionFields(entity).find(field => field.id === 'rulesLevel')!;
         rulesLevel.set(1);
-        expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASE'], 'RT')).toBeNull();
+        expect(fits(entity, 'ISCASE')).toBeFalse();
         rulesLevel.set(2);
-        expect(planConstructionCaseInstallation(entity, catalog.equipment['ISCASE'], 'RT')).not.toBeNull();
+        expect(fits(entity, 'ISCASE')).toBeTrue();
     });
 
     it('takes no slot for a manually installed Clan CASE and warns while it protects no explosives', () => {

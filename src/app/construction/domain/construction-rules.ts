@@ -848,7 +848,9 @@ export function equipmentLocationIssues(
       must(
         distribution
           ? [...distribution].every(([target, count]) => freeMekSlots(entity, target, ignoreMount).length >= count)
-          : availableMekPlacements(entity, equipment, location, ignoreMount).length > 0 || needed === 0,
+          : availableMekPlacements(entity, equipment, location, ignoreMount).length > 0 ||
+              needed === 0 ||
+              planConstructionSpreadRelocation(entity, equipment, location, ignoreMount).length > 0,
         `Requires ${needed} critical slots in contiguous blocks in this location${equipment.canSplit() ? ' or two adjacent non-leg locations' : equipment.isSpreadable ? ' or other eligible locations' : ''}.`,
       );
   }
@@ -1142,6 +1144,7 @@ export function installConstructionEquipment(
       ? { kind: 'location', location: 'None' }
       : { kind: 'unallocated' };
   if (location !== undefined) {
+    if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location);
     const placements = allocationPlacements(entity, equipment, location, slotIndex);
     const primary =
       placements?.reduce((current, placement) => getMekSplitPrimaryLocation(current, placement.location), location) ??
@@ -1172,39 +1175,81 @@ export function installConstructionEquipment(
   });
 }
 
-/** CASE needs at most one critical slot. Reclaim it from a movable spread system when the location is full. */
-export function planConstructionCaseInstallation(
+/**
+ * Freely placed spread slots (armor, structure and the like: TM pp. 47, 53, 55) are padding, and give way to equipment
+ * that needs their location: the slots that leave `location` so `equipment` fits there whole, each for a location
+ * with room. Empty when the equipment fits as the design stands, and when no such move makes it fit.
+ */
+export function planConstructionSpreadRelocation(
   entity: MekEntity,
   equipment: Equipment,
   location: string,
-  previous?: EntityMountedEquipment,
-): readonly { mount: EntityMountedEquipment; placements: readonly MountPlacement[] }[] | null {
-  if (
-    !isMekLocation(location) ||
-    constructionEquipmentEligibilityIssues(entity, equipment, previous).length ||
-    equipmentLocationIssues(entity, equipment, location, previous, false).length
-  )
-    return null;
-  const needed = getNumCriticalSlots(entity, equipment);
-  if (needed === undefined) return null;
-  if (freeMekSlots(entity, location, previous).length >= needed) return [];
-  if (needed !== 1) return null;
+  ignore?: EntityMountedEquipment,
+): readonly { readonly mount: EntityMountedEquipment; readonly destination: string; readonly count: number }[] {
+  const needed = getNumCriticalSlots(entity, equipment, ignore?.size ?? 1);
+  if (!needed || !isMekLocation(location) || equipment.isSpreadable || requiredMekDistribution(entity, equipment))
+    return [];
+  const free = freeMekSlots(entity, location, ignore, equipment);
+  if (firstCriticalSlots(free, needed).length === needed) return [];
 
-  const slots = entity.criticalSlotGrid().get(location) ?? [];
-  for (const [slotIndex, slot] of slots.slice(0, constructionSlotCapacity(entity, location) ?? 0).entries()) {
-    if (slot.type !== 'equipment' || slot.mounts.length !== 1) continue;
-    const mount = slot.mounts[0];
-    const allocation = constructionSpreadAllocation(entity, mount);
-    if (!allocation || allocation.prescribed) continue;
-    const destination = allocation.locations.find(
-      (target) => target.id !== location && target.free > 0 && target.count < target.limit,
+  const grid = (entity.criticalSlotGrid().get(location) ?? []).slice(0, constructionSlotCapacity(entity, location) ?? 0);
+  const allocations = new Map<string, ReturnType<typeof constructionSpreadAllocation>>();
+  const padding = grid.flatMap((slot) => {
+    const mount = slot.type === 'equipment' && slot.mounts.length === 1 ? slot.mounts[0] : undefined;
+    if (!mount || mount.mountId === ignore?.mountId) return [];
+    if (!allocations.has(mount.mountId)) allocations.set(mount.mountId, constructionSpreadAllocation(entity, mount));
+    const allocation = allocations.get(mount.mountId);
+    return allocation && !allocation.prescribed ? [{ mount, allocation }] : [];
+  });
+  // Packed, a location keeps its free slots at its end: enough padding leaves for a whole block to open there.
+  const usable = grid.flatMap((slot, index) => (slot.type === 'equipment' || free.includes(index) ? [index] : []));
+  let leaving = Math.max(1, needed - free.length);
+  while (
+    leaving <= padding.length &&
+    firstCriticalSlots(usable.slice(usable.length - free.length - leaving), needed).length !== needed
+  )
+    leaving++;
+  if (leaving > padding.length) return [];
+
+  // Every system that moves draws on the same free slots elsewhere.
+  const room = new Map<string, number>();
+  const moves: { mount: EntityMountedEquipment; destination: string; count: number }[] = [];
+  for (const { mount, allocation } of padding.reverse()) {
+    if (!leaving) break;
+    const moved = (destination: string) =>
+      moves.find((move) => move.mount === mount && move.destination === destination);
+    const target = allocation.locations.find(
+      (candidate) =>
+        candidate.id !== location &&
+        (room.get(candidate.id) ?? candidate.free) > 0 &&
+        candidate.count + (moved(candidate.id)?.count ?? 0) < candidate.limit,
     );
-    if (!destination) continue;
-    return [
-      { mount, placements: constructionSpreadMovePlacements(entity, mount, location, destination.id, 1, slotIndex) },
-    ];
+    if (!target) continue;
+    room.set(target.id, (room.get(target.id) ?? target.free) - 1);
+    const move = moved(target.id);
+    if (move) move.count++;
+    else moves.push({ mount, destination: target.id, count: 1 });
+    leaving--;
   }
-  return null;
+  return leaving ? [] : moves;
+}
+
+/** Moves the padding that stands in the way of `equipment` out of `location`. */
+function relocateConstructionSpreadSlots(
+  entity: MekEntity,
+  equipment: Equipment,
+  location: string,
+  ignore?: EntityMountedEquipment,
+): void {
+  for (const { mount, destination, count } of planConstructionSpreadRelocation(entity, equipment, location, ignore)) {
+    // Each move repacks the location, so the next reads the system as it then stands.
+    const current = entity.equipment().find((item) => item.mountId === mount.mountId)!;
+    applyConstructionSpreadPlacements(
+      entity,
+      current,
+      constructionSpreadMovePlacements(entity, current, location, destination, count),
+    );
+  }
 }
 
 /** The CASE mounted in a location. */
@@ -1213,9 +1258,8 @@ export function constructionLocationCase(entity: BaseEntity, location: string): 
 }
 
 /**
- * Sets a location's CASE: `equipment` replaces any CASE there (none leaves no CASE component), a movable spread slot
- * moving first when the location is full, and `optOut` sets its automatic-Clan-CASE opt-out. Changes nothing and
- * returns false when the CASE cannot fit.
+ * Sets a location's CASE: `equipment` replaces any CASE there (none leaves no CASE component), and `optOut` sets its
+ * automatic-Clan-CASE opt-out. Changes nothing and returns false when the CASE cannot fit.
  */
 export function setConstructionCase(
   entity: MekEntity,
@@ -1224,10 +1268,7 @@ export function setConstructionCase(
   optOut: boolean,
 ): boolean {
   const installed = constructionLocationCase(entity, location);
-  const relocations =
-    equipment === undefined ? [] : planConstructionCaseInstallation(entity, equipment, location, installed[0]);
-  if (relocations === null) return false;
-  for (const { mount, placements } of relocations) applyConstructionSpreadPlacements(entity, mount, placements);
+  if (equipment && equipmentPlacementIssues(entity, equipment, location, installed[0]).length) return false;
   for (const mount of installed) removeConstructionEquipment(entity, mount);
   entity.setLocationMetadata(location, {
     ...entity.locationMetadata().get(location),
@@ -1292,20 +1333,24 @@ export function setConstructionMyomer(entity: MekEntity, type: string): void {
 
 export function moveConstructionEquipment(
   entity: BaseEntity,
-  mount: EntityMountedEquipment,
+  source: EntityMountedEquipment,
   location: string,
   slotIndex?: number,
 ): EntityMountedEquipment {
-  if (!mount.equipment) throw new Error('Resolve this equipment before moving it.');
-  const issues = equipmentPlacementIssues(entity, mount.equipment, location, mount);
+  const equipment = source.equipment;
+  if (!equipment) throw new Error('Resolve this equipment before moving it.');
+  const issues = equipmentPlacementIssues(entity, equipment, location, source);
   if (issues.length) throw new Error(issues.join(' '));
-  const placements = allocationPlacements(entity, mount.equipment, location, slotIndex, mount);
+  if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location, source);
+  // Repacking a location replaces the mounts in it.
+  const mount = entity.equipment().find((item) => item.mountId === source.mountId)!;
+  const placements = allocationPlacements(entity, equipment, location, slotIndex, mount);
   const primary =
     placements?.reduce((current, placement) => getMekSplitPrimaryLocation(current, placement.location), location) ??
     location;
   removeConstructionOmniArmActuators(
     entity,
-    mount.equipment,
+    equipment,
     placements?.map((placement) => placement.location) ?? [primary],
   );
   const moved = entity.moveEquipment(mount, primary, placements);

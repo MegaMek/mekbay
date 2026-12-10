@@ -421,6 +421,30 @@ describe('construction equipment warehouse', () => {
     expect(root.querySelector('.placement-ready')).toBeNull();
   });
 
+  it('adds warehouse equipment to Unallocated from the inspector, until a location is chosen again', async () => {
+    editor.query.set(sortBeta.name);
+    await renderWarehouse();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.warehouse-equipment')!.click();
+    fixture.detectChanges();
+    const button = () => root.querySelector<HTMLButtonElement>('.inspector-install')!;
+    expect(button().textContent?.trim()).toBe('+ Install in Right Torso');
+
+    const destination = root.querySelector<HTMLSelectElement>('select[aria-label="Install equipment location"]')!;
+    destination.value = '';
+    destination.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(button().textContent?.trim()).toBe('+ Add to Unallocated');
+    button().click();
+    fixture.detectChanges();
+    expect(editor.selectedMount()?.equipmentId).toBe(sortBeta.id);
+    expect(editor.selectedMount()?.allocation.kind).toBe('unallocated');
+
+    expect(editor.addUnallocated()).toBeTrue();
+    editor.selectedLocation.set('LA');
+    expect(editor.addUnallocated()).toBeFalse();
+  });
+
   it('keeps hover inspection separate from the equipment chosen for slot placement', async () => {
     editor.query.set('Warehouse sort');
     await renderWarehouse();
