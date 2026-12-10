@@ -402,7 +402,7 @@ describe('construction equipment warehouse', () => {
     TestBed.inject(LayoutService).windowWidth.set(600);
     editor.query.set(sortBeta.name);
     const root = fixture.nativeElement as HTMLElement;
-    for (const selector of ['.inspector-close', '.inspector-place', '.installed-inspector-backdrop']) {
+    for (const selector of ['.inspector-close', '.installed-inspector-backdrop']) {
       editor.equipmentDrawerOpen.set(true);
       await renderWarehouse();
       const source = root.querySelector<HTMLButtonElement>('.warehouse-equipment')!;

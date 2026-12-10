@@ -3644,10 +3644,7 @@ export class UnitConstructionComponent {
   private readonly cancelPlacementOnOutsideClick = (event: MouseEvent): void => {
     if (!this.placementSelection()) return;
     const target = event.target instanceof Element ? event.target : null;
-    if (
-      target?.closest('.inspector-close, .inspector-place, .installed-inspector-backdrop, .empty-slot.placement-ready')
-    )
-      return;
+    if (target?.closest('.inspector-close, .installed-inspector-backdrop, .empty-slot.placement-ready')) return;
     // Keep the inspector's edit context available to the control being clicked.
     this.placementSelection.set(null);
   };

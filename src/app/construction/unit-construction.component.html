@@ -3013,9 +3013,6 @@
           <button class="bt-button inspector-install" [disabled]="!canInstall(eq)" (click)="install(eq)">
             + Install in {{ locationLabel(selectedLocation()) }}
           </button>
-          @if (mobileEquipment()) {
-            <button class="bt-button inspector-place" (click)="closeInstalledInspector()">Place in loadout →</button>
-          }
           @for (issue of selectedIssues(); track issue) {
             <p class="placement-issue">{{ issue }}</p>
           }
