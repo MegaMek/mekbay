@@ -3,7 +3,7 @@
         <!-- The row's label is also its button, and says what it does. -->
         <button type="button" class="tags-chip" (click)="onTagClick($event)" [disabled]="!enableTagsEditing()"
             [attr.aria-label]="hasTags() ? 'Edit tags' : 'Add tag'">
-            <ng-container [ngTemplateOutlet]="tagIcon" />{{ hasTags() ? 'Tags' : 'Add tag' }}
+            <tag-icon />{{ hasTags() ? 'Tags' : 'Add tag' }}
         </button>
         @for (entry of visibleRowTags(); track entry.key) {
             <span class="tag" [class.tag-chassis]="entry.kind === 'chassis'" [class.tag-name]="entry.kind === 'name'"
@@ -39,21 +39,11 @@
             [title]="hasTags() ? 'Edit tags' : 'Add tag'" [attr.aria-label]="hasTags() ? 'Edit tags' : 'Add tag'">
             @if (mode() === 'compact' && hasTags()) {
                 <span class="tags-counter">{{ totalTagCount() }}</span>
-                <svg width="22px" height="22px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-                    <path fill="currentColor" fill-rule="evenodd" [attr.d]="tagPath + ' ' + tagHolePath" />
-                </svg>
+                <tag-icon [filled]="true" />
             } @else {
-                <ng-container [ngTemplateOutlet]="tagIcon" />
+                <tag-icon />
             }
         </a>
         }
     }
 </div>
-
-<!-- A price tag with a hole: no plus sign, so it never reads as "add unit". -->
-<ng-template #tagIcon>
-    <svg class="tag-icon" width="22px" height="22px" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
-        <path [attr.d]="tagPath" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
-        <circle cx="7.6" cy="7.6" r="1.6" fill="currentColor" />
-    </svg>
-</ng-template>

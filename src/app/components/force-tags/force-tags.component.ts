@@ -5,6 +5,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
 import { sanitizeForceTags } from '../../models/force-serialization';
 import { naturalCompare } from '../../utils/sort.util';
+import { TagIconComponent } from '../tag-icon/tag-icon.component';
 
 export interface ForceTaggableEntry {
     instanceId?: string | null;
@@ -22,6 +23,7 @@ export interface ForceTagClickEvent {
 
 @Component({
     selector: 'force-tags',
+    imports: [TagIconComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './force-tags.component.html',
     styleUrl: './force-tags.component.css'

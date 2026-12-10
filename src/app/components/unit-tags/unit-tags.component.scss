@@ -100,9 +100,8 @@
         opacity: 0.6;
     }
 
-    .tag-icon {
+    tag-icon {
         width: 14px;
-        height: 14px;
     }
 }
 
@@ -132,10 +131,6 @@
     font-size: 12px;
     font-weight: 700;
     cursor: pointer;
-}
-
-.add-tag-btn svg {
-    display: block;
 }
 
 /* Tags counter badge */

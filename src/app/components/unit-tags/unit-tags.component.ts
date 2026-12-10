@@ -3,7 +3,6 @@
 // Author: Drake
 
 import { ChangeDetectionStrategy, Component, computed, inject, input, output } from '@angular/core';
-import { NgTemplateOutlet } from '@angular/common';
 import type { UnitSummary, PublicTagInfo, UnitTagEntry } from '../../models/unit-summary.model';
 import { PublicTagsService } from '../../services/public-tags.service';
 import { PlayerNamesService } from '../../services/player-names.service';
@@ -11,6 +10,7 @@ import { LayoutService } from '../../services/layout.service';
 import { TagsService } from '../../services/tags.service';
 import { DataService } from '../../services/data.service';
 import { naturalCompare } from '../../utils/sort.util';
+import { TagIconComponent } from '../tag-icon/tag-icon.component';
 
 /** Event data emitted when the tag button is clicked */
 export interface TagClickEvent {
@@ -41,7 +41,7 @@ const PHONE_ROW_TAG_LIMIT = 2;
  */
 @Component({
     selector: 'unit-tags',
-    imports: [NgTemplateOutlet],
+    imports: [TagIconComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './unit-tags.component.html',
     styleUrl: './unit-tags.component.scss'
@@ -53,8 +53,6 @@ export class UnitTagsComponent {
     private dataService = inject(DataService);
     private layout = inject(LayoutService);
     unit = input.required<UnitSummary>();
-    readonly tagPath = 'M3 4v7.6a1 1 0 0 0 .3.7l8.4 8.4a1 1 0 0 0 1.4 0l7.6-7.6a1 1 0 0 0 0-1.4L12.3 3.3a1 1 0 0 0-.7-.3H4a1 1 0 0 0-1 1z';
-    readonly tagHolePath = 'M7.6 6a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z';
 
     /** 
      * Display mode:
