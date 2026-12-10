@@ -917,14 +917,18 @@ function reduceSelectedWeaponFire(
     }
 
     const noLock = new Set(command.noLock ?? []);
-    const selections = selected.map(([weaponId, component]): MekWeaponFireSelectionV2 => Object.freeze({
-        weaponId,
-        ...(noLock.has(weaponId) ? { noLock: true as const } : {}),
-        ...(component.ammo?.preferredSourceId === undefined
-            ? {}
-            : { ammoSourceId: component.ammo.preferredSourceId }),
-        ...(component.ammo === undefined ? {} : { expectedMunitionKey: component.ammo.munitionKey }),
-    }));
+    const selections = selected.map(([weaponId, component]): MekWeaponFireSelectionV2 => {
+        // With no ammunition chosen the weapon fires what its row shows.
+        const munitionKey = component.ammo?.munitionKey ?? subjects(weaponId, undefined)?.selectedAmmo?.internalName;
+        return Object.freeze({
+            weaponId,
+            ...(noLock.has(weaponId) ? { noLock: true as const } : {}),
+            ...(component.ammo?.preferredSourceId === undefined
+                ? {}
+                : { ammoSourceId: component.ammo.preferredSourceId }),
+            ...(munitionKey === undefined ? {} : { expectedMunitionKey: munitionKey }),
+        });
+    });
     const selectedSpotWelders: ComponentId[] = [];
     for (const action of command.attacks === 'weapons' ? [] : state.attackerTargeting.actions.values()) {
         if (action.target.kind !== 'component' || alreadyFired.has(action.target.componentId)) continue;

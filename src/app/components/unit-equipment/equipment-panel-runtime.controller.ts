@@ -226,30 +226,6 @@ export class EquipmentPanelRuntimeController {
         const allMembers = rows.filter(row => row.weapon).flatMap(attackMembers);
         const members = value === '' ? allMembers : allMembers.filter(member => member.selectable);
         if (members.length === 0) return;
-        if (value !== '') {
-            const reservations = new Map<ComponentId, number>();
-            const updates = members.flatMap(member => {
-                if (member.ammoSources.length === 0 || member.ammoSelection !== undefined) return [];
-                const available = member.ammoSources
-                    .filter(candidate => candidate.status === 'available')
-                    .sort((left, right) =>
-                        (right.remaining - (reservations.get(right.componentId) ?? 0))
-                        - (left.remaining - (reservations.get(left.componentId) ?? 0)));
-                const source = available.find(candidate =>
-                    candidate.remaining > (reservations.get(candidate.componentId) ?? 0))
-                    ?? available[0];
-                if (!source) return [];
-                reservations.set(source.componentId, (reservations.get(source.componentId) ?? 0) + 1);
-                return [Object.freeze({
-                    componentId: member.componentId,
-                    ammo: Object.freeze({
-                        preferredSourceId: source.componentId,
-                        munitionKey: source.munitionKey,
-                    }),
-                })];
-            });
-            if (updates.length > 0) await this.dispatchAmmoUpdates(updates);
-        }
         const selection = value === ''
             ? null
             : value === 'selected'
@@ -658,7 +634,6 @@ function attackMembers(row: EquipmentPanelComponent): readonly Readonly<{
     readonly componentId: ComponentId;
     readonly selectable: boolean;
     readonly selection?: AttackerSelection;
-    readonly ammoSelection?: NonNullable<EquipmentPanelComponent['weapon']>['ammoSelection'];
     readonly ammoSources: NonNullable<EquipmentPanelComponent['weapon']>['ammoSources'];
 }>[] {
     if (row.attack) return row.attack.members;
@@ -666,7 +641,6 @@ function attackMembers(row: EquipmentPanelComponent): readonly Readonly<{
         componentId: row.componentId,
         selectable: row.weapon?.selectable === true,
         ...(row.weapon?.selection === undefined ? {} : { selection: row.weapon.selection }),
-        ...(row.weapon?.ammoSelection === undefined ? {} : { ammoSelection: row.weapon.ammoSelection }),
         ammoSources: row.weapon?.ammoSources ?? Object.freeze([]),
     })]);
 }

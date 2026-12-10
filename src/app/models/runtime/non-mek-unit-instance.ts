@@ -1030,10 +1030,13 @@ export function reduceNonMekSelectedWeaponFire(binding: NonMekRuntimeBinding, st
             if (targeting.ammo !== undefined) return unchanged();
             continue;
         }
-        // The selected bin, or another loaded with the same munition once that one cannot supply the shots.
+        // The selected bin, or another loaded with the same munition once that one cannot supply the shots. With no
+        // ammunition chosen the weapon fires what its row shows.
         const ammoSelection = targeting.ammo;
-        const bins = ammoSelection === undefined ? [] : ammoSourceLoads
-            .filter(source => source.current.munitionKey === ammoSelection.munitionKey
+        const munitionKey = ammoSelection?.munitionKey ?? nonMekWeaponTargetSubject(binding.entity, binding.index,
+            binding.ruleset, state, ammoSourceLoads, weaponId)?.selectedAmmo?.internalName;
+        const bins = ammoSourceLoads
+            .filter(source => source.current.munitionKey === munitionKey
                 && ammoSourceFeedsWeapon(source.componentId, binding.index.components.get(source.componentId)?.mount, weaponId, weapon)
                 && query.componentStatus(source.componentId, 'committed') === 'available'
                 && weaponAcceptsAmmo(weapon, source.current.equipment, mode))

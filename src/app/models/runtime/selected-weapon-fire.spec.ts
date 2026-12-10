@@ -15,8 +15,11 @@ import { createDirectHotLoadedAmmoRuntimeFixture, emptyCBTEncounterSnapshot } fr
 
 const registry = emptyCBTEncounterSnapshot();
 
-/** A Mek with a launcher fed by two bins and a laser, all selected, the launcher drawing on the first bin. */
-function mek() {
+/**
+ * A Mek with a launcher fed by two bins and a laser, all selected, the launcher drawing on the first bin: or, with no
+ * ammunition `chosen`, on none in particular.
+ */
+function mek(chosen = true) {
     const f = createDirectHotLoadedAmmoRuntimeFixture(false, 'total-warfare');
     const munitionKey = 'Test Artemis Ammo';
     const [first, second] = [...f.index.components.values()]
@@ -25,7 +28,7 @@ function mek() {
     const laser = f.equipmentComponent('ISMediumLaser').id;
     const edit = (edit: AttackerTargetingEdit) => f.instance.dispatchAttackerTargeting(
         { type: 'edit-attacker-targeting', edit }, registry, false);
-    edit({ kind: 'set-component-ammo', componentId: launcher, ammo: { munitionKey, preferredSourceId: first } });
+    if (chosen) edit({ kind: 'set-component-ammo', componentId: launcher, ammo: { munitionKey, preferredSourceId: first } });
     edit({ kind: 'set-component-selections', componentIds: [launcher, laser], selection: { kind: 'selected' } });
     return {
         unit: f.instance, first, second, launcher, laser,
@@ -35,8 +38,8 @@ function mek() {
     };
 }
 
-/** A tank with a launcher fed by two bins, selected and drawing on the first bin. */
-function tank() {
+/** A tank with a launcher fed by two bins, selected and drawing on the first bin: or on none in particular. */
+function tank(chosen = true) {
     const ammo = new AmmoEquipment({ id: 'LRMAmmo', name: 'LRM Ammo', type: 'ammo',
         ammo: { type: 'LRM', rackSize: 10, shots: 12, damagePerShot: 1 } });
     const weapon = new WeaponEquipment({ id: 'LRM10', name: 'LRM 10', type: 'weapon', flags: ['F_MISSILE'],
@@ -51,7 +54,7 @@ function tank() {
         deployment: { id: 'default' }, initialStateProfileId: 'pristine' });
     const edit = (edit: AttackerTargetingEdit) => unit.dispatchAttackerTargeting(
         { type: 'edit-attacker-targeting', edit }, registry, false);
-    edit({ kind: 'set-component-ammo', componentId: launcher, ammo: { munitionKey: ammo.id, preferredSourceId: first } });
+    if (chosen) edit({ kind: 'set-component-ammo', componentId: launcher, ammo: { munitionKey: ammo.id, preferredSourceId: first } });
     edit({ kind: 'set-component-selection', componentId: launcher, selection: { kind: 'selected' } });
     return {
         unit, first, second, launcher,
@@ -84,6 +87,17 @@ describe('selected weapon fire', () => {
             expect(result.changed).toBeFalse();
             expect(result.message).toContain('has no rounds left');
             expect(f.unit.snapshot().turn.firedWeapons ?? []).toEqual([]);
+        });
+
+        it(`fires a ${family}'s weapon selected with no ammunition chosen, from the fullest bin of what it holds`, () => {
+            const f = build(false);
+            const full = f.unit.query().remainingAmmo(f.second);
+            f.load(f.first, 1);
+            expect(f.unit.query().attackerTargetingState().components.get(f.launcher)?.ammo).toBeUndefined();
+
+            expect(f.fire().changed).toBeTrue();
+            expect(f.unit.snapshot().turn.firedWeapons).toContain(f.launcher);
+            expect([f.first, f.second].map(bin => f.unit.query().remainingAmmo(bin))).toEqual([1, full - 1]);
         });
     }
 

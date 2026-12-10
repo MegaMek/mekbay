@@ -710,7 +710,7 @@ describe('EquipmentPanelRuntimeController', () => {
         controller.dispose();
     });
 
-    it('selects several weapon rows as one batch sharing ammo reservations', async () => {
+    it('selects several weapon rows as one batch, choosing no ammunition for them', async () => {
         const firstId = 'mount:ac-1' as ComponentId;
         const secondId = 'mount:ac-2' as ComponentId;
         const binA = 'mount:ammo-a' as ComponentId;
@@ -746,13 +746,6 @@ describe('EquipmentPanelRuntimeController', () => {
         await controller.selectTarget(rows, 'selected');
 
         expect(dispatchTargeting.calls.allArgs().map(args => args[1].edit)).toEqual([
-            {
-                kind: 'set-component-ammos',
-                updates: [
-                    { componentId: firstId, ammo: { preferredSourceId: binA, munitionKey: 'Ammo_AC_10' } },
-                    { componentId: secondId, ammo: { preferredSourceId: binB, munitionKey: 'Ammo_AC_10' } },
-                ],
-            },
             {
                 kind: 'set-component-selections',
                 componentIds: [firstId, secondId],
