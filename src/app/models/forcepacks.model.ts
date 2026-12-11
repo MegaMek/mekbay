@@ -292,7 +292,7 @@ const FORCE_PACKS = [
     ]
   },
   {
-    "name": "BattleTech: Proliferation Cycle Pack",
+    "name": "Proliferation Cycle Pack",
     "units": [
       { "uuid": "019f583e-ce2e-7717-9a5b-938976e24c3f" },
       { "uuid": "019f583e-cf45-7c96-beb3-deaf0df1fe10" },
@@ -304,7 +304,7 @@ const FORCE_PACKS = [
     ]
   },
   {
-    "name": "BattleTech: UrbanMech Lance",
+    "name": "UrbanMech Lance",
     "units": [
       { "uuid": "019f583e-c2f8-7ee0-8f56-9ae35699f574" },
       { "uuid": "019f583e-c2f7-72d7-9111-2d4ce8c0ab1e" },
