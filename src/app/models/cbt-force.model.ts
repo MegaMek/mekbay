@@ -75,7 +75,6 @@ prepareDirectUnitAdmission,
 type PreparedCBTForcePersistenceV2,
 } from './runtime/force-persistence-boundary';
 import {
-scenarioRuleset,
 scenarioRulesFromOptions,
 type DeploymentConfiguration,
 type ScenarioRules,
@@ -2402,16 +2401,7 @@ export class CBTForce extends Force<never> {
         if (!forceInstanceId) {
             throw new Error('A stable force instance ID is required to query the opponent target roster');
         }
-        const mekRows = this.unitStore.targetRoster(forceInstanceId);
-        const instanceIds = new Set<string>();
-        const rows = [...mekRows];
-        for (const row of rows) {
-            if (instanceIds.has(row.instanceId)) {
-                throw new Error(`Duplicate opponent target-roster instance ${row.instanceId}`);
-            }
-            instanceIds.add(row.instanceId);
-        }
-        return Object.freeze(rows);
+        return this.unitStore.targetRoster(forceInstanceId);
     }
 
     private encounterSnapshot(): CBTEncounterSnapshot {
