@@ -292,7 +292,7 @@ const FORCE_PACKS = [
     ]
   },
   {
-    "name": "BattleTech: Proliferation Cycle Pack",
+    "name": "Proliferation Cycle Pack",
     "units": [
       { "uuid": "019f583e-ce2e-7717-9a5b-938976e24c3f" },
       { "uuid": "019f583e-cf45-7c96-beb3-deaf0df1fe10" },
@@ -304,7 +304,7 @@ const FORCE_PACKS = [
     ]
   },
   {
-    "name": "BattleTech: UrbanMech Lance",
+    "name": "UrbanMech Lance",
     "units": [
       { "uuid": "019f583e-c2f8-7ee0-8f56-9ae35699f574" },
       { "uuid": "019f583e-c2f7-72d7-9111-2d4ce8c0ab1e" },
@@ -792,6 +792,55 @@ const FORCE_PACKS = [
       { "uuid": "019f583e-cd8c-77d4-b1be-78c05f88286c" },
       { "uuid": "019f583e-cda0-7caf-aa6d-c8a7abf6acc3" },
       { "uuid": "019f583e-d3d2-7655-9286-6aeb55387566" }
+    ]
+  },
+  {
+    "name": "Clan Battle Star",
+    "units": [
+      { "uuid": "019f583e-c660-7799-bccc-c6b51d07caf9" },
+      { "uuid": "019f583e-c4da-7729-82f9-b5fd86afa5c1" },
+      { "uuid": "019f583e-ca33-70d7-8835-d47612e9125f" },
+      { "uuid": "019f583e-c382-7c88-8e97-e336ab182970" },
+      { "uuid": "019f583e-c5eb-7cb8-b144-37b1bcb3270f" }
+    ]
+  },
+  {
+    "name": "Bug 'Mech Company",
+    "units": [
+      { "uuid": "019f583e-c1d1-79fe-996b-d51b4227865c" },
+      { "uuid": "019f583e-c496-7bb4-87ef-0da8873f1587" },
+      { "uuid": "019f583e-c496-7bb4-87ef-0da8873f1587" },
+      { "uuid": "019f583e-c4c0-768b-b0fd-b36fbbf6a28b" },
+      { "uuid": "019f583e-c25b-7e1d-a2f6-f2b3763ac718" },
+      { "uuid": "019f583e-d921-707b-87f1-7c9c2ead95c6" },
+      { "uuid": "019f583e-c6a1-76b9-9372-cca318bd9282" },
+      { "uuid": "019f583e-c6a1-76b9-9372-cca318bd9282" },
+      { "uuid": "019f583e-c2de-71b5-8f2c-fd01e390e2d7" },
+      { "uuid": "019f583e-c2de-71b5-8f2c-fd01e390e2d7" },
+      { "uuid": "019f583e-c31f-7a7e-be9e-14f924d4af13" },
+      { "uuid": "019f583e-c31f-7a7e-be9e-14f924d4af13" }
+    ]
+  },
+  {
+    "name": "Clan Wolf Fighter Points",
+    "units": [
+      { "uuid": "019f583e-ae79-7107-950b-953dc83e6744" },
+      { "uuid": "019f583e-ae79-7107-950b-953dc83e6744" },
+      { "uuid": "019f583e-ae0d-7067-9bca-32b6d23ec8d0" },
+      { "uuid": "019f583e-ae0d-7067-9bca-32b6d23ec8d0" },
+      { "uuid": "019f583e-ae19-78fc-abcd-bd25a38cb543" },
+      { "uuid": "019f583e-ae19-78fc-abcd-bd25a38cb543" }
+    ]
+  },
+  {
+    "name": "House Steiner Squadron",
+    "units": [
+      { "uuid": "019f583e-ad44-7682-8be0-f567d811453e" },
+      { "uuid": "019f583e-ad44-7682-8be0-f567d811453e" },
+      { "uuid": "019f583e-ad25-78db-906d-7e658ec586e0" },
+      { "uuid": "019f583e-ad25-78db-906d-7e658ec586e0" },
+      { "uuid": "019f583e-ad11-7daa-b359-5f43f88a5afc" },
+      { "uuid": "019f583e-ad11-7daa-b359-5f43f88a5afc" }
     ]
   }
 ] as ForcePack[];
