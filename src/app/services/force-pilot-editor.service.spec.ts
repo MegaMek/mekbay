@@ -118,21 +118,19 @@ describe('ForcePilotEditorService personnel editing', () => {
     const source = ownerFixture(GameSystem.AS);
     dialogs.createDialog.and.returnValue({
       closed: of({
-        name: 'Alexandra',
-        notes: 'New notes',
-        portrait: 'Doctor_F_1',
-        edge: 3,
-        skill: 2,
-        abilities: ['marksman'],
-        formationAbilities: [],
+        crew: [{ id: 0, name: 'Alexandra', notes: 'New notes', portrait: 'Doctor_F_1', edge: 3, gunnery: 2 }],
         commander: true,
+        alphaStrike: { pilotAbilities: ['marksman'], formationAbilities: [] },
       }),
     } as never);
     await editor.editPerson(source.force, 'person');
-    const data = dialogs.createDialog.calls.mostRecent().args[1]!.data as Record<string, unknown>;
-    expect(data['notes']).toBe('Existing notes');
-    expect(data['edge']).toBe(0);
-    expect(data['personnelActions']).toEqual({ canUnassign: false, canDelete: true });
+    expect(dialogs.createDialog.calls.mostRecent().args[0]).toBe(EditPilotDialogComponent);
+    const data = dialogs.createDialog.calls.mostRecent().args[1]!.data as EditPilotDialogData;
+    expect(data.crew).toEqual([
+      { id: 0, name: 'Alex', notes: 'Existing notes', portrait: undefined, edge: 0, gunnery: 3 },
+    ]);
+    expect(data.alphaStrike!.abilities).toEqual(jasmine.objectContaining({ unitId: 'person', pilotAbilities: [] }));
+    expect(data.personnelActions).toEqual({ canUnassign: false, canDelete: true });
     expect(source.update).toHaveBeenCalledOnceWith('person', {
       name: 'Alexandra',
       notes: 'New notes',

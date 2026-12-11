@@ -1,23 +1,24 @@
 <div class="wide-dialog">
   <h2 class="wide-dialog-title">Warrior Data</h2>
   <div class="wide-dialog-body">
-    <div class="form-row commander-layout">
-      <div class="commander-name-row">
-        @if (!layoutService.isPhone() && (data.commanderContext || data.personnelActions)) {
-          <ng-container [ngTemplateOutlet]="pilotActions" />
-        }
-        <div class="crew-list">
-          @for (member of crew; let index = $index; track member.id) {
-            @let groups = visibleSkillGroups(member);
-            @let dualSkills = groups.length > 1;
-            @let groupedSkills = !!data.skillSet || dualSkills;
-            <section
-              class="crew-member-editor"
-              [class.with-portrait]="data.editPortrait"
-              [class.dual-skills]="dualSkills"
-              [class.grouped-skills]="groupedSkills"
-              [attr.aria-label]="crewNameLabel(index).replace(' Name', '')"
-            >
+    <div class="crew-list">
+      @for (member of crew; let index = $index; track member.id) {
+        @let groups = visibleSkillGroups(member);
+        @let dualSkills = groups.length > 1;
+        @let groupedSkills = !!data.skillSet || dualSkills;
+        @let actions = index === 0 && (data.commanderContext || data.personnelActions);
+        <section
+          class="crew-member-editor"
+          [class.with-side]="actions || data.editPortrait"
+          [class.dual-skills]="dualSkills"
+          [class.grouped-skills]="groupedSkills"
+          [attr.aria-label]="crewNameLabel(index).replace(' Name', '')"
+        >
+          @if (actions || data.editPortrait) {
+            <div class="profile-side">
+              @if (actions) {
+                <ng-container [ngTemplateOutlet]="pilotActions" />
+              }
               @if (data.editPortrait) {
                 <div class="portrait-column">
                   <pilot-portrait-field [(value)]="member.portrait" />
@@ -26,165 +27,161 @@
                   }
                 </div>
               }
-              @if (index === 0 && layoutService.isPhone() && (data.commanderContext || data.personnelActions)) {
-                <ng-container [ngTemplateOutlet]="pilotActions" />
-              }
-              <div class="form-fields name-field">
-                <label
-                  class="field-label"
-                  [class.commander]="crew.length === 1 && selectedGroupCommander()"
-                  [for]="'classic-crew-name-' + member.id"
-                  >{{ crewNameLabel(index) }}</label
-                >
-                <div class="input-wrapper">
-                  <div class="name-input-wrapper">
-                    <input
-                      #nameInput
-                      [id]="'classic-crew-name-' + member.id"
-                      type="text"
-                      class="field-input"
-                      autocomplete="off"
-                      [value]="member.name()"
-                      maxlength="80"
-                      [attr.aria-busy]="member.generatingName()"
-                      (input)="onNameInput(index, $event)"
-                      (keydown.enter)="submit()"
-                    />
-                    @if (member.name().trim()) {
-                      <button
-                        type="button"
-                        class="clear-btn"
-                        (click)="clearName(index)"
-                        title="Clear"
-                        [attr.aria-label]="'Clear ' + crewNameLabel(index).toLowerCase()"
-                      >
-                        &#10005;
-                      </button>
-                    }
-                  </div>
+            </div>
+          }
+          <div class="form-fields name-field">
+            <label
+              class="field-label"
+              [class.commander]="crew.length === 1 && selectedGroupCommander()"
+              [for]="'classic-crew-name-' + member.id"
+              >{{ crewNameLabel(index) }}</label
+            >
+            <div class="input-wrapper">
+              <div class="name-input-wrapper">
+                <input
+                  #nameInput
+                  [id]="'classic-crew-name-' + member.id"
+                  type="text"
+                  class="field-input"
+                  autocomplete="off"
+                  [value]="member.name()"
+                  maxlength="80"
+                  [attr.aria-busy]="member.generatingName()"
+                  (input)="onNameInput(index, $event)"
+                  (keydown.enter)="submit()"
+                />
+                @if (member.name().trim()) {
                   <button
                     type="button"
-                    class="random-button"
-                    (click)="fillRandomName(index)"
-                    [disabled]="member.generatingName()"
-                    [attr.aria-label]="'Generate random ' + crewNameLabel(index).toLowerCase()"
-                    [attr.title]="'Generate random ' + crewNameLabel(index).toLowerCase()"
-                  ></button>
+                    class="clear-btn"
+                    (click)="clearName(index)"
+                    title="Clear"
+                    [attr.aria-label]="'Clear ' + crewNameLabel(index).toLowerCase()"
+                  >
+                    &#10005;
+                  </button>
+                }
+              </div>
+              <button
+                type="button"
+                class="random-button"
+                (click)="fillRandomName(index)"
+                [disabled]="member.generatingName()"
+                [attr.aria-label]="'Generate random ' + crewNameLabel(index).toLowerCase()"
+                [attr.title]="'Generate random ' + crewNameLabel(index).toLowerCase()"
+              ></button>
+            </div>
+          </div>
+          @for (group of groups; track group.skillSet) {
+            @let gunnery = member[group.gunneryField]!;
+            @let piloting = member[group.pilotingField];
+            @let enabled = canEditSkills(group.skillSet);
+            @let gunneryLabel =
+              !piloting ? 'Skill' : groupedSkills ? 'Gunnery Skill' : data.labelGunnery || 'Gunnery Skill';
+            @let pilotingLabel = groupedSkills ? 'Piloting Skill' : data.labelPiloting || 'Piloting Skill';
+            <fieldset class="form-row no-stack crew-skills" [class.secondary-skills]="!$first" [disabled]="!enabled">
+              @if (groupedSkills) {
+                <legend class="skill-group-title">{{ group.label }}</legend>
+              }
+              <div class="form-fields">
+                <label class="field-label" [for]="group.idPrefix + '-gunnery-' + member.id">{{ gunneryLabel }}</label>
+                <div #gunneryTrigger>
+                  <button
+                    [id]="group.idPrefix + '-gunnery-' + member.id"
+                    class="bt-select skill-selector"
+                    type="button"
+                    aria-haspopup="listbox"
+                    (click)="
+                      toggleSkillDropdown(
+                        index,
+                        group.gunneryField,
+                        gunneryTrigger,
+                        groupedSkills ? group.label + ' ' + gunneryLabel : gunneryLabel
+                      )
+                    "
+                  >
+                    <span class="skill-selector-value">{{ gunnery() }}</span>
+                  </button>
                 </div>
               </div>
-              @for (group of groups; track group.skillSet) {
-                @let gunnery = member[group.gunneryField]!;
-                @let piloting = member[group.pilotingField]!;
-                @let enabled = canEditSkills(group.skillSet);
-                @let gunneryLabel = groupedSkills ? 'Gunnery Skill' : data.labelGunnery || 'Gunnery Skill';
-                @let pilotingLabel = groupedSkills ? 'Piloting Skill' : data.labelPiloting || 'Piloting Skill';
-                <fieldset
-                  class="form-row no-stack crew-skills"
-                  [class.secondary-skills]="!$first"
-                  [disabled]="!enabled"
-                >
-                  @if (groupedSkills) {
-                    <legend class="skill-group-title">{{ group.label }}</legend>
-                  }
-                  <div class="form-fields">
-                    <label class="field-label" [for]="group.idPrefix + '-gunnery-' + member.id">{{
-                      gunneryLabel
-                    }}</label>
-                    <div #gunneryTrigger>
-                      <button
-                        [id]="group.idPrefix + '-gunnery-' + member.id"
-                        class="bt-select skill-selector"
-                        type="button"
-                        aria-haspopup="listbox"
-                        (click)="
-                          toggleSkillDropdown(
-                            index,
-                            group.gunneryField,
-                            gunneryTrigger,
-                            groupedSkills ? group.label + ' ' + gunneryLabel : gunneryLabel
-                          )
-                        "
-                      >
-                        <span class="skill-selector-value">{{ gunnery() }}</span>
-                      </button>
-                    </div>
-                  </div>
-                  @if (index === 0 && !data.disablePiloting) {
-                    <button
-                      type="button"
-                      class="bt-button square primary skill-matrix-toggle"
-                      [attr.title]="groupedSkills ? group.label + ' Skill Matrix' : 'Skill Matrix'"
-                      [attr.aria-label]="groupedSkills ? group.label + ' Skill Matrix' : 'Skill Matrix'"
-                      (click)="toggleMatrixView(group.skillSet)"
-                    >
-                      <ng-container [ngTemplateOutlet]="matrixIcon" />
-                    </button>
-                  }
-                  <div class="form-fields" [class.disabled]="!!data.disablePiloting">
-                    <label class="field-label" [for]="group.idPrefix + '-piloting-' + member.id">{{
-                      pilotingLabel
-                    }}</label>
-                    <div #pilotingTrigger>
-                      <button
-                        [id]="group.idPrefix + '-piloting-' + member.id"
-                        class="bt-select skill-selector"
-                        type="button"
-                        aria-haspopup="listbox"
-                        [disabled]="!!data.disablePiloting"
-                        (click)="
-                          toggleSkillDropdown(
-                            index,
-                            group.pilotingField,
-                            pilotingTrigger,
-                            groupedSkills ? group.label + ' ' + pilotingLabel : pilotingLabel
-                          )
-                        "
-                      >
-                        <span class="skill-selector-value">{{ piloting() }}</span>
-                      </button>
-                    </div>
-                  </div>
-                  @if (!enabled) {
-                    <div class="skill-group-overlay disabled-entry" aria-hidden="true"></div>
-                  }
-                </fieldset>
-              }
-              @if (data.fixedPiloting !== undefined) {
-                <p class="crew-skill-note">
-                  This unit uses Piloting {{ data.fixedPiloting }}. This person's own rating is retained for other
-                  units.
-                </p>
-              }
-              @if (data.editWounds) {
-                <div class="crew-wounds form-fields">
-                  <span class="field-label">Hits taken: {{ member.wounds() }} / {{ maxCrewWounds }}</span>
-                  <div
-                    class="wounds-bar"
-                    role="group"
-                    [attr.aria-label]="'Hits taken for ' + (member.name() || crewNameLabel(index))"
+              @if (piloting) {
+                @if (index === 0 && !data.disablePiloting) {
+                  <button
+                    type="button"
+                    class="bt-button square primary skill-matrix-toggle"
+                    [attr.title]="groupedSkills ? group.label + ' Skill Matrix' : 'Skill Matrix'"
+                    [attr.aria-label]="groupedSkills ? group.label + ' Skill Matrix' : 'Skill Matrix'"
+                    (click)="toggleMatrixView(group.skillSet)"
                   >
-                    @for (wounds of woundsSegments; track wounds) {
-                      <button
-                        type="button"
-                        class="wounds-segment"
-                        [class.filled]="wounds <= member.wounds()"
-                        [attr.aria-pressed]="wounds <= member.wounds()"
-                        (click)="setWounds(index, wounds)"
-                      ></button>
-                    }
+                    <ng-container [ngTemplateOutlet]="matrixIcon" />
+                  </button>
+                }
+                <div class="form-fields" [class.disabled]="!!data.disablePiloting">
+                  <label class="field-label" [for]="group.idPrefix + '-piloting-' + member.id">{{
+                    pilotingLabel
+                  }}</label>
+                  <div #pilotingTrigger>
+                    <button
+                      [id]="group.idPrefix + '-piloting-' + member.id"
+                      class="bt-select skill-selector"
+                      type="button"
+                      aria-haspopup="listbox"
+                      [disabled]="!!data.disablePiloting"
+                      (click)="
+                        toggleSkillDropdown(
+                          index,
+                          group.pilotingField,
+                          pilotingTrigger,
+                          groupedSkills ? group.label + ' ' + pilotingLabel : pilotingLabel
+                        )
+                      "
+                    >
+                      <span class="skill-selector-value">{{ piloting() }}</span>
+                    </button>
                   </div>
-                  @if (data.unitTracksWounds === false) {
-                    <p class="crew-skill-note">This unit does not track pilot wounds.</p>
-                  }
                 </div>
               }
-              @if (data.editNotes) {
-                <pilot-notes-field [(value)]="member.notes" />
+              @if (!enabled) {
+                <div class="skill-group-overlay disabled-entry" aria-hidden="true"></div>
               }
-            </section>
+            </fieldset>
           }
-        </div>
-      </div>
+          @if (data.fixedPiloting !== undefined) {
+            <p class="crew-skill-note">
+              This unit uses Piloting {{ data.fixedPiloting }}. This person's own rating is retained for other units.
+            </p>
+          }
+          @if (data.editWounds) {
+            <div class="crew-wounds form-fields">
+              <span class="field-label">Hits taken: {{ member.wounds() }} / {{ maxCrewWounds }}</span>
+              <div
+                class="wounds-bar"
+                role="group"
+                [attr.aria-label]="'Hits taken for ' + (member.name() || crewNameLabel(index))"
+              >
+                @for (wounds of woundsSegments; track wounds) {
+                  <button
+                    type="button"
+                    class="wounds-segment"
+                    [class.filled]="wounds <= member.wounds()"
+                    [attr.aria-pressed]="wounds <= member.wounds()"
+                    (click)="setWounds(index, wounds)"
+                  ></button>
+                }
+              </div>
+              @if (data.unitTracksWounds === false) {
+                <p class="crew-skill-note">This unit does not track pilot wounds.</p>
+              }
+            </div>
+          }
+          @if (data.editNotes) {
+            <pilot-notes-field [(value)]="member.notes" />
+          }
+        </section>
+      }
+      @if (data.alphaStrike?.abilities; as abilities) {
+        <as-pilot-abilities [data]="abilities" [skill]="crew[0].gunnery()" [commander]="selectedGroupCommander()" />
+      }
     </div>
   </div>
   <div class="wide-dialog-actions">

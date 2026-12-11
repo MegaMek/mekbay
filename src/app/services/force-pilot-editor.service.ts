@@ -4,11 +4,6 @@
 import { inject, Injectable, Injector } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import {
-  EditASPilotDialogComponent,
-  type EditASPilotDialogData,
-  type EditASPilotResult,
-} from '../components/edit-as-pilot-dialog/edit-as-pilot-dialog.component';
-import {
   EditPilotDialogComponent,
   type EditPilotDialogData,
   type EditPilotResult,
@@ -27,6 +22,7 @@ import { classicSkillFactsForEntity } from '../models/entity/utils/battle-value/
 import { fixedCBTPilotingSkill } from '../models/entity/utils/battle-value/rules';
 import { FormationAbilityAssignmentUtil } from '../utils/formation/formation-ability-assignment.util';
 import { DialogsService } from './dialogs.service';
+import { UnitNameService } from './unit-name.service';
 import { ToastService } from './toast.service';
 
 /** Pilot dialogs edit persistent people; formation choices remain unit/group facts. */
@@ -201,30 +197,43 @@ export class ForcePilotEditorService {
   private async editAlphaStrikePerson(force: Force, person: ForcePerson, unit?: ASForceUnit): Promise<void> {
     const group = unit?.getGroup() as UnitGroup<ASForceUnit> | null | undefined;
     const summary = unit?.getSummary();
-    const ref = this.dialogs.createDialog<EditASPilotResult | null, EditASPilotDialogComponent, EditASPilotDialogData>(
-      EditASPilotDialogComponent,
+    const otherCommander = group?.units().find((candidate) => candidate.id !== unit!.id && candidate.commander());
+    const ref = this.dialogs.createDialog<EditPilotResult | null, EditPilotDialogComponent, EditPilotDialogData>(
+      EditPilotDialogComponent,
       {
         data: {
-          unitId: unit?.id ?? person.id,
-          name: person.name ?? '',
-          notes: person.notes,
-          portrait: person.portrait,
-          edge: person.edge ?? 0,
           editNotes: true,
           editPortrait: true,
-          skill: person.gunnery ?? 4,
-          abilities: structuredClone([...(person.abilities ?? [])]),
+          crew: [
+            {
+              id: 0,
+              name: person.name ?? '',
+              notes: person.notes,
+              portrait: person.portrait,
+              edge: person.edge ?? 0,
+              gunnery: person.gunnery ?? 4,
+            },
+          ],
           personnelActions: this.actions(force, person.id),
-          formationAbilities: unit?.formationAbilities(),
           commander: person.commander,
-          group,
+          commanderContext: {
+            conflictingCommanderDisplayName: otherCommander && this.commanderDisplayName(otherCommander),
+          },
           factionId: force.faction()?.id,
           isAerospace: unit?.isAerospace(),
           era: force.era(),
-          unitType: summary?.type,
-          unitSubtype: summary?.subtype,
-          unitTypeCode: summary?.as?.TP,
-          basePv: summary?.as?.PV,
+          alphaStrike: {
+            basePv: summary?.as?.PV,
+            unitType: summary?.type,
+            unitSubtype: summary?.subtype,
+            abilities: {
+              unitId: unit?.id ?? person.id,
+              pilotAbilities: structuredClone([...(person.abilities ?? [])]),
+              formationAbilities: unit?.formationAbilities(),
+              group,
+              unitTypeCode: summary?.as?.TP,
+            },
+          },
         },
       },
     );
@@ -234,27 +243,36 @@ export class ForcePilotEditorService {
       await this.applyAction(force, person.id, result.action);
       return;
     }
+    const edited = result.crew[0];
+    const abilities = result.alphaStrike;
+    if (!edited || !abilities) return;
     const applied = await this.savePerson(force, person.id, {
-      name: result.name.trim() || undefined,
-      notes: result.notes || undefined,
-      portrait: result.portrait,
-      edge: result.edge,
-      gunnery: result.skill,
-      abilities: result.abilities,
+      name: edited.name.trim() || undefined,
+      notes: edited.notes || undefined,
+      portrait: edited.portrait,
+      edge: edited.edge,
+      gunnery: edited.gunnery,
+      abilities: abilities.pilotAbilities,
       commander: result.commander ? true : undefined,
     });
     if (!applied || !unit || unit.pilot()?.id !== person.id) return;
     if (group) {
       FormationAbilityAssignmentUtil.reconcileGroupFormationAssignments(group, {
-        abilityOverrides: result.formationAbilityOverrides ?? new Map([[unit.id, result.formationAbilities]]),
+        abilityOverrides: abilities.formationAbilityOverrides ?? new Map([[unit.id, abilities.formationAbilities]]),
         commanderUnitId: result.commander
           ? unit.id
           : (group.units().find((candidate) => candidate.id !== unit.id && candidate.commander())?.id ?? null),
       });
     } else {
-      unit.setFormationAbilities(result.formationAbilities);
+      unit.setFormationAbilities(abilities.formationAbilities);
       unit.setFormationCommander(result.commander);
     }
+  }
+
+  private commanderDisplayName(unit: ASForceUnit): string {
+    const unitName = this.injector.get(UnitNameService).name(unit.getSummary());
+    const pilotName = unit.alias()?.trim();
+    return pilotName ? `${unitName} (${pilotName})` : unitName;
   }
 
   private async savePerson(force: Force, personId: string, patch: Partial<Omit<ForcePerson, 'id'>>): Promise<boolean> {

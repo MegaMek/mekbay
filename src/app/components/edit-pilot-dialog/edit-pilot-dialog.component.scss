@@ -1,26 +1,3 @@
-.commander-layout {
-  align-items: flex-start;
-}
-
-@container (max-width: 400px) {
-  .commander-layout {
-    align-items: stretch;
-  }
-}
-
-.commander-name-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  flex: 1 1 0;
-  min-width: 0;
-
-  > .crew-list {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-}
-
 .crew-list {
   display: flex;
   flex-direction: column;
@@ -115,12 +92,13 @@
   height: 34px;
 }
 
-.crew-member-editor.with-portrait {
+// Actions and portrait sit beside the name and skills; everything below spans the dialog.
+:host(:not(.phone-layout)) .crew-member-editor.with-side {
   grid-template-columns: auto minmax(0, 1fr);
-  // The first row takes any height the portrait column adds, so the name sits on the skills.
+  // The first row takes any height the side adds, so the name sits on the skills.
   grid-template-rows: 1fr;
 
-  > .portrait-column {
+  > .profile-side {
     grid-column: 1;
     grid-row: 1 / span 2;
     justify-self: start;
@@ -141,15 +119,15 @@
     grid-column: 1 / -1;
   }
 
-  &.dual-skills > .portrait-column {
+  &.dual-skills > .profile-side {
     grid-row: 1 / span 3;
   }
 }
 
 @container (max-width: 420px) {
-  .crew-member-editor.with-portrait {
-    > .portrait-column,
-    &.dual-skills > .portrait-column {
+  :host(:not(.phone-layout)) .crew-member-editor.with-side {
+    > .profile-side,
+    &.dual-skills > .profile-side {
       grid-row: 1;
     }
     > .crew-skills {
@@ -158,66 +136,35 @@
   }
 }
 
+.profile-side {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+// Phone: the portrait is centered above the fields, the commander toggle left of it, the other actions right.
 :host(.phone-layout) {
-  .commander-name-row {
-    display: block;
+  .profile-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: 12px;
   }
-
-  .crew-member-editor {
-    > .name-field {
-      grid-column: 1 / -1;
-      grid-row: 1;
-    }
-    > .crew-skills {
-      grid-column: 1 / -1;
-      grid-row: 2;
-    }
-    > .secondary-skills {
-      grid-row: auto;
-    }
-    > .pilot-actions {
-      grid-column: 1 / -1;
-      grid-row: 3;
-      align-self: center;
-    }
-
-    &.with-portrait {
-      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-
-      > .portrait-column,
-      &.dual-skills > .portrait-column {
-        grid-column: 2;
-        grid-row: 1;
-        justify-self: center;
-      }
-      > .name-field {
-        grid-row: 2;
-      }
-      > .crew-skills:not(.secondary-skills) {
-        grid-row: 3;
-      }
-      > .pilot-actions {
-        display: contents;
-      }
-      .group-commander-toggle {
-        grid-column: 1;
-        grid-row: 1;
-        justify-self: end;
-        align-self: start;
-      }
-      .personnel-actions {
-        grid-column: 3;
-        grid-row: 1;
-        justify-self: start;
-        align-self: start;
-      }
-    }
-  }
-
   .pilot-actions {
-    flex-direction: row;
-    justify-content: center;
-    align-items: center;
+    display: contents;
+  }
+  .group-commander-toggle {
+    grid-column: 1;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .portrait-column {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .personnel-actions {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: start;
   }
 }
 
@@ -295,7 +242,6 @@
   background-color: currentColor;
   mask: url('/images/delete.svg') center / contain no-repeat;
 }
-
 
 .field-label.commander {
   color: var(--bt-yellow);

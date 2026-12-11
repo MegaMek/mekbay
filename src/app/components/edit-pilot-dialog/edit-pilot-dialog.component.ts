@@ -10,6 +10,7 @@ import {
   inject,
   Injector,
   signal,
+  viewChild,
   viewChildren,
   type WritableSignal,
 } from '@angular/core';
@@ -37,6 +38,13 @@ import { CommanderIconComponent } from '../commander-icon/commander-icon.compone
 import type { CrewEditAction, CrewEditActions } from '../force-crew/crew-edit-actions';
 import { DEFAULT_GUNNERY_SKILL, DEFAULT_PILOTING_SKILL, MAX_CREW_WOUNDS } from '../../models/crew-member.model';
 import type { CrewSkillSet } from '../../models/unit-crew-policy';
+import type { UnitSubtype, UnitType } from '../../models/entity/types/classification';
+import { adjustPointValueForSkill } from '../../utils/pv-skill-adjustment.util';
+import {
+  ASPilotAbilitiesComponent,
+  type ASPilotAbilitiesData,
+  type ASPilotAbilitiesResult,
+} from '../as-pilot-abilities/as-pilot-abilities.component';
 
 export interface EditPilotDialogData {
   /** Omitted for detached generator previews whose primary pair is already unit-specific. */
@@ -70,12 +78,23 @@ export interface EditPilotDialogData {
   preSkillBv?: number;
   /** Detached unit facts for effective piloting and BV calculations. */
   skillFacts?: CBTSkillUnitFacts;
+  /** Alpha Strike: the pilot has one Skill, kept in `gunnery`, and no `piloting`. */
+  alphaStrike?: {
+    /** PV at Skill 4, for the PV preview. */
+    basePv?: number;
+    unitType?: UnitType;
+    unitSubtype?: UnitSubtype;
+    /** Omitted when the caller cannot persist ability changes. */
+    abilities?: ASPilotAbilitiesData;
+  };
 }
 
 export interface EditPilotResult {
   action?: CrewEditAction;
   crew: EditPilotCrewPosition[];
   commander: boolean;
+  /** Present when the Alpha Strike abilities were editable. */
+  alphaStrike?: ASPilotAbilitiesResult;
 }
 
 /** Detached dialog DTO; the dialog never receives a CrewMember instance. */
@@ -87,8 +106,10 @@ export interface EditPilotCrewPosition {
   readonly wounds?: number;
   /** Present for persistent people, who own their Edge points. */
   readonly edge?: number;
+  /** The one Skill of an Alpha Strike pilot. */
   readonly gunnery: number;
-  readonly piloting: number;
+  /** Absent for Alpha Strike pilots. */
+  readonly piloting?: number;
   readonly aeroGunnery?: number;
   readonly aeroPiloting?: number;
 }
@@ -106,7 +127,7 @@ interface EditableCrewMember {
   readonly wounds: WritableSignal<number>;
   readonly edge?: WritableSignal<number>;
   readonly gunnery: WritableSignal<number>;
-  readonly piloting: WritableSignal<number>;
+  readonly piloting?: WritableSignal<number>;
   readonly generatingName: WritableSignal<boolean>;
 }
 
@@ -190,6 +211,7 @@ export function buildCrewSkillPreviewEntries(
     PilotEdgeFieldComponent,
     PilotNotesFieldComponent,
     PilotPortraitFieldComponent,
+    ASPilotAbilitiesComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -202,6 +224,7 @@ export function buildCrewSkillPreviewEntries(
 export class EditPilotDialogComponent {
   private commanderSelectionRequestId = 0;
   nameInputs = viewChildren<ElementRef<HTMLInputElement>>('nameInput');
+  private readonly abilities = viewChild(ASPilotAbilitiesComponent);
 
   public dialogRef = inject(DialogRef<EditPilotResult | null, EditPilotDialogComponent>);
   readonly data: EditPilotDialogData = inject(DIALOG_DATA) as EditPilotDialogData;
@@ -227,7 +250,7 @@ export class EditPilotDialogComponent {
     wounds: signal(member.wounds ?? 0),
     edge: member.edge === undefined ? undefined : signal(member.edge),
     gunnery: signal(member.gunnery),
-    piloting: signal(member.piloting),
+    piloting: member.piloting === undefined ? undefined : signal(member.piloting),
     generatingName: signal(false),
   }));
   selectedGroupCommander = signal<boolean>(this.data.commander ?? false);
@@ -238,10 +261,13 @@ export class EditPilotDialogComponent {
     this.crew[index].wounds.update((current) => (current === wounds ? wounds - 1 : wounds));
   }
 
-  readonly hasBvPreview = this.data.preSkillBv != null && this.data.skillFacts != null;
+  /** PV for Alpha Strike, BV otherwise. */
+  readonly hasValuePreview = this.data.alphaStrike
+    ? this.data.alphaStrike.basePv != null
+    : this.data.preSkillBv != null && this.data.skillFacts != null;
   /** Preview changing only the selected skill pair, retaining the other skills. */
   private buildBvMatrix(skillSet: 'ground' | 'aerospace'): number[][] {
-    if (!this.hasBvPreview) return [];
+    if (!this.hasValuePreview) return [];
     const crew = this.crewSnapshot();
     const { gunneryField, pilotingField } = SKILL_GROUPS[skillSet];
     return SKILL_VALUES.map((gunnery) =>
@@ -281,10 +307,9 @@ export class EditPilotDialogComponent {
       const piloting = member[group.pilotingField];
       return (
         gunnery &&
-        piloting &&
         (this.canEditSkills(group.skillSet) ||
           gunnery() !== DEFAULT_GUNNERY_SKILL ||
-          piloting() !== DEFAULT_PILOTING_SKILL)
+          (piloting && piloting() !== DEFAULT_PILOTING_SKILL))
       );
     });
   }
@@ -300,7 +325,7 @@ export class EditPilotDialogComponent {
     });
 
     componentRef.setInput('matrix', this.buildBvMatrix(skillSet));
-    componentRef.setInput('showBv', this.hasBvPreview);
+    componentRef.setInput('showBv', this.hasValuePreview);
     const crew = this.crewSnapshot();
     componentRef.setInput('selectedGunnery', getSyntheticCrewSkill(crew, 'gunnery', [], skillSet));
     componentRef.setInput('selectedPiloting', getSyntheticCrewSkill(crew, 'piloting', [], skillSet));
@@ -326,8 +351,11 @@ export class EditPilotDialogComponent {
     if (value && !this.selectedGroupCommander()) {
       const otherCommanderName = this.data.commanderContext?.conflictingCommanderDisplayName;
       if (otherCommanderName) {
+        const formationNote = this.data.alphaStrike?.abilities?.group
+          ? ' and may also remove commander-only formation abilities from that unit'
+          : '';
         const confirmed = await this.dialogsService.requestConfirmation(
-          `${otherCommanderName} is currently marked as the group commander. Making this unit the commander will remove that flag from ${otherCommanderName}. Continue?`,
+          `${otherCommanderName} is currently marked as the group commander. Making this unit the commander will remove that flag from ${otherCommanderName}${formationNote}. Continue?`,
           'Replace Group Commander',
           'warning',
         );
@@ -360,8 +388,8 @@ export class EditPilotDialogComponent {
 
     componentRef.setInput('entries', this.buildEntries(index, field));
     componentRef.setInput('selectedSkill', value());
-    componentRef.setInput('valueLabel', 'BV');
-    componentRef.setInput('showPreview', this.hasBvPreview);
+    componentRef.setInput('valueLabel', this.data.alphaStrike ? 'PV' : 'BV');
+    componentRef.setInput('showPreview', this.hasValuePreview);
     componentRef.setInput('title', title);
 
     outputToObservable(componentRef.instance.selected)
@@ -394,20 +422,28 @@ export class EditPilotDialogComponent {
       ...(this.data.editWounds ? { wounds: member.wounds() } : {}),
       ...(member.edge === undefined ? {} : { edge: member.edge() }),
       gunnery: member.gunnery(),
-      piloting: member.piloting(),
+      ...(member.piloting === undefined ? {} : { piloting: member.piloting() }),
       ...(member.aeroGunnery === undefined ? {} : { aeroGunnery: member.aeroGunnery() }),
       ...(member.aeroPiloting === undefined ? {} : { aeroPiloting: member.aeroPiloting() }),
     }));
   }
 
   private calculateBv(gunnery: number, piloting: number): number {
-    if (!this.hasBvPreview) return 0;
+    if (!this.hasValuePreview) return 0;
     return adjustCBTBattleValueForSkills(this.data.preSkillBv!, gunnery, piloting, this.data.skillFacts!);
   }
 
   private buildEntries(index: number, skillType: CrewSkillField): SkillPreviewEntry[] {
-    if (!this.hasBvPreview) {
+    if (!this.hasValuePreview) {
       return SKILL_VALUES.map((skill) => ({ skill, adjustedValue: 0, delta: 0 }));
+    }
+    const basePv = this.data.alphaStrike?.basePv;
+    if (basePv != null) {
+      const baseValue = adjustPointValueForSkill(basePv, DEFAULT_GUNNERY_SKILL);
+      return SKILL_VALUES.map((skill) => {
+        const adjustedValue = adjustPointValueForSkill(basePv, skill);
+        return { skill, adjustedValue, delta: adjustedValue - baseValue };
+      });
     }
     return buildCrewSkillPreviewEntries(
       this.crewSnapshot(),
@@ -424,13 +460,14 @@ export class EditPilotDialogComponent {
     const member = this.crew[index];
     if (member.generatingName()) return;
     member.generatingName.set(true);
+    const unit = this.data.skillFacts ?? this.data.alphaStrike;
     try {
       const name = await this.pilotNames.generateName({
         factionId: this.data.factionId,
         isAerospace: !!this.data.isAerospace,
         isCommander: this.selectedGroupCommander(),
-        unitType: this.data.skillFacts?.unitType,
-        unitSubtype: this.data.skillFacts?.unitSubtype,
+        unitType: unit?.unitType,
+        unitSubtype: unit?.unitSubtype,
         era: this.data.era?.years,
       });
       if (!name) {
@@ -471,14 +508,16 @@ export class EditPilotDialogComponent {
       );
       if (!confirmed || this.destroyRef.destroyed) return;
     }
+    const abilities = this.abilities();
     this.dialogRef.close({
       ...(action ? { action } : {}),
       crew: this.crewSnapshot().map((member, index) => ({
         ...member,
         name: member.name.trim(),
-        piloting: this.data.disablePiloting ? this.data.crew[index].piloting : member.piloting,
+        ...(this.data.disablePiloting ? { piloting: this.data.crew[index].piloting } : {}),
       })),
       commander: this.selectedGroupCommander(),
+      ...(abilities ? { alphaStrike: abilities.result() } : {}),
     });
   }
 

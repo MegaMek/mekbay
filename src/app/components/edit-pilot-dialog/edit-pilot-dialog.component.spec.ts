@@ -20,8 +20,6 @@ import { LoggerService } from '../../services/logger.service';
 import { OptionsService } from '../../services/options.service';
 import { OverlayManagerService } from '../../services/overlay-manager.service';
 import { PilotNameCatalogService } from '../../services/catalogs/pilot-name-catalog.service';
-import { UnitNameService } from '../../services/unit-name.service';
-import { EditASPilotDialogComponent } from '../edit-as-pilot-dialog/edit-as-pilot-dialog.component';
 
 const CREW: CrewMemberDetails[] = [
   { id: 0, name: 'Pilot', gunnery: 4, piloting: 2 },
@@ -117,6 +115,7 @@ describe('CBT multi-crew pilot dialog logic', () => {
         ],
       },
       selectedGroupCommander: () => true,
+      abilities: () => undefined,
       dialogRef: { close },
       crewSnapshot: (EditPilotDialogComponent.prototype as any).crewSnapshot,
     };
@@ -224,6 +223,44 @@ describe('CBT multi-crew pilot dialog logic', () => {
     expect(generate).toHaveBeenCalledTimes(1);
   });
 
+  it('passes the commander, faction, era and unit type to name generation and reports a failure', async () => {
+    const input = document.createElement('input');
+    input.maxLength = 80;
+    const generate = jasmine.createSpy('generate').and.resolveTo('Jane "Specter" Smith');
+    const harness = {
+      crew: [{ name: signal(''), generatingName: signal(false) }],
+      nameInputs: () => [{ nativeElement: input }],
+      pilotNames: { generateName: generate },
+      logger: { warn: jasmine.createSpy('warn') },
+      data: {
+        factionId: 27,
+        isAerospace: true,
+        era: { years: { from: 3050, to: 3061 } },
+        alphaStrike: { unitType: 'Aero', unitSubtype: 'WarShip' },
+      },
+      selectedGroupCommander: () => true,
+    };
+
+    await EditPilotDialogComponent.prototype.fillRandomName.call(harness as never, 0);
+
+    expect(generate).toHaveBeenCalledOnceWith({
+      factionId: 27,
+      isAerospace: true,
+      isCommander: true,
+      unitType: 'Aero',
+      unitSubtype: 'WarShip',
+      era: { from: 3050, to: 3061 },
+    });
+    expect(input.value).toBe('Jane "Specter" Smith');
+
+    generate.and.rejectWith(new Error('offline'));
+    await EditPilotDialogComponent.prototype.fillRandomName.call(harness as never, 0);
+
+    expect(input.value).toBe('Jane "Specter" Smith');
+    expect(harness.crew[0].generatingName()).toBeFalse();
+    expect(harness.logger.warn).toHaveBeenCalledOnceWith('Pilot name generation failed: offline');
+  });
+
   it('confirms commander replacement using only detached dialog context', async () => {
     const selected = signal(false);
     const requestConfirmation = jasmine.createSpy('requestConfirmation').and.resolveTo(true);
@@ -266,7 +303,6 @@ describe('Pilot dialog skill previews and reserve controls', () => {
           useValue: { isPhone: signal(false), windowWidth: signal(1024), windowHeight: signal(768) },
         },
         { provide: OptionsService, useValue: { options: () => ({ ASUseHex: false }) } },
-        { provide: UnitNameService, useValue: {} },
       ],
     });
   });
@@ -303,7 +339,7 @@ describe('Pilot dialog skill previews and reserve controls', () => {
       if (skillSet !== 'both') {
         const member = fixture.componentInstance.crew[0];
         const inactiveGunnery = skillSet === 'ground' ? member.aeroGunnery! : member.gunnery;
-        const inactivePiloting = skillSet === 'ground' ? member.aeroPiloting! : member.piloting;
+        const inactivePiloting = skillSet === 'ground' ? member.aeroPiloting! : member.piloting!;
         const originalGunnery = inactiveGunnery();
         const originalPiloting = inactivePiloting();
         for (const [gunnery, piloting] of [[4, 5], [0, 5], [4, 0]]) {
@@ -577,26 +613,67 @@ describe('Pilot dialog skill previews and reserve controls', () => {
     );
   });
 
-  it('allows an Alpha Strike reserve commander toggle without a unit or group', async () => {
-    TestBed.overrideProvider(DIALOG_DATA, {
-      useValue: {
-        unitId: 'reserve',
-        name: 'Alex',
-        skill: 4,
-        abilities: [],
-        personnelActions: { canUnassign: false, canDelete: true },
-      },
-    });
-    const fixture = TestBed.createComponent(EditASPilotDialogComponent);
+  it('edits an Alpha Strike pilot as one Skill with a PV preview, abilities and the shared actions', async () => {
+    data.crew = [{ id: 0, name: 'Alex', gunnery: 3 }];
+    data.personnelActions = { canUnassign: true, canDelete: true };
+    data.editWounds = undefined;
+    delete data.preSkillBv;
+    delete data.skillFacts;
+    data.alphaStrike = { basePv: 40, abilities: { unitId: 'reserve', pilotAbilities: ['animal_mimicry', 'marksman'] } };
+    const fixture = TestBed.createComponent(EditPilotDialogComponent);
     fixture.detectChanges();
-    const commander = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
-      '[aria-label="Set as commander"]',
-    )!;
-    commander.click();
-    await fixture.whenStable();
+    const root = fixture.nativeElement as HTMLElement;
 
-    expect(commander.getAttribute('aria-pressed')).toBe('true');
-    fixture.componentInstance.submit();
-    expect(close).toHaveBeenCalledWith(jasmine.objectContaining({ commander: true }));
+    const skills = root.querySelectorAll<HTMLButtonElement>('.crew-skills button');
+    expect(skills.length).toBe(1);
+    expect(root.querySelector('.crew-skills label')?.textContent?.trim()).toBe('Skill');
+    expect(root.querySelector('.wounds-bar')).toBeNull();
+    for (const label of ['Set as commander', 'Unassign', 'Delete']) {
+      expect(root.querySelector(`.pilot-actions [aria-label="${label}"]`)).not.toBeNull();
+    }
+    expect([...root.querySelectorAll('.wide-dialog-actions button')].map((button) => button.textContent)).toEqual([
+      'CONFIRM',
+      'DISMISS',
+    ]);
+    expect(root.querySelectorAll('as-pilot-abilities .selected-ability-info').length).toBe(2);
+    expect(root.querySelector('as-pilot-abilities .formation-section')).toBeNull();
+
+    skills[0].click();
+    await fixture.whenStable();
+    const options = TestBed.inject(OverlayContainer).getContainerElement().querySelectorAll<HTMLElement>(
+      '.skill-option',
+    );
+    expect(options[3].querySelector('.adjusted-value')?.textContent?.trim()).toBe('PV: 48');
+    expect(options[3].querySelector('.delta')?.textContent?.trim()).toBe('+8');
+    expect(options[5].querySelector('.delta')?.textContent?.trim()).toBe('-4');
+    // Skill 4 allows one ability costing up to 2: the second is dropped.
+    options[4].click();
+    await fixture.whenStable();
+    expect(root.querySelectorAll('as-pilot-abilities .selected-ability-info').length).toBe(1);
+
+    root.querySelector<HTMLButtonElement>('[aria-label="Set as commander"]')!.click();
+    await fixture.whenStable();
+    await fixture.componentInstance.submit();
+    expect(close).toHaveBeenCalledOnceWith({
+      crew: [{ id: 0, name: 'Alex', gunnery: 4 }],
+      commander: true,
+      alphaStrike: { pilotAbilities: ['animal_mimicry'], formationAbilities: [], formationAbilityOverrides: undefined },
+    });
+  });
+
+  it('keeps Alpha Strike abilities out of a preview that cannot save them', async () => {
+    data.crew = [{ id: 0, name: 'Alex', gunnery: 4 }];
+    data.personnelActions = undefined;
+    data.alphaStrike = {};
+    const fixture = TestBed.createComponent(EditPilotDialogComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('as-pilot-abilities')).toBeNull();
+    expect(root.querySelector('.pilot-actions')).toBeNull();
+    root.querySelector<HTMLButtonElement>('.crew-skills button')!.click();
+    await fixture.whenStable();
+    expect(TestBed.inject(OverlayContainer).getContainerElement().querySelector('.adjusted-value')).toBeNull();
+    await fixture.componentInstance.submit();
+    expect(close).toHaveBeenCalledOnceWith({ crew: [{ id: 0, name: 'Alex', gunnery: 4 }], commander: false });
   });
 });

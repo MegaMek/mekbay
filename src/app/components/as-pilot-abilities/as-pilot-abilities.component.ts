@@ -2,9 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { UnitNameService } from '../../services/unit-name.service';
-import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, viewChild, computed, DestroyRef, Injector } from '@angular/core';
-import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
+import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, computed, DestroyRef, effect, Injector, input, linkedSignal, untracked } from '@angular/core';
 import { ComponentPortal } from '@angular/cdk/portal';
 import { PILOT_ABILITIES, type PilotAbility, type ASCustomPilotAbility, getAbilityLimitsForSkill, type PilotAbilityLimits, getAbilityDetails, formatSummaryMovement } from '../../models/pilot-abilities.model';
 import type { ASForceUnit } from '../../models/as-force-unit.model';
@@ -14,12 +12,9 @@ import { OverlayManagerService } from '../../services/overlay-manager.service';
 import { DialogsService } from '../../services/dialogs.service';
 import { AbilityDropdownPanelComponent, type AbilityDropdownOption } from './ability-dropdown-panel.component';
 import { CustomAbilityDialogComponent } from './custom-ability-dialog.component';
-import { SkillDropdownPanelComponent, type SkillPreviewEntry } from '../skill-dropdown-panel/skill-dropdown-panel.component';
 import { outputToObservable, takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { GameSystem, formatRulesReference, type RulesReference } from '../../models/common.model';
 import type { ASUnitTypeCode } from '../../models/unit-summary.model';
-import { adjustPointValueForSkill } from '../../utils/pv-skill-adjustment.util';
-import { DEFAULT_GUNNERY_SKILL } from '../../models/crew-member.model';
 import {
     FormationAbilityAssignmentUtil,
     type FormationAssignmentPreview,
@@ -28,59 +23,25 @@ import {
     type FormationWideAbilityDescriptor,
 } from '../../utils/formation/formation-ability-assignment.util';
 import { OptionsService } from '../../services/options.service';
-import { PilotNameCatalogService } from '../../services/catalogs/pilot-name-catalog.service';
-import { LoggerService } from '../../services/logger.service';
-import type { Era } from '../../models/eras.model';
-import type { UnitSubtype, UnitType } from '../../models/entity/types/classification';
-import { CommanderIconComponent } from '../commander-icon/commander-icon.component';
-import { PilotEdgeFieldComponent } from '../pilot-edge-field/pilot-edge-field.component';
-import { PilotNotesFieldComponent } from '../pilot-notes-field/pilot-notes-field.component';
-import { PilotPortraitFieldComponent } from '../pilot-portrait-field/pilot-portrait-field.component';
-import type { CrewEditAction, CrewEditActions } from '../force-crew/crew-edit-actions';
 
 /** Represents either a standard ability (by ID) or a custom ability (object) */
 export type AbilitySelection = string | ASCustomPilotAbility;
 
-export interface EditASPilotDialogData {
+export interface ASPilotAbilitiesData {
+    /** The unit this pilot is assigned to, or the person's own id in reserve. */
     unitId: string;
-    name: string;
-    notes?: string;
-    portrait?: string;
-    editPortrait?: boolean;
-    /** Present for persistent people, who own their Edge points. */
-    edge?: number;
-    /** Enable only when the caller owns a persistent person and saves notes. */
-    editNotes?: boolean;
-    personnelActions?: CrewEditActions;
-    skill: number;
-    abilities: AbilitySelection[]; // Array of ability IDs or custom abilities
+    pilotAbilities: AbilitySelection[];
     formationAbilities?: string[];
-    commander?: boolean;
+    /** The unit's group; formation abilities are offered only with one. */
     group?: UnitGroup<ASForceUnit> | null;
-    factionId?: number | null;
-    isAerospace?: boolean;
-    era?: Era | null;
-    unitType?: UnitType;
-    unitSubtype?: UnitSubtype;
-    /** Hide ability controls when the caller cannot persist ability changes. */
-    disableAbilityEditing?: boolean;
     /** The unit's AS type code (e.g. 'BM', 'CV') for filtering abilities by unitTypeFilter. */
     unitTypeCode?: ASUnitTypeCode;
-    /** Base PV at skill 4 for PV preview calculation. */
-    basePv?: number;
 }
 
-export interface EditASPilotResult {
-    action?: CrewEditAction;
-    name: string;
-    notes?: string;
-    portrait?: string;
-    edge?: number;
-    skill: number;
-    abilities: AbilitySelection[]; // Array of ability IDs or custom abilities
+export interface ASPilotAbilitiesResult {
+    pilotAbilities: AbilitySelection[];
     formationAbilities: string[];
     formationAbilityOverrides?: Map<string, string[]>;
-    commander: boolean;
 }
 
 interface FormationEffectCardView {
@@ -90,67 +51,37 @@ interface FormationEffectCardView {
     effects: FormationEffectPreview[];
 }
 
+/** The Alpha Strike part of the pilot dialog: special pilot abilities and formation abilities. */
 @Component({
-    selector: 'edit-as-pilot-dialog',
-    imports: [CommanderIconComponent, PilotEdgeFieldComponent, PilotNotesFieldComponent, PilotPortraitFieldComponent],
+    selector: 'as-pilot-abilities',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    host: {
-        class: 'fullscreen-dialog-host glass'
-    },
-    templateUrl: './edit-as-pilot-dialog.component.html',
-    styleUrl: './edit-as-pilot-dialog.component.scss'
+    templateUrl: './as-pilot-abilities.component.html',
+    styleUrl: './as-pilot-abilities.component.scss'
 })
-export class EditASPilotDialogComponent {
-    readonly unitNames = inject(UnitNameService);
-    private commanderSelectionRequestId = 0;
-    nameInput = viewChild.required<ElementRef<HTMLInputElement>>('nameInput');
-    skillTrigger = viewChild.required<ElementRef<HTMLDivElement>>('skillTrigger');
+export class ASPilotAbilitiesComponent {
+    readonly data = input.required<ASPilotAbilitiesData>();
+    /** The pilot's Skill as edited in the dialog; it sets how many abilities fit. */
+    readonly skill = input.required<number>();
+    /** The commander choice as edited in the dialog; it decides commander-only formation abilities. */
+    readonly commander = input(false);
 
-    dropdownTrigger0 = viewChild<ElementRef<HTMLButtonElement>>('dropdownTrigger0');
-    dropdownTrigger1 = viewChild<ElementRef<HTMLButtonElement>>('dropdownTrigger1');
-    dropdownTrigger2 = viewChild<ElementRef<HTMLButtonElement>>('dropdownTrigger2');
-
-    public dialogRef = inject(DialogRef<EditASPilotResult | null, EditASPilotDialogComponent>);
-    readonly data: EditASPilotDialogData = inject(DIALOG_DATA) as EditASPilotDialogData;
     private overlayManager = inject(OverlayManagerService);
     private dialogsService = inject(DialogsService);
     private injector = inject(Injector);
     private destroyRef = inject(DestroyRef);
     private readonly optionsService = inject(OptionsService);
-    private readonly pilotNames = inject(PilotNameCatalogService);
-    private readonly logger = inject(LoggerService);
     readonly formatRuleReference = formatRulesReference;
 
-    availableAbilities = signal<PilotAbility[]>(PILOT_ABILITIES);
-    selectedAbilities = signal<(AbilitySelection | null)[]>([null, null, null]);
-    selectedFormationAbilities = signal<string[]>([]);
-    selectedFormationCommander = signal<boolean>(false);
+    /** Three slots, the most any Skill allows. */
+    selectedAbilities = linkedSignal<(AbilitySelection | null)[]>(() =>
+        Array.from({ length: 3 }, (_, slot) => this.data().pilotAbilities[slot] ?? null));
+    selectedFormationAbilities = linkedSignal<string[]>(() => [...(this.data().formationAbilities ?? [])]);
     formationAbilityOverrides = signal<Map<string, string[]>>(new Map());
     openDropdown = signal<number | null>(null);
     openFormationDropdownKey = signal<string | null>(null);
-    currentSkill = signal<number>(4);
-    readonly nameHasText = signal(!!this.data.name.trim());
-    readonly notes = signal(this.data.notes ?? '');
-    readonly portrait = signal(this.data.portrait);
-    readonly edge = signal(this.data.edge ?? 0);
-    readonly generatingName = signal(false);
-
-    private readonly hasPvPreview = this.data.basePv != null;
-
-    skillEntries = computed<SkillPreviewEntry[]>(() => {
-        if (!this.hasPvPreview) {
-            return [0, 1, 2, 3, 4, 5, 6, 7, 8].map(skill => ({ skill, adjustedValue: 0, delta: 0 }));
-        }
-        const basePv = this.data.basePv!;
-        const baselineValue = adjustPointValueForSkill(basePv, DEFAULT_GUNNERY_SKILL);
-        return [0, 1, 2, 3, 4, 5, 6, 7, 8].map(skill => {
-            const adjustedValue = adjustPointValueForSkill(basePv, skill);
-            return { skill, adjustedValue, delta: adjustedValue - baselineValue };
-        });
-    });
 
     abilityLimits = computed<PilotAbilityLimits>(() => {
-        return getAbilityLimitsForSkill(this.currentSkill());
+        return getAbilityLimitsForSkill(this.skill());
     });
 
     currentAbilityCount = computed(() => {
@@ -158,25 +89,23 @@ export class EditASPilotDialogComponent {
     });
 
     effectiveCommanderUnitId = computed<string | null>(() => {
-        if (!this.data.group) {
-            return this.selectedFormationCommander() ? this.data.unitId : null;
+        const { group, unitId } = this.data();
+        if (this.commander()) {
+            return unitId;
         }
 
-        if (this.selectedFormationCommander()) {
-            return this.data.unitId;
-        }
-
-        return this.data.group.units().find((unit) =>
-            unit.id !== this.data.unitId && unit.commander()
+        return group?.units().find((unit) =>
+            unit.id !== unitId && unit.commander()
         )?.id ?? null;
     });
 
     formationPreview = computed<FormationAssignmentPreview | null>(() => {
-        if (!this.data.group) {
+        const group = this.data().group;
+        if (!group) {
             return null;
         }
 
-        return FormationAbilityAssignmentUtil.previewGroupFormationAssignments(this.data.group, {
+        return FormationAbilityAssignmentUtil.previewGroupFormationAssignments(group, {
             abilityOverrides: this.buildFormationAbilityOverrides(),
             commanderUnitId: this.effectiveCommanderUnitId(),
         });
@@ -188,7 +117,7 @@ export class EditASPilotDialogComponent {
 
     formationWideAbilities = computed<FormationWideAbilityDescriptor[]>(() => {
         const preview = this.formationPreview();
-        if (!preview || !preview.eligibleUnitIds.includes(this.data.unitId)) {
+        if (!preview || !preview.eligibleUnitIds.includes(this.data().unitId)) {
             return [];
         }
 
@@ -234,16 +163,12 @@ export class EditASPilotDialogComponent {
     });
 
     hasResettableFormationAssignments = computed<boolean>(() => {
-        if (!this.data.group) {
-            return false;
-        }
-
         const overrides = this.buildFormationAbilityOverrides();
         if (!overrides) {
             return false;
         }
 
-        return this.data.group.units().some((unit) => {
+        return this.data().group!.units().some((unit) => {
             const requestedAbilityIds = overrides.has(unit.id)
                 ? overrides.get(unit.id) ?? []
                 : unit.formationAbilities();
@@ -251,98 +176,39 @@ export class EditASPilotDialogComponent {
         });
     });
 
-    persistedOtherCommander = computed<ASForceUnit | null>(() => {
-        if (!this.data.group) {
-            return null;
-        }
-
-        return this.data.group.units().find((unit) =>
-            unit.id !== this.data.unitId && unit.commander()
-        ) ?? null;
-    });
-
-    persistedOtherCommanderName = computed<string | null>(() => {
-        const commander = this.persistedOtherCommander();
-        if (!commander) {
-            return null;
-        }
-
-        return this.formatCommanderDisplayName(commander);
-    });
-
-    formationCommanderSummary = computed<string>(() => {
-        if (this.selectedFormationCommander()) {
-            return 'This unit is designated as the group commander.';
-        }
-
-        const otherCommanderName = this.persistedOtherCommanderName();
-        if (otherCommanderName) {
-            return `Current group commander: ${otherCommanderName}.`;
-        }
-
-        return 'No commander is currently selected for this group.';
-    });
-
-    formationCommanderWarning = computed<string | null>(() => {
-        if (this.selectedFormationCommander()) {
-            return null;
-        }
-
-        const otherCommanderName = this.persistedOtherCommanderName();
-        if (!otherCommanderName) {
-            return null;
-        }
-
-        return `Selecting this unit will remove the commander flag from ${otherCommanderName} and may also remove commander-only formation abilities from that unit.`;
-    });
-
-    private formatCommanderDisplayName(unit: ASForceUnit): string {
-        const pilotName = unit.alias()?.trim();
-        const unitName = this.unitNames.name(unit.getSummary());
-        if (pilotName) {
-            return `${unitName} (${pilotName})`;
-        }
-        return unitName;
-    }
-
     remainingCost = computed(() => {
         return this.abilityLimits().maxCost - this.totalCost();
     });
 
-    totalCost = computed(() => {
-        return this.selectedAbilities().reduce((sum, ability) => {
-            if (!ability) return sum;
-            if (this.isCustomAbility(ability)) {
-                return sum + ability.cost;
-            }
-            const standardAbility = this.getAbilityById(ability);
-            return sum + (standardAbility?.cost || 0);
-        }, 0);
-    });
+    totalCost = computed(() => this.calculateTotalCost(this.selectedAbilities()));
 
     constructor() {
-        // Initialize skill first (needed for limits calculation)
-        this.currentSkill.set(this.data.skill);
-        this.selectedFormationAbilities.set([...(this.data.formationAbilities ?? [])]);
-        this.selectedFormationCommander.set(this.data.commander ?? false);
-
-        // Initialize with existing abilities from data (max 3 slots)
-        const initialAbilities: (AbilitySelection | null)[] = [null, null, null];
-        if (this.data.abilities && this.data.abilities.length > 0) {
-            for (let i = 0; i < Math.min(this.data.abilities.length, 3); i++) {
-                initialAbilities[i] = this.data.abilities[i] || null;
+        let enforcedSkill: number | undefined;
+        effect(() => {
+            const skill = this.skill();
+            // Abilities loaded over the limits stay, shown in red, until the Skill changes.
+            if (enforcedSkill !== undefined && enforcedSkill !== skill) {
+                untracked(() => this.enforceAbilityLimits());
             }
-        }
-        this.selectedAbilities.set(initialAbilities);
-        this.normalizeFormationSelectionState();
+            enforcedSkill = skill;
+        });
 
         // Cleanup overlays when dialog is destroyed
         this.destroyRef.onDestroy(() => {
             this.closeDropdownOverlay();
             this.closeFormationDropdownOverlay();
             this.closeCustomAbilityOverlay();
-            this.overlayManager.closeManagedOverlay('skill-dropdown');
         });
+    }
+
+    /** What the dialog saves: the chosen abilities and this group's formation assignments. */
+    result(): ASPilotAbilitiesResult {
+        const data = this.data();
+        return {
+            pilotAbilities: this.selectedAbilities().filter((ability): ability is AbilitySelection => ability !== null),
+            formationAbilities: [...(this.formationPreview()?.assignmentsByUnitId.get(data.unitId) ?? this.selectedFormationAbilities())],
+            formationAbilityOverrides: this.buildFormationAbilityOverrides(),
+        };
     }
 
     /** Type guard: check if an ability selection is a custom ability */
@@ -368,7 +234,7 @@ export class EditASPilotDialogComponent {
         if (!standardAbility) return null;
         
         const details = getAbilityDetails(standardAbility, GameSystem.AS);
-        const unitTypeCode = this.data.unitTypeCode;
+        const unitTypeCode = this.data().unitTypeCode;
         const unitTypeInvalid = !!(unitTypeCode && details.unitTypeFilter?.length && !details.unitTypeFilter.includes(unitTypeCode));
         return {
             name: standardAbility.name,
@@ -378,15 +244,6 @@ export class EditASPilotDialogComponent {
             rulesRef: details.rulesRef,
             unitTypeInvalid
         };
-    }
-
-    private getDropdownTrigger(slot: number): ElementRef<HTMLButtonElement> | undefined {
-        switch (slot) {
-            case 0: return this.dropdownTrigger0();
-            case 1: return this.dropdownTrigger1();
-            case 2: return this.dropdownTrigger2();
-            default: return undefined;
-        }
     }
 
     private closeDropdownOverlay(): void {
@@ -403,8 +260,8 @@ export class EditASPilotDialogComponent {
         this.overlayManager.closeManagedOverlay('custom-ability-dialog');
     }
 
-    private buildFormationAbilityOverrides(currentAbilityIds: string[] = this.selectedFormationAbilities()): Map<string, string[]> | undefined {
-        if (!this.data.group) {
+    private buildFormationAbilityOverrides(): Map<string, string[]> | undefined {
+        if (!this.data().group) {
             return undefined;
         }
 
@@ -412,17 +269,8 @@ export class EditASPilotDialogComponent {
         for (const [unitId, abilityIds] of this.formationAbilityOverrides()) {
             overrides.set(unitId, [...abilityIds]);
         }
-        overrides.set(this.data.unitId, [...new Set(currentAbilityIds)]);
+        overrides.set(this.data().unitId, [...new Set(this.selectedFormationAbilities())]);
         return overrides;
-    }
-
-    private snapshotFormationAbilityOverrides(): Map<string, string[]> | undefined {
-        const overrides = this.buildFormationAbilityOverrides();
-        if (!overrides) {
-            return undefined;
-        }
-
-        return new Map([...overrides].map(([unitId, abilityIds]) => [unitId, [...abilityIds]]));
     }
 
     getAbilityById(id: string | null): PilotAbility | undefined {
@@ -434,13 +282,9 @@ export class EditASPilotDialogComponent {
         return this.selectedAbilities().some(ability => ability === id);
     }
 
-    getFormationAbilityById(id: string): PilotAbility | undefined {
-        return PILOT_ABILITIES.find((ability) => ability.id === id);
-    }
-
     private buildPilotAbilityDropdownOption(ability: PilotAbility): AbilityDropdownOption {
         const details = getAbilityDetails(ability, GameSystem.AS);
-        const unitTypeCode = this.data.unitTypeCode;
+        const unitTypeCode = this.data().unitTypeCode;
         const unitTypeRestricted = !!(unitTypeCode && details.unitTypeFilter?.length && !details.unitTypeFilter.includes(unitTypeCode));
 
         return {
@@ -455,7 +299,7 @@ export class EditASPilotDialogComponent {
     }
 
     private getFormationDropdownOptionById(id: string): AbilityDropdownOption | null {
-        const pilotAbility = this.getFormationAbilityById(id);
+        const pilotAbility = this.getAbilityById(id);
         if (pilotAbility) {
             return this.buildPilotAbilityDropdownOption(pilotAbility);
         }
@@ -487,50 +331,9 @@ export class EditASPilotDialogComponent {
         };
     }
 
-    /** Check if an ability can be afforded within remaining cost budget */
-    canAffordAbility(cost: number): boolean {
-        return cost <= this.remainingCost();
-    }
-
     /** Check if another ability slot can be used */
     canAddMoreAbilities(): boolean {
         return this.currentAbilityCount() < this.abilityLimits().maxAbilities;
-    }
-
-    /** Handle skill input change to update limits */
-    toggleSkillDropdown(): void {
-        this.closeDropdownOverlay();
-        this.closeFormationDropdownOverlay();
-        this.overlayManager.closeManagedOverlay('skill-dropdown');
-
-        const trigger = this.skillTrigger();
-        if (!trigger) return;
-
-        const portal = new ComponentPortal(SkillDropdownPanelComponent, null, this.injector);
-
-        const { componentRef } = this.overlayManager.createManagedOverlay(
-            'skill-dropdown',
-            trigger,
-            portal,
-            {
-                closeOnOutsideClick: true,
-                matchTriggerWidth: true,
-                anchorActiveSelector: '.skill-option.active'
-            }
-        );
-
-        componentRef.setInput('entries', this.skillEntries());
-        componentRef.setInput('selectedSkill', this.currentSkill());
-        componentRef.setInput('valueLabel', 'PV');
-        componentRef.setInput('title', 'Skill');
-
-        outputToObservable(componentRef.instance.selected)
-            .pipe(takeUntilDestroyed(this.destroyRef))
-            .subscribe((skill: number) => {
-                this.currentSkill.set(skill);
-                this.enforceAbilityLimits();
-                this.overlayManager.closeManagedOverlay('skill-dropdown');
-            });
     }
 
     /** Remove abilities that exceed current skill limits */
@@ -581,7 +384,7 @@ export class EditASPilotDialogComponent {
         }, 0);
     }
 
-    toggleDropdown(slot: number): void {
+    toggleDropdown(slot: number, trigger: HTMLButtonElement): void {
         if (this.openDropdown() === slot) {
             this.closeDropdownOverlay();
             return;
@@ -590,9 +393,6 @@ export class EditASPilotDialogComponent {
         // Close any existing dropdown first
         this.closeFormationDropdownOverlay();
         this.closeDropdownOverlay();
-
-        const trigger = this.getDropdownTrigger(slot);
-        if (!trigger) return;
 
         // Get disabled ability IDs (standard abilities already selected in other slots)
         const disabledIds = this.selectedAbilities()
@@ -614,7 +414,7 @@ export class EditASPilotDialogComponent {
             }
         );
 
-        componentRef.setInput('abilities', this.availableAbilities().map((ability) => this.buildPilotAbilityDropdownOption(ability)));
+        componentRef.setInput('abilities', PILOT_ABILITIES.map((ability) => this.buildPilotAbilityDropdownOption(ability)));
         componentRef.setInput('disabledIds', disabledIds);
         componentRef.setInput('remainingCost', this.remainingCost());
 
@@ -760,7 +560,7 @@ export class EditASPilotDialogComponent {
             }
         }
 
-        this.applyFormationAbilityOverride([...nextAbilityIds]);
+        this.selectedFormationAbilities.set([...nextAbilityIds]);
     }
 
     removeFormationAbility(effect: FormationEffectPreview, slot: number): void {
@@ -776,7 +576,7 @@ export class EditASPilotDialogComponent {
             nextAbilityIds.delete(abilityId);
         }
 
-        this.applyFormationAbilityOverride([...nextAbilityIds]);
+        this.selectedFormationAbilities.set([...nextAbilityIds]);
     }
 
     private openCustomAbilityDialog(slot: number, existingAbility?: ASCustomPilotAbility): void {
@@ -836,16 +636,16 @@ export class EditASPilotDialogComponent {
     }
 
     isFormationEffectEligible(effect: FormationEffectPreview): boolean {
-        return effect.candidateUnitIds.includes(this.data.unitId);
+        return effect.candidateUnitIds.includes(this.data().unitId);
     }
 
     shouldDisplayFormationEffect(effect: FormationEffectPreview): boolean {
         if (effect.descriptor.group.distribution === 'commander') {
-            return this.selectedFormationCommander();
+            return this.commander();
         }
 
         if (effect.descriptor.group.excludeCommander) {
-            return !this.selectedFormationCommander();
+            return !this.commander();
         }
 
         return true;
@@ -871,7 +671,7 @@ export class EditASPilotDialogComponent {
     }
 
     getFormationEffectAssignedAbilityIds(effect: FormationEffectPreview): string[] {
-        return [...(effect.assignedByUnitId.get(this.data.unitId) ?? [])];
+        return [...(effect.assignedByUnitId.get(this.data().unitId) ?? [])];
     }
 
     isFormationEffectAutoAssigned(effect: FormationEffectPreview): boolean {
@@ -928,7 +728,7 @@ export class EditASPilotDialogComponent {
         }
 
         if (effect.descriptor.group.selection === 'choose-one') {
-            const otherRecipients = effect.recipientUnitIds.some((unitId) => unitId !== this.data.unitId);
+            const otherRecipients = effect.recipientUnitIds.some((unitId) => unitId !== this.data().unitId);
             if (otherRecipients && effect.lockedAbilityId && effect.lockedAbilityId !== abilityId) {
                 return false;
             }
@@ -1021,14 +821,14 @@ export class EditASPilotDialogComponent {
 
     getFormationEffectUnavailableText(effect: FormationEffectPreview): string {
         const preview = this.formationPreview();
-        if (preview && !preview.eligibleUnitIds.includes(this.data.unitId)) {
+        if (preview && !preview.eligibleUnitIds.includes(this.data().unitId)) {
             return this.getFormationRequirementsFilterNotice(
                 preview,
                 'This unit is excluded from formation bonus eligibility by the group structure.',
             );
         }
 
-        if (effect.descriptor.group.excludeCommander && this.selectedFormationCommander()) {
+        if (effect.descriptor.group.excludeCommander && this.commander()) {
             return 'Commander units cannot receive this formation bonus.';
         }
 
@@ -1073,37 +873,15 @@ export class EditASPilotDialogComponent {
         return formatSummaryMovement(ability.ability.summary, this.optionsService.options().ASUseHex);
     }
 
-    async setFormationCommanderSelected(value: boolean): Promise<void> {
-        const requestId = ++this.commanderSelectionRequestId;
-        if (value && !this.selectedFormationCommander()) {
-            const otherCommanderName = this.persistedOtherCommanderName();
-            if (otherCommanderName) {
-                const confirmed = await this.dialogsService.requestConfirmation(
-                    `${otherCommanderName} is currently marked as the group commander. Making this unit the commander will remove that flag from ${otherCommanderName} and may also remove commander-only formation abilities from that unit. Continue?`,
-                    'Replace Group Commander',
-                    'warning',
-                );
-                if (requestId !== this.commanderSelectionRequestId) return;
-                if (!confirmed) {
-                    this.selectedFormationCommander.set(false);
-                    return;
-                }
-            }
-        }
-
-        this.selectedFormationCommander.set(value);
-        this.normalizeFormationSelectionState();
-    }
-
     async confirmResetFormationAssignments(): Promise<void> {
-        if (!this.data.group || !this.hasResettableFormationAssignments()) {
+        const group = this.data().group;
+        if (!group || !this.hasResettableFormationAssignments()) {
             return;
         }
 
         this.closeDropdownOverlay();
         this.closeFormationDropdownOverlay();
         this.closeCustomAbilityOverlay();
-        this.overlayManager.closeManagedOverlay('skill-dropdown');
 
         const confirmed = await this.dialogsService.requestConfirmation(
             'This will clear all stored formation ability assignments for every unit in this group. Automatic formation bonuses will be recalculated immediately and may still appear afterward. Continue?',
@@ -1116,101 +894,11 @@ export class EditASPilotDialogComponent {
         }
 
         const overrides = new Map<string, string[]>();
-        for (const unit of this.data.group.units()) {
+        for (const unit of group.units()) {
             overrides.set(unit.id, []);
         }
 
         this.formationAbilityOverrides.set(overrides);
         this.selectedFormationAbilities.set([]);
-        this.normalizeFormationSelectionState();
-    }
-
-    private applyFormationAbilityOverride(abilityIds: string[]): void {
-        if (!this.data.group) {
-            this.selectedFormationAbilities.set([...new Set(abilityIds)]);
-            return;
-        }
-
-        const nextAbilityIds = [...new Set(abilityIds)];
-        const preview = FormationAbilityAssignmentUtil.previewGroupFormationAssignments(this.data.group, {
-            abilityOverrides: this.buildFormationAbilityOverrides(nextAbilityIds),
-            commanderUnitId: this.effectiveCommanderUnitId(),
-        });
-        this.selectedFormationAbilities.set(nextAbilityIds);
-        this.selectedFormationCommander.set(preview.commanderUnitId === this.data.unitId);
-    }
-
-    private normalizeFormationSelectionState(): void {
-        const preview = this.formationPreview();
-        if (!preview) {
-            return;
-        }
-
-        const isCommander = preview.commanderUnitId === this.data.unitId;
-        if (this.selectedFormationCommander() !== isCommander) {
-            this.selectedFormationCommander.set(isCommander);
-        }
-    }
-
-    async fillRandomName(): Promise<void> {
-        if (this.generatingName()) return;
-        this.generatingName.set(true);
-        try {
-            const name = await this.pilotNames.generateName({
-                factionId: this.data.factionId ?? this.data.group?.force.faction()?.id,
-                isAerospace: !!this.data.isAerospace,
-                isCommander: this.selectedFormationCommander(),
-                unitType: this.data.unitType,
-                unitSubtype: this.data.unitSubtype,
-                era: this.data.era?.years ?? this.data.group?.force.era()?.years,
-            });
-            if (!name) {
-                this.logger.warn('Pilot name generation returned no name.');
-                return;
-            }
-            const input = this.nameInput().nativeElement;
-            input.value = name.slice(0, input.maxLength);
-            this.nameHasText.set(!!input.value.trim());
-            input.focus();
-            input.select();
-        } catch (error) {
-            this.logger.warn(`Pilot name generation failed: ${error instanceof Error ? error.message : String(error)}`);
-        } finally {
-            this.generatingName.set(false);
-        }
-    }
-
-    clearName(): void {
-        const input = this.nameInput().nativeElement;
-        input.value = '';
-        this.nameHasText.set(false);
-        input.focus();
-    }
-
-    onNameInput(event: Event): void {
-        this.nameHasText.set(!!(event.target as HTMLInputElement).value.trim());
-    }
-
-    submit(action?: CrewEditAction) {
-        const name = this.nameInput().nativeElement.value.trim();
-        const skill = this.currentSkill();
-        const abilities = this.selectedAbilities().filter((a): a is AbilitySelection => a !== null);
-        const preview = this.formationPreview();
-        this.dialogRef.close({
-            ...(action ? { action } : {}),
-            name,
-            ...(this.data.notes !== undefined || this.notes() ? { notes: this.notes() } : {}),
-            ...(this.portrait() ? { portrait: this.portrait() } : {}),
-            ...(this.data.edge === undefined ? {} : { edge: this.edge() }),
-            skill,
-            abilities,
-            formationAbilities: [...(preview?.assignmentsByUnitId.get(this.data.unitId) ?? this.selectedFormationAbilities())],
-            formationAbilityOverrides: this.snapshotFormationAbilityOverrides(),
-            commander: preview?.commanderUnitId === this.data.unitId || this.selectedFormationCommander(),
-        });
-    }
-
-    close(value: null = null) {
-        this.dialogRef.close(value);
     }
 }

@@ -59,7 +59,6 @@ import { isFilterAvailableForAvailabilitySource } from '../../utils/unit-search-
 import { normalizeMultiStateSelection } from '../../utils/unit-search-shared.util';
 import { SyntaxInputComponent } from '../syntax-input/syntax-input.component';
 import { EditPilotDialogComponent, getSyntheticCrewSkill, type EditPilotDialogData, type EditPilotResult } from '../edit-pilot-dialog/edit-pilot-dialog.component';
-import { EditASPilotDialogComponent, type EditASPilotDialogData, type EditASPilotResult } from '../edit-as-pilot-dialog/edit-as-pilot-dialog.component';
 import { getUnitVariantGroupKey } from '../../utils/unit-variant.util';
 import { UnitCardExpandedComponent } from '../unit-card-expanded/unit-card-expanded.component';
 import { uuidv7 } from '../../utils/uuid.util';
@@ -2100,9 +2099,10 @@ export class SearchForceGeneratorDialogComponent {
 
         const normalizedResultCrew = normalizeGeneratedCBTCrew(
             unit,
-            result.crew.flatMap(member => typeof member.id === 'number' ? [{
+            result.crew.flatMap(member => typeof member.id === 'number' && member.piloting !== undefined ? [{
                 ...member,
                 id: member.id,
+                piloting: member.piloting,
             }] : []),
             initialGunnery,
             initialPiloting,
@@ -2128,43 +2128,43 @@ export class SearchForceGeneratorDialogComponent {
             return;
         }
 
-        const ref = this.dialogsService.createDialog<EditASPilotResult | null, EditASPilotDialogComponent, EditASPilotDialogData>(
-            EditASPilotDialogComponent,
+        const ref = this.dialogsService.createDialog<EditPilotResult | null, EditPilotDialogComponent, EditPilotDialogData>(
+            EditPilotDialogComponent,
             {
                 data: {
-                    unitId: unitEntry.lockKey ?? uuidv7(),
-                    name: unitEntry.alias ?? '',
-                    skill: unitEntry.skill ?? unitEntry.gunnery ?? this.gunnerySkillRange()[0],
-                    abilities: [],
-                    formationAbilities: [],
-                    disableAbilityEditing: true,
+                    crew: [{
+                        id: 0,
+                        name: unitEntry.alias ?? '',
+                        gunnery: unitEntry.skill ?? unitEntry.gunnery ?? this.gunnerySkillRange()[0],
+                    }],
                     commander: unitEntry.commander ?? false,
-                    group: null,
                     factionId: this.preview().faction?.id ?? null,
                     isAerospace: isAerospace(unit.as.TP, unit.as.MVm),
                     era: this.preview().era,
-                    unitType: unit.type,
-                    unitSubtype: unit.subtype,
-                    unitTypeCode: unit.as.TP,
-                    basePv: unit.as.PV,
+                    alphaStrike: {
+                        basePv: unit.as.PV,
+                        unitType: unit.type,
+                        unitSubtype: unit.subtype,
+                    },
                 },
             },
         );
 
-        const result = await firstValueFrom(ref.closed) as EditASPilotResult | null;
-        if (!result) {
+        const result = await firstValueFrom(ref.closed) as EditPilotResult | null;
+        const pilot = result?.crew[0];
+        if (!result || !pilot) {
             return;
         }
 
         this.updatePreviewGeneratedUnit(unitEntry, (original) => ({
             ...original,
-            alias: result.name.trim() || undefined,
-            skill: result.skill,
+            alias: pilot.name.trim() || undefined,
+            skill: pilot.gunnery,
             gunnery: undefined,
             piloting: undefined,
             crew: undefined,
             commander: result.commander,
-            cost: getBudgetMetric(unit, GameSystem.AS, result.skill, this.pilotingSkillRange()[0]),
+            cost: getBudgetMetric(unit, GameSystem.AS, pilot.gunnery, this.pilotingSkillRange()[0]),
         }));
     }
 
