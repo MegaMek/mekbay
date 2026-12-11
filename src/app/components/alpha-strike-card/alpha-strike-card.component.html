@@ -47,12 +47,10 @@
                     (abilityClick)="onAbilityClick($event)"
                     (editPilotClick)="onEditPilotClick()"
                     (rollCriticalClick)="onRollCriticalClick()"
-                    (movementClick)="onMovementClick($event)"
                 ></g>
             }
             @case ('large-vessel-1') {
                 <g as-layout-large-vessel-1
-                    (movementClick)="onMovementClick($event)"
                     [forceUnit]="forceUnit() ?? undefined"
                     [unit]="unit"
                     [useHex]="useHex()"

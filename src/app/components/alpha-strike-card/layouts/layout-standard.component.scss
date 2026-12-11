@@ -20,7 +20,6 @@
         mix-blend-mode: lighten;
     }
 }
-.picture-hit { fill: transparent; cursor: pointer; }
 .era-icons { pointer-events: none; }
 .era-icon {
     :host:not(.monochrome) & { mix-blend-mode: lighten; }

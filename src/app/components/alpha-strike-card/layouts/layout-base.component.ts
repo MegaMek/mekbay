@@ -184,19 +184,6 @@ export abstract class AsLayoutBaseComponent {
     abilityClick = output<CardAbility>();
     editPilotClick = output<void>();
     rollCriticalClick = output<void>();
-    readonly movementClick = output<Event>();
-
-    protected readonly canDeclareMovement = computed(() => {
-        const unit = this.forceUnit();
-        return this.interactive() && !!unit && !unit.isDestroyed() && unit.movementOptions().length > 0;
-    });
-
-    protected onMovementClick(event: Event): void {
-        if (!this.canDeclareMovement()) return;
-        event.preventDefault();
-        event.stopPropagation();
-        this.movementClick.emit(event);
-    }
 
     // Derived from unit
     asStats = computed<AlphaStrikeUnitStats>(() => this.unit().as);

@@ -53,21 +53,17 @@ describe('Alpha Strike standard SVG layout', () => {
         return { fixture, unit, svg: fixture.nativeElement.querySelector('svg.standard-layout-svg') as SVGSVGElement };
     }
 
-    it('opens movement from a fighter picture and shows thrust in both inches and hex display settings', async () => {
+    it('shows fighter thrust in both inches and hex display settings', async () => {
         const { fixture, unit, svg } = await createFixture({ as: { TP: 'AF', MVp: 'a', MVm: { a: 5 } } });
         const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
         fixture.componentRef.setInput('forceUnit', force.addUnit(unit));
         fixture.componentRef.setInput('interactive', true);
-        const clicked = jasmine.createSpy('movementClick');
-        fixture.componentInstance.movementClick.subscribe(clicked);
         for (const useHex of [false, true]) {
             fixture.componentRef.setInput('useHex', useHex);
             fixture.detectChanges();
             expect(svg.querySelector('.stats-box')?.textContent).toContain('5a');
             expect(svg.querySelector('.stats-box')?.textContent).not.toContain('Sprint');
         }
-        svg.querySelector('.picture-hit')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-        expect(clicked).toHaveBeenCalledTimes(1);
     });
 
     function createVesselCardFixture(openPicker: jasmine.Spy) {
@@ -108,6 +104,9 @@ describe('Alpha Strike standard SVG layout', () => {
             expect(hex.right).toBeLessThan(artwork.left + artwork.width / 2);
             expect(hex.bottom).toBeLessThan(artwork.bottom);
         }
+        // Only the hex declares movement; the artwork around it does not.
+        svg.querySelector('.fluff-image')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(openPicker).not.toHaveBeenCalled();
         marker.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
         await fixture.whenStable();
         expect(openPicker).toHaveBeenCalledTimes(1);

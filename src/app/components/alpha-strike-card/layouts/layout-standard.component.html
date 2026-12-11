@@ -27,10 +27,6 @@
             [attr.preserveAspectRatio]="verticallyCenterImage() ? 'xMidYMid meet' : 'xMidYMin meet'"
             [attr.href]="imageUrl()" (error)="onImageError()" />
     }
-    @if (canDeclareMovement()) {
-        <rect class="picture-hit" x="639.968" [attr.y]="verticallyCenterImage() ? 144 : 112" width="408.8"
-            [attr.height]="reducedHeightImage() ? 280 : 470" (click)="onMovementClick($event)" />
-    }
     <g class="era-icons">
         @for (item of eraAvailability(); track item.era.id) {
             @if (item.era.icon) {
