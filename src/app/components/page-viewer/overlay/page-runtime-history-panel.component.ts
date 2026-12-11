@@ -344,20 +344,11 @@ export class PageRuntimeHistoryPanelComponent {
     }
 
     format(event: RuntimeHistoryEvent): string {
-        return formatRuntimeHistoryMessage(event.message, {
-            unitLabel: instanceId => this.force().runtimeHistoryUnitLabel(instanceId),
-            targetLabel: (instanceId, kind, targetId) =>
-                this.force().runtimeHistoryTargetLabel(instanceId, kind, targetId),
-            crewLabel: (instanceId, occurrence) =>
-                this.force().runtimeHistoryCrewLabel(instanceId, occurrence),
-            ammoLabel: (instanceId, munitionKey) =>
-                this.force().runtimeHistoryAmmoLabel(instanceId, munitionKey),
-            omitUnitLabel: true,
-        });
+        return formatRuntimeHistoryMessage(event.message, { ...this.force().runtimeHistoryLabels, omitUnitLabel: true });
     }
 
     unitLabel(instanceId: string): string {
-        return this.force().runtimeHistoryUnitLabel(instanceId);
+        return this.force().runtimeHistoryLabels.unitLabel(instanceId);
     }
 
     goToUnit(instanceId: string, event: MouseEvent): void {

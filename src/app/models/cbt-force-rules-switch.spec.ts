@@ -117,7 +117,7 @@ describe('CBTForce live rules switch', () => {
 
         expect(await force.rebindScenarioRules(fixtureScenario('core-2026'))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(id), items: [jasmine.stringMatching(/piloting roll$/)] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id), items: [jasmine.stringMatching(/piloting roll$/)] }],
         });
         expect(pendingChecks(force, id)).toEqual([]);
     });
@@ -134,8 +134,8 @@ describe('CBTForce live rules switch', () => {
 
         expect(await force.rebindScenarioRules(fixtureScenario('core-2026'))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(id),
-                items: [force.runtimeHistoryTargetLabel(id, 'component', second!.id)] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id),
+                items: [force.runtimeHistoryLabels.targetLabel(id, 'component', second!.id)] }],
         });
         expect(mekSnapshot(force, id).query.componentMode(first!.id)).toBe(SHIELD_ACTIVE_MODE);
         expect(mekSnapshot(force, id).query.componentMode(second!.id) ?? SHIELD_INACTIVE_MODE).toBe(SHIELD_INACTIVE_MODE);
@@ -161,8 +161,8 @@ describe('CBTForce live rules switch', () => {
 
             expect(await force.rebindScenarioRules(fixtureScenario('core-2026'))).toEqual({
                 bound: true,
-                dropped: [{ unit: force.runtimeHistoryUnitLabel(id),
-                    items: [force.runtimeHistoryTargetLabel(id, 'component', componentId)] }],
+                dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id),
+                    items: [force.runtimeHistoryLabels.targetLabel(id, 'component', componentId)] }],
             });
             const core = mekSnapshot(force, id).state.components.get(componentId);
             expect(await force.rebindScenarioRules(fixtureScenario('total-warfare'))).toEqual({ bound: true, dropped: [] });
@@ -182,8 +182,8 @@ describe('CBTForce live rules switch', () => {
 
         expect(await force.rebindScenarioRules(fixtureScenario('core-2026'))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(id),
-                items: [force.runtimeHistoryTargetLabel(id, 'component', blueShield)] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id),
+                items: [force.runtimeHistoryLabels.targetLabel(id, 'component', blueShield)] }],
         });
         expect(mekSnapshot(force, id).query.componentEscalatingFailure(blueShield)?.sequence ?? 0).toBeLessThanOrEqual(10);
     });
@@ -198,8 +198,8 @@ describe('CBTForce live rules switch', () => {
 
         expect(await force.rebindScenarioRules(fixtureScenario('total-warfare'))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(id),
-                items: [force.runtimeHistoryTargetLabel(id, 'component', bombast)] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id),
+                items: [force.runtimeHistoryLabels.targetLabel(id, 'component', bombast)] }],
         });
         const snapshot = mekSnapshot(force, id);
         expect(snapshot.query.componentMode(bombast) ?? BOMBAST_LASER_DAMAGE_12_MODE).toBe(BOMBAST_LASER_DAMAGE_12_MODE);
@@ -279,7 +279,7 @@ describe('CBTForce live rules switch', () => {
 
         expect(await force.rebindScenarioRules(fixtureScenario('core-2026'))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(id), items: ['skidding condition'] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(id), items: ['skidding condition'] }],
         });
         const core = entitySnapshot(force, id).state;
         expect(core.locations).toEqual(damage.locations);

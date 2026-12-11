@@ -105,7 +105,7 @@ describe('ForceBudgetOptimizerDialogComponent', () => {
             getUnitCrewPolicy: () => ({ positions: [{ positionId: 'crew:0' }] }),
             getAssignedPerson: () => undefined,
             getUnitCrewProfile: () => ({ positions: [] }),
-            getUnitAdjustedBattleValue: () => 0,
+            getUnitBattleValueBreakdown: () => ({ adjusted: 0 }),
         } as unknown as CBTForce;
         const member = new CBTForceMember('vacant', force, new TestBipedMekEntity());
         expect(component.createOptions(member).map(option => option.cost)).toEqual([0]);

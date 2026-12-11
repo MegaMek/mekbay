@@ -400,7 +400,7 @@ describe('CBTForce rules switch', () => {
         // Total Warfare applies falling head hits before the seatbelt rolls, Core after them: resuming either way would skip or repeat them.
         expect(await force.rebindScenarioRules(scenarioRules(TOTAL_WARFARE_RULESET))).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(mek.id), items: ['the rest of an unfinished fall'] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(mek.id), items: ['the rest of an unfinished fall'] }],
         });
         const state = mekRuntimeSnapshot(force, mek.id).state;
         expect(state.turn.pendingFallConsequences).toBeUndefined();
@@ -417,7 +417,7 @@ describe('CBTForce rules switch', () => {
 
         expect(await force.rebindScenarioRules(scenarioRules())).toEqual({
             bound: true,
-            dropped: [{ unit: force.runtimeHistoryUnitLabel(mek.id), items: ['skidding condition'] }],
+            dropped: [{ unit: force.runtimeHistoryLabels.unitLabel(mek.id), items: ['skidding condition'] }],
         });
         expect(force.getUnitConditions(mek.id)).not.toContain('skidding');
     });
@@ -532,8 +532,8 @@ describe('CBTForce rules switch', () => {
         expect(await force.rebindScenarioRules(scenarioRules())).toEqual({
             bound: true,
             dropped: [{
-                unit: force.runtimeHistoryUnitLabel(instanceId),
-                items: [force.runtimeHistoryTargetLabel(instanceId, 'component', ultraId)],
+                unit: force.runtimeHistoryLabels.unitLabel(instanceId),
+                items: [force.runtimeHistoryLabels.targetLabel(instanceId, 'component', ultraId)],
             }],
         });
         expect(entityRuntimeSnapshot(force, instanceId).state.components.get(ultraId)?.jammed).toBeUndefined();
@@ -1364,12 +1364,12 @@ describe('CBTForce V2 encounter persistence', () => {
         expect((await force.redoRuntimeCommand()).accepted).toBeTrue();
         expect(force.getAssignedPerson(second, positionId)!.id).toBe(firstPerson.id);
         expect(await force.unassignPerson(second, positionId)).toBeTrue();
-        expect(force.getUnitAdjustedPreSkillBattleValue(second)).toBe(0);
-        expect(force.getUnitPristineAdjustedPreSkillBattleValue(second)).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(second)?.adjustedPreSkill).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(second, true)?.adjustedPreSkill).toBe(0);
         expect(force.getCBTMember(second)!.adjustedPreSkillBattleValue()).toBe(0);
         expect(force.getCBTMember(second)!.pristineAdjustedPreSkillBattleValue()).toBe(0);
-        expect(force.getUnitAdjustedBattleValue(second)).toBe(0);
-        expect(force.getUnitPristineAdjustedBattleValue(second)).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(second)?.adjusted).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(second, true)?.adjusted).toBe(0);
         expect(force.personnel().people.find(person => person.id === firstPerson.id)!.health!.wounds).toBe(2);
         expect(await force.deletePerson(firstPerson.id)).toBeTrue();
     });
@@ -1940,7 +1940,7 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force } = await readyCloneForce();
         const saved = await force.serializeForPersistence();
         const instanceId = saved.cbt!.roster.groups[0].members[0].instanceId;
-        spyOn(force, 'getUnitAdjustedBattleValue').and.returnValue(12_345);
+        spyOn(force, 'getUnitBattleValueBreakdown').and.returnValue({ adjusted: 12_345 } as never);
         spyOn(force as any, 'currentHeatPolicy').and.returnValue('manual');
 
         const sheet = force.getMekRecordSheetSnapshot(instanceId);
@@ -1952,7 +1952,7 @@ describe('CBTForce V2 encounter persistence', () => {
     it('keeps base BV computed signals cold for transient Mek state changes', async () => {
         const { force, armorFaceId } = await readyCloneForce();
         spyOn(force as any, 'currentHeatPolicy').and.returnValue('manual');
-        spyOn(force, 'getUnitAdjustedBattleValue').and.returnValue(0);
+        spyOn(force, 'getUnitBattleValueBreakdown').and.returnValue({ adjusted: 0 } as never);
         const [firstMember, secondMember] = force.getCBTMembers();
         if (!firstMember || !secondMember) throw new Error('Ready Mek members are missing');
         const baseProjection = spyOn(force, 'getUnitCurrentBaseBattleValue').and.callThrough();
@@ -2255,7 +2255,7 @@ describe('CBTForce V2 encounter persistence', () => {
         const master = force.getCBTMember(masterId);
         if (!master) throw new Error('C3 master member is missing');
         const stateProjection = spyOn(force, 'getC3State').and.callThrough();
-        const adjustedProjection = spyOn(force, 'getUnitAdjustedBattleValue').and.callThrough();
+        const adjustedProjection = spyOn(force, 'getUnitBattleValueBreakdown').and.callThrough();
 
         expect(master.c3State()).toBe('operational');
         const adjustedBefore = master.adjustedBattleValue();
@@ -2877,8 +2877,8 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force, instanceId } = await readyEntityForce({ entity });
         const base = force.getUnitCurrentBaseBattleValue(instanceId)!;
 
-        expect(force.getUnitTagBattleValue(instanceId)).toBe(100);
-        expect(force.getUnitAdjustedBattleValue(instanceId)).toBe(base + 100);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.tag).toBe(100);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.adjusted).toBe(base + 100);
 
         const snapshot = entityRuntimeSnapshot(force, instanceId);
         const emptied = await force.dispatchUnitCommand(instanceId, {
@@ -2888,7 +2888,7 @@ describe('CBTForce V2 encounter persistence', () => {
             remaining: 0,
         });
         expect(emptied.accepted).toBeTrue();
-        expect(force.getUnitTagBattleValue(instanceId)).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.tag).toBe(0);
     });
 
     it('carries a validated bomb loadout through BV, thrust, undo and storage', async () => {
@@ -2908,7 +2908,7 @@ describe('CBTForce V2 encounter persistence', () => {
         expect((await load(5)).changed).toBeFalse();
         expect(entityRuntimeSnapshot(force, instanceId).state.bombs).toBeUndefined();
         expect((await load(4)).changed).toBeTrue();
-        expect(force.getUnitExternalStoresBattleValue(instanceId)).toBe(48);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.externalStores).toBe(48);
         // Four external bomb points cost one point of safe thrust.
         expect(force.getNonMekRecordSheetSnapshot(instanceId)!.movement.walk).toBe(5);
 
@@ -2916,14 +2916,14 @@ describe('CBTForce V2 encounter persistence', () => {
             type: 'set-bombs-spent', section: 'external', bombId: he.id, spent: 4,
         });
         expect(spend.accepted).toBeTrue();
-        expect(force.getUnitExternalStoresBattleValue(instanceId)).toBe(0);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.externalStores).toBe(0);
         expect(force.getNonMekRecordSheetSnapshot(instanceId)!.movement.walk).toBe(6);
         expect((await force.undoRuntimeCommand()).accepted).toBeTrue();
-        expect(force.getUnitExternalStoresBattleValue(instanceId)).toBe(48);
+        expect(force.getUnitBattleValueBreakdown(instanceId)?.externalStores).toBe(48);
 
         const saved = await force.serializeForPersistence() as SerializedCBTForce;
         const restored = await reload(decodeForceFromStorage(encodeForceForStorage(saved)) as SerializedCBTForce);
-        expect(restored.getUnitExternalStoresBattleValue(instanceId)).toBe(48);
+        expect(restored.getUnitBattleValueBreakdown(instanceId)?.externalStores).toBe(48);
         expect(entityRuntimeSnapshot(restored, instanceId).state.bombs)
             .toEqual([{ section: 'external', bombId: he.id, count: 4, spent: 0 }]);
     });

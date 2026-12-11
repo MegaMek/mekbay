@@ -59,16 +59,18 @@ describe('PageRuntimeHistoryPanelComponent', () => {
             undoRuntimeCommand: jasmine.createSpy('undo').and.resolveTo({ accepted: true, changed: true }),
             redoRuntimeCommand: jasmine.createSpy('redo').and.resolveTo({ accepted: true, changed: true }),
             getCBTMember: (instanceId: string) => members[instanceId] ?? null,
-            runtimeHistoryUnitLabel: (instanceId: string) => instanceId === 'unit:first'
-                ? 'King Crab KGC-000'
-                : 'Awesome AWS-8Q',
-            runtimeHistoryTargetLabel: (_instanceId: string, kind: string) => kind === 'critical'
-                ? 'PPC at Right Arm slot 8'
-                : kind === 'component'
-                    ? 'Autocannon/20'
-                : 'Left Torso (front)',
-            runtimeHistoryCrewLabel: () => 'Pilot',
-            runtimeHistoryAmmoLabel: () => 'Precision AC/20 Ammo',
+            runtimeHistoryLabels: {
+                unitLabel: (instanceId: string) => instanceId === 'unit:first'
+                    ? 'King Crab KGC-000'
+                    : 'Awesome AWS-8Q',
+                targetLabel: (_instanceId: string, kind: string) => kind === 'critical'
+                    ? 'PPC at Right Arm slot 8'
+                    : kind === 'component'
+                        ? 'Autocannon/20'
+                    : 'Left Torso (front)',
+                crewLabel: () => 'Pilot',
+                ammoLabel: () => 'Precision AC/20 Ammo',
+            },
         };
         TestBed.configureTestingModule({
             imports: [PageRuntimeHistoryPanelComponent],

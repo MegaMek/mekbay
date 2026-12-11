@@ -40,6 +40,7 @@ import { isSerializedNonMekUnit,type SerializedNonMekUnit } from './non-mek-unit
 import {
 RUNTIME_HISTORY_MESSAGE,
 type RuntimeHistoryEventInput,
+type RuntimeHistoryFormatContext,
 type RuntimeHistoryTargetKind,
 type SerializedRuntimeHistory,
 type SerializedRuntimeHistoryMessage,
@@ -367,9 +368,31 @@ export function historyTargetLabel(
     return historyLocationLabel(unit, targetId as LocationId);
 }
 
-export function historyCrewLabel(unit: CBTUnit, occurrence: number): string {
+function historyCrewLabel(unit: CBTUnit, occurrence: number): string {
     if (unit.getUnit().entityType === 'Mek' && occurrence === 0) return 'Pilot';
     return `Crew ${occurrence + 1}`;
+}
+
+export type RuntimeHistoryLabels = Required<Omit<RuntimeHistoryFormatContext, 'omitUnitLabel'>>;
+
+/** How the log names units, targets, crew and ammunition; ids stand in for units no longer owned. */
+export function historyLabels(unitOf: (instanceId: string) => CBTUnit | null): RuntimeHistoryLabels {
+    return Object.freeze({
+        unitLabel: instanceId => {
+            const unit = unitOf(instanceId);
+            return unit ? unit.getUnit().displayName() || unit.instanceId : instanceId;
+        },
+        targetLabel: (instanceId, kind, targetId) => {
+            const unit = unitOf(instanceId);
+            return unit ? historyTargetLabel(unit, kind, targetId) : targetId;
+        },
+        crewLabel: (instanceId, occurrence) => {
+            const unit = unitOf(instanceId);
+            return unit ? historyCrewLabel(unit, occurrence) : `Crew ${occurrence + 1}`;
+        },
+        ammoLabel: (instanceId, munitionKey) =>
+            unitOf(instanceId)?.getUnit().getEquipmentRegistry().findEquipment(munitionKey)?.name ?? munitionKey,
+    });
 }
 
 function ammoLoadoutResetHistory(

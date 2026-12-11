@@ -52,14 +52,7 @@ validateSerializedCBTForceV2,
 type SerializedCBTEncounterStateV2,
 type SerializedCBTForceV2,
 } from './runtime/persistence-v2';
-import { createPristineMekState, createUnitInstanceId, freezeRuntimeState } from './runtime/runtime-state';
-import { queryMekRuntime } from './runtime/unit-instance';
-import { createPristineNonMekUnitState, freezeNonMekUnitState, nonMekAttackMovementModifier, queryNonMekRuntime } from './runtime/non-mek-unit-instance';
-import { canSwitchNonMekAirGroundState } from './runtime/non-mek-airborne-state';
-import type { MekMovementModeV2 } from './runtime/mek-movement-psr-v2';
-import type { UnitModifierBreakdownEntry } from './combat-modifier';
-import { canChangeAirborneGround, getMotiveModeLabel, getMotiveModesByUnit, motiveModeFactsForEntity, type MotiveModes } from './motiveModes.model';
-import { ATTACK_MOVEMENT_MODIFIER_BREAKDOWN_PRIORITY } from './rules/game-rules';
+import { createUnitInstanceId } from './runtime/runtime-state';
 import { captureUnitCommand,type CBTUnitCommand } from './runtime/unit-command';
 import { isUnitEditContextCurrent,type UnitEditContext } from './runtime/unit-edit-context';
 import type { UnitConditionKey } from './unit-condition.model';
@@ -95,7 +88,8 @@ import type { EquipmentInteractionQueryContext } from './runtime/equipment-inter
 import { calculateCBTForceBattleValues,type CBTForceBattleValueBreakdown } from './cbt-force-battle-value';
 import { publishC3EmergencyMasterNotices } from './cbt-force-c3';
 import { authorizeCBTForceTargetRegistryCommand } from './cbt-force-target-registry';
-import { hasMekRuntime,hasNonMekRuntime,type CBTMekUnitSnapshot,type CBTNonMekUnitSnapshot,type CBTUnitSnapshot } from './cbt-unit-snapshot';
+import { hasMekRuntime,type CBTUnitSnapshot } from './cbt-unit-snapshot';
+import { CBTForceProjections } from './cbt-force-projections';
 import { CBTUnitStore,type CBTUnitStoreSnapshot } from './cbt-unit-store';
 import { CBTForceMemberRegistry } from './runtime/cbt-force-member-registry';
 import {
@@ -119,7 +113,7 @@ changedComponentModeHistory,
 crewProfileHistory,
 endTurnHeatHistory,
 forceHistory,
-historyCrewLabel,
+historyLabels,
 historyTargetLabel,
 mekCommandBoundary,
 nonMekCommandBoundary,
@@ -132,21 +126,17 @@ import { CBTForceSession,type CapturedRuntimeCommandMutation } from './runtime/c
 import { CBTForceUnitCommandDispatcher, type ReviewedTurnEdit, type WeaponHits } from './runtime/cbt-force-unit-command-dispatcher';
 import { commandMayChangeBaseBattleValue,commandMayChangeOperationalC3 } from './runtime/cbt-force-unit-mutation-impact';
 import { readOnlyTargetRegistry } from './runtime/encounter-runtime';
-import { projectMekEquipmentPanel,type EquipmentPanelSnapshot,type WeaponAttackContext } from './runtime/equipment-panel';
+import type { EquipmentPanelSnapshot,WeaponAttackContext } from './runtime/equipment-panel';
 import type { EquipmentRowOrderGroup } from './runtime/equipment-row-order';
 import {
-projectMekRecordSheet,
-projectMekUnitStatus,
 type MekRecordSheetSnapshot,
 type MekUnitStatusSnapshot,
 } from './runtime/mek-record-sheet';
-import { mekAttackMovementModifier,projectMekTurnPanel,type MekTurnPanelSnapshot } from './runtime/mek-turn-panel';
-import { projectNonMekEquipmentPanel } from './runtime/non-mek-equipment-panel';
-import { projectNonMekRecordSheet,type NonMekRecordSheetSnapshot } from './runtime/non-mek-record-sheet';
+import type { MekTurnPanelSnapshot } from './runtime/mek-turn-panel';
+import type { NonMekRecordSheetSnapshot } from './runtime/non-mek-record-sheet';
 import {
 RUNTIME_HISTORY_MESSAGE,
 runtimeHistoryMessageUnitId,
-type RuntimeHistoryTargetKind,
 } from './runtime/runtime-history';
 
 import type { AttackerTargetingCommandResult,AttackerTargetingSnapshot,C3State,CBTDirectUnitAdmissionRequest,CBTDirectUnitAdmissionResult,CBTEquipmentChoiceCommand,CBTEquipmentChoiceDispatchResult,CBTEquipmentInteraction,CBTForceEndTurnAllResult,CBTForceTargetRegistryAuthority,CBTForceUnitCommandResult,CBTScenarioRebind,CBTScenarioRebindResult,CBTUnitRepairResult,CBTUnitTransferResult,InventoryControlTargetRosterRow,RuntimeUndoCommandResult,SelectedWeaponFireCommandResult } from './cbt-force.types';
@@ -183,6 +173,8 @@ export class CBTForce extends Force<never> {
     readonly targetRegistryVersion = this.session.targetRegistryVersion;
     readonly inventoryControlOpforEnabled = this.session.opforEnabled;
     readonly sessionChanged = this.session.changed;
+    /** How the log names this force's units, targets, crew and ammunition. */
+    readonly runtimeHistoryLabels = historyLabels(instanceId => this.unitStore.cbtUnit(instanceId));
     private readonly memberRegistry = new CBTForceMemberRegistry(
         this,
         instanceId => this.unitStore.cbtUnit(instanceId),
@@ -190,6 +182,19 @@ export class CBTForce extends Force<never> {
     /** Synchronous publication scope, restored when nested emissions return. */
     private publishingUnitCommand: Readonly<{ instanceId: string; command: CBTUnitCommand }> | undefined;
     private readonly unitCommandDispatcher: CBTForceUnitCommandDispatcher;
+    private readonly projections = new CBTForceProjections({
+        unitStore: this.unitStore,
+        snapshot: instanceId => this.getUnitSnapshot(instanceId),
+        member: instanceId => this.memberRegistry.member(instanceId),
+        targetRegistry: () => this.queryInventoryControlTargetRegistry(),
+        battleValueBreakdown: (instanceId, pristine) => this.getUnitBattleValueBreakdown(instanceId, pristine),
+        pristineBattleValue: instanceId => this.getUnitPristineBattleValue(instanceId),
+        currentBaseBattleValue: instanceId => this.getUnitCurrentBaseBattleValue(instanceId),
+        c3State: instanceId => this.getC3State(instanceId),
+        optionalRules: () => this.optionalRules(),
+        endTurnCalculatesHeat: () => this.currentEndTurnCalculatesHeat(),
+        turnTracked: () => this.currentTurnTracked(),
+    });
     private readonly turnPolicy = new CBTForceTurnPolicy(() => this.injector.get(OptionsService, null, { optional: true }));
     private readonly adjustedBattleValues = computed(() => {
         this.memberRegistry.dependOnBattleValueInputs();
@@ -609,7 +614,7 @@ export class CBTForce extends Force<never> {
             const replacements = new Map(rebound.map(({ candidate }) => [candidate.instanceId, candidate] as const));
             const dropped = Object.freeze(rebound.flatMap(({ candidate, dropped: items }) => items.length === 0
                 ? []
-                : [Object.freeze({ unit: this.runtimeHistoryUnitLabel(candidate.instanceId), items })]));
+                : [Object.freeze({ unit: this.runtimeHistoryLabels.unitLabel(candidate.instanceId), items })]));
             let envelope = current;
             if (!this.readOnly()) {
                 try {
@@ -1157,20 +1162,9 @@ export class CBTForce extends Force<never> {
         return this.unitStore.unitConditions(instanceId);
     }
 
-    public getUnitAdjustedBattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.adjusted ?? null;
-    }
-
-    public getUnitPristineAdjustedBattleValue(instanceId: string): number | null {
-        return this.pristineAdjustedBattleValues().get(instanceId)?.adjusted ?? null;
-    }
-
-    public getUnitAdjustedPreSkillBattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.adjustedPreSkill ?? null;
-    }
-
-    public getUnitPristineAdjustedPreSkillBattleValue(instanceId: string): number | null {
-        return this.pristineAdjustedBattleValues().get(instanceId)?.adjustedPreSkill ?? null;
+    /** TAG, C3, external stores and skills over the unit's current base BV, or its pristine one. */
+    public getUnitBattleValueBreakdown(instanceId: string, pristine = false): CBTForceBattleValueBreakdown | null {
+        return (pristine ? this.pristineAdjustedBattleValues() : this.adjustedBattleValues()).get(instanceId) ?? null;
     }
 
     /** Canonical formula projected against a prospective C3 graph; no state is retained. */
@@ -1182,22 +1176,6 @@ export class CBTForce extends Force<never> {
 
     public getUnitCurrentBaseBattleValue(instanceId: string): number | null {
         return this.unitStore.unitCurrentBaseBattleValue(instanceId);
-    }
-
-    public getUnitTagBattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.tag ?? null;
-    }
-
-    public getUnitC3BattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.c3 ?? null;
-    }
-
-    public getUnitExternalStoresBattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.externalStores ?? null;
-    }
-
-    public getUnitSkillBattleValue(instanceId: string): number | null {
-        return this.adjustedBattleValues().get(instanceId)?.skills ?? null;
     }
 
     public getUnitPristineBattleValue(instanceId: string): number | null {
@@ -1226,144 +1204,27 @@ export class CBTForce extends Force<never> {
 
     /** Total entity + runtime record-sheet projection; no SVG participates. */
     public getMekRecordSheetSnapshot(instanceId: string, pristine = false): MekRecordSheetSnapshot | null {
-        const unit = this.getUnitSnapshot(instanceId);
-        if (!unit || !hasMekRuntime(unit)) return null;
-        const runtime = this.mekRuntime(unit, pristine);
-        if (!runtime) return null;
-        const { state, query } = runtime;
-        const registry = this.queryInventoryControlTargetRegistry();
-        const adjustedBattleValue = pristine
-            ? this.getUnitPristineAdjustedBattleValue(instanceId)
-            : this.getUnitAdjustedBattleValue(instanceId);
-        const member = this.memberRegistry.member(instanceId);
-        const pristineBattleValue = member?.pristineBattleValue() ?? this.getUnitPristineBattleValue(instanceId);
-        const battleValue = Object.freeze({
-            pristine: pristineBattleValue,
-            current: pristine ? pristineBattleValue
-                : member?.currentBaseBattleValue() ?? this.getUnitCurrentBaseBattleValue(instanceId),
-            adjusted: adjustedBattleValue,
-        });
-        return Object.freeze({ ...projectMekRecordSheet(
-            unit.entity,
-            unit.index,
-            unit.ruleset,
-            state,
-            query,
-            registry,
-            battleValue,
-            this.currentEndTurnCalculatesHeat(),
-            this.optionalRules(),
-        ), editContext: pristine ? Object.freeze({ ...unit.editContext, state }) : unit.editContext });
+        return this.projections.mekRecordSheet(instanceId, pristine);
     }
 
     /** Small Entity + runtime projection for force-card condition badges. */
     public getMekUnitStatusSnapshot(instanceId: string): MekUnitStatusSnapshot | null {
-        const unit = this.getUnitSnapshot(instanceId);
-        return unit && hasMekRuntime(unit)
-            ? projectMekUnitStatus(unit.index, unit.state, unit.query)
-            : null;
+        return this.projections.mekUnitStatus(instanceId);
     }
 
     /** Total non-Mek Entity + sparse-runtime record-sheet projection; no SVG participates. */
     public getNonMekRecordSheetSnapshot(instanceId: string, pristine = false): NonMekRecordSheetSnapshot | null {
-        const unit = this.getUnitSnapshot(instanceId);
-        if (!unit || !hasNonMekRuntime(unit)) return null;
-        const runtime = this.nonMekRuntime(unit, pristine);
-        if (!runtime) return null;
-        const { state, query } = runtime;
-        const adjustedBattleValue = pristine
-            ? this.getUnitPristineAdjustedBattleValue(instanceId)
-            : this.getUnitAdjustedBattleValue(instanceId);
-        const pristineBattleValue = this.getUnitPristineBattleValue(instanceId);
-        if (adjustedBattleValue === null || pristineBattleValue === null) {
-            throw new Error(`Non-Mek runtime ${instanceId} has no battle-value projection`);
-        }
-        return Object.freeze({ ...projectNonMekRecordSheet(
-            unit.entity,
-            unit.index,
-            state,
-            unit.ruleset,
-            query,
-            adjustedBattleValue,
-            pristineBattleValue,
-            this.currentEndTurnCalculatesHeat(),
-            this.currentTurnTracked(),
-        ), editContext: pristine ? Object.freeze({ ...unit.editContext, state }) : unit.editContext });
+        return this.projections.nonMekRecordSheet(instanceId, pristine);
     }
 
-    /**
-     * Entity + runtime equipment projection; no summary, SVG, mount, or runtime owner escapes. `pristine` projects the
-     * unit as a clean record sheet shows it.
-     */
-    public getEquipmentPanelSnapshot(
-        instanceId: string,
-        pristine = false,
-    ): EquipmentPanelSnapshot | null {
-        const registry = this.queryInventoryControlTargetRegistry();
-        const unit = this.getUnitSnapshot(instanceId);
-        if (!unit) return null;
-        if (hasMekRuntime(unit)) {
-            const runtime = this.mekRuntime(unit, pristine);
-            return runtime && projectMekEquipmentPanel(
-                unit.entity,
-                unit.index,
-                unit.ruleset,
-                runtime.query,
-                registry,
-                this.optionalRules(),
-            );
-        }
-        if (!hasNonMekRuntime(unit)) return null;
-        const runtime = this.nonMekRuntime(unit, pristine);
-        return runtime && projectNonMekEquipmentPanel(
-            unit.entity,
-            unit.index,
-            unit.ruleset,
-            runtime.state,
-            runtime.query,
-            registry,
-            this.optionalRules(),
-        );
-    }
-
-    /**
-     * A Mek's state and query; `pristine` gives the Mek as built, for clean sheets and their equipment panel: intact
-     * mechanics reprojected (resetting sheet fields leaves damage-derived values behind), full ammo bins, rows in order.
-     */
-    private mekRuntime(unit: CBTMekUnitSnapshot, pristine: boolean) {
-        const owned = this.unitStore.mekUnit(unit.instanceId);
-        if (!owned) return null;
-        if (!pristine) return { state: unit.state, query: unit.query };
-        const state = freezeRuntimeState({
-            ...createPristineMekState(),
-            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
-            equipmentRowOrder: unit.state.equipmentRowOrder,
-        });
-        return { state, query: queryMekRuntime(owned.mechanics(), state) };
-    }
-
-    /** A non-Mek's state and query; `pristine` gives it as built, as `mekRuntime` does a Mek. */
-    private nonMekRuntime(unit: CBTNonMekUnitSnapshot, pristine: boolean) {
-        const owned = this.unitStore.nonMekUnit(unit.instanceId);
-        if (!owned) return null;
-        if (!pristine) return { state: unit.state, query: owned.query() };
-        const state = freezeNonMekUnitState({
-            ...createPristineNonMekUnitState(unit.entity),
-            ammo: new Map([...unit.state.ammo].map(([id, ammo]) => [id, { ...ammo, shotsSpent: 0 }])),
-            equipmentRowOrder: unit.state.equipmentRowOrder,
-        });
-        return { state, query: queryNonMekRuntime(owned.mechanics(), state) };
+    /** Entity + runtime equipment projection. `pristine` projects the unit as a clean record sheet shows it. */
+    public getEquipmentPanelSnapshot(instanceId: string, pristine = false): EquipmentPanelSnapshot | null {
+        return this.projections.equipmentPanel(instanceId, pristine);
     }
 
     /** Entity + runtime turn projection; the legacy TurnState and sheet DOM are not inputs. */
     public getMekTurnPanelSnapshot(instanceId: string): MekTurnPanelSnapshot | null {
-        const unit = this.getUnitSnapshot(instanceId);
-        return unit && hasMekRuntime(unit) ? projectMekTurnPanel(
-            unit.entity,
-            unit.index,
-            unit.ruleset,
-            unit.query,
-        ) : null;
+        return this.projections.mekTurnPanel(instanceId);
     }
 
     public getRuntimeUndoState(): Readonly<{ readonly canUndo: boolean; readonly canRedo: boolean }> {
@@ -1377,30 +1238,6 @@ export class CBTForce extends Force<never> {
     public hasRuntimeHistoryForUnitTurn(instanceId: string, turn: number): boolean {
         return this.getRuntimeHistory().some(row => row.event.turn === turn
             && runtimeHistoryMessageUnitId(row.event.message) === instanceId);
-    }
-
-    public runtimeHistoryUnitLabel(instanceId: string): string {
-        const unit = this.unitStore.cbtUnit(instanceId);
-        return unit ? unit.getUnit().displayName() || unit.instanceId : instanceId;
-    }
-
-    public runtimeHistoryTargetLabel(
-        instanceId: string,
-        kind: RuntimeHistoryTargetKind,
-        targetId: string,
-    ): string {
-        const unit = this.unitStore.cbtUnit(instanceId);
-        return unit ? historyTargetLabel(unit, kind, targetId) : targetId;
-    }
-
-    public runtimeHistoryCrewLabel(instanceId: string, occurrence: number): string {
-        const unit = this.unitStore.cbtUnit(instanceId);
-        return unit ? historyCrewLabel(unit, occurrence) : `Crew ${occurrence + 1}`;
-    }
-
-    public runtimeHistoryAmmoLabel(instanceId: string, munitionKey: string): string {
-        const unit = this.unitStore.cbtUnit(instanceId);
-        return unit?.getUnit().getEquipmentRegistry().findEquipment(munitionKey)?.name ?? munitionKey;
     }
 
     public undoRuntimeCommand(): Promise<RuntimeUndoCommandResult> {
@@ -1771,42 +1608,7 @@ export class CBTForce extends Force<never> {
         instanceId: string,
         panel = this.getEquipmentPanelSnapshot(instanceId),
     ): WeaponAttackContext | null {
-        const unit = this.getUnitSnapshot(instanceId);
-        if (!unit || !panel) return null;
-        const mek = hasMekRuntime(unit) ? unit : null;
-        const nonMek = hasNonMekRuntime(unit) ? unit : null;
-        const movementMode: MotiveModes | null = mek
-            ? mek.query.mekMovementPsrState().movement?.mode ?? null
-            : nonMek?.state.turn.movement?.mode ?? null;
-        const airborne = mek ? mek.query.turnState().airborne === true : nonMek?.state.turn.airborne === true;
-        const modifier = (mode: MotiveModes, isAirborne: boolean): number => mek
-            ? mekAttackMovementModifier(mode as MekMovementModeV2, isAirborne, mek.query.conversionMode())
-            : nonMekAttackMovementModifier(unit.entity, mode);
-        const facts = motiveModeFactsForEntity(unit.entity);
-        const movementModifier = movementMode === null ? 0 : modifier(movementMode, airborne);
-        const attackModifierBreakdown: readonly UnitModifierBreakdownEntry[] = Object.freeze(movementModifier === 0
-            ? []
-            : [Object.freeze({
-                label: getMotiveModeLabel(movementMode!, facts, airborne),
-                modifier: movementModifier,
-                priority: ATTACK_MOVEMENT_MODIFIER_BREAKDOWN_PRIORITY,
-            })]);
-        // Without declared movement the shown numbers miss a modifier whenever the unit could have moved with one.
-        const airborneStates = (mek ? canChangeAirborneGround(facts) : canSwitchNonMekAirGroundState(unit.entity))
-            ? [false, true]
-            : [airborne];
-        const c3 = this.getC3State(instanceId);
-        return Object.freeze({
-            gunnery: panel.crew.gunnery,
-            pilotingSkill: panel.crew.piloting,
-            movementMode,
-            attackModifierBreakdown,
-            missingMovementModifier: movementMode === null && airborneStates.some(isAirborne =>
-                getMotiveModesByUnit(facts, isAirborne).some(mode => modifier(mode, isAirborne) !== 0)),
-            allowExtremeRange: this.optionalRules().extremeRange === true,
-            c3Available: c3 !== 'none',
-            c3DegradationSource: c3 === 'degraded' ? 'unit' : 'none',
-        });
+        return this.projections.weaponAttackContext(instanceId, panel);
     }
 
     public isC3EndpointOperational(instanceId: string, componentId: ComponentId): boolean {

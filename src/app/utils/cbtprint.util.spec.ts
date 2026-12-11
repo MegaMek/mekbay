@@ -8,10 +8,13 @@ import { WeaponEquipment } from '../models/equipment.model';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 import { renderRecordSheetCrewName } from '../components/page-viewer/record-sheet-dom';
 import { CBTForce } from '../models/cbt-force.model';
+import type { CBTForceBattleValueBreakdown } from '../models/cbt-force-battle-value';
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../models/cbt-ruleset.model';
 import { CBTForceMember } from '../models/force-member.model';
 import type { PrintAllOptions } from '../models/print-options.model';
+import { createNonMekUnit } from '../models/runtime/cbt-non-mek-unit';
 import { projectNonMekRecordSheet } from '../models/runtime/non-mek-record-sheet';
+import { fixtureScenario, loadCBTForceFixture } from '../models/runtime/testing/cbt-force-fixture';
 import { createNonMekRuntimeForTest } from '../models/runtime/testing/unit-runtime-owner-fixture';
 import { createDirectMekRuntimeFixture } from '../models/runtime/testing/direct-mek-runtime-fixture';
 import { isCBTNonMekUnit, type CBTUnit } from '../models/runtime/cbt-unit';
@@ -21,6 +24,12 @@ import { CBTPrintUtil } from './cbtprint.util';
 import { RecordSheetSvgGenerator } from './sheets/record-sheet-svg-generator';
 import { recordSheetLayoutProfile } from './sheets/layouts/record-sheet-layout-resolver';
 import { recordSheetPageProfile } from './sheets/record-sheet-layout';
+import { formatWholeNumber } from './sheets/record-sheet-svg-rendering';
+
+/** A force-adjusted BV with no TAG, C3, stores or skill share. */
+function battleValueBreakdown(adjusted: number): CBTForceBattleValueBreakdown {
+    return { base: adjusted, tag: 0, c3: 0, externalStores: 0, skills: 0, adjustedPreSkill: adjusted, adjusted };
+}
 
 describe('bulk record sheet pagination and printing', () => {
     afterEach(() => window.dispatchEvent(new Event('afterprint')));
@@ -69,42 +78,24 @@ describe('bulk record sheet pagination and printing', () => {
     for (const ruleset of [CORE_2026_RULESET, TOTAL_WARFARE_RULESET]) {
         for (const family of ['Mek', 'Tank'] as const) {
             it(`reprojects clean ${family} movement, crew and BV without changing live ${ruleset} damage`, async () => {
-                let runtime: CBTUnit;
+                let unit: CBTUnit;
                 if (family === 'Mek') {
-                    runtime = createDirectMekRuntimeFixture(ruleset).instance;
+                    unit = createDirectMekRuntimeFixture(ruleset).instance;
                 } else {
                     const tank = new TestTankEntity();
                     tank.uuid.set(asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1'));
                     tank.setTonnage(50);
                     tank.originalWalkMP.set(4);
-                    runtime = createNonMekRuntimeForTest('clean-print-unit', {
-                        entity: tank.uuid(), ruleset,
-                        initialStateProfile: { profileId: 'pristine-non-mek' },
-                    }, tank, ruleset);
+                    unit = createNonMekUnit(tank, { instanceId: 'clean-print-unit', uuid: tank.uuid(),
+                        deployment: { id: 'default' }, scenario: fixtureScenario(ruleset), initialStateProfileId: 'pristine-non-mek' });
                 }
-                const entity = runtime.getUnit();
-                const crewPosition = runtime.getCrewAssignment().positions[0];
-                // Exercise the production force projections with a real bound runtime.
-                const force: CBTForce = Object.assign(Object.create(CBTForce.prototype), {
-                    unitStore: { mekUnit: () => runtime, nonMekUnit: () => runtime },
-                    memberRegistry: { member: () => null },
-                    getEquipmentPanelSnapshot: () => null,
-                    getUnitSnapshot: () => ({
-                        entity, ruleset, index: runtime.getIndex(), state: runtime.snapshot(), query: runtime.query(),
-                        editContext: { owner: runtime, state: runtime.snapshot() },
-                    }),
-                    currentHeatPolicy: () => 'manual',
-                    currentEndTurnCalculatesHeat: () => false,
-                    currentTurnTracked: () => false,
-                    optionalRules: () => ({}),
-                    queryInventoryControlTargetRegistry: () => ({ revision: 0, targets: [] }),
-                    getUnitCurrentBaseBattleValue: () => 300,
-                    getUnitAdjustedBattleValue: () => 350,
-                    getUnitPristineBattleValue: () => 1000,
-                    getUnitPristineAdjustedBattleValue: () => 1200,
-                    getUnitCrewAssignment: () => runtime.getCrewAssignment(),
-                });
-                const member = new CBTForceMember(runtime.instanceId, force, entity);
+                const id = unit.instanceId;
+                const crewPosition = unit.getCrewAssignment().positions[0];
+                const { force } = await loadCBTForceFixture([unit], ruleset);
+                const member = force.getCBTMember(id)!;
+                const pristineBattleValue = member.pristineBattleValue();
+                // Only the force-adjusted totals are stubbed: the force itself picks the clean or the damaged one.
+                spyOn(force, 'getUnitBattleValueBreakdown').and.callFake((_id, pristine) => battleValueBreakdown(pristine ? 1200 : 350));
                 const source = jasmine.createSpyObj<RecordSheetSourceService>('recordSheets', ['load', 'applyUnitName']);
                 source.load.and.callFake(async (loadedEntity, options) => ({
                     svgs: await RecordSheetSvgGenerator.generatePages(loadedEntity, { ...options, ruleset }),
@@ -118,15 +109,15 @@ describe('bulk record sheet pagination and printing', () => {
                 expect(Number(pristineWalk)).toBeGreaterThan(0);
 
                 if (family === 'Mek') {
-                    expect(runtime.dispatch({ type: 'set-heat', heat: 15 }).accepted).toBeTrue();
-                } else if (isCBTNonMekUnit(runtime)) {
-                    const track = [...runtime.getIndex().damageTracks.values()].find(row => row.system === 'engine')!;
-                    expect(runtime.dispatch({ type: 'damage-track', damageTrackId: track.id,
-                        amount: 1, target: 'committed', timestamp: 1 }).accepted).toBeTrue();
+                    expect((await force.dispatchUnitCommand(id, { type: 'set-heat', heat: 15 })).accepted).toBeTrue();
+                } else if (isCBTNonMekUnit(unit)) {
+                    const track = [...unit.getIndex().damageTracks.values()].find(row => row.system === 'engine')!;
+                    expect((await force.dispatchUnitCommand(id, { type: 'damage-track', damageTrackId: track.id,
+                        amount: 1, target: 'committed', timestamp: 1 })).accepted).toBeTrue();
                 }
-                expect(runtime.dispatch({ type: 'set-crew-state', positionId: crewPosition.positionId,
-                    wounds: 2, unconscious: true, ejected: false }).accepted).toBeTrue();
-                const damagedState = runtime.snapshot();
+                expect((await force.dispatchUnitCommand(id, { type: 'set-crew-state', positionId: crewPosition.positionId,
+                    wounds: 2, unconscious: true, ejected: false })).accepted).toBeTrue();
+                const damagedState = force.getUnitSnapshot(id)!.state;
                 const damagedSheet = (await prepare(false))[0].svg;
                 const cleanSheet = (await prepare(true))[0].svg;
 
@@ -134,15 +125,16 @@ describe('bulk record sheet pagination and printing', () => {
                 expect(cleanSheet.getElementById('mpWalk')!.textContent).toBe(pristineWalk);
                 expect(cleanSheet.getElementById('mpRun')!.textContent)
                     .toBe(pristineSheet.getElementById('mpRun')!.textContent);
-                expect(cleanSheet.getElementById('bv')!.textContent).toBe('1,200 (1,000)');
+                expect(damagedSheet.getElementById('bv')!.textContent).toBe(`350 (${formatWholeNumber(pristineBattleValue)})`);
+                expect(cleanSheet.getElementById('bv')!.textContent).toBe(`1,200 (${formatWholeNumber(pristineBattleValue)})`);
                 const cleanProjection = family === 'Mek'
-                    ? force.getMekRecordSheetSnapshot(runtime.instanceId, true)!
-                    : force.getNonMekRecordSheetSnapshot(runtime.instanceId, true)!;
+                    ? force.getMekRecordSheetSnapshot(id, true)!
+                    : force.getNonMekRecordSheetSnapshot(id, true)!;
                 expect(cleanProjection.crew[0].state.wounds).toBe(0);
                 expect(cleanProjection.crew[0].effectiveState).toBe('healthy');
                 expect(cleanProjection.crew[0].gunnery).toBe(crewPosition.gunnery);
                 expect(cleanProjection.editContext.state).not.toBe(damagedState);
-                expect(runtime.snapshot()).toBe(damagedState);
+                expect(force.getUnitSnapshot(id)!.state).toBe(damagedState);
                 (CBTPrintUtil as unknown as { applyPilotDataPrintOption: (svg: SVGSVGElement, show: boolean, bv: number) => void })
                     .applyPilotDataPrintOption(cleanSheet, false, 1000);
                 expect(cleanSheet.getElementById('bv')!.textContent).toBe('1,000');
@@ -197,25 +189,10 @@ describe('bulk record sheet pagination and printing', () => {
         entity.setTonnage(50);
         const pulseId = componentIdForMount(addTestEquipment(entity, pulse, { location: entity.locationOrder[0] }));
         addTestEquipment(entity, variable, { location: entity.locationOrder[0] });
-        const runtime = createNonMekRuntimeForTest('hit-print-unit', {
-            entity: entity.uuid(), ruleset: CORE_2026_RULESET,
-            initialStateProfile: { profileId: 'pristine-non-mek' },
-        }, entity, CORE_2026_RULESET);
-        // The production sheet and panel projections over a real bound runtime.
-        const force: CBTForce = Object.assign(Object.create(CBTForce.prototype), {
-            unitStore: { mekUnit: () => null, nonMekUnit: () => runtime },
-            getUnitSnapshot: () => ({
-                entity, ruleset: CORE_2026_RULESET, index: runtime.getIndex(), state: runtime.snapshot(),
-                query: runtime.query(), editContext: { owner: runtime, state: runtime.snapshot() },
-            }),
-            currentEndTurnCalculatesHeat: () => false,
-            currentTurnTracked: () => false,
-            optionalRules: () => ({}),
-            queryInventoryControlTargetRegistry: () => ({ revision: 0, targets: [] }),
-            getUnitAdjustedBattleValue: () => 100,
-            getUnitPristineBattleValue: () => 100,
-            getUnitPristineAdjustedBattleValue: () => 100,
-        });
+        const unit = createNonMekUnit(entity, { instanceId: 'hit-print-unit', uuid: entity.uuid(), deployment: { id: 'default' },
+            scenario: fixtureScenario(CORE_2026_RULESET), initialStateProfileId: 'pristine-non-mek' });
+        const { force } = await loadCBTForceFixture([unit], CORE_2026_RULESET);
+        const member = force.getCBTMember(unit.instanceId)!;
         const source = jasmine.createSpyObj<RecordSheetSourceService>('recordSheets', ['load', 'applyUnitName']);
         source.load.and.callFake(async (loadedEntity, options) => ({
             svgs: await RecordSheetSvgGenerator.generatePages(loadedEntity, { ...options, ruleset: CORE_2026_RULESET }),
@@ -224,7 +201,7 @@ describe('bulk record sheet pagination and printing', () => {
             const sheets = await (CBTPrintUtil as unknown as {
                 createPrintSheets: (member: CBTForceMember, clean: boolean, paper: 'letter', source: RecordSheetSourceService)
                     => Promise<readonly { svg: SVGSVGElement }[]>;
-            }).createPrintSheets(new CBTForceMember('hit-print-unit', force, entity), clean, 'letter', source);
+            }).createPrintSheets(member, clean, 'letter', source);
             return Object.fromEntries([...sheets[0].svg.querySelectorAll('.inventoryEntry')].map(row => [
                 row.querySelector(':scope > .name')?.textContent,
                 row.querySelector(':scope > .hitMod-rect')?.getAttribute('display') === 'block'
@@ -233,8 +210,8 @@ describe('bulk record sheet pagination and printing', () => {
         };
 
         expect(await hitModifiers(false)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': '-2', 'Medium VSP Laser': '*' }));
-        expect(runtime.dispatch({ type: 'set-component-status', componentId: pulseId, status: 'destroyed', target: 'committed' })
-            .accepted).toBeTrue();
+        expect((await force.dispatchUnitCommand(unit.instanceId,
+            { type: 'set-component-status', componentId: pulseId, status: 'destroyed', target: 'committed' })).accepted).toBeTrue();
         expect(await hitModifiers(false)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': null, 'Medium VSP Laser': '*' }));
         expect(await hitModifiers(true)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': '-2', 'Medium VSP Laser': '*' }));
     });

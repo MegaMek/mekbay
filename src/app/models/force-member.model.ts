@@ -84,35 +84,36 @@ export class CBTForceMember {
     });
 
     /** TAG + configured, intact C3 topology + skills over current base BV. */
-    readonly adjustedBattleValue = computed(() => this.force.getUnitAdjustedBattleValue(this.id));
+    readonly adjustedBattleValue = computed(() => this.force.getUnitBattleValueBreakdown(this.id)?.adjusted ?? null);
 
     /** The same force adjustments over immutable Entity BV instead of runtime-damaged BV. */
     readonly pristineAdjustedBattleValue = computed(() =>
-        this.force.getUnitPristineAdjustedBattleValue(this.id));
+        this.force.getUnitBattleValueBreakdown(this.id, true)?.adjusted ?? null);
 
     /** Rounded current BV including TAG and C3, without skills. */
-    readonly adjustedPreSkillBattleValue = computed(() => this.force.getUnitAdjustedPreSkillBattleValue(this.id));
+    readonly adjustedPreSkillBattleValue = computed(() =>
+        this.force.getUnitBattleValueBreakdown(this.id)?.adjustedPreSkill ?? null);
 
     /** Rounded pristine BV including TAG and C3, without skills. */
     readonly pristineAdjustedPreSkillBattleValue = computed(() =>
-        this.force.getUnitPristineAdjustedPreSkillBattleValue(this.id));
+        this.force.getUnitBattleValueBreakdown(this.id, true)?.adjustedPreSkill ?? null);
 
     readonly c3State = computed(() => this.force.getC3State(this.id));
 
     public tagBattleValue(): number | null {
-        return this.force.getUnitTagBattleValue(this.id);
+        return this.force.getUnitBattleValueBreakdown(this.id)?.tag ?? null;
     }
 
     public c3BattleValue(): number | null {
-        return this.force.getUnitC3BattleValue(this.id);
+        return this.force.getUnitBattleValueBreakdown(this.id)?.c3 ?? null;
     }
 
     public externalStoresBattleValue(): number | null {
-        return this.force.getUnitExternalStoresBattleValue(this.id);
+        return this.force.getUnitBattleValueBreakdown(this.id)?.externalStores ?? null;
     }
 
     public skillBattleValue(): number | null {
-        return this.force.getUnitSkillBattleValue(this.id);
+        return this.force.getUnitBattleValueBreakdown(this.id)?.skills ?? null;
     }
 
     /** The currently visible page of this member's lazily generated sheet set. */

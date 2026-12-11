@@ -169,7 +169,7 @@ describe('createForcePreviewEntryFromForce', () => {
             getUnitDestroyed: () => true,
             getUnitCustomSource: () => undefined,
             isUnitCommander: () => true,
-            getUnitAdjustedBattleValue: () => 1200,
+            getUnitBattleValueBreakdown: () => ({ adjusted: 1200 }),
             getUnitPristineBattleValue: () => 1143,
         } as any;
         const member = {
