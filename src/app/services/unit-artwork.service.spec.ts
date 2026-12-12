@@ -5,7 +5,9 @@ import { DbService } from './db.service';
 import { UnitArtworkService } from './unit-artwork.service';
 import { LoggerService } from './logger.service';
 import { DialogsService } from './dialogs.service';
-import { asUnitUuid } from './unit-catalog/unit-catalog.types';
+import { asUnitUuid, CUSTOM_UNIT_PROVIDER_ID } from './unit-catalog/unit-catalog.types';
+import { UnitFluffImageService } from './catalogs/unit-fluff-image.service';
+import { createEmptyUnit } from '../testing/unit-test-helpers';
 import { encodeUnitImage } from '../utils/unit-artwork.util';
 import type { SavedCustomUnit } from '../models/custom-unit.model';
 import { createDirectMekRuntimeFixture } from '../models/runtime/testing/direct-mek-runtime-fixture';
@@ -19,10 +21,13 @@ describe('device-local unit artwork storage', () => {
     let name: string, database: IDBDatabase, db: DbService, artwork: UnitArtworkService, png: Blob;
     const first = asUnitUuid('019f6767-0dcb-7bb8-992f-000000000011');
     const second = asUnitUuid('019f6767-0dcb-7bb8-992f-000000000012');
-    beforeEach(async () => {
-        name = 'unit-artwork-test-' + crypto.randomUUID();
-        const open = indexedDB.open.bind(indexedDB);
-        spyOn(indexedDB, 'open').and.callFake((_name, version) => open(name, version));
+    const design: SavedCustomUnit = {
+        schemaVersion: 1, uuid: first, accountUuid: 'owner', format: 'mtf',
+        source: `uuid:${first}\n`, createdAt: 1, updatedAt: 1,
+    };
+    const saveDesign = { uuid: first, accountUuid: 'owner', update: () => design };
+
+    async function openSession(): Promise<void> {
         TestBed.configureTestingModule({ providers: [DbService, UnitArtworkService,
             { provide: LoggerService, useValue: { info() {}, warn() {}, error() {} } },
             { provide: DialogsService, useValue: { choose: async () => 'continue', showError: async () => undefined } },
@@ -30,6 +35,12 @@ describe('device-local unit artwork storage', () => {
         db = TestBed.inject(DbService); await db.waitForDbReady();
         database = await (db as unknown as { dbPromise: Promise<IDBDatabase> }).dbPromise;
         artwork = TestBed.inject(UnitArtworkService); await artwork.initialize();
+    }
+    beforeEach(async () => {
+        name = 'unit-artwork-test-' + crypto.randomUUID();
+        const open = indexedDB.open.bind(indexedDB);
+        spyOn(indexedDB, 'open').and.callFake((_name, version) => open(name, version));
+        await openSession();
         const canvas = document.createElement('canvas'); canvas.width = 2; canvas.height = 2;
         png = await new Promise<Blob>(resolve => canvas.toBlob(value => resolve(value!)));
     });
@@ -40,10 +51,40 @@ describe('device-local unit artwork storage', () => {
             request.onsuccess = () => resolve(); request.onerror = () => reject(request.error);
         });
     });
+    it('restores a custom design and its uploaded image after reopening the database', async () => {
+        await db.updateCustomUnits([{ ...saveDesign, artwork: { fluff: png } }]);
+        await (artwork as unknown as { changes: Promise<void> }).changes;
+        const originalUrl = artwork.url(first);
+        expect(originalUrl).toMatch(/^blob:/);
+
+        TestBed.resetTestingModule();
+        database.close();
+        await openSession();
+        expect(await db.listCustomUnits()).toEqual([design]);
+        const images = TestBed.inject(UnitFluffImageService);
+        await images.initialize();
+        const unit = createEmptyUnit({ uuid: first, origin: 'user', provider: CUSTOM_UNIT_PROVIDER_ID });
+        const url = images.resolveUrl(unit);
+        expect(url).not.toBe(originalUrl);
+        expect(url).toMatch(/^blob:/);
+        const restored = await fetch(url!);
+        expect(new Uint8Array(await restored.arrayBuffer())).toEqual(new Uint8Array(await png.arrayBuffer()));
+    });
+    it('rolls back the design and leaves the previous image intact if the new artwork cannot be saved', async () => {
+        await db.updateCustomUnits([saveDesign]);
+        await artwork.set(first, { fluff: png });
+        const notify = spyOn(db.unitArtworkChanges, 'next').and.callThrough();
+        const invalid = { fluff: new Blob([], { type: 'image/png' }) };
+        await expectAsync(db.updateCustomUnits([
+            { ...saveDesign, update: () => ({ ...design, updatedAt: 2 }), artwork: invalid },
+        ])).toBeRejectedWithError(/artwork/);
+        expect(await db.listCustomUnits()).toEqual([design]);
+        expect((await db.getUnitArtwork(first))?.fluff?.size).toBe(png.size);
+        expect(notify).not.toHaveBeenCalled();
+    });
     it('stores by UUID alone and retains artwork through account logout and catalogue purges', async () => {
         await artwork.set(first, { fluff: png });
-        const row: SavedCustomUnit = { schemaVersion: 1, uuid: first, accountUuid: 'owner', format: 'mtf', source: `uuid:${first}\n`, createdAt: 1, updatedAt: 1 };
-        await db.updateCustomUnits([{ uuid: first, accountUuid: 'owner', update: () => row }]);
+        await db.updateCustomUnits([saveDesign]);
         await db.updateCustomUnits([{ uuid: first, accountUuid: 'owner', update: () => undefined }]);
         await db.clearLocalSession(); await db.clearCatalogCaches();
         expect((await db.getUnitArtwork(first))?.fluff?.size).toBe(png.size);

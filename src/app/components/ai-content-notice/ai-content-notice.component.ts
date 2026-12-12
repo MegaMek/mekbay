@@ -10,7 +10,7 @@ import { AiContentConsentService } from '../../services/ai-content-consent.servi
     template: `
         <div class="ai-consent" role="group" aria-label="AI content">
             <p><strong>Intel text and pilot portraits may be AI-generated.</strong></p>
-            <p>Rejecting hides Intel descriptions and disables portrait selection. Assigned portraits stay hidden until you accept.</p>
+            <p>Rejecting hides Intel descriptions and disables portrait selection.</p>
             <p>You can change this in Options → Advanced.</p>
             <div class="actions">
                 <button type="button" class="bt-button" (click)="consent.set('accepted')">ACCEPT</button>

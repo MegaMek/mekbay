@@ -1866,8 +1866,8 @@ export class PageViewerComponent implements AfterViewInit {
         
         // Note: Shadow pages are cleaned up smartly in renderPages() to avoid flicker
 
-        // During roster changes Angular retains wrappers whose unit and slot still
-        // match. Keep their contents, then bind every live wrapper after reconciliation.
+        // Active wrappers belong to screen slots. On a roster edit, keep their
+        // current sheets in place until every replacement has loaded.
         if (!options.preserveView) {
             this.pageElements = clearActivePageElements(content, this.pageElements);
             this.currentSvg.set(null);
@@ -1888,6 +1888,14 @@ export class PageViewerComponent implements AfterViewInit {
         }
 
         this.displayedUnits.set(displayPreparation.displayedUnits);
+        if (options.preserveView) {
+            this.pageElements.forEach((wrapper, index) => {
+                // A second reorder can arrive before the first load finishes.
+                // Compare with the mounted sheet, not the last requested unit.
+                const nextSheet = displayPreparation.displayedUnits[index]?.recordSheet();
+                wrapper.inert = wrapper.querySelector(':scope > svg') !== nextSheet;
+            });
+        }
 
         // Load all displayed units first
         this.loadUnits(this.displayedUnits()).then(() => {
@@ -1980,12 +1988,15 @@ export class PageViewerComponent implements AfterViewInit {
             return;
         }
 
+        // Drop the previous sheet and its controls only when we can replace both.
+        if (wrapper.inert) wrapper.replaceChildren();
         wrapper.dataset['unitId'] = unit.id;
         wrapper.dataset['unitIndex'] = String(descriptor.unitIndex);
         this.setWrapperSelectedState(wrapper, descriptor.isSelected);
         this.applyWrapperLayout(wrapper, { originalLeft: descriptor.originalLeft });
         this.attachSvgToWrapper({ wrapper, svg, setAsCurrent: slotIndex === 0 });
         this.bindWrapperInteractiveLayers(wrapper, unit, svg, descriptor.overlayMode);
+        wrapper.inert = false;
     }
 
     private pruneOverlappingShadows(activeUnitIds: ReadonlySet<string>): void {

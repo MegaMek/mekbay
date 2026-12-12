@@ -3480,10 +3480,12 @@ export class UnitConstructionComponent {
           )
             return;
         }
+        const copyArtwork = images && baseUuid !== (updateUuid ?? newUuid);
         const record = await this.customUnits.save(this.entity(), {
           uuid: updateUuid,
           ...(newUuid ? { newUuid } : {}),
           originalUnitUuid: this.originalUuid() ?? (copy ? this.savedUuid() : undefined),
+          ...(saveArtwork || copyArtwork ? { artwork: images } : {}),
         });
         persisted = true;
         // The draft uuid is now the saved record's; a later save-as needs a fresh one.
@@ -3491,6 +3493,7 @@ export class UnitConstructionComponent {
         this.savePending.set(true);
         this.savedUuid.set(record.uuid);
         this.entity().uuid.set(record.uuid);
+        this.artworkBaseUuid.set(record.uuid);
         this.entity().refitFromUUID.set(record.originalUnitUuid);
         this.coreSourceUuid.set(record.originalUnitUuid);
         await this.data.refreshCustomUnits();
@@ -3502,12 +3505,9 @@ export class UnitConstructionComponent {
             this.mountOrigins(),
             runtime,
           );
-      } else if (member && runtime) {
-        updated = await member.force.applyConstruction(member, undefined, runtime);
-      }
-      if (saveArtwork || (saveDesign && baseUuid !== this.entity().uuid() && images)) {
-        await this.artwork.set(this.entity().uuid(), images);
-        this.artworkBaseUuid.set(this.entity().uuid());
+      } else {
+        if (member && runtime) updated = await member.force.applyConstruction(member, undefined, runtime);
+        if (saveArtwork) await this.artwork.set(this.entity().uuid(), images);
       }
       if (updated) {
         this.forceMember.set(updated);

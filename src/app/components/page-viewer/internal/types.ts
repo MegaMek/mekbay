@@ -36,7 +36,6 @@ export interface PageViewerTransitionState {
 }
 
 export interface PageViewerPageDescriptor {
-    key: string;
     unit: PageViewerMember;
     unitId: string;
     unitIndex: number;

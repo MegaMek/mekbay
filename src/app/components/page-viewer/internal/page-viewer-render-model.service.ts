@@ -34,7 +34,6 @@ export class PageViewerRenderModelService {
             const originalLeft = slotIndex * pageStep;
 
             return {
-                key: `active:${unit.id}:${slotIndex}`,
                 unit,
                 unitId: unit.id,
                 unitIndex,

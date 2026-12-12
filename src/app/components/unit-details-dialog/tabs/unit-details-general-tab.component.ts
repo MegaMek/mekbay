@@ -325,7 +325,8 @@ export class UnitDetailsGeneralTabComponent {
     componentLayout = computed<ComponentLayoutState>(() => {
         const hasBays = this.hasBays();
         const showFilteredComponents = this.showFilteredComponents();
-        const matrixAvailable = hasComponentMatrixLayout(this.unit()?.type) && this.layoutService.windowWidth() >= 780;
+        // A 740px viewport leaves 700px for the dialog after its two 20px margins.
+        const matrixAvailable = hasComponentMatrixLayout(this.unit()?.type) && this.layoutService.windowWidth() >= 740;
         let mode: ComponentLayoutMode = 'default';
         if (matrixAvailable) mode = 'matrix';
         else if (hasBays) mode = 'bays';
