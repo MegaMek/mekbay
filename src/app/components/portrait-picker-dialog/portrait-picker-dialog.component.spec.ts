@@ -3,9 +3,11 @@
 
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
-import { of } from 'rxjs';
+import { DIALOG_DATA, Dialog, DialogRef } from '@angular/cdk/dialog';
+import { firstValueFrom, of } from 'rxjs';
+import type { AiContentConsent } from '../../models/account-auth.model';
 import type { PortraitManifest } from '../../models/portrait.model';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { PortraitService } from '../../services/portrait.service';
 import { DialogsService } from '../../services/dialogs.service';
 import { PilotPortraitFieldComponent } from '../pilot-portrait-field/pilot-portrait-field.component';
@@ -26,16 +28,80 @@ describe('portrait selection', () => {
         loadPortrait: jasmine.Spy; sheetUrl: jasmine.Spy };
     let close: jasmine.Spy;
     let dialogs: jasmine.SpyObj<DialogsService>;
+    const consent = signal<AiContentConsent | undefined>(undefined);
     beforeEach(() => {
+        consent.set('accepted');
         service = { manifest: signal(manifest), initialize: jasmine.createSpy().and.resolveTo(),
             loadSheet: jasmine.createSpy().and.resolveTo('blob:test'), loadPortrait: jasmine.createSpy().and.resolveTo(),
             sheetUrl: jasmine.createSpy().and.returnValue(undefined) };
         close = jasmine.createSpy('close');
         dialogs = jasmine.createSpyObj('DialogsService', ['createDialog']);
         TestBed.configureTestingModule({ providers: [
+            { provide: AiContentConsentService, useValue: { consent, set: (value: AiContentConsent) => consent.set(value) } },
             { provide: PortraitService, useValue: service }, { provide: DIALOG_DATA, useValue: {} },
             { provide: DialogRef, useValue: { close } }, { provide: DialogsService, useValue: dialogs },
         ] });
+    });
+
+    it('waits for acceptance before loading portraits and showing the saved selection', async () => {
+        consent.set(undefined);
+        TestBed.overrideProvider(DIALOG_DATA, { useValue: { portrait: 'Doctor_F_1' } });
+        const fixture = TestBed.createComponent(PortraitPickerDialogComponent);
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector('ai-content-notice')?.textContent).toContain('pilot portraits');
+        expect(root.querySelector('.portrait-choice, .portrait-tabs, .danger')).toBeNull();
+        expect(service.initialize).not.toHaveBeenCalled();
+        expect(service.loadSheet).not.toHaveBeenCalled();
+
+        root.querySelector<HTMLButtonElement>('ai-content-notice button')!.click();
+        await fixture.whenStable();
+        expect(consent()).toBe('accepted');
+        expect(root.querySelector('ai-content-notice')).toBeNull();
+        expect(service.loadSheet).toHaveBeenCalledOnceWith('female-1');
+        expect(root.querySelector('.portrait-choice.selected')?.getAttribute('title')).toBe('Doctor_F_1');
+        expect(close).not.toHaveBeenCalled();
+    });
+
+    it('closes the picker on rejection and keeps the hidden assignment when portraits are re-enabled', async () => {
+        consent.set(undefined);
+        TestBed.overrideProvider(DialogsService, { useFactory: () => new DialogsService() });
+        const fixture = TestBed.createComponent(PilotPortraitFieldComponent);
+        fixture.componentRef.setInput('value', 'Doctor_M_8');
+        await fixture.whenStable();
+        const root = fixture.nativeElement as HTMLElement;
+        const trigger = root.querySelector('button')!;
+        expect(root.querySelector('crew-portrait')).toBeNull();
+        const dialog = TestBed.inject(Dialog);
+        const opened = firstValueFrom(dialog.afterOpened);
+        trigger.click();
+        const picker = await opened;
+        await fixture.whenStable();
+        picker.overlayRef.overlayElement.querySelector<HTMLButtonElement>('ai-content-notice button:last-child')!.click();
+        await fixture.whenStable();
+
+        expect(consent()).toBe('rejected');
+        expect(dialog.openDialogs.length).toBe(0);
+        expect(trigger.disabled).toBeTrue();
+        expect(root.querySelector('crew-portrait')).toBeNull();
+        expect(service.loadPortrait).not.toHaveBeenCalled();
+        expect(service.loadSheet).not.toHaveBeenCalled();
+        expect(fixture.componentInstance.value()).toBe('Doctor_M_8');
+
+        consent.set('accepted');
+        await fixture.whenStable();
+        expect(trigger.disabled).toBeFalse();
+        expect(service.loadPortrait).toHaveBeenCalledOnceWith('Doctor_M_8');
+    });
+
+    it('closes an already open picker if the account rejects AI content', async () => {
+        const fixture = TestBed.createComponent(PortraitPickerDialogComponent);
+        await fixture.whenStable();
+        expect(fixture.nativeElement.querySelector('.portrait-choice')).not.toBeNull();
+        consent.set('rejected');
+        await fixture.whenStable();
+        expect(close).toHaveBeenCalledOnceWith();
+        expect(fixture.nativeElement.querySelector('.portrait-choice, .danger')).toBeNull();
     });
 
     it('shows folder accordions within each tab, selects a key, and distinguishes removal from cancellation', async () => {

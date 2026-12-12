@@ -5,15 +5,18 @@ import { Component, provideZonelessChangeDetection, signal } from '@angular/core
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { CdkDrag, CdkDragHandle, CdkDropList, type CdkDragDrop } from '@angular/cdk/drag-drop';
+import type { AiContentConsent } from '../../models/account-auth.model';
 import type { Force } from '../../models/force.model';
 import type { ForcePersonnelSnapshot } from '../../models/force-personnel';
 import type { UnitCrewPolicy } from '../../models/unit-crew-policy';
 import { GameSystem } from '../../models/common.model';
 import { ProtoMekEntity } from '../../models/entity/entities/protomek/protomek-entity';
 import { createTestEquipmentRegistry } from '../../models/entity/testing/test-equipment-registry';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { CrewAssignmentService, type CrewDragData } from '../../services/crew-assignment.service';
 import { ForceWorkspaceStateService } from '../../services/force-workspace-state.service';
 import { ForcePilotEditorService } from '../../services/force-pilot-editor.service';
+import { PortraitService } from '../../services/portrait.service';
 import { ToastService } from '../../services/toast.service';
 import { OverlayManagerService } from '../../services/overlay-manager.service';
 import { ForceUnitCrewComponent } from './force-unit-crew.component';
@@ -62,14 +65,44 @@ function ownerFixture() {
 
 describe('shared force crew controls', () => {
     const editor = { editPerson: jasmine.createSpy('editPerson').and.resolveTo() };
+    const consent = signal<AiContentConsent | undefined>(undefined);
     beforeEach(() => {
+        consent.set(undefined);
         editor.editPerson.calls.reset();
         TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(),
+            { provide: AiContentConsentService, useValue: { consent } },
             { provide: ForceWorkspaceStateService, useValue: { loadedForces: signal([{}, {}]) } },
             { provide: ForcePilotEditorService, useValue: editor },
             { provide: ToastService, useValue: { showToast: jasmine.createSpy('showToast') } },
             { provide: OverlayManagerService, useValue: { closeManagedOverlay() {} } },
         ] });
+    });
+
+    it('uses silhouettes for assigned and reserve crew unless AI content is accepted', async () => {
+        const loadPortrait = jasmine.createSpy('loadPortrait').and.resolveTo();
+        TestBed.overrideProvider(PortraitService, { useValue: { manifest: signal(null), loadPortrait } });
+        const source = ownerFixture();
+        source.personnel.update(current => ({ ...current, people: [
+            { id: 'pilot', portrait: 'Doctor_M_8' }, { id: 'reserve', portrait: 'Doctor_F_1' },
+        ] }));
+        const assigned = TestBed.createComponent(ForceUnitCrewComponent);
+        assigned.componentRef.setInput('force', source.force);
+        assigned.componentRef.setInput('unitId', 'unit');
+        const reserve = TestBed.createComponent(ForceReserveCrewComponent);
+        reserve.componentRef.setInput('force', source.force);
+        await assigned.whenStable();
+        expect(loadPortrait).not.toHaveBeenCalled();
+
+        consent.set('accepted');
+        await assigned.whenStable();
+        expect(loadPortrait).toHaveBeenCalledWith('Doctor_M_8');
+        expect(loadPortrait).toHaveBeenCalledWith('Doctor_F_1');
+        consent.set('rejected');
+        await assigned.whenStable();
+        for (const fixture of [assigned, reserve]) {
+            expect(fixture.nativeElement.querySelector('crew-portrait')).toBeNull();
+            expect(fixture.nativeElement.querySelector('.crew-avatar .silhouette')).not.toBeNull();
+        }
     });
 
     it('retains all station controls when no people remain and follows integrated/read-only policy', () => {

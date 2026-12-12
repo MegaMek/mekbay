@@ -1,12 +1,13 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input } from '@angular/core';
 import type { Force } from '../../models/force.model';
 import type { ForcePerson } from '../../models/force-personnel';
 import { GameSystem } from '../../models/common.model';
 import { MAX_CREW_WOUNDS } from '../../models/crew-member.model';
 import type { CrewSkillSet } from '../../models/unit-crew-policy';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { CommanderIconComponent } from '../commander-icon/commander-icon.component';
 import { CrewPortraitComponent, PERSON_SILHOUETTE_PATH } from '../crew-portrait/crew-portrait.component';
 import { EdgeBadgeComponent } from '../edge-badge/edge-badge.component';
@@ -62,7 +63,7 @@ export function describeCrew(
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <span class="crew-avatar" [style.width.px]="avatarWidth()" [style.height.px]="avatarWidth() * 1.25">
-      @if (person().portrait) {
+      @if (person().portrait && consent() === 'accepted') {
         <crew-portrait [name]="person().portrait" [width]="avatarWidth()" />
       } @else {
         <svg class="silhouette" viewBox="0 0 256 320" aria-hidden="true" focusable="false">
@@ -239,6 +240,7 @@ export function describeCrew(
   `,
 })
 export class CrewProfileComponent {
+  readonly consent = inject(AiContentConsentService).consent;
   readonly force = input.required<Force>();
   readonly person = input.required<ForcePerson>();
   readonly label = input('Unnamed crew');

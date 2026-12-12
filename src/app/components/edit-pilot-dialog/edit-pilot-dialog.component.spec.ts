@@ -14,6 +14,7 @@ import {
   type EditPilotDialogData,
 } from './edit-pilot-dialog.component';
 import { MAX_CREW_WOUNDS, type CrewMemberDetails } from '../../models/crew-member.model';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { DialogsService } from '../../services/dialogs.service';
 import { LayoutService } from '../../services/layout.service';
 import { LoggerService } from '../../services/logger.service';
@@ -308,6 +309,20 @@ describe('Pilot dialog skill previews and reserve controls', () => {
   });
 
   afterEach(() => TestBed.inject(OverlayManagerService).closeAllManagedOverlays());
+
+  it('keeps the saved portrait when editing Edge with AI content disabled', async () => {
+    TestBed.overrideProvider(AiContentConsentService, { useValue: { consent: signal('rejected') } });
+    data.editPortrait = true;
+    data.crew = [{ ...data.crew[0], portrait: 'Doctor_M_8', edge: 1 }];
+    const fixture = TestBed.createComponent(EditPilotDialogComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    expect(root.querySelector('crew-portrait')).toBeNull();
+    expect(root.querySelector('pilot-portrait-field button:disabled')).not.toBeNull();
+    root.querySelector<HTMLButtonElement>('[aria-label="Add one Edge point"]')!.click();
+    await fixture.componentInstance.submit();
+    expect(close.calls.mostRecent().args[0].crew[0]).toEqual(jasmine.objectContaining({ portrait: 'Doctor_M_8', edge: 2 }));
+  });
 
   for (const skillSet of ['ground', 'aerospace', 'both'] as const) {
     it(`edits only ${skillSet} skills and retains inactive ratings with conditional striped groups`, async () => {

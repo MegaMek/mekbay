@@ -4,7 +4,9 @@
 import { ChangeDetectionStrategy, Component, PendingTasks, computed, effect, inject, signal } from '@angular/core';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { PORTRAIT_SETS, type PortraitSet } from '../../models/portrait.model';
+import { AiContentConsentService } from '../../services/ai-content-consent.service';
 import { PortraitService } from '../../services/portrait.service';
+import { AiContentNoticeComponent } from '../ai-content-notice/ai-content-notice.component';
 import { CrewPortraitComponent } from '../crew-portrait/crew-portrait.component';
 import { scrollToInitialPickerSelection } from '../image-picker-dialog';
 
@@ -12,55 +14,61 @@ export interface PortraitPickerDialogData { readonly portrait?: string; }
 
 @Component({
     selector: 'portrait-picker-dialog',
-    imports: [CrewPortraitComponent],
+    imports: [AiContentNoticeComponent, CrewPortraitComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: { class: 'fullscreen-dialog-host glass' },
     template: `
         <div class="wide-dialog">
             <h2 class="wide-dialog-title">Select Portrait</h2>
-            <div class="portrait-tabs tab-header" role="tablist" aria-label="Portrait sets">
-                @for (set of sets; track set) {
-                    <button type="button" role="tab" [id]="'portrait-tab-' + set"
-                        [attr.aria-controls]="'portrait-panel-' + set" [attr.aria-selected]="activeSet() === set"
-                        [attr.tabindex]="activeSet() === set ? 0 : -1" [class.active]="activeSet() === set"
-                        (click)="activeSet.set(set)" (keydown)="navigateTabs($event)">{{ set }}</button>
-                }
-            </div>
-            <div class="wide-dialog-body" role="tabpanel" [id]="'portrait-panel-' + activeSet()"
-                [attr.aria-labelledby]="'portrait-tab-' + activeSet()" tabindex="0">
-                @if (loading() || sheetLoading()) {
-                    <p role="status"></p>
-                } @else if (error()) {
-                    <p role="alert">Portraits could not be loaded. Please try again.</p>
-                    <button class="bt-button" type="button" (click)="load()">RETRY</button>
-                } @else if (sheetError()) {
-                    <p role="alert">The portrait sheet could not be loaded. Please try again.</p>
-                    <button class="bt-button" type="button" (click)="retrySheets()">RETRY</button>
-                } @else {
-                    @for (category of categories(); track category.name) {
-                        <section class="category">
-                            <button class="category-title" type="button" [id]="'portrait-category-' + $index"
-                                [attr.aria-expanded]="isOpen(category.name)" [attr.aria-controls]="'portrait-choices-' + $index"
-                                (click)="toggleCategory(category.name)">
-                                <span class="chevron" [class.collapsed]="!isOpen(category.name)" aria-hidden="true"></span>
-                                <span>{{ category.name }}</span><span class="count">{{ category.portraits.length }}</span>
-                            </button>
-                            @if (isOpen(category.name)) {
-                                <div class="picker-grid" [id]="'portrait-choices-' + $index" role="group"
-                                    [attr.aria-labelledby]="'portrait-category-' + $index">
-                                    @for (name of category.portraits; track name) {
-                                        <button type="button" class="portrait-choice picker-choice" [class.selected]="data.portrait === name"
-                                            [attr.aria-label]="name" [attr.aria-pressed]="data.portrait === name" [title]="name"
-                                            (click)="dialogRef.close(name)"><crew-portrait [name]="name" /></button>
-                                    }
-                                </div>
-                            }
-                        </section>
+            @if (consent() === undefined) {
+                <ai-content-notice />
+            } @else if (consent() === 'accepted') {
+                <div class="portrait-tabs tab-header" role="tablist" aria-label="Portrait sets">
+                    @for (set of sets; track set) {
+                        <button type="button" role="tab" [id]="'portrait-tab-' + set"
+                            [attr.aria-controls]="'portrait-panel-' + set" [attr.aria-selected]="activeSet() === set"
+                            [attr.tabindex]="activeSet() === set ? 0 : -1" [class.active]="activeSet() === set"
+                            (click)="activeSet.set(set)" (keydown)="navigateTabs($event)">{{ set }}</button>
                     }
-                }
-            </div>
+                </div>
+                <div class="wide-dialog-body" role="tabpanel" [id]="'portrait-panel-' + activeSet()"
+                    [attr.aria-labelledby]="'portrait-tab-' + activeSet()" tabindex="0">
+                    @if (loading() || sheetLoading()) {
+                        <p role="status"></p>
+                    } @else if (error()) {
+                        <p role="alert">Portraits could not be loaded. Please try again.</p>
+                        <button class="bt-button" type="button" (click)="load()">RETRY</button>
+                    } @else if (sheetError()) {
+                        <p role="alert">The portrait sheet could not be loaded. Please try again.</p>
+                        <button class="bt-button" type="button" (click)="retrySheets()">RETRY</button>
+                    } @else {
+                        @for (category of categories(); track category.name) {
+                            <section class="category">
+                                <button class="category-title" type="button" [id]="'portrait-category-' + $index"
+                                    [attr.aria-expanded]="isOpen(category.name)" [attr.aria-controls]="'portrait-choices-' + $index"
+                                    (click)="toggleCategory(category.name)">
+                                    <span class="chevron" [class.collapsed]="!isOpen(category.name)" aria-hidden="true"></span>
+                                    <span>{{ category.name }}</span><span class="count">{{ category.portraits.length }}</span>
+                                </button>
+                                @if (isOpen(category.name)) {
+                                    <div class="picker-grid" [id]="'portrait-choices-' + $index" role="group"
+                                        [attr.aria-labelledby]="'portrait-category-' + $index">
+                                        @for (name of category.portraits; track name) {
+                                            <button type="button" class="portrait-choice picker-choice" [class.selected]="data.portrait === name"
+                                                [attr.aria-label]="name" [attr.aria-pressed]="data.portrait === name" [title]="name"
+                                                (click)="dialogRef.close(name)"><crew-portrait [name]="name" /></button>
+                                        }
+                                    </div>
+                                }
+                            </section>
+                        }
+                    }
+                </div>
+            }
             <div class="wide-dialog-actions">
-                <button class="bt-button danger" type="button" (click)="dialogRef.close(null)">NO PORTRAIT</button>
+                @if (consent() === 'accepted') {
+                    <button class="bt-button danger" type="button" (click)="dialogRef.close(null)">NO PORTRAIT</button>
+                }
                 <button class="bt-button" type="button" (click)="dialogRef.close()">DISMISS</button>
             </div>
         </div>
@@ -76,6 +84,7 @@ export interface PortraitPickerDialogData { readonly portrait?: string; }
 export class PortraitPickerDialogComponent {
     readonly data = inject<PortraitPickerDialogData>(DIALOG_DATA);
     readonly dialogRef = inject(DialogRef<string | null>);
+    readonly consent = inject(AiContentConsentService).consent;
     readonly portraits = inject(PortraitService);
     readonly sets = PORTRAIT_SETS;
     readonly activeSet = signal<PortraitSet>('Male');
@@ -102,9 +111,13 @@ export class PortraitPickerDialogComponent {
     constructor() {
         if (this.data.portrait) scrollToInitialPickerSelection(() =>
             !this.loading() && !this.error() && !this.sheetLoading() && !this.sheetError());
-        void this.pendingTasks.run(() => this.load());
+        effect(() => {
+            const consent = this.consent();
+            if (consent === 'rejected') this.dialogRef.close();
+            if (consent === 'accepted') void this.pendingTasks.run(() => this.load());
+        });
         effect(onCleanup => {
-            if (this.loading() || this.error()) return;
+            if (this.consent() !== 'accepted' || this.loading() || this.error()) return;
             this.sheetAttempt();
             const set = this.activeSet();
             const sheets = new Set(Object.values(this.portraits.manifest()?.portraits ?? {})

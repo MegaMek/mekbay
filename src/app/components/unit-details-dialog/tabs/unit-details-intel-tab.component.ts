@@ -9,6 +9,7 @@ import type { UnitFluff } from '../../../models/unit-fluff.model';
 import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
 import { NativeUnitFluffService } from '../../../services/catalogs/native-unit-fluff.service';
 import { AiContentConsentService } from '../../../services/ai-content-consent.service';
+import { AiContentNoticeComponent } from '../../ai-content-notice/ai-content-notice.component';
 
 interface ManufacturerFactoryDisplay {
     pairedText: string;
@@ -18,6 +19,7 @@ interface ManufacturerFactoryDisplay {
 
 @Component({
     selector: 'unit-details-intel-tab',
+    imports: [AiContentNoticeComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './unit-details-intel-tab.component.html',
     styleUrl: './unit-details-intel-tab.component.css',
@@ -89,14 +91,6 @@ export class UnitDetailsIntelTabComponent {
     isImageOnlyIntel = computed(() => this.loaded() && !!this.fluffImageUrl() && !this.hasVisibleText());
 
     noIntel = computed(() => this.loaded() && !this.fluffImageUrl() && !this.hasVisibleText());
-
-    accept(): void {
-        void this.aiContentConsent.set('accepted');
-    }
-
-    reject(): void {
-        void this.aiContentConsent.set('rejected');
-    }
 
     sanitizeFluffHtml(text: string | undefined): string {
         if (!text) return '';

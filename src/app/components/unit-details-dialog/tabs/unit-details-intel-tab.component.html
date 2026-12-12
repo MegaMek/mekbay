@@ -105,18 +105,6 @@
     </div>
 
     @if (consentPending()) {
-        <div class="ai-consent">
-            <div class="ai-consent-box" role="group" aria-label="AI-generated text">
-                <p class="ai-consent-message">This Intel may contain AI-generated text.</p>
-                <p class="ai-consent-detail">
-                    Reject hides the text and keeps only the artwork and the manufacturers.
-                    You can change this later in Options, Advanced.
-                </p>
-                <div class="ai-consent-actions">
-                    <button type="button" class="bt-button" (click)="accept()">ACCEPT</button>
-                    <button type="button" class="bt-button" (click)="reject()">REJECT</button>
-                </div>
-            </div>
-        </div>
+        <ai-content-notice />
     }
 </div>

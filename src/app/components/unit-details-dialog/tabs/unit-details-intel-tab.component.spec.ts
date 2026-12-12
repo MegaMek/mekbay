@@ -157,7 +157,7 @@ describe('UnitDetailsIntelTabComponent', () => {
 
         expect(element.classList).toContain('consent-pending');
         expect(element.querySelector('.fluff-content')?.hasAttribute('inert')).toBeTrue();
-        expect(element.querySelector('.ai-consent')?.textContent).toContain('This Intel may contain AI-generated text.');
+        expect(element.querySelector('.ai-consent')?.textContent).toContain('Intel text and pilot portraits may be AI-generated.');
 
         clickButton(element, 'ACCEPT');
         fixture.detectChanges();
