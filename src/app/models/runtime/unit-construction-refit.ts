@@ -15,8 +15,7 @@ import type { CBTUnitRuntimeIndex, CBTUnitRuntimeState } from './cbt-unit-runtim
 import { entityAmmoLoadout, mekAmmoCapacity } from './mek-ammo';
 import { bombLoadoutIssue } from '../aerospace-bomb.model';
 import { remapMekMovementPsrStateIdsV2 } from './mek-movement-psr-v2';
-import { buildMekRuntimeIndex } from './mek-runtime-index';
-import { buildNonMekRuntimeIndex } from './non-mek-runtime-index';
+import { retainedCrewAssignment } from './unit-runtime-index';
 import { createNonMekRuntimeBinding } from './non-mek-unit-instance';
 import type { MekUnitRuntimeState } from './runtime-state';
 import { createMekRuntimeBinding } from './unit-instance';
@@ -65,9 +64,7 @@ export async function prepareConstructionRefit(
         throw new Error('A force refit must retain the unit family');
     }
     if (current.revision() >= Number.MAX_SAFE_INTEGER) throw new Error('Unit revision is exhausted');
-    const nextIndex = entity instanceof MekEntity ? buildMekRuntimeIndex(entity) : buildNonMekRuntimeIndex(entity);
-    const originalAssignment = current.getCrewAssignment();
-    const crewAssignment = { positions: originalAssignment.positions.filter(position => nextIndex.crewPositions.has(position.positionId)) };
+    const crewAssignment = retainedCrewAssignment(entity, current.getCrewAssignment());
     const deployment = { ...current.getDeployment().values, crewAssignment };
     const profile = current.baselineRef.initialStateProfile;
     const next = entity instanceof MekEntity

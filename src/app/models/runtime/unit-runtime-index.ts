@@ -9,6 +9,7 @@ type ArmorFaceId,type ComponentId,type CrewPositionId,type LocationId,
 import { ImmutableIndex } from '../entity/immutable-collections';
 import { mekLocationId } from '../entity/mek-entity-conventions';
 import type { EntityMountedEquipment } from '../entity/types';
+import type { CrewAssignment } from './crew-assignment';
 import type {
 CBTRuntimeArmorFace,CBTRuntimeCrewPosition,CBTRuntimeEquipment,
 CBTRuntimeLocation,CBTUnitRuntimeIndex,
@@ -49,11 +50,21 @@ export function buildUnitRuntimeIndex(entity: BaseEntity): CBTUnitRuntimeIndex &
         if (components.has(id)) throw new Error(`Duplicate entity mount ID ${mount.mountId}`);
         components.set(id, Object.freeze({ kind: 'equipment', id, mount }));
     }
+    return Object.freeze({ locations: new ImmutableIndex(locations), armorFaces: new ImmutableIndex(armorFaces),
+        components: new ImmutableIndex(components), crewPositions: buildCrewPositions(entity) });
+}
+
+function buildCrewPositions(entity: BaseEntity): CBTUnitRuntimeIndex['crewPositions'] {
     const crewPositions = new Map<CrewPositionId, CBTRuntimeCrewPosition>();
     for (let occurrence = 0; occurrence < entity.crewSlotCount(); occurrence++) {
         const id = asCrewPositionId(`crew:${occurrence}`);
         crewPositions.set(id, Object.freeze({ id, occurrence }));
     }
-    return Object.freeze({ locations: new ImmutableIndex(locations), armorFaces: new ImmutableIndex(armorFaces),
-        components: new ImmutableIndex(components), crewPositions: new ImmutableIndex(crewPositions) });
+    return new ImmutableIndex(crewPositions);
+}
+
+/** A design change keeps occupied stations that still exist, leaving new stations vacant. */
+export function retainedCrewAssignment(entity: BaseEntity, crew: CrewAssignment): CrewAssignment {
+    const positions = buildCrewPositions(entity);
+    return { positions: crew.positions.filter(position => positions.has(position.positionId)) };
 }

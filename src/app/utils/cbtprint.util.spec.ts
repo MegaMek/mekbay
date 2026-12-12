@@ -11,7 +11,7 @@ import { CBTForce } from '../models/cbt-force.model';
 import type { CBTForceBattleValueBreakdown } from '../models/cbt-force-battle-value';
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../models/cbt-ruleset.model';
 import { CBTForceMember } from '../models/force-member.model';
-import type { PrintAllOptions } from '../models/print-options.model';
+import { DEFAULT_PRINT_OPTIONS } from '../models/print-options.model';
 import { createNonMekUnit } from '../models/runtime/cbt-non-mek-unit';
 import { projectNonMekRecordSheet } from '../models/runtime/non-mek-record-sheet';
 import { fixtureScenario, loadCBTForceFixture } from '../models/runtime/testing/cbt-force-fixture';
@@ -216,6 +216,38 @@ describe('bulk record sheet pagination and printing', () => {
         expect(await hitModifiers(true)).toEqual(jasmine.objectContaining({ 'Medium Pulse Laser': '-2', 'Medium VSP Laser': '*' }));
     });
 
+    for (const [layout, counts, numbers] of [
+        ['single', [1, 1, 1], [1, 1]],
+        ['grouped', [1, 2], [1, 2]],
+        ['mixed', [3], [1, 2]],
+    ] as const) {
+        it(`prints a tank and two battle armor units with the ${layout} layout`, async () => {
+            const units = [new TestTankEntity(), new TestBattleArmorEntity(), new TestBattleArmorEntity()].map((entity, index) => {
+                entity.uuid.set(asUnitUuid(`019f6767-0dcb-7bb8-992f-aef08202f5e${index}`));
+                if (entity instanceof TestBattleArmorEntity) entity.trooperCount.set(6);
+                return createNonMekUnit(entity, {
+                    instanceId: `print-${index}`, uuid: entity.uuid(), deployment: { id: 'default' },
+                    scenario: fixtureScenario(TOTAL_WARFARE_RULESET), initialStateProfileId: 'pristine-non-mek',
+                });
+            });
+            const { force } = await loadCBTForceFixture(units, TOTAL_WARFARE_RULESET);
+            const source = jasmine.createSpyObj<RecordSheetSourceService>('recordSheets', ['load', 'applyUnitName']);
+            source.load.and.callFake(async (entity, options) => ({
+                svgs: await RecordSheetSvgGenerator.generatePages(entity, { ...options, ruleset: TOTAL_WARFARE_RULESET }),
+            }));
+
+            await CBTPrintUtil.multipagePrint(force.getCBTMembers(),
+                { ...DEFAULT_PRINT_OPTIONS, recordSheetPageLayout: layout }, source, false);
+
+            const overlay = document.getElementById('record-sheet-print-container')!;
+            const pages = [...overlay.querySelectorAll('.record-sheet-print-page > svg')];
+            expect(pages.map(page => page.querySelectorAll('.compact-sheet-block').length)).toEqual([...counts]);
+            expect(pages[0].textContent?.includes('GROUND COMBAT VEHICLE HIT LOCATION TABLE')).toBe(layout !== 'mixed');
+            expect(Array.from(overlay.querySelectorAll('.compact-battle-armor-frame .svg-frame-title'), title => title.textContent))
+                .toEqual(numbers.map(number => `BATTLE ARMOR: LEVEL I ${number}`));
+        });
+    }
+
     for (const format of ['letter', 'a4'] as const) {
         for (const Factory of [TestAeroSpaceFighterEntity, TestTankEntity]) {
             it(`generates and prints ${Factory.name} using ${format} for both SVG geometry and @page`, async () => {
@@ -240,10 +272,7 @@ describe('bulk record sheet pagination and printing', () => {
                 source.load.and.callFake(async (loadedEntity, options) => ({
                     svgs: [await RecordSheetSvgGenerator.generate(loadedEntity, { ruleset: 'total-warfare', ...options })],
                 }));
-                const options: PrintAllOptions = {
-                    paperSize: format, clean: false, printPilotData: true, printMargin: 'none',
-                    recordSheetCenterPanelContent: 'clusterTable', ASPrintCardSize: 'standard', ASPrintPageBreakOnGroups: true,
-                };
+                const options = { ...DEFAULT_PRINT_OPTIONS, paperSize: format };
                 const print = spyOn(window, 'print').and.stub();
 
                 await CBTPrintUtil.multipagePrint([member], options, source);
@@ -271,10 +300,9 @@ describe('bulk record sheet pagination and printing', () => {
                 const profile = recordSheetLayoutProfile(entity, format);
                 // Isolate runtime binding while exercising the bulk print planner, compositor, and print overlay.
                 spyOn(CBTPrintUtil as unknown as { createPrintSheets: () => Promise<unknown[]> }, 'createPrintSheets').and.callFake(async () => [{
-                    ...profile, svg: svg.cloneNode(true), pristineBattleValue: 0,
+                    profile, svg: svg.cloneNode(true), pristineBattleValue: 0,
                 }]);
-                const options = { paperSize: format, clean: true, printPilotData: true, printMargin: 'none',
-                    recordSheetCenterPanelContent: 'clusterTable' } as PrintAllOptions;
+                const options = { ...DEFAULT_PRINT_OPTIONS, paperSize: format, clean: true };
                 await CBTPrintUtil.multipagePrint(Array.from({ length: capacity + 1 }, () => ({} as CBTForceMember)),
                     options, {} as RecordSheetSourceService, false);
                 const overlay = document.getElementById('record-sheet-print-container')!;

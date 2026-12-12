@@ -24,13 +24,8 @@ import { showCenterPanelArtwork } from './record-sheet-center-panel.util';
 import { nextAnimationFrames } from './print-overlay.util';
 
 interface PreparedPrintSheet {
-    readonly member: CBTForceMember;
     readonly svg: SVGSVGElement;
-    readonly compact: boolean;
-    readonly kind: RecordSheetLayoutProfile['kind'];
-    readonly height: number;
-    readonly stride: number | undefined;
-    readonly pageContentY: number | undefined;
+    readonly profile: RecordSheetLayoutProfile;
     readonly pristineBattleValue: number;
 }
 
@@ -72,13 +67,10 @@ export class CBTPrintUtil {
             }
         }
 
-        const pages = planRecordSheetPages(prepared, sheet => ({
-            compact: sheet.compact,
-            kind: sheet.kind,
-            height: sheet.height,
-            stride: sheet.stride,
-            pageContentY: sheet.pageContentY,
-        }), printOptions.paperSize).map(page => page.compact
+        const plans = planRecordSheetPages(
+            prepared, sheet => sheet.profile, printOptions.paperSize, printOptions.recordSheetPageLayout,
+        );
+        const pages = plans.map(page => page.compact
             ? RecordSheetSvgGenerator.composeCompactPage(page.items.map(item => item.svg), printOptions.paperSize)
             : page.items[0].svg);
         for (const page of pages) await this.embedExternalImages(page);
@@ -101,7 +93,6 @@ export class CBTPrintUtil {
             ruleset: ready.ruleset,
         } as const;
         const sheets = await recordSheetSource.load(entity, generatorOptions);
-        const compact = profile.compact;
 
         // The panel gives each weapon its hit modifier; a printed sheet shows no selections.
         const panel = member.force.getEquipmentPanelSnapshot(member.id, clean);
@@ -116,13 +107,8 @@ export class CBTPrintUtil {
                 binding.destroy();
                 recordSheetSource.applyUnitName(svg, entity);
                 return Object.freeze({
-                    member,
                     svg,
-                    compact,
-                    kind: profile.kind,
-                    height: profile.height,
-                    stride: profile.stride,
-                    pageContentY: profile.pageContentY,
+                    profile,
                     pristineBattleValue: snapshot.battleValue.pristine
                         ?? snapshot.battleValue.current
                         ?? member.pristineBattleValue(),
@@ -138,13 +124,8 @@ export class CBTPrintUtil {
             binding.destroy();
             recordSheetSource.applyUnitName(svg, entity);
             return Object.freeze({
-                member,
                 svg,
-                compact,
-                kind: profile.kind,
-                height: profile.height,
-                stride: profile.stride,
-                pageContentY: profile.pageContentY,
+                profile,
                 pristineBattleValue: snapshot.pristineBattleValue,
             });
         });

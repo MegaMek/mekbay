@@ -1,7 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-export type RecordSheetPageFormat = 'letter' | 'a4';
+import { DEFAULT_PRINT_OPTIONS, type PrintAllOptions } from '../../models/print-options.model';
+
+export type RecordSheetPageFormat = PrintAllOptions['paperSize'];
 
 export interface RecordSheetPageProfile {
     readonly format: RecordSheetPageFormat;
@@ -109,20 +111,41 @@ export function fullRecordSheetLayoutProfile(
     });
 }
 
-/**
- * Packs only contiguous compact-unit runs. A full sheet ends the current run,
- * and compact blocks retain their force order while filling the selected page.
- */
+/** Group compact sheets in order of first appearance, keeping force order within each type. */
 export function planRecordSheetPages<T>(
     items: readonly T[],
-    profileFor: (item: T) => Pick<RecordSheetLayoutProfile, 'compact' | 'height'>
-        & Partial<Pick<RecordSheetLayoutProfile, 'kind' | 'stride' | 'pageContentY'>>,
-    pageFormat: RecordSheetPageFormat = 'letter',
+    profileFor: (item: T) => RecordSheetLayoutProfile,
+    pageFormat: RecordSheetPageFormat = DEFAULT_PRINT_OPTIONS.paperSize,
+    layout: PrintAllOptions['recordSheetPageLayout'] = DEFAULT_PRINT_OPTIONS.recordSheetPageLayout,
 ): readonly RecordSheetPagePlan<T>[] {
     const page = recordSheetPageProfile(pageFormat);
+    const entries = items.map(item => ({ item, profile: profileFor(item) }));
+    if (layout === 'single') {
+        return Object.freeze(entries.map(({ item, profile }) =>
+            Object.freeze({ compact: profile.compact, items: Object.freeze([item]) })));
+    }
+    if (layout === 'mixed') return packRecordSheetPages(entries, page);
+
+    // Full sheets (including supplemental pages) keep their own place in the print order.
+    const groups = new Map<CompactRecordSheetKind | number, typeof entries>();
+    for (const [index, entry] of entries.entries()) {
+        const kind = entry.profile.kind;
+        const key = kind === 'full' ? index : kind;
+        const group = groups.get(key);
+        if (group) group.push(entry);
+        else groups.set(key, [entry]);
+    }
+    return Object.freeze([...groups.values()].flatMap(group => packRecordSheetPages(group, page)));
+}
+
+/** Fill pages in order, breaking at full sheets and when the next compact block won't fit. */
+function packRecordSheetPages<T>(
+    entries: readonly { item: T; profile: RecordSheetLayoutProfile }[],
+    page: RecordSheetPageProfile,
+): readonly RecordSheetPagePlan<T>[] {
     const pages: RecordSheetPagePlan<T>[] = [];
     let compactItems: T[] = [];
-    let compactKinds: (CompactRecordSheetKind | undefined)[] = [];
+    let compactKinds: CompactRecordSheetKind[] = [];
     let compactContentYs: number[] = [];
     let lastStart = 0;
     let lastHeight = 0;
@@ -139,21 +162,20 @@ export function planRecordSheetPages<T>(
         lastStride = 0;
     };
 
-    for (const item of items) {
-        const profile = profileFor(item);
-        if (!profile.compact) {
+    for (const { item, profile } of entries) {
+        const kind = profile.kind;
+        if (kind === 'full') {
             flushCompact();
             pages.push(Object.freeze({ compact: false, items: Object.freeze([item]) }));
             continue;
         }
 
-        const kind = profile.kind === undefined || profile.kind === 'full' ? undefined : profile.kind;
         const pageContentY = profile.pageContentY ?? page.compactContentY;
         const height = Math.min(Math.max(profile.height, 0), page.contentHeight);
         const previousKind = compactKinds[compactKinds.length - 1];
         const candidateStart = compactItems.length === 0
             ? 0
-            : kind !== undefined && kind === previousKind
+            : kind === previousKind
                 ? lastStart + lastStride
                 : lastStart + lastHeight + page.compactGap;
         const candidateBottom = candidateStart + height;
@@ -166,16 +188,10 @@ export function planRecordSheetPages<T>(
             flushCompact();
         }
 
-        const actualPreviousKind = compactKinds[compactKinds.length - 1];
-        const actualStart = compactItems.length === 0
-            ? 0
-            : kind !== undefined && kind === actualPreviousKind
-                ? lastStart + lastStride
-                : lastStart + lastHeight + page.compactGap;
+        lastStart = compactItems.length === 0 ? 0 : candidateStart;
         compactItems.push(item);
         compactKinds.push(kind);
         compactContentYs.push(pageContentY);
-        lastStart = actualStart;
         lastHeight = height;
         lastStride = profile.stride ?? height + page.compactGap;
     }

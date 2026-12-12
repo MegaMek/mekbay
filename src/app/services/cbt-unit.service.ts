@@ -8,6 +8,8 @@ import { UnitNameService } from './unit-name.service';
 
 import { MekEntity } from '../models/entity/entities/mek/mek-entity';
 import type { CBTUnit } from '../models/runtime/cbt-unit';
+import type { CrewAssignment } from '../models/runtime/crew-assignment';
+import { retainedCrewAssignment } from '../models/runtime/unit-runtime-index';
 import type { SerializedNonMekUnit } from '../models/runtime/non-mek-unit-persistence';
 import { isSerializedNonMekUnit } from '../models/runtime/non-mek-unit-persistence';
 
@@ -42,6 +44,7 @@ export interface CreateCBTUnitRequest {
     readonly scenario: ScenarioRules;
     readonly initialStateProfileId?: string;
     readonly crewSkills?: Readonly<{ readonly gunnery: number; readonly piloting: number }>;
+    readonly crewToRetain?: CrewAssignment;
     /** A saved custom instance also retains its exact source when unreadable runtime state is reset. */
     readonly customSource?: PinnedCustomUnitSource;
 }
@@ -76,6 +79,9 @@ export class CBTUnitService {
         const uuid = loaded.source.uuid;
         const nativeSource = await nativeSourceHandleForLoadedEntity(loaded,
             entity => this.injector.get(SpriteStorageService).resolveIconPath(entity), request.customSource?.preview?.[3]);
+        const deployment = request.crewToRetain
+            ? { ...request.deployment, crewAssignment: retainedCrewAssignment(loaded.entity, request.crewToRetain) }
+            : request.deployment;
         if (loaded.entity instanceof MekEntity) {
             return createMekUnit({
                 uuid: request.uuid,
@@ -83,7 +89,7 @@ export class CBTUnitService {
                 ...(request.crewSkills ? { crewSkills: request.crewSkills } : {}),
             }, loaded.entity, uuid, {
                     profileId: request.initialStateProfileId ?? DEFAULT_MEK_INITIAL_STATE_PROFILE_ID,
-                    deployment: request.deployment,
+                    deployment,
                     scenario: request.scenario,
             }, nativeSource);
         }
@@ -93,7 +99,7 @@ export class CBTUnitService {
         return createNonMekUnit(loaded.entity, {
             instanceId: request.instanceId,
             uuid,
-            deployment: request.deployment,
+            deployment,
             scenario: request.scenario,
             initialStateProfileId: request.initialStateProfileId
                 ?? DEFAULT_NON_MEK_INITIAL_STATE_PROFILE_ID,

@@ -8,12 +8,17 @@ import { of } from 'rxjs';
 import { ASForce } from '../models/as-force.model';
 import { CBTForce } from '../models/cbt-force.model';
 import { GameSystem } from '../models/common.model';
+import { EntityRepository } from '../models/entity/entity-repository';
 import { CBTForceMember, type ForceMember } from '../models/force-member.model';
+import type { SerializedCBTForce } from '../models/force-serialization';
 import type { ForceSlot } from '../models/force-slot.model';
 import { createEmptyUnit, createTestMekEntity } from '../testing/unit-test-helpers';
+import { sha1Base64Url } from '../utils/sha1.util';
 import { AsAbilityLookupService } from './as-ability-lookup.service';
+import { buildEquipmentRegistry } from './catalogs/equipment-catalog-builder';
 import { DataService } from './data.service';
 import { DialogsService } from './dialogs.service';
+import { DirectMekAutomationService } from './direct-mek-automation.service';
 import { ForceBuilderService } from './force-builder.service';
 import { ForceCrewTransferService } from './force-crew-transfer.service';
 import { ForceFormationService } from './force-formation.service';
@@ -23,8 +28,125 @@ import { ForceWorkspaceCommandsService } from './force-workspace-commands.servic
 import { ForceWorkspaceStateService } from './force-workspace-state.service';
 import { LayoutService } from './layout.service';
 import { LoggerService } from './logger.service';
+import { NativeEntityService } from './native-entity.service';
 import { OptionsService } from './options.service';
 import { ToastService } from './toast.service';
+import { asSourceHash, asUnitUuid, makeUnitFileName } from './unit-catalog/unit-catalog.types';
+
+describe('ForceWorkspaceCommandsService variant changes', () => {
+    const original = asUnitUuid('019f583e-df50-7db5-88ee-cb250069ac8d');
+    const variant = createEmptyUnit({
+        uuid: '019f583e-df4f-7ab1-8681-de052846e54a', chassis: 'OmniMarauder', model: 'MAD-BR-OA',
+    });
+    let designs: EntityRepository;
+
+    beforeAll(async () => {
+        const equipment = await fetch('/online-assets/static/equipment.json').then(response => response.json());
+        designs = new EntityRepository({ read: async uuid => {
+            const file = makeUnitFileName(uuid, 'mtf');
+            const bytes = await fetch(`/online-assets/generated/units/${file}`).then(response => response.arrayBuffer());
+            return { uuid, file, bytes, format: 'mtf', sourceHash: asSourceHash(await sha1Base64Url(bytes)) };
+        } }, buildEquipmentRegistry(equipment));
+    });
+
+    async function damagedForce() {
+        const harness = createHarness();
+        const { dataService, entities, injector, workspace } = harness;
+        entities.load.and.callFake(uuid => designs.load({ uuid }));
+        const force = new CBTForce('Variant test', dataService, injector);
+        const admission = new ForceUnitAdmissionService();
+        const other = await admission.admitCBT({ force, uuid: original });
+        const member = await admission.admitCBT({ force, uuid: original, commander: true });
+        const crew = force.getUnitCrewAssignment(member.id)!;
+        await force.replaceUnitCrewProfile(member.id, crew.positions.map(row => ({ ...row, name: 'Morgan', gunnery: 2 })));
+        const face = [...force.getUnitSnapshot(member.id)!.index.armorFaces.values()][0];
+        for (const target of ['committed', 'pending'] as const) {
+            await force.dispatchUnitCommand(member.id, { type: 'damage-armor', faceId: face.id, amount: 1, target });
+        }
+        workspace.selectedUnit.set(member);
+        return { ...harness, force, other, member, face };
+    }
+
+    it('warns before losing damage and leaves the original sheet untouched on cancel', async () => {
+        const { service, dialogs, entities, force, member, persistence } = await damagedForce();
+        const before = force.getUnitSnapshot(member.id)!;
+        dialogs.choose.and.resolveTo('cancel');
+        entities.load.calls.reset();
+
+        expect(await service.changeVariant(member, variant)).toBeNull();
+        expect(dialogs.choose.calls.mostRecent().args[1]).toMatch(/fully repaired.*damage/i);
+        expect(entities.load).not.toHaveBeenCalled();
+        expect(force.getUnitSnapshot(member.id)!.state).toBe(before.state);
+        expect(persistence.deleteCanvasDataOfUnit).not.toHaveBeenCalled();
+    });
+
+    it('changes only the selected copy, fully repaired, keeping its position, commander and pilot through a reload', async () => {
+        const { service, dialogs, force, member, other, face, workspace, persistence, dataService, injector } = await damagedForce();
+        const before = force.getUnitSnapshot(member.id)!;
+        expect(before.query.remainingArmor(face.id)).toBeLessThan(face.maximumPoints);
+        expect(before.query.hasPendingCombat()).toBeTrue();
+        const personnel = force.personnel();
+        dialogs.choose.and.resolveTo('change');
+
+        const changed = await service.changeVariant(member, variant);
+        expect(changed).not.toBeNull();
+        expect(force.members()).toEqual([other, changed!]);
+        expect(other.entity.model()).toBe('MAD-BR-O');
+        expect(workspace.selectedUnit()).toBe(changed);
+        expect(persistence.deleteCanvasDataOfUnit).toHaveBeenCalledOnceWith(member);
+        const restored = await CBTForce.deserialize(await force.serializeForPersistence() as SerializedCBTForce, dataService, injector);
+        for (const owner of [force, restored]) {
+            const snapshot = owner.getUnitSnapshot(member.id)!;
+            expect(snapshot.uuid).toBe(variant.uuid);
+            expect(snapshot.entity.model()).toBe(variant.model);
+            expect(snapshot.query.remainingArmor(face.id)).toBe(snapshot.index.armorFaces.get(face.id)!.maximumPoints);
+            expect(snapshot.query.hasPendingCombat()).toBeFalse();
+            expect(owner.isUnitCommander(member.id)).toBeTrue();
+            expect(owner.personnel()).toEqual(personnel);
+            expect(snapshot.crewAssignment).toEqual(before.crewAssignment);
+        }
+    });
+
+    it('keeps the damaged unit and its markings when the selected variant fails to load', async () => {
+        const { service, dialogs, entities, force, member, persistence } = await damagedForce();
+        const before = force.getUnitSnapshot(member.id)!;
+        dialogs.choose.and.resolveTo('change');
+        entities.load.and.rejectWith(new Error('Missing design'));
+
+        expect(await service.changeVariant(member, variant)).toBeNull();
+        expect(force.getCBTMember(member.id)).toBe(member);
+        expect(force.getUnitSnapshot(member.id)!.state).toBe(before.state);
+        expect(persistence.deleteCanvasDataOfUnit).not.toHaveBeenCalled();
+    });
+
+    it('does not discard new damage recorded while confirmation was open', async () => {
+        const { service, dialogs, force, member, face, persistence } = await damagedForce();
+        let confirm!: (answer: string) => void;
+        dialogs.choose.and.returnValue(new Promise<string>(resolve => confirm = resolve));
+        const pending = service.changeVariant(member, variant);
+        await force.dispatchUnitCommand(member.id, { type: 'damage-armor', faceId: face.id, amount: 1, target: 'committed' });
+        const latest = force.getUnitSnapshot(member.id)!;
+        confirm('change');
+
+        expect(await pending).toBeNull();
+        expect(force.getUnitSnapshot(member.id)!.state).toBe(latest.state);
+        expect(persistence.deleteCanvasDataOfUnit).not.toHaveBeenCalled();
+    });
+
+    it('still replaces the selected Alpha Strike unit and retains its pilot', async () => {
+        const { service, dialogs, dataService, injector, workspace } = createHarness();
+        const force = new ASForce('Variant test', dataService, injector);
+        const member = force.addUnit(createEmptyUnit(), await force.addGroup());
+        member.setPilotName('Morgan');
+        workspace.selectedUnit.set(member);
+        dialogs.choose.and.resolveTo('change');
+        const variant = createEmptyUnit({ model: 'TST-2' });
+        const changed = await service.changeVariant(member, variant);
+        expect(workspace.selectedUnit()).toBe(changed);
+        expect(force.units()[0].getSummary().uuid).toBe(variant.uuid);
+        expect(force.units()[0].pilot()?.name).toBe('Morgan');
+    });
+});
 
 describe('ForceWorkspaceCommandsService force conversion', () => {
     it('converts an ordinary AS force with default group metadata to CBT', async () => {
@@ -249,7 +371,7 @@ describe('ForceWorkspaceCommandsService last-unit removal', () => {
 });
 
 function createHarness() {
-    const dataService = jasmine.createSpyObj<DataService>('DataService', ['getUnitByUuid']);
+    const dataService = jasmine.createSpyObj<DataService>('DataService', ['getUnitByUuid', 'getFactionById', 'getEraById']);
     const builder = jasmine.createSpyObj<ForceBuilderService>(
         'ForceBuilderService',
         ['removeLoadedForce', 'addLoadedForce', 'deleteAndRemoveForce'],
@@ -263,7 +385,8 @@ function createHarness() {
         { selectedUnit: signal<ForceMember | null>(null) },
     );
     workspace.selectUnit.and.callFake(member => workspace.selectedUnit.set(member));
-    const dialogs = jasmine.createSpyObj<DialogsService>('DialogsService', ['createDialog']);
+    const dialogs = jasmine.createSpyObj<DialogsService>('DialogsService', ['createDialog', 'choose']);
+    const entities = jasmine.createSpyObj<NativeEntityService>('NativeEntityService', ['load']);
     dialogs.createDialog.and.returnValue({ closed: of('convert') } as never);
     const persistence = jasmine.createSpyObj<ForcePersistenceService>(
         'ForcePersistenceService',
@@ -292,6 +415,8 @@ function createHarness() {
             { provide: ForceBuilderService, useValue: builder },
             { provide: ForceWorkspaceStateService, useValue: workspace },
             { provide: DialogsService, useValue: dialogs },
+            { provide: DirectMekAutomationService, useValue: null },
+            { provide: NativeEntityService, useValue: entities },
             { provide: ForcePersistenceService, useValue: persistence },
             { provide: ForceUnitAdmissionService, useValue: admission },
             { provide: ForceCrewTransferService, useValue: crewTransfers },
@@ -303,6 +428,7 @@ function createHarness() {
             {
                 provide: OptionsService,
                 useValue: {
+                    cbtAutomationMode: () => 'no',
                     options: () => ({
                         CBTRules: 'core-2026',
                         CBTOptionalRules: { forcedWithdrawal: true, sprinting: false },
@@ -316,6 +442,8 @@ function createHarness() {
         builder,
         crewTransfers,
         dataService,
+        dialogs,
+        entities,
         injector: TestBed.inject(Injector),
         persistence,
         service: TestBed.inject(ForceWorkspaceCommandsService),

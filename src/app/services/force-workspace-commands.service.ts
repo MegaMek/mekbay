@@ -18,6 +18,7 @@ import {
 } from '../models/force.model';
 import {
     forceMemberCommander,
+    forceMemberPresentationUnit,
     isCBTForceMember,
     type CBTForceMember,
     type ForceMember,
@@ -383,36 +384,24 @@ export class ForceWorkspaceCommandsService {
         }
     }
 
-    /**
-     * Replaces a unit in the force with a new one, carrying over pilot info.
-     * Shows a confirmation dialog warning about losing damage state.
-     * @param originalUnit The Alpha Strike unit to replace
-     * @param newUnitData The new Unit data to replace with
-     * @returns The new Alpha Strike unit if successful, null if cancelled
-     */
-    async replaceAlphaStrikeUnit(
-        originalUnit: ASForceUnit,
-        newUnitData: UnitSummary,
-    ): Promise<ASForceUnit | null> {
+    /** Confirm the loss of the current sheet before replacing this exact force member. */
+    async changeVariant(originalUnit: ForceMember, variant: UnitSummary): Promise<ForceMember | null> {
         const targetForce = originalUnit.force;
-        if (!targetForce) {
-            return null;
-        }
-
-        // Check if the original unit belongs to this force
-        const allUnits = targetForce.units();
-        if (!allUnits.some(u => u.id === originalUnit.id)) {
+        if (targetForce.readOnly() || !targetForce.isWholeOwnerActive()) return null;
+        if (!targetForce.members().includes(originalUnit)) {
             this.toastService.showToast('Unit not found in current force.', 'error');
             return null;
         }
 
-        // Build confirmation message
-        const oldUnitName = this.unitNames.name(originalUnit.getSummary());
-        const newUnitName = this.unitNames.name(newUnitData);
+        const classic = isCBTForceMember(originalUnit);
+        if ((classic ? originalUnit.entity.uuid() : originalUnit.getSummary().uuid) === variant.uuid) return null;
+        const context = classic ? originalUnit.force.getUnitSnapshot(originalUnit.id)?.editContext : undefined;
+        const oldUnitName = this.unitNames.name(forceMemberPresentationUnit(originalUnit));
+        const newUnitName = this.unitNames.name(variant);
 
         const result = await this.dialogsService.choose(
-            'Change Unit',
-            `Replace "${oldUnitName}" with "${newUnitName}"?\n\nThe new unit will be created fresh. Any damage or modifications on the current unit will be lost.\n\nPilot name and skills will be carried over.`,
+            'Change Variant',
+            `Replace "${oldUnitName}" with "${newUnitName}"?\n\nThe new variant starts fully repaired. This clears all damage, pending changes, sheet markings, and C3 links.\n\nCrew names and skills carry over to matching positions.`,
             [
                 { label: 'CHANGE', value: 'change', class: 'primary' },
                 { label: 'CANCEL', value: 'cancel' }
@@ -420,17 +409,22 @@ export class ForceWorkspaceCommandsService {
             'cancel'
         );
 
-        if (result !== 'change') {
-            return null;
-        }
+        if (result !== 'change' || originalUnit.force !== targetForce) return null;
 
-        // Track if this unit was selected
-        const wasSelected = this.workspace.selectedUnit()?.id === originalUnit.id;
-
-        // Use the Force model's replaceUnit method for core logic
-        let replaceResult: Awaited<ReturnType<ASForce['replaceUnit']>>;
+        let replacement: ForceMember;
+        let group: UnitGroup | undefined;
         try {
-            replaceResult = await targetForce.replaceUnit(originalUnit, newUnitData);
+            if (classic) {
+                if (!context) return null;
+                replacement = await originalUnit.force.changeVariant(originalUnit, variant.uuid, context);
+                const groupId = replacement.rosterGroupId;
+                group = targetForce.groups().find(candidate => candidate.id === groupId);
+            } else {
+                const changed = originalUnit.force.replaceUnit(originalUnit, variant);
+                if (!changed) throw new Error('Failed to replace unit.');
+                replacement = changed.newUnit;
+                group = changed.group;
+            }
         } catch (error) {
             this.toastService.showToast(
                 error instanceof Error ? error.message : 'Failed to prepare replacement unit.',
@@ -439,25 +433,12 @@ export class ForceWorkspaceCommandsService {
             return null;
         }
 
-        if (!replaceResult) {
-            this.toastService.showToast('Failed to replace unit.', 'error');
-            return null;
-        }
-
-        const { newUnit: newForceUnit, group: originalGroup } = replaceResult;
         this.forcePersistence.deleteCanvasDataOfUnit(originalUnit);
-
-        // Select the new unit if the old one was selected
-        if (wasSelected) {
-            this.workspace.selectUnit(newForceUnit);
-        }
+        if (this.workspace.selectedUnit() === originalUnit) this.workspace.selectUnit(replacement);
 
         this.formations.generateFactionAndForceNameIfNeeded(targetForce);
-        if (originalGroup) {
-            await this.formations.assignFormationIfNeeded(originalGroup);
-        }
-
-        return newForceUnit;
+        if (group) await this.formations.assignFormationIfNeeded(group);
+        return replacement;
     }
 
     public async requestCloneForce(force: Force): Promise<void> {

@@ -194,8 +194,7 @@ export function compactPageTitle(blocks: readonly SVGSVGElement[]): string {
   return titles.size === 1 ? [...titles][0] : 'CLASSIC BATTLETECH RECORD SHEET';
 }
 
-export function renumberCompactBlock(group: SVGGElement, expectedPrefix: string | null, number: number): void {
-  if (expectedPrefix === null || expectedPrefix.length === 0) return;
+export function renumberCompactBlock(group: SVGGElement, expectedPrefix: string, number: number): void {
   const title = Array.from(group.querySelectorAll<SVGTextElement>('.svg-frame-title')).find((node) =>
     node.textContent?.startsWith(expectedPrefix),
   );

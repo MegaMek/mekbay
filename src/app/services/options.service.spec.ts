@@ -251,6 +251,7 @@ describe('OptionsService theme migration', () => {
             clean: false,
             printPilotData: true,
             paperSize: 'letter',
+            recordSheetPageLayout: 'grouped',
             recordSheetCenterPanelContent: 'clusterTable',
             ASPrintPageBreakOnGroups: true,
             ASPrintCardSize: 'standard',
@@ -264,6 +265,7 @@ describe('OptionsService theme migration', () => {
                 clean: true,
                 printPilotData: false,
                 paperSize: 'a4',
+                recordSheetPageLayout: 'invalid',
                 recordSheetCenterPanelContent: 'invalid',
                 ASPrintPageBreakOnGroups: false,
                 ASPrintCardSize: 'enlarged',
@@ -277,11 +279,26 @@ describe('OptionsService theme migration', () => {
             clean: true,
             printPilotData: false,
             paperSize: 'a4',
+            recordSheetPageLayout: 'grouped',
             recordSheetCenterPanelContent: 'clusterTable',
             ASPrintPageBreakOnGroups: false,
             ASPrintCardSize: 'enlarged',
             printMargin: 'none',
         });
+    });
+
+    it('groups sheets for existing users until they choose a layout and restores the last choice', async () => {
+        savedOptions = { printAllOptions: { paperSize: 'a4' } };
+        const service = await createService();
+        expect(service.options().printAllOptions.recordSheetPageLayout).toBe('grouped');
+        await service.setPrintOption('recordSheetPageLayout', 'single');
+        await service.setPrintOption('recordSheetPageLayout', 'mixed');
+        savedOptions = dbService.saveOptions.calls.mostRecent().args[0];
+        TestBed.resetTestingModule();
+        const reloaded = await createService();
+        expect(reloaded.options().printAllOptions).toEqual(jasmine.objectContaining({
+            paperSize: 'a4', recordSheetPageLayout: 'mixed',
+        }));
     });
 
     it('migrates the former flat print preferences', async () => {

@@ -204,6 +204,7 @@ function appendCompactBlocks(
     let previousHeight = 0;
     let previousStride = 0;
     let previousKind: CompactRecordSheetKind | null = null;
+    const titleCounts = new Map<CompactRecordSheetKind, number>();
     blocks.forEach((block, index) => {
         // Blocks are drawn at this page format's content width, so they are only moved into place.
         const { height } = readViewBox(block);
@@ -223,11 +224,12 @@ function appendCompactBlocks(
         });
         // Shared page definitions stay outside the block and retain their IDs.
         if (blocks.length > 1) namespaceRecordSheetIds(group, `unit${index + 1}`);
-        renumberCompactBlock(
-            group,
-            block.getAttribute('data-mekbay-numbered-title-prefix'),
-            index + 1,
-        );
+        const titlePrefix = block.getAttribute('data-mekbay-numbered-title-prefix');
+        if (kind && titlePrefix) {
+            const number = (titleCounts.get(kind) ?? 0) + 1;
+            titleCounts.set(kind, number);
+            renumberCompactBlock(group, titlePrefix, number);
+        }
         page.appendChild(group);
         previousY = y;
         previousHeight = height;

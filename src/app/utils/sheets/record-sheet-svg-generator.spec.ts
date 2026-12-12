@@ -1845,13 +1845,28 @@ describe('RecordSheetSvgGenerator', () => {
         }
     });
 
-    it('composes mixed compact sheets into distinct unit blocks', async () => {
+    it('numbers battle armor from one after a vehicle on a mixed compact sheet', async () => {
         const vehicle = await RecordSheetSvgGenerator.generate(new TestTankEntity(), { ruleset: 'total-warfare', format: 'compact' });
-        const battleArmor = await RecordSheetSvgGenerator.generate(new TestBattleArmorEntity(), { ruleset: 'total-warfare', format: 'compact' });
-        const page = RecordSheetSvgGenerator.composeCompactPage([vehicle, battleArmor]);
+        const level = new TestBattleArmorEntity();
+        level.trooperCount.set(6);
+        const battleArmor = await RecordSheetSvgGenerator.generate(level, { ruleset: 'total-warfare', format: 'compact' });
+        const page = RecordSheetSvgGenerator.composeCompactPage([vehicle, battleArmor, battleArmor]);
 
-        expect(page.dataset['mekbayUnitCount']).toBe('2');
-        expect(page.querySelectorAll('.compact-sheet-block').length).toBe(2);
+        expect(page.dataset['mekbayUnitCount']).toBe('3');
+        expect(page.querySelectorAll('.compact-sheet-block').length).toBe(3);
+        expect(Array.from(page.querySelectorAll('.compact-battle-armor-frame .svg-frame-title'), title => title.textContent))
+            .toEqual(['BATTLE ARMOR: LEVEL I 1', 'BATTLE ARMOR: LEVEL I 2']);
+    });
+
+    it('numbers interleaved battle armor and ProtoMeks independently', async () => {
+        const point = new TestBattleArmorEntity();
+        point.trooperCount.set(5);
+        const [armor, proto] = await Promise.all([point, new TestProtoMekEntity()].map(entity =>
+            RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format: 'compact' })));
+        const page = RecordSheetSvgGenerator.composeCompactPage([armor, proto, armor, proto]);
+
+        expect(Array.from(page.querySelectorAll('.compact-sheet-block'), block => block.querySelector('.svg-frame-title')?.textContent))
+            .toEqual(['BATTLE ARMOR: POINT 1', 'PROTOMEK 1', 'BATTLE ARMOR: POINT 2', 'PROTOMEK 2']);
     });
 
     it('owns the legal footer at the vehicle page level instead of repeating it per unit', async () => {

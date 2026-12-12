@@ -16,7 +16,7 @@ import {
   type ForceGeneratorOptions,
   type Options,
 } from '../models/options.model';
-import { PRINT_OPTION_VALUES, type PrintAllOptions } from '../models/print-options.model';
+import { DEFAULT_PRINT_OPTIONS, PRINT_OPTION_VALUES, type PrintAllOptions } from '../models/print-options.model';
 import { GameSystem } from '../models/common.model';
 import { isCBTRuleset } from '../models/cbt-ruleset.model';
 import type { HeatAutomationPolicy } from '../models/runtime/cbt-unit-runtime';
@@ -39,15 +39,7 @@ const DEFAULT_OPTIONS: Options = {
   unitSearchViewMode: 'list',
   factionAvailabilityViewMode: 'list',
   forceOverviewViewMode: 'expanded',
-  printAllOptions: {
-    clean: false,
-    printPilotData: true,
-    paperSize: 'letter',
-    recordSheetCenterPanelContent: 'clusterTable',
-    ASPrintPageBreakOnGroups: true,
-    ASPrintCardSize: 'standard',
-    printMargin: 'none',
-  },
+  printAllOptions: DEFAULT_PRINT_OPTIONS,
   performanceMode: false,
   enableForceSyncConflictDialog: false,
 
@@ -170,6 +162,11 @@ function resolvePrintAllOptions(saved: LegacyOptions | null | undefined): PrintA
       printOptions?.paperSize ?? saved?.printPaperSize,
       defaults.paperSize,
       PRINT_OPTION_VALUES.paperSize,
+    ),
+    recordSheetPageLayout: resolveSavedValue(
+      printOptions?.recordSheetPageLayout,
+      defaults.recordSheetPageLayout,
+      PRINT_OPTION_VALUES.recordSheetPageLayout,
     ),
     recordSheetCenterPanelContent: resolveSavedValue(
       printOptions?.recordSheetCenterPanelContent ?? saved?.recordSheetCenterPanelContent,
