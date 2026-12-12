@@ -218,6 +218,9 @@
 
 .components-matrix .comp-loc {
   flex-direction: column;
+  /* Narrow the 60px location label as needed to leave 170px for the equipment list. */
+  flex: 0 0 calc(100% - 170px);
+  min-width: 40px;
 }
 
 .case-label {
@@ -733,36 +736,34 @@
     flex: 1 1 200px;
     min-width: 0;
   }
-}
 
-/* Above the loadout, the panels lay their pairs out in two columns. */
-@container (min-width: 501px) and (max-width: 959px) {
   .rail .spec-group dl {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 3px 20px;
   }
-}
 
-/* Medium: nine stats in one row would overlap, and the panels side by side would wrap their values,
-   so the stats take two rows and the panels stack at full width. */
-@container (min-width: 501px) and (max-width: 839px) {
-  .rail .gauges {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-
-  /* The type is the one long value; it takes the whole row. */
+  /* Keep the long unit type above the paired rows. */
   .rail .spec-group .pair.wide {
     grid-column: 1 / -1;
   }
+
+  .rail .gauges {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
 }
 
-/* Wider: all stats in one row, then Basic Info (two columns of pairs) beside Origin (one). */
-@container (min-width: 840px) and (max-width: 959px) {
+/* Tablet width fits two columns of Basic Info beside one of Origin. */
+@container (min-width: 700px) and (max-width: 959px) {
+  /* Share spare space evenly, but let longer labels and values claim the width they need. */
   .rail .gauges {
-    grid-template-columns: none;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+  }
+
+  .rail .gauge {
+    flex: 1;
+    min-width: max-content;
   }
 
   .rail-panels {
@@ -816,13 +817,5 @@
     min-height: var(--column-fill, auto);
     padding-left: 16px;
   }
-
-  /* The loadout beside the rail is narrow; location labels need no more than this. */
-  .rail-main .components-matrix .comp-loc {
-    width: 40px;
-    min-width: 40px;
-    max-width: 40px;
-  }
-
 }
 
