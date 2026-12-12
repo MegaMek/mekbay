@@ -3301,6 +3301,13 @@ describe('DirectMekAutomationService', () => {
             expect(shutdownPsrs).toBe(1);
         });
 
+        // Resuming also resolves the 20+ damage piloting roll. Keep fall damage out of the saved-hit assertions.
+        function passPilotChecks() {
+            resolveChecksAutomation.withArgs('pilotSkillCheck', jasmine.any(Array), jasmine.anything())
+                .and.callFake(async (_key: string, checks: readonly AutomationCheck[]) =>
+                    checks.map(check => ({ id: check.id, outcome: 'success', dice: [6, 6], automatic: false })));
+        }
+
         async function resumeSaved(h: Rakshasa, file: string) {
             expect(file).withContext('the tested checkpoint was reached').toBeTruthy();
             const restored = await reloadForce(h, file);
@@ -3313,6 +3320,7 @@ describe('DirectMekAutomationService', () => {
         for (const ruleset of ['core-2026', 'total-warfare'] as const) {
 
             it(`finishes a committed volley when the armor already has pending damage in ${ruleset}`, async () => {
+                passPilotChecks();
                 const h = await rakshasaHarness(ruleset);
                 const ra = mekLocationId('RA')!, rl = mekLocationId('RL')!;
                 const face = (location: typeof ra) => [...h.fixture.index.armorFaces.values()].find(f => f.locationId === location && f.face === 'front')!.id;
@@ -3336,6 +3344,7 @@ describe('DirectMekAutomationService', () => {
             });
 
             it(`saves the direct damage, chance and underwater breach together in ${ruleset}`, async () => {
+                passPilotChecks();
                 const h = await rakshasaHarness(ruleset);
                 const unit = h.fixture.instance;
                 const front = [...h.fixture.index.armorFaces.values()].find(f => f.locationId === ltId && f.face === 'front')!;

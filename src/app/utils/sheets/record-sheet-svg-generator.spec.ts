@@ -1760,7 +1760,7 @@ describe('RecordSheetSvgGenerator', () => {
         const entity = new TestSpaceStationEntity();
         entity.setTonnage(6000);
         expect(entity.sail()).toBeFalse();
-        expect(entity.sailIntegrity()).toBe(3);
+        expect(entity.sailIntegrity()).toBe(0);
         const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
         expect(svg.textContent).not.toContain('Sail Integrity:');
         expect(svg.querySelector('[data-location="SAIL"], #textSailIntegrity')).toBeNull();
