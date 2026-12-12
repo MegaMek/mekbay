@@ -12,7 +12,7 @@ import { sha1Base64Url } from '../utils/sha1.util';
 import { uuidv7 } from '../utils/uuid.util';
 import { UNIT_SUMMARY_PROJECTION_WORKERS } from '../utils/unit-summary-projection-worker-factory.util';
 import { DbService } from './db.service';
-import { UnitArtworkService } from './unit-artwork.service';
+import type { UnitArtwork } from '../models/unit-artwork.model';
 import { decodeUnitArtwork } from '../utils/unit-artwork.util';
 import { assertImageFreeUnitSource } from '../models/entity/native-unit-artwork';
 import { LoggerService } from './logger.service';
@@ -37,13 +37,14 @@ export interface SaveCustomUnitOptions {
   /** Present only when updating an existing custom design. Omit to create a new UUID. */
   readonly uuid?: UnitUuid;
   readonly originalUnitUuid?: UnitUuid;
+  /** Device-local only. Omit to keep existing artwork, or pass null to remove it. */
+  readonly artwork?: UnitArtwork | null;
 }
 
 /** Native design storage and an independently derived custom summary collection. */
 @Injectable({ providedIn: 'root' })
 export class CustomUnitsService {
   private readonly db = inject(DbService);
-  private readonly artwork = inject(UnitArtworkService);
   private readonly logger = inject(LoggerService);
   private readonly summaryWorkers = inject(UNIT_SUMMARY_PROJECTION_WORKERS);
   private readonly summaryCache = new Map<string, StoredCustomUnitSummary>();
@@ -199,10 +200,11 @@ export class CustomUnitsService {
         throw new Error('This custom unit identity is already in use.');
       if (!existing && options.originalUnitUuid) detached.refitFromUUID.set(options.originalUnitUuid);
       const originalUnitUuid = detached.refitFromUUID();
-      if (embedded.fluff || embedded.icon) {
+      let artwork = options.artwork;
+      if (artwork === undefined && (embedded.fluff || embedded.icon)) {
         const extracted = await decodeUnitArtwork(embedded);
         extracted.warnings.forEach((warning) => this.logger.warn(warning));
-        if (extracted.artwork) await this.artwork.set(uuid, extracted.artwork);
+        artwork = extracted.artwork ?? undefined;
       }
       detached.uuid.set(uuid);
       const now = Date.now();
@@ -228,6 +230,7 @@ export class CustomUnitsService {
           {
             uuid,
             accountUuid: account,
+            artwork,
             update: (current) => {
               if (current?.source !== existing?.source || current?.pending === 'delete') {
                 throw new Error(

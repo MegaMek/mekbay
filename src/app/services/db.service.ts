@@ -526,19 +526,23 @@ export class DbService {
         return isUnitArtwork(value) ? value : null;
     }
 
-    async saveUnitArtwork(uuid: UnitUuid, artwork: UnitArtwork | null, onlyIfAbsent = false): Promise<void> {
+    private writeUnitArtwork(tx: IDBTransaction, uuid: UnitUuid, artwork: UnitArtwork | null, onlyIfAbsent = false): void {
         asUnitUuid(uuid);
         if (artwork && !isUnitArtwork(artwork)) throw new Error('Invalid or oversized unit artwork.');
+        const store = tx.objectStore(UNIT_ARTWORK_STORE);
+        const write = (): void => { if (artwork) store.put(artwork, uuid); else store.delete(uuid); };
+        if (onlyIfAbsent) {
+            const request = store.getKey(uuid);
+            request.onsuccess = () => { if (request.result === undefined) write(); };
+        } else write();
+    }
+
+    async saveUnitArtwork(uuid: UnitUuid, artwork: UnitArtwork | null, onlyIfAbsent = false): Promise<void> {
         const db = await this.dbPromise;
         if (!db) throw new Error('Local storage is unavailable; artwork was not saved.');
         await new Promise<void>((resolve, reject) => {
             const tx = db.transaction(UNIT_ARTWORK_STORE, 'readwrite');
-            const store = tx.objectStore(UNIT_ARTWORK_STORE);
-            const write = (): void => { if (artwork) store.put(artwork, uuid); else store.delete(uuid); };
-            if (onlyIfAbsent) {
-                const request = store.getKey(uuid);
-                request.onsuccess = () => { if (request.result === undefined) write(); };
-            } else write();
+            this.writeUnitArtwork(tx, uuid, artwork, onlyIfAbsent);
             tx.oncomplete = () => resolve();
             tx.onerror = () => reject(tx.error);
             tx.onabort = () => reject(tx.error ?? new Error('Artwork save was aborted.'));
@@ -578,16 +582,20 @@ export class DbService {
     public async updateCustomUnits(changes: readonly {
         readonly uuid: string;
         readonly accountUuid: string;
+        readonly artwork?: UnitArtwork | null;
         readonly update: (current: SavedCustomUnit | undefined) => SavedCustomUnit | undefined;
     }[]): Promise<readonly (SavedCustomUnit | undefined)[]> {
         if (!changes.length) return [];
         const db = await this.dbPromise;
         if (!db) throw new Error('Local storage is unavailable; the custom unit was not saved');
         return new Promise((resolve, reject) => {
-            const transaction = db.transaction([CUSTOM_UNITS_STORE, SUBSCRIBED_CUSTOM_UNITS_STORE, CUSTOM_UNIT_SUMMARIES_STORE], 'readwrite');
+            const stores = [CUSTOM_UNITS_STORE, SUBSCRIBED_CUSTOM_UNITS_STORE, CUSTOM_UNIT_SUMMARIES_STORE];
+            if (changes.some(change => change.artwork !== undefined)) stores.push(UNIT_ARTWORK_STORE);
+            const transaction = db.transaction(stores, 'readwrite');
             const owned = transaction.objectStore(CUSTOM_UNITS_STORE);
             const subscribed = transaction.objectStore(SUBSCRIBED_CUSTOM_UNITS_STORE);
             const results: (SavedCustomUnit | undefined)[] = [];
+            const artworkChanges: UnitUuid[] = [];
             let failure: unknown;
             for (const [index, change] of changes.entries()) {
                 const key = [change.accountUuid, change.uuid];
@@ -609,6 +617,10 @@ export class DbService {
                             assertImageFreeUnitSource(record.source, record.format);
                             (record.owned === false ? subscribed : owned).put(record, key);
                             (record.owned === false ? owned : subscribed).delete(key);
+                            if (change.artwork !== undefined) {
+                                this.writeUnitArtwork(transaction, record.uuid, change.artwork);
+                                artworkChanges.push(record.uuid);
+                            }
                         } else {
                             owned.delete(key);
                             subscribed.delete(key);
@@ -617,7 +629,10 @@ export class DbService {
                     } catch (error) { failure = error; transaction.abort(); }
                 };
             }
-            transaction.oncomplete = () => resolve(results);
+            transaction.oncomplete = () => {
+                if (artworkChanges.length) this.unitArtworkChanges.next(artworkChanges);
+                resolve(results);
+            };
             // Failed requests bubble before onabort; retain an explicit callback failure.
             transaction.onerror = () => undefined;
             transaction.onabort = () => reject(failure ?? transaction.error ?? new Error('Custom unit save was aborted'));

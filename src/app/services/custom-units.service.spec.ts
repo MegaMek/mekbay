@@ -3,14 +3,12 @@
 
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
 import { decodeSavedCustomUnit, type SavedCustomUnit } from '../models/custom-unit.model';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { createTestMekEntity, createTestTankEntity } from '../testing/unit-test-helpers';
 import { MountedEngine } from '../models/entity/components';
 import { encodeNativeEntity } from '../models/entity/write-entity';
 import { CustomUnitsService } from './custom-units.service';
-import { UnitArtworkService } from './unit-artwork.service';
 import { encodeUnitImage } from '../utils/unit-artwork.util';
 import { hasEmbeddedUnitArtwork } from '../models/entity/native-unit-artwork';
 import { CUSTOM_UNIT_LIBRARY_FULL_MESSAGE, MAX_OWNED_CUSTOM_UNITS } from '../models/custom-design-policy';
@@ -61,8 +59,6 @@ describe('CustomUnitsService native construction persistence', () => {
         {
           provide: DbService,
           useValue: {
-            unitArtworkChanges: new Subject(),
-            listUnitArtwork: async () => new Map(),
             listCustomUnits: async () => structuredClone(rows),
             listCustomUnitSummaries: async () => structuredClone(cachedRows),
             saveCustomUnitSummaries: saveSummaries,
@@ -641,7 +637,7 @@ describe('CustomUnitsService native construction persistence', () => {
 
   it('extracts native artwork under the final UUID before persisting or hashing a design', async () => {
     const service = createService();
-    const saveArtwork = spyOn(TestBed.inject(UnitArtworkService), 'set').and.resolveTo();
+    const update = spyOn(TestBed.inject(DbService), 'updateCustomUnits').and.callThrough();
     const canvas = document.createElement('canvas');
     canvas.width = 2;
     canvas.height = 2;
@@ -653,12 +649,14 @@ describe('CustomUnitsService native construction persistence', () => {
 
     const record = await service.save(entity);
     expect(hasEmbeddedUnitArtwork(record.source, record.format)).toBeFalse();
-    expect(saveArtwork.calls.mostRecent().args[0]).toBe(record.uuid);
-    expect(saveArtwork.calls.mostRecent().args[1]?.fluff?.type).toBe('image/png');
-    expect(saveArtwork.calls.mostRecent().args[1]?.icon?.type).toBe('image/png');
+    const [change] = update.calls.mostRecent().args[0];
+    expect(change.uuid).toBe(record.uuid);
+    expect(change.artwork?.fluff?.type).toBe('image/png');
+    expect(change.artwork?.icon?.type).toBe('image/png');
     const loaded = await service.load(record.uuid);
     expect([loaded.fluffImageEncoded(), loaded.iconEncoded()]).toEqual(['', '']);
     expect((await service.save(loaded, { uuid: record.uuid })).hash).toBe(record.hash);
+    expect(update.calls.mostRecent().args[0][0].artwork).toBeUndefined();
   });
 
   it('captures the requested editor revision before asynchronous storage work begins', async () => {

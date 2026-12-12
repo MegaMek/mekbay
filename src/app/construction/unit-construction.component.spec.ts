@@ -89,10 +89,14 @@ describe('construction editor document lifecycle', () => {
     core.uuid.set(coreUuid);
     core.chassis.set('Hunchback');
     core.model.set('HBK-4G');
-    save = jasmine.createSpy('save').and.callFake(async (_entity, options) => ({
-      uuid: options.uuid ?? customUuid,
-      originalUnitUuid: options.uuid ? _entity.refitFromUUID() : (options.originalUnitUuid ?? _entity.refitFromUUID()),
-    }));
+    save = jasmine.createSpy('save').and.callFake(async (_entity, options) => {
+      const uuid = options.uuid ?? customUuid;
+      if (options.artwork !== undefined) await artworkSave(uuid, options.artwork);
+      return {
+        uuid,
+        originalUnitUuid: options.uuid ? _entity.refitFromUUID() : (options.originalUnitUuid ?? _entity.refitFromUUID()),
+      };
+    });
     refresh = jasmine.createSpy('refresh').and.resolveTo();
     confirm = jasmine.createSpy('confirm').and.resolveTo(true);
     applyRefit = jasmine.createSpy('applyRefit').and.callFake(async (member) => member);
@@ -1207,7 +1211,9 @@ describe('construction editor document lifecycle', () => {
     expect(editor.dirty()).toBeFalse();
   });
 
-  it('retries the same durable UUID after search publication fails', async () => {
+  it('keeps uploaded art with the saved design when search publication fails and retries the same UUID', async () => {
+    const image = new Blob(['uploaded'], { type: 'image/png' });
+    editor.changeArtwork(image);
     refresh.and.rejectWith(new Error('Search publication failed'));
     await editor.save();
     expect(TestBed.inject(ToastService).showToast).toHaveBeenCalledOnceWith(
@@ -1216,6 +1222,7 @@ describe('construction editor document lifecycle', () => {
     );
     expect(editor.savedUuid()).toBe(customUuid);
     expect(editor.routeUuid()).toBe(customUuid);
+    expect(artworkRows().get(customUuid)?.fluff).toBe(image);
     refresh.and.resolveTo();
     await editor.save();
     expect(save.calls.mostRecent().args[1].uuid).toBe(customUuid);
