@@ -96,13 +96,6 @@ h2 {
 .workshop-icon {
   opacity: 0.9;
 }
-.equipment-toggle {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 4px;
-}
 .workspace-navigation {
   display: flex;
   align-self: end;
@@ -347,10 +340,6 @@ h2 {
   .workshop-icon {
     display: none;
   }
-  .equipment-toggle {
-    width: 36px;
-    height: 36px;
-  }
   .construction-value {
     min-width: 0;
   }
@@ -375,8 +364,7 @@ h2 {
     gap: 5px;
     padding: 7px;
   }
-  .workshop-header .icon-button,
-  .equipment-toggle {
+  .workshop-header .icon-button {
     width: 32px;
     height: 32px;
   }

@@ -1293,7 +1293,7 @@ export class UnitConstructionComponent {
     { id: 'missile', label: 'Missile', icon: 'missile' },
     { id: 'artillery', label: 'Artillery', icon: 'artillery' },
     { id: 'physical', label: 'Physical', icon: 'physical' },
-    { id: 'ammo', label: 'Ammo', icon: 'ballistic' },
+    { id: 'ammo', label: 'Ammo', icon: 'ammo' },
     { id: 'misc', label: 'Equipment', icon: 'crate' },
   ];
   private readonly equipment = [

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 19 19" fill="#fff">
+    <path id="round" d="M1 9V6h.5Q1.5 3 3.5 .5Q5.5 3 5.5 6H6v3Z"/>
+    <use href="#round" x="6"/>
+    <use href="#round" x="12"/>
+    <path fill-rule="evenodd" d="M1 10h17v8H1Z M6 11l-3 6h2l3-6Z M10 11l-3 6h2l3-6Z M14 11l-3 6h2l3-6Z"/>
+</svg>

@@ -288,7 +288,7 @@
       <button
         #equipmentToggle
         type="button"
-        class="bt-button equipment-toggle"
+        class="bt-button icon-button"
         aria-label="Equipment warehouse"
         title="Equipment warehouse"
         aria-haspopup="dialog"
@@ -296,18 +296,9 @@
         [attr.aria-expanded]="equipmentDrawerOpen()"
         (click)="equipmentDrawerOpen.set(true)"
       >
-        <svg
-          width="24"
-          height="24"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2"
-          stroke-linecap="round"
-          aria-hidden="true"
-          focusable="false"
-        >
-          <path d="M4 6h16M4 12h16M4 18h16" />
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+          <path fill-rule="evenodd" d="M1 22V6L12 1l11 5v16h-3V9H4v13z M9 5v1.5h6V5z" />
+          <path d="M5 10.5h2v2h2v-2h2V16H5z M5 17h2v2h2v-2h2v5H5z M13 17h2v2h2v-2h2v5h-6z" />
         </svg>
       </button>
     }
