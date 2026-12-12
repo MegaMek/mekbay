@@ -55,7 +55,7 @@ import { nativeMulIdForComparison, nativeUnitSourceDeclaresUuid } from './lib/na
 // Types
 // ═══════════════════════════════════════════════════════════════════════════
 
-type CompareType = 'exact' | 'numeric' | 'setCompare' | 'componentSet' | 'skip';
+type CompareType = 'exact' | 'numeric' | 'setCompare' | 'skip';
 type ParityStatus = 'verified' | 'partial' | 'missing';
 type IssueKind =
   | 'value-mismatch'
@@ -142,7 +142,6 @@ const CHECKED_FIELDS: FieldCheck[] = [
   { field: 'canAntiMech',    compare: 'exact', parity: 'verified' },
   { field: 'capital',        compare: 'exact', parity: 'verified' },
   { field: 'cargo',          compare: 'exact', parity: 'verified' },
-  { field: 'comp',           compare: 'componentSet', parity: 'verified' },
   { field: 'cost',           compare: 'numeric', tolerance: 0, parity: 'verified' },
   { field: 'crewSize',       compare: 'exact', parity: 'verified' },
   { field: 'diss',           compare: 'exact', parity: 'verified' },
@@ -338,10 +337,6 @@ const NUMBER_FIELDS = new Set([
   'loadoutTons', 'pv', 'run', 'run2', 'squadSize', 'squads', 'su', 'tons', 'umu', 'walk', 'walk2', 'year',
 ]);
 const STRING_ARRAY_FIELDS = new Set(['features', 'published', 'quirks', 'sheets', 'source']);
-const COMPONENT_REQUIRED_FIELDS = new Set(['id', 'n', 'p', 'q', 't']);
-const COMPONENT_OPTIONAL_FIELDS = new Set([
-  'bay', 'c', 'cw', 'd', 'l', 'm', 'md', 'os', 'q2', 'r', 'rear',
-]);
 const MATERIAL_LAYOUT_ENTRY_FIELDS = new Set(['clan', 'type']);
 
 function isPlainObject(value: unknown): value is PlainObject {
@@ -405,50 +400,6 @@ function validateKnownKeys(
 
   const unknown = Object.keys(value).filter(key => !required.has(key) && !optional.has(key));
   return unknown.length > 0 ? `unknown properties: ${unknown.join(', ')}` : null;
-}
-
-function validateComponent(value: unknown, location = 'component'): string | null {
-  if (!isPlainObject(value)) return `${location} must be an object, received ${describeValue(value)}`;
-
-  const keysError = validateKnownKeys(value, COMPONENT_REQUIRED_FIELDS, COMPONENT_OPTIONAL_FIELDS);
-  if (keysError) return `${location}: ${keysError}`;
-
-  for (const field of ['id', 'n', 't']) {
-    if (typeof value[field] !== 'string') {
-      return `${location}.${field} must be a string, received ${describeValue(value[field])}`;
-    }
-  }
-  for (const field of ['p', 'q', 'q2', 'os', 'cw']) {
-    if (hasOwn(value, field)) {
-      const error = validateFiniteNumber(value[field]);
-      if (error) return `${location}.${field}: ${error}`;
-    }
-  }
-  for (const field of ['c', 'd', 'l', 'm', 'md', 'r']) {
-    if (hasOwn(value, field) && typeof value[field] !== 'string') {
-      return `${location}.${field} must be a string, received ${describeValue(value[field])}`;
-    }
-  }
-  if (hasOwn(value, 'rear') && typeof value['rear'] !== 'boolean') {
-    return `${location}.rear must be a boolean, received ${describeValue(value['rear'])}`;
-  }
-  if (hasOwn(value, 'bay')) {
-    if (!Array.isArray(value['bay'])) return `${location}.bay must be an array`;
-    for (let index = 0; index < value['bay'].length; index++) {
-      const error = validateComponent(value['bay'][index], `${location}.bay[${index}]`);
-      if (error) return error;
-    }
-  }
-  return null;
-}
-
-function validateComponents(value: unknown): string | null {
-  if (!Array.isArray(value)) return `expected an array, received ${describeValue(value)}`;
-  for (let index = 0; index < value.length; index++) {
-    const error = validateComponent(value[index], `comp[${index}]`);
-    if (error) return error;
-  }
-  return null;
 }
 
 function validateCargo(value: unknown): string | null {
@@ -537,7 +488,6 @@ function validateNonAsField(field: string, value: unknown): string | null {
     return typeof value === 'boolean' ? null : `expected a boolean, received ${describeValue(value)}`;
   }
   if (field === 'diss') return validateNumberArray(value);
-  if (field === 'comp') return validateComponents(value);
   if (field === 'cargo') return validateCargo(value);
   if (field === 'capital') return validateCapital(value);
   if (field === 'fluff') return validateFluff(value);
@@ -665,6 +615,8 @@ function getActiveChecks(): FieldCheck[] {
 
 function validateRegistry(entries: OracleEntry[]): void {
   const oracleFields = new Set(entries.flatMap(entry => Object.keys(entry)));
+  // MekBay includes components that the MegaMekLab export omits.
+  oracleFields.delete('comp');
   const oracleAsFields = new Set(entries.flatMap(entry => Object.keys(entry.as ?? {})));
   const registryFields = new Set(CHECKED_FIELDS.map(check => check.field));
   const coveredTopLevel = new Set(
@@ -708,30 +660,9 @@ function compareField(check: FieldCheck, expected: any, actual: any): boolean {
       return unorderedStructuralEqual(expected, actual);
     }
 
-    case 'componentSet':
-      return unorderedStructuralEqual(normaliseComponentSet(expected), normaliseComponentSet(actual));
-
     default:
       return unorderedStructuralEqual(expected, actual);
   }
-}
-
-function normaliseComponentSet(value: unknown): unknown {
-  if (!Array.isArray(value)) return value;
-  return value.map(component => normaliseComponent(component));
-}
-
-function normaliseComponent(value: unknown): unknown {
-  if (value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>)
-      .filter(([, fieldValue]) => fieldValue !== undefined)
-      .map(([key, fieldValue]) => [
-        key,
-        key === 'bay' ? normaliseComponentSet(fieldValue) : fieldValue,
-      ]),
-  );
 }
 
 function getFieldValue(value: unknown, field: string): unknown {
@@ -811,9 +742,7 @@ function processUnit(
 
   try {
     const summaryStartedAt = profileNow();
-    const { comp, ...fields } = builder.build(entity, CORE_2026_RULESET, oracle.unitFile);
-    // The native export groups catalog components without record-sheet inventory names.
-    const metadata = { ...fields, comp: comp.map(({ inventoryNames, ...component }) => component) };
+    const metadata = builder.build(entity, CORE_2026_RULESET, oracle.unitFile);
     recordProfileStage('summary', summaryStartedAt);
 
     // Compare fields
@@ -855,9 +784,7 @@ function processUnit(
       }
 
       if (!compareField(check, expected, actual)) {
-        issues.push(check.compare === 'componentSet'
-          ? componentSetIssue(check.field, expected, actual)
-          : fieldIssue('value-mismatch', check.field, expected, actual));
+        issues.push(fieldIssue('value-mismatch', check.field, expected, actual));
       }
     }
     recordProfileStage('compare', compareStartedAt);
@@ -875,28 +802,6 @@ function processUnit(
       error: err.message || String(err),
     };
   }
-}
-
-function componentSetIssue(field: string, expected: unknown, actual: unknown): FieldIssue {
-  if (!Array.isArray(expected) || !Array.isArray(actual)) {
-    return fieldIssue('value-mismatch', field, expected, actual);
-  }
-  const unmatchedActual = [...actual];
-  const unmatchedExpected: unknown[] = [];
-  for (const component of expected) {
-    const index = unmatchedActual.findIndex(candidate => unorderedStructuralEqual(
-      normaliseComponent(component), normaliseComponent(candidate),
-    ));
-    if (index < 0) unmatchedExpected.push(component);
-    else unmatchedActual.splice(index, 1);
-  }
-  return fieldIssue(
-    'value-mismatch', field,
-    unmatchedExpected, unmatchedActual,
-    `${unmatchedExpected.length} missing, ${unmatchedActual.length} unexpected; `
-      + `missing=${formatBoundedDiagnosticValue(unmatchedExpected, 1_000)}; `
-      + `unexpected=${formatBoundedDiagnosticValue(unmatchedActual, 1_000)}`,
-  );
 }
 
 function fieldIssue(
