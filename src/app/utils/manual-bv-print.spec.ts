@@ -4,7 +4,7 @@
 import type { CBTForce } from '../models/cbt-force.model';
 import { CBTForceMember } from '../models/force-member.model';
 import { TestBattleArmorEntity, TestInfantryEntity, TestWarShipEntity } from '../models/entity/testing/test-entities';
-import type { PrintAllOptions } from '../models/print-options.model';
+import { DEFAULT_PRINT_OPTIONS } from '../models/print-options.model';
 import { projectNonMekRecordSheet } from '../models/runtime/non-mek-record-sheet';
 import { createNonMekRuntimeForTest } from '../models/runtime/testing/unit-runtime-owner-fixture';
 import { asUnitUuid } from '../services/unit-catalog/unit-catalog.types';
@@ -44,10 +44,7 @@ describe('manual BV sheet authority', () => {
                     return { svgs };
                 });
                 for (const printPilotData of [true, false]) {
-                    const options: PrintAllOptions = {
-                        paperSize: 'letter', clean: !printPilotData, printPilotData, printMargin: 'none',
-                        recordSheetCenterPanelContent: 'clusterTable', ASPrintCardSize: 'standard', ASPrintPageBreakOnGroups: true,
-                    };
+                    const options = { ...DEFAULT_PRINT_OPTIONS, clean: !printPilotData, printPilotData };
                     await CBTPrintUtil.multipagePrint([member], options, source, false);
                     const printed = document.querySelector('#record-sheet-print-container [id="bv"]')!;
                     const suffix = entity instanceof TestBattleArmorEntity

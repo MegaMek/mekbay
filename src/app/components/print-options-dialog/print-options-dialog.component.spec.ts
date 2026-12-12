@@ -5,7 +5,7 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import { GameSystem } from '../../models/common.model';
-import type { PrintAllOptions } from '../../models/print-options.model';
+import { DEFAULT_PRINT_OPTIONS, type PrintAllOptions } from '../../models/print-options.model';
 import { DbService } from '../../services/db.service';
 import { OptionsService } from '../../services/options.service';
 import { PrintOptionsDialogComponent } from './print-options-dialog.component';
@@ -19,6 +19,7 @@ describe('PrintOptionsDialogComponent', () => {
 
         expect((fixture.nativeElement.querySelector('#printPilotData') as HTMLSelectElement).value).toBe('true');
         expect((fixture.nativeElement.querySelector('#printPaperSize') as HTMLSelectElement).value).toBe('a4');
+        expect((fixture.nativeElement.querySelector('#recordSheetPageLayout') as HTMLSelectElement).value).toBe('grouped');
         expect(fixture.nativeElement.querySelector('#ASPrintCardSize')).toBeNull();
         expect(actionLabels(fixture.nativeElement)).toEqual(['SHEETS', 'SUMMARY', 'UNITS', 'DISMISS']);
     });
@@ -28,9 +29,25 @@ describe('PrintOptionsDialogComponent', () => {
         fixture.detectChanges();
 
         expect(fixture.nativeElement.querySelector('#printPilotData')).toBeNull();
+        expect(fixture.nativeElement.querySelector('#recordSheetPageLayout')).toBeNull();
         expect((fixture.nativeElement.querySelector('#printPaperSize') as HTMLSelectElement).value).toBe('letter');
         expect((fixture.nativeElement.querySelector('#ASPrintCardSize') as HTMLSelectElement).value).toBe('standard');
         expect(actionLabels(fixture.nativeElement)).toEqual(['CARDS', 'SUMMARY', 'UNITS', 'DISMISS']);
+    });
+
+    it('restores the sheet layout and saves the new selection for printing', async () => {
+        const { fixture, dialogRef, dbService } = await createComponent(GameSystem.CBT, { recordSheetPageLayout: 'mixed' });
+        fixture.detectChanges();
+        const layout = fixture.nativeElement.querySelector('#recordSheetPageLayout') as HTMLSelectElement;
+        expect(Array.from(layout.options, option => option.value)).toEqual(['single', 'grouped', 'mixed']);
+        expect(layout.value).toBe('mixed');
+        layout.value = 'single';
+        layout.dispatchEvent(new Event('change'));
+        const expected = jasmine.objectContaining({ recordSheetPageLayout: 'single' });
+        expect(dbService.saveOptions).toHaveBeenCalledOnceWith(jasmine.objectContaining({ printAllOptions: expected }));
+        actionButtons(fixture.nativeElement)[0].click();
+        await fixture.whenStable();
+        expect(dialogRef.close).toHaveBeenCalledOnceWith(expected);
     });
 
     it('saves changes immediately and returns the shared options for sheet/card printing', async () => {
@@ -133,16 +150,7 @@ async function createComponent(gameSystem: GameSystem, overrides: Partial<PrintA
     const printUnits = jasmine.createSpy('printUnits').and.resolveTo();
     const dbService = {
         getOptions: jasmine.createSpy('getOptions').and.resolveTo({
-            printAllOptions: {
-                clean: false,
-                printPilotData: true,
-                paperSize: 'letter',
-                recordSheetCenterPanelContent: 'clusterTable',
-                ASPrintPageBreakOnGroups: true,
-                ASPrintCardSize: 'standard',
-                printMargin: 'browserDefined',
-                ...overrides,
-            } satisfies PrintAllOptions,
+            printAllOptions: { ...DEFAULT_PRINT_OPTIONS, printMargin: 'browserDefined', ...overrides } satisfies PrintAllOptions,
         }),
         saveOptions: jasmine.createSpy('saveOptions').and.resolveTo(),
     };

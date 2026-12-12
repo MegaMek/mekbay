@@ -102,7 +102,30 @@ describe('record-sheet page layout', () => {
         ).map(result => result.items.length)).toEqual([2, 2]);
     });
 
-    it('keeps contiguous compact runs separate around full sheets', () => {
+    it('groups separated units by type in first-seen order without splitting full sheets', () => {
+        const first = new TestBattleArmorEntity();
+        const tank = new TestTankEntity();
+        const mek = new TestBipedMekEntity();
+        const second = new TestBattleArmorEntity();
+        const infantry = new TestInfantryEntity();
+        const vtol = new TestVtolEntity();
+        const units = [first, tank, mek, second, infantry, vtol];
+        const pages = planRecordSheetPages(units, recordSheetLayoutProfile);
+
+        expect(pages.map(page => page.items)).toEqual([[first, second], [tank, vtol], [mek], [infantry]]);
+        expect(pages.map(page => page.compact)).toEqual([true, true, false, true]);
+        expect(units).toEqual([first, tank, mek, second, infantry, vtol]);
+    });
+
+    it('starts a new page per unit in force order for the single layout', () => {
+        const units = [new TestTankEntity(), new TestBattleArmorEntity(), new TestBipedMekEntity(), new TestTankEntity()];
+        const pages = planRecordSheetPages(units, recordSheetLayoutProfile, 'letter', 'single');
+
+        expect(pages.map(page => page.items)).toEqual(units.map(unit => [unit]));
+        expect(pages.map(page => page.compact)).toEqual([true, true, false, true]);
+    });
+
+    it('keeps contiguous compact runs separate around full sheets in the mixed layout', () => {
         const units = [
             new TestTankEntity(),
             new TestTankEntity(),
@@ -110,7 +133,7 @@ describe('record-sheet page layout', () => {
             new TestBattleArmorEntity(),
             new TestProtoMekEntity(),
         ];
-        const pages = planRecordSheetPages(units, recordSheetLayoutProfile);
+        const pages = planRecordSheetPages(units, recordSheetLayoutProfile, 'letter', 'mixed');
 
         expect(pages.map(page => ({ compact: page.compact, count: page.items.length }))).toEqual([
             { compact: true, count: 2 },

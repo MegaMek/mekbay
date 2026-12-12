@@ -6,7 +6,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { GameSystem } from '../../models/common.model';
 import type { RecordSheetGroupWeapons } from '../../models/options.model';
-import type { PrintAllOptions } from '../../models/print-options.model';
+import type { PRINT_OPTION_VALUES, PrintAllOptions } from '../../models/print-options.model';
 import { OptionsService } from '../../services/options.service';
 
 
@@ -45,7 +45,7 @@ export interface PrintOptionsDialogData {
                         <label for="printPaperSize">Paper size:</label>
                         <select id="printPaperSize" class="bt-select option-select"
                             [value]="printOptions().paperSize"
-                            (change)="onPaperSizeChange($event)">
+                            (change)="onSelectChange('paperSize', $event)">
                             <option value="letter">Letter</option>
                             <option value="a4">A4</option>
                         </select>
@@ -56,6 +56,26 @@ export interface PrintOptionsDialogData {
                 </div>
 
                 @if (isCBT()) {
+                <div class="option-col">
+                    <div class="option-row">
+                        <label for="recordSheetPageLayout">Sheet layout:</label>
+                        <select id="recordSheetPageLayout" class="bt-select option-select"
+                            [value]="printOptions().recordSheetPageLayout"
+                            (change)="onSelectChange('recordSheetPageLayout', $event)">
+                            <option value="single">One unit per page</option>
+                            <option value="grouped">Group by unit type</option>
+                            <option value="mixed">Mix unit types</option>
+                        </select>
+                    </div>
+                    <div class="description">
+                        @switch (printOptions().recordSheetPageLayout) {
+                            @case ('single') { <p>Each unit starts on a new page in force order.</p> }
+                            @case ('grouped') { <p>Units of the same type print together and share a page when they fit.</p> }
+                            @case ('mixed') { <p>Units print in force order and share a page whenever they fit.</p> }
+                        }
+                    </div>
+                </div>
+
                 <div class="option-col">
                     <div class="option-row">
                         <label for="printPilotData">Pilot data:</label>
@@ -73,7 +93,7 @@ export interface PrintOptionsDialogData {
                         <label for="recordSheetCenterPanelContent">Center panel:</label>
                         <select id="recordSheetCenterPanelContent" class="bt-select option-select"
                             [value]="printOptions().recordSheetCenterPanelContent"
-                            (change)="onCenterPanelChange($event)">
+                            (change)="onSelectChange('recordSheetCenterPanelContent', $event)">
                             <option value="clusterTable">Hit location and cluster table</option>
                             <option value="fluffImage">Artwork</option>
                         </select>
@@ -103,7 +123,7 @@ export interface PrintOptionsDialogData {
                         <label for="ASPrintCardSize">Card size:</label>
                         <select id="ASPrintCardSize" class="bt-select option-select"
                             [value]="printOptions().ASPrintCardSize"
-                            (change)="onASPrintCardSizeChange($event)">
+                            (change)="onSelectChange('ASPrintCardSize', $event)">
                             <option value="standard">Standard (8 per page)</option>
                             <option value="enlarged">Enlarged (4 per page)</option>
                         </select>
@@ -131,7 +151,7 @@ export interface PrintOptionsDialogData {
                         <label for="printMargin">Print margins:</label>
                         <select id="printMargin" class="bt-select option-select"
                             [value]="printOptions().printMargin"
-                            (change)="onPrintMarginChange($event)">
+                            (change)="onSelectChange('printMargin', $event)">
                             <option value="none">None (recommended)</option>
                             <option value="browserDefined">Handled by browser</option>
                         </select>
@@ -244,24 +264,9 @@ export class PrintOptionsDialogComponent {
         void this.optionsService.setOption('recordSheetGroupWeapons', (event.target as HTMLSelectElement).value as RecordSheetGroupWeapons);
     }
 
-    protected onCenterPanelChange(event: Event): void {
-        const value = (event.target as HTMLSelectElement).value as PrintAllOptions['recordSheetCenterPanelContent'];
-        void this.optionsService.setPrintOption('recordSheetCenterPanelContent', value);
-    }
-
-    protected onPaperSizeChange(event: Event): void {
-        const value = (event.target as HTMLSelectElement).value as PrintAllOptions['paperSize'];
-        void this.optionsService.setPrintOption('paperSize', value);
-    }
-
-    protected onASPrintCardSizeChange(event: Event): void {
-        const value = (event.target as HTMLSelectElement).value as PrintAllOptions['ASPrintCardSize'];
-        void this.optionsService.setPrintOption('ASPrintCardSize', value);
-    }
-
-    protected onPrintMarginChange(event: Event): void {
-        const value = (event.target as HTMLSelectElement).value as PrintAllOptions['printMargin'];
-        void this.optionsService.setPrintOption('printMargin', value);
+    protected onSelectChange<K extends keyof typeof PRINT_OPTION_VALUES>(key: K, event: Event): void {
+        const value = (event.target as HTMLSelectElement).value as PrintAllOptions[K];
+        void this.optionsService.setPrintOption(key, value);
     }
 
     protected onClose(): void {

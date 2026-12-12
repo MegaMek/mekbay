@@ -108,7 +108,7 @@ describe('record-sheet physical paper formats', () => {
         it(`shares ${format} pages between multiple small-unit families and keeps their footer`, async () => {
             const entities = [new TestInfantryEntity(), new TestBattleArmorEntity(), new TestTankEntity(),
                 new TestProtoMekEntity(), new TestInfantryEntity(), new TestBattleArmorEntity()];
-            const plans = planRecordSheetPages(entities, entity => recordSheetLayoutProfile(entity, format), format);
+            const plans = planRecordSheetPages(entities, entity => recordSheetLayoutProfile(entity, format), format, 'mixed');
             expect(plans.flatMap(page => page.items)).toEqual(entities);
             expect(plans.some(page => page.items.length > 1)).toBeTrue();
             for (const plan of plans) {
