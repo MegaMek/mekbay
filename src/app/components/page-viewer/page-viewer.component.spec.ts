@@ -87,7 +87,7 @@ describe('PageViewerComponent rendering', () => {
             wrapper,
             slotIndex: 0,
             descriptor: {
-                key: 'active:unit-a:0', unit, unitId: unit.id, unitIndex: 3,
+                unit, unitId: unit.id, unitIndex: 3,
                 slotIndex: 0, role: 'active', overlayMode: 'fixed', originalLeft: 120,
                 scaledLeft: 120, isSelected: true, isActive: true, isDimmed: false,
             },

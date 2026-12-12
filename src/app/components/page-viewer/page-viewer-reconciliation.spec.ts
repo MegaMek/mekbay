@@ -17,7 +17,7 @@ import { PageViewerSheetSourceService } from './internal/page-viewer-sheet-sourc
 @Component({
     imports: [ViewerPageComponent, ViewerShadowPageComponent],
     template: `<div #content>
-        @for (page of model.activePages(); track page.key) {
+        @for (page of model.activePages(); track page.slotIndex) {
             <viewer-page [descriptor]="page"></viewer-page>
         }
         @for (shadow of model.shadowPages(); track shadow.key) {
@@ -171,6 +171,40 @@ describe('PageViewerComponent Angular page reconciliation', () => {
         });
     }
 
+    it('keeps the previous neighbor visible but inert while the new neighbor loads', async () => {
+        host.state.visiblePageCount.set(2);
+        host.state.setSelectedUnitId('c');
+        Object.assign(viewer, { unit: signal(units[2]) });
+        viewer['displayUnit']();
+        await settle();
+        const [neighbor, selected] = host.pages().map(page => page.nativeElement);
+        const previous = units[1].recordSheet()!;
+        const previousControls = document.createElement('button');
+        neighbor.append(previousControls);
+
+        let complete!: () => void;
+        loadUnits.and.returnValue(new Promise<void>(resolve => complete = resolve));
+        host.state.setForceUnits([units[0], units[2], units[1], units[3], units[4]]);
+        viewer['handleForceUnitsChanged'](5);
+        TestBed.tick();
+
+        expect(neighbor.isConnected).toBeTrue();
+        expect(neighbor.querySelector(':scope > svg')).toBe(previous);
+        expect(previousControls.isConnected).toBeTrue();
+        expect(neighbor.inert).toBeTrue();
+        expect(selected.inert).toBeFalse();
+        expect(selected.querySelector(':scope > svg')).toBe(units[2].recordSheet());
+
+        complete();
+        await settle();
+        expectSheets([units[0], units[2]]);
+        expect(host.pages()[0].nativeElement).toBe(neighbor);
+        expect(previous.isConnected).toBeFalse();
+        expect(previousControls.isConnected).toBeFalse();
+        expect(neighbor.inert).toBeFalse();
+        expect(host.pages()[1].nativeElement).toBe(selected);
+    });
+
     it('keeps all three sheets attached when the selected second unit moves down to third', async () => {
         const selectedWrapper = host.pages()[0].nativeElement;
         host.state.setForceUnits([units[0], units[2], units[1], units[3], units[4]]);
@@ -263,6 +297,24 @@ describe('PageViewerComponent Angular page reconciliation', () => {
         await settle();
         expectSheets([units[1], units[0], units[2]]);
         expect(viewer['bindWrapperInteractiveLayers']).toHaveBeenCalledTimes(bindCount);
+    });
+
+    it('restores input immediately when a pending reorder is reversed', async () => {
+        let complete!: () => void;
+        loadUnits.and.returnValue(new Promise<void>(resolve => complete = resolve));
+        host.state.setForceUnits([units[0], units[2], units[1], units[3], units[4]]);
+        viewer['handleForceUnitsChanged'](5);
+        TestBed.tick();
+        expect(host.pages().map(page => page.nativeElement.inert)).toEqual([false, true, true]);
+
+        host.state.setForceUnits(units);
+        viewer['handleForceUnitsChanged'](5);
+        TestBed.tick();
+        expectSheets(units.slice(1, 4));
+        expect(host.pages().every(page => !page.nativeElement.inert)).toBeTrue();
+        complete();
+        await settle();
+        expectSheets(units.slice(1, 4));
     });
 
     it('allows page flips on a secondary active sheet', () => {

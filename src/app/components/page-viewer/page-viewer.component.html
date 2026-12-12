@@ -8,7 +8,7 @@
     <div #swipeWrapper class="swipe-wrapper">
         <!-- Content wrapper receives zoom/pan transforms, contains all pages -->
         <div #content class="page-content">
-            @for (page of rewriteActivePages(); track page.key) {
+            @for (page of rewriteActivePages(); track page.slotIndex) {
                 <viewer-page [descriptor]="page"></viewer-page>
             }
             @for (shadow of rewriteShadowPages(); track shadow.key) {
