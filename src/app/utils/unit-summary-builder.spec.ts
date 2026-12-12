@@ -8,6 +8,7 @@ import { buildingLocationName } from '../models/entity/types/building';
 import { STANDARD_ARMOR_EQUIPMENT } from '../models/entity/components/armor';
 import {
   TestBipedMekEntity as BipedMekEntity,
+  TestSupportTankEntity,
   TestTankEntity,
   TestAeroSpaceFighterEntity,
   TestConvFighterEntity,
@@ -19,7 +20,7 @@ import {
   TestInfantryEntity,
 } from '../models/entity/testing/test-entities';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
-import { addTestEquipment } from '../models/entity/testing/test-mounted-equipment';
+import { addTestEquipment, addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';
 import { ArmorEquipment, MiscEquipment, WeaponEquipment } from '../models/equipment.model';
 import {
   CUSTOM_UNIT_PROVIDER_ID,
@@ -29,6 +30,7 @@ import {
   type CatalogEntryKey,
 } from '../services/unit-catalog/unit-catalog.types';
 import { UnitSummaryBuilder } from './unit-summary-builder';
+import { createUnitIconResolver, resolveUnitSpritePath } from './unit-sprite-resolver';
 import { getUnitComponentData } from './unit-search-shared.util';
 import { CORE_2026_RULESET } from '../models/cbt-ruleset.model';
 
@@ -89,6 +91,46 @@ describe('UnitSummaryBuilder', () => {
       expect(summary.assignedQuirks).toEqual(['Battle Fists (LA)', 'Battle Fists (RA)']);
       expect(summary.quirks).toEqual(left ? summary.assignedQuirks : ['Battle Fists (RA)']);
       expect(summary.loadIssues.some(issue => issue.code.includes('QUIRK'))).toBeFalse();
+    }
+  });
+
+  it('retains vehicle defaults when resolving a catalog summary again', () => {
+    const assignments = {
+      exact: {
+        DEFAULT_RAIL_TRACTOR: 'defaults/default_rail_tractor.png',
+        DEFAULT_TRAILER: 'defaults/default_trailer.png',
+        DEFAULT_TRAILER_SMALL: 'defaults/default_trailer_small.png',
+        DEFAULT_WHEELED_HEAVY: 'defaults/default_wheeled_heavy.png',
+      },
+      chassis: {},
+    };
+    const builder = new UnitSummaryBuilder(createUnitIconResolver(assignments));
+    const tractor = new TestSupportTankEntity();
+    tractor.motiveType.set('Rail');
+    tractor.setTonnage(120);
+    addTestEquipmentWithFlags(tractor, 'F_TRACTOR_MODIFICATION');
+    const trailer = new TestTankEntity();
+    trailer.motiveType.set('Wheeled');
+    trailer.isTrailer.set(true);
+    trailer.setTonnage(10);
+    const small = new TestSupportTankEntity();
+    small.setTonnage(4);
+    addTestEquipmentWithFlags(small, 'F_TRAILER_MODIFICATION');
+    const wheeled = new TestTankEntity();
+    wheeled.motiveType.set('Wheeled');
+    wheeled.setTonnage(80);
+
+    for (const [entity, expected] of [
+      [tractor, assignments.exact.DEFAULT_RAIL_TRACTOR],
+      [trailer, assignments.exact.DEFAULT_TRAILER],
+      [small, assignments.exact.DEFAULT_TRAILER_SMALL],
+      [wheeled, assignments.exact.DEFAULT_WHEELED_HEAVY],
+    ] as const) {
+      entity.uuid.set(uuid);
+      const summary = builder.build(entity, { entryKey, ruleset: CORE_2026_RULESET, format: 'blk' });
+      expect(summary.icon).toBe(expected);
+      if (entity === wheeled) expect(Object.hasOwn(summary, 'vehicleSpriteRole')).toBeFalse();
+      expect(resolveUnitSpritePath(JSON.parse(JSON.stringify(summary)), assignments)).toBe(expected);
     }
   });
 

@@ -25,6 +25,7 @@ import { GYRO_DATA, type GyroType } from './gyro-data';
 import {
   ENGINE_DATA,
   type EngineTypeDescriptor,
+  type EngineTechFlags,
   type EnginePowerSource,
   type EngineMovementHeat,
   getEngineTechAdvancement,
@@ -171,20 +172,16 @@ export class MountedEngine {
 
   /**
    * Resolve the correct `TechAdvancement` for this engine, selecting among
-   * standard / clan / large / support variants.
+   * standard, Clan, large, combat vehicle and support vehicle variants.
    *
    * Defaults are derived from instance state (`techBase`, `isLarge`);
    * pass explicit flags to override.
    */
-  getTechAdvancement(flags?: {
-    clan?: boolean;
-    large?: boolean;
-    supportVee?: boolean;
-  }): TechAdvancement {
+  getTechAdvancement(flags?: EngineTechFlags): TechAdvancement {
     return getEngineTechAdvancement(this.type(), {
       clan: flags?.clan ?? (this.techBase === 'Clan'),
       large: flags?.large ?? this.isLarge,
-      supportVee: flags?.supportVee,
+      vehicle: flags?.vehicle,
     });
   }
 

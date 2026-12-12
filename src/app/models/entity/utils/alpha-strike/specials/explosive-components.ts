@@ -4,6 +4,7 @@
 
 import { AmmoEquipment, MiscEquipment, WeaponEquipment, ammoMatchesWeapon } from '../../../../equipment.model';
 import type { BaseEntity } from '../../../base-entity';
+import { isMekEntity } from '../../entity-type-guards';
 import { isBombastLaserEquipment } from '../../../../bombast-laser-mode.model';
 import {
   RISC_LASER_PULSE_EXPLOSION_DAMAGE,
@@ -81,7 +82,7 @@ function mountedWeaponExplosionDamage(
       return weapon.rackSize * liveAmmo.equipment.damagePerShot;
     }
   }
-  if (entity.weightClass() === 'Super Heavy') return mount.placedCriticalSlotCount * 2;
+  if (isMekEntity(entity) && entity.isSuperHeavy()) return mount.placedCriticalSlotCount * 2;
   return weapon.weapon.explosionDamage;
 }
 

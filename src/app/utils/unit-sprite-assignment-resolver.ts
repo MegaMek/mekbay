@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { UnitSummary } from '../models/unit-summary.model';
 import type { UnitProviderId } from '../services/unit-catalog/unit-catalog.types';
 import { isPlainRecord } from './json-value.util';
 import { sha1Base64Url } from './sha1.util';
@@ -18,7 +19,7 @@ export interface UnitSpriteManifestEvidence {
 }
 
 export const UNIT_SPRITE_ASSIGNMENT_CONTEXT_SCHEMA_VERSION = 1 as const;
-export const UNIT_SPRITE_ASSIGNMENT_RESOLVER_VERSION = 2 as const;
+export const UNIT_SPRITE_ASSIGNMENT_RESOLVER_VERSION = 3 as const;
 
 /**
  * Framework-free facts consumed by MegaMek's canonical mekset assignment
@@ -35,6 +36,7 @@ export interface UnitSpriteAssignmentFacts {
   readonly weightClass: string;
   readonly motiveType: string;
   readonly chassisConfig?: string;
+  readonly vehicleSpriteRole?: UnitSummary['vehicleSpriteRole'];
 }
 
 /** The assignment-only projection of the generated unit-icons manifest. */
@@ -230,18 +232,28 @@ function defaultMekKey(facts: UnitSpriteAssignmentFacts): string {
   }
 }
 
-function defaultVehicleKey(facts: UnitSpriteAssignmentFacts): string {
-  switch (facts.motiveType) {
-    case 'Wheeled':
-      return facts.weightClass === 'Heavy' ? 'default_wheeled_heavy' : 'default_wheeled';
+function defaultVehicleKey({ motiveType, weightClass, vehicleSpriteRole }: UnitSpriteAssignmentFacts): string {
+  switch (motiveType) {
+    case 'Rail':
+    case 'MagLev':
+      if (vehicleSpriteRole === 'tractor') {
+        return motiveType === 'Rail' ? 'default_rail_tractor' : 'default_maglev_tractor';
+      }
+      return vehicleSpriteRole === 'trailer' ? 'default_rail_car' : 'default_rail';
     case 'Hover': return 'default_hover';
     case 'VTOL': return 'default_vtol';
     case 'WiGE': return 'default_wige';
-    default:
-      if (facts.weightClass === 'Heavy') return 'default_tracked_heavy';
-      if (facts.weightClass === 'Assault') return 'default_tracked_assault';
-      return 'default_tracked';
   }
+
+  const assault = weightClass === 'Assault' || weightClass === 'Super Heavy' || weightClass === 'Large Support';
+  const heavyOrLarger = weightClass === 'Heavy' || assault;
+  if (vehicleSpriteRole === 'trailer') {
+    if (heavyOrLarger) return 'default_trailer_large';
+    return weightClass === 'Small Support' ? 'default_trailer_small' : 'default_trailer';
+  }
+  if (motiveType === 'Wheeled') return heavyOrLarger ? 'default_wheeled_heavy' : 'default_wheeled';
+  if (assault) return 'default_tracked_assault';
+  return weightClass === 'Heavy' ? 'default_tracked_heavy' : 'default_tracked';
 }
 
 /** Mirrors MegaMek's `MekTileset.genericFor` selection for supported facts. */

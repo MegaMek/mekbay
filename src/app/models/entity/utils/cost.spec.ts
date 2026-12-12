@@ -189,15 +189,20 @@ describe('entity cost', () => {
             .toEqual(jasmine.objectContaining({ amount: 30000 }));
     });
 
-    it('prices an unspecified DropShip docking collar as standard', () => {
+    it('follows the design’s collar default when the DropShip file omits the collar type', () => {
         const entity = new DropShipEntity();
 
         expect(entity.collarType()).toBe('Unspecified');
+        entity.year.set(2423);
+        expect(entity.costDetails().steps.find(step => step.type === 'Docking Collar'))
+            .toEqual(jasmine.objectContaining({ amount: 0 }));
+
+        entity.year.set(2470);
         expect(entity.costDetails().steps.find(step => step.type === 'Docking Collar'))
             .toEqual(jasmine.objectContaining({ amount: 10000 }));
     });
 
-    it('removes docking collars from primitive DropShips built before their introduction', () => {
+    it('charges a pre-boom DropShip only for an explicitly fitted collar (IO:AE pp. 113, 116)', () => {
         const entity = new DropShipEntity();
         const primitiveArmor = new ArmorEquipment({
             id: 'IS Primitive Aerospace', name: 'Primitive Aerospace', type: 'armor',
@@ -205,14 +210,92 @@ describe('entity cost', () => {
             armor: { type: 'PRIMITIVE_AERO', pptMultiplier: 1, pptDropship: [20, 17, 14, 12, 10, 7] },
         });
         entity.setUniformArmor(new MountedArmor({ armor: primitiveArmor, techBase: 'IS' }));
-        entity.originalBuildYear.set(2457);
+        entity.year.set(2312);
+        entity.motiveType.set('Spheroid');
+        const withoutCollar = entity.cost();
 
-        expect(entity.costDetails().steps.find(step => step.type === 'Docking Collar'))
-            .toEqual(jasmine.objectContaining({ amount: 0 }));
+        entity.collarType.set('Standard');
+        expect(entity.cost() - withoutCollar).toBe(10_000 * 28);
 
-        entity.originalBuildYear.set(2458);
-        expect(entity.costDetails().steps.find(step => step.type === 'Docking Collar'))
-            .toEqual(jasmine.objectContaining({ amount: 10000 }));
+        entity.year.set(2458);
+        entity.collarType.set('Prototype');
+        expect(entity.costDetails().steps).toContain(jasmine.objectContaining({ type: 'Docking Collar', amount: 1_010_000 }));
+        entity.collarType.set('No Boom');
+        expect(entity.costDetails().steps).toContain(jasmine.objectContaining({ type: 'Docking Collar', amount: 0 }));
+    });
+
+    it('prices the McKenna’s rounded 127-ton sail before K-F and ship multipliers (SO:AA pp. 137, 146)', () => {
+        const entity = new WarShipEntity();
+        entity.setTonnage(1_930_000);
+        entity.driveCoreType.set('Compact');
+        entity.lithiumFusion.set(true);
+        const withSail = entity.cost();
+        entity.sail.set(false);
+        expect(withSail - entity.cost()).toBe(127 * 50_000 * 15 * 2);
+    });
+
+    it('uses the JumpShip sail divisor and rounds up to whole tons (SO:AA pp. 137, 146)', () => {
+        const entity = new JumpShipEntity();
+        entity.setTonnage(152_000);
+        const withSail = entity.cost();
+        entity.sail.set(false);
+        expect(withSail - entity.cost()).toBe(51 * 50_000 * 1.25);
+    });
+
+    it('prices the Bug-Eye subcompact drive at 16 times its components (TO:AUE pp. 156, 223)', () => {
+        const entity = new WarShipEntity();
+        entity.setTonnage(6100);
+        entity.driveCoreType.set('Subcompact');
+        // SO:AA pp. 137, 146. No collars, 3 integrity and a 31-ton sail.
+        const steps = entity.costDetails().steps;
+        expect(steps).toContain(jasmine.objectContaining({ type: 'K-F Drive', amount: 137_200_000 * 16 }));
+        expect(steps).toContain(jasmine.objectContaining({ type: 'K-F Drive Support Systems', amount: 1_012_200_000 }));
+    });
+
+    it('prices pre-boom hardpoints separately from the drive’s collar count (IO:AE pp. 114, 116, 181)', () => {
+        const entity = new WarShipEntity();
+        entity.setTonnage(750_000);
+        entity.driveCoreType.set('Compact');
+        entity.transporters.set([
+            { id: 'collar', kind: 'docking-collar', collarNumber: 1, omni: false },
+            { id: 'shuttles', kind: 'bay', configuration: { type: 'drop-shuttle', facing: 0 },
+                capacity: 2, doors: 1, bayNumber: 2, omni: false },
+        ]);
+        entity.year.set(2457);
+        const early = entity.costDetails().steps;
+        expect(early).toContain(jasmine.objectContaining({ type: 'Docking Collars', amount: 500_000 }));
+        // Three collar equivalents, K-F integrity 16, sail 68 tons.
+        expect(early).toContain(jasmine.objectContaining({ type: 'K-F Drive', amount: 380_300_000 * 5 }));
+        entity.year.set(2458);
+        const modern = entity.costDetails().steps;
+        expect(modern).toContain(jasmine.objectContaining({ type: 'Docking Collars', amount: 100_000 }));
+        expect(modern).toContain(jasmine.objectContaining({ type: 'K-F Drive', amount: 380_300_000 * 5 }));
+    });
+
+    it('charges for whole tons of fuel and pumps on capital craft (SO:AA pp. 135, 146)', () => {
+        const entity = new JumpShipEntity();
+        entity.setTonnage(100_000);
+        entity.fuel.set(1005);
+        // 100.5 tons of fuel × 1.02 = 102.51 tons, rounded up before pricing.
+        expect(entity.costDetails().steps).toContain(jasmine.objectContaining({ type: 'Fuel Tanks', amount: 103 * 200 }));
+    });
+
+    it('prices the 2148 Aquilla’s primitive engine, fuel tanks and sail-less drive (IO:AE pp. 123–124)', () => {
+        const entity = new WarShipEntity();
+        entity.driveCoreType.set('Primitive');
+        entity.year.set(2148);
+        entity.setTonnage(100_000);
+        entity.originalWalkMP.set(1);
+        entity.jumpRange.set(15);
+        entity.fuel.set(12_500);
+        const steps = entity.costDetails().steps;
+        expect(steps).toContain(jasmine.objectContaining({ type: 'Engine', amount: 12_000 * 1000 }));
+        expect(steps).toContain(jasmine.objectContaining({ type: 'Drive Unit', amount: 500_000 }));
+        expect(steps).toContain(jasmine.objectContaining({ type: 'Fuel Tanks', amount: (2500 + 50) * 200 }));
+        // The Aquilla's DropShuttle bay counts as two collars for the drive only (IO:AE p. 181).
+        entity.transporters.set([{ id: 'shuttles', kind: 'bay', configuration: { type: 'drop-shuttle', facing: 0 },
+            capacity: 2, doors: 1, bayNumber: 1, omni: false }]);
+        expect(entity.costDetails().steps).toContain(jasmine.objectContaining({ type: 'K-F Drive', amount: 296_100_000 * 5 }));
     });
 
     it('rounds DropShip fuel tonnage before adding fuel-system pumps', () => {

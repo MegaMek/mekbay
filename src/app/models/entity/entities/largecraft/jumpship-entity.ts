@@ -62,7 +62,7 @@ export class JumpShipEntity extends LargeAeroEntity {
         armor: locationArmor(0),
       });
     }
-    if (this.sail()) {
+    if (this.sailWeight() > 0) {
       locations.push({
         code: 'SAIL',
         sheetCode: 'SAIL',
@@ -146,10 +146,23 @@ export class JumpShipEntity extends LargeAeroEntity {
     return Math.ceil(this.tonnage() * driveCorePercent[coreType]);
   });
 
-  sailIntegrity = computed(() => {
-    const tonnageDivisor = this.entityType === 'WarShip' ? 20000 : 7500;
-    return 1 + Math.ceil((30 + this.tonnage() / tonnageDivisor) / 20);
+  // SO:AA pp. 136–137 and IO:AE pp. 123–124. Both integrity and cost use whole tons of sail.
+  readonly sailWeight = computed(() => {
+    if (!this.sail()) return 0;
+    const tons = this.tonnage();
+    const primitive = this.driveCoreType() === 'Primitive';
+    if (primitive) {
+      const year = this.effectiveOriginalBuildYear();
+      if (year < 2200) return 0;
+      if (year < 2230) return 300 + Math.ceil(tons / 2000);
+      if (year < 2260) return 150 + Math.ceil(tons / 4000);
+      if (year < 2300) return 75 + Math.ceil(tons / 8000);
+    }
+    const divisor = primitive || this.entityType === 'WarShip' ? 20000 : 7500;
+    return 30 + Math.ceil(tons / divisor);
   });
+
+  sailIntegrity = computed(() => this.sailWeight() ? 1 + Math.ceil(this.sailWeight() / 20) : 0);
 
   kfIntegrity = computed(() => this.entityType === 'WarShip'
     ? Math.ceil(2 + this.jumpDriveWeight() / 25000)

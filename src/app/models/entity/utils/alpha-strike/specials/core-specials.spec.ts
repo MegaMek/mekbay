@@ -107,6 +107,22 @@ describe('Alpha Strike core specials', () => {
     expect(alphaStrikeCoreSpecials(entity, { type: 'PM', hasStandardDamage: true })).toContain('MEL');
   });
 
+  it('disqualifies an ultraheavy ProtoMek from ENE for installed AP Gauss equipment (ASC p. 123)', () => {
+    const entity = new ProtoMekEntity();
+    entity.techBase.set('Clan');
+    entity.setTonnage(10);
+    addTestEquipmentWithFlags(entity, 'F_MAGNETIC_CLAMP');
+    const context = { type: 'PM' as const, hasStandardDamage: true };
+    expect(alphaStrikeCoreSpecials(entity, context)).toEqual(['ENE', 'UCS']);
+
+    const mount = addTestEquipment(entity, new WeaponEquipment({
+      id: 'CLAPGaussRifle', name: 'AP Gauss Rifle', type: 'weapon', stats: { explosive: true },
+      weapon: { ammoType: 'APGAUSS', explosionDamage: 3 },
+    }), { location: 'RA' });
+    expect(mount.placedCriticalSlotCount).toBe(0);
+    expect(alphaStrikeCoreSpecials(entity, context)).toEqual(['UCS']);
+  });
+
   it('adds LG only to superheavy Meks', () => {
     const superheavy = new BipedMekEntity();
     superheavy.setTonnage(101);
@@ -744,6 +760,15 @@ describe('Alpha Strike core specials', () => {
     addTestEquipmentWithFlags(multiple, ['F_C3S', 'F_C3EM']);
     addTestEquipmentWithFlags(multiple, ['F_C3S', 'F_C3EM']);
     expect(alphaStrikeCoreSpecials(multiple, GROUND_CONTEXT)).toContain('C3EM2');
+  });
+
+  it('grants VR only for a Virtual Reality Piloting Pod (ASC p. 133)', () => {
+    const mek = new BipedMekEntity();
+    mek.cockpitType.set('Virtual Reality Piloting Pod');
+    expect(alphaStrikeCoreSpecials(mek, GROUND_CONTEXT)).toEqual(['ENE', 'VR']);
+
+    mek.cockpitType.set('Interface');
+    expect(alphaStrikeCoreSpecials(mek, GROUND_CONTEXT)).toEqual(['DN', 'ENE']);
   });
 
   it('adds intrinsic MHQ for command cockpits', () => {

@@ -55,7 +55,7 @@ export function constructionSummary(entity: BaseEntity) {
     }
     setTech('structure', [...entity.structureByLocation().values()].map(value => getStructureTechAdvancement(value.structure)));
     setTech('armor', [...entity.armorByLocation().values()].map(value => value.armor.tech));
-    if (entity.mountedEngine().installed) setTech('engine', [entity.mountedEngine().getTechAdvancement({ supportVee: entity.isSupportVehicle() })]);
+    if (entity.mountedEngine().installed) setTech('engine', [entity.mountedEngine().getTechAdvancement({ vehicle: entity.engineVehicleType() })]);
     if (entity instanceof MekEntity) {
         setTech('cockpit', [entity.mountedCockpit().tech]);
         setTech('gyro', [entity.mountedGyro().tech]);

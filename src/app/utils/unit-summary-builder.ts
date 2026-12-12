@@ -23,7 +23,7 @@ import type {
 } from '../services/unit-catalog/unit-catalog.types';
 import { buildUnitComponentMetadata } from './unit-component-metadata-builder';
 import { UnitMetadataBuilder } from './unit-metadata-builder';
-import { createUnitIconResolver, type UnitIconResolver } from './unit-sprite-resolver';
+import { createUnitIconResolver, getVehicleSpriteRole, type UnitIconResolver } from './unit-sprite-resolver';
 import { canonicalOptionalClanName } from './fluff-image-resolver';
 import { calculateUnitSustainedDamage } from './unit-sustained-damage';
 import { buildUnitRulesRefs } from './unit-rules-ref-builder';
@@ -59,6 +59,7 @@ export class UnitSummaryBuilder {
   private buildUnit(entity: BaseEntity, context: UnitSummaryBuildContext, uuid: UnitUuid): UnitSummary {
     const metadata = this.metadataBuilder.build(entity, context.ruleset);
     const components = cloneComponents(metadata.comp);
+    const vehicleSpriteRole = getVehicleSpriteRole(entity);
 
     return {
       uuid,
@@ -132,6 +133,7 @@ export class UnitSummaryBuilder {
       assignedQuirks: [...metadata.assignedQuirks],
       features: [...metadata.features],
       icon: metadata.icon,
+      ...(vehicleSpriteRole !== undefined && { vehicleSpriteRole }),
       ...(metadata.cargo !== undefined && { cargo: metadata.cargo.map(item => ({ ...item })) }),
       ...(metadata.capital !== undefined && {
         capital: { ...metadata.capital, gravDecks: [...metadata.capital.gravDecks] },

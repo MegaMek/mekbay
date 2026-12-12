@@ -5,7 +5,7 @@
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
 import type { JumpShipEntity } from '../../entities/largecraft/jumpship-entity';
-import { ceilToHalfTon } from './weight-rounding';
+import { ceilToHalfTon, ceilToWholeTon } from './weight-rounding';
 import { capitalCraftArmorPointsPerTon } from '../large-craft-armor';
 import { isConstructionSystemEquipment } from '../../../construction-equipment.model';
 import { isNavalC3Equipment } from '../../../c3-network.model';
@@ -27,8 +27,19 @@ export function calculateAdvancedAerospaceEffectiveTonnage(entity: JumpShipEntit
 }
 
 export function calculateAdvancedAerospaceEngineWeight(entity: JumpShipEntity): number {
+  // SO:AA pp. 134–135, IO:AE p. 123. Station-keeping uses 0.2 thrust, including on primitive hulls.
   const multiplier = entity.driveCoreType() === 'Primitive' ? primitiveEngineMultiplier(entity.effectiveOriginalBuildYear()) : 0.06;
-  return roundHalf(entity.originalWalkMP() === 0 ? 0.012 * entity.tonnage() : entity.tonnage() * entity.originalWalkMP() * multiplier);
+  return ceilToHalfTon(entity.tonnage() * Math.max(0.2, entity.originalWalkMP()) * multiplier);
+}
+
+// SO:AA p. 135, IO:AE p. 123. Recover half-ton fuel lots from the stored points,
+// then round the combined fuel and pump mass up to a whole ton.
+export function calculateAdvancedAerospaceFuelSystemWeight(entity: JumpShipEntity): number {
+  const tonnage = entity.tonnage();
+  const pointsPerTon = tonnage < 110000 ? 10 : tonnage < 250000 ? 5 : 2.5;
+  const factor = entity.driveCoreType() === 'Primitive' ? primitiveFuelFactor(entity.effectiveOriginalBuildYear()) : 1;
+  const fuel = ceilToHalfTon(entity.fuel() / (pointsPerTon / factor));
+  return ceilToWholeTon(fuel * 1.02);
 }
 
 export function calculateAdvancedAerospaceMinimumHeatSinks(entity: JumpShipEntity, engine = calculateAdvancedAerospaceEngineWeight(entity)): number {
@@ -45,14 +56,11 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
   const engine = calculateAdvancedAerospaceEngineWeight(entity);
   const jumpDrive = entity.jumpDriveWeight();
   const lithiumFusionBattery = entity.lithiumFusion() ? 0.01 * tonnage : 0;
-  const sail = calculateSailWeight(entity, primitive, year);
+  const sail = entity.sailWeight();
   const controls = Math.ceil(tonnage * (primitive
     ? primitiveControlMultiplier(year)
     : entity.entityType === 'SpaceStation' ? 0.001 : 0.0025));
-  const baseFuelPointsPerTon = tonnage < 110000 ? 10 : tonnage < 250000 ? 5 : 2.5;
-  const fuelPointsPerTon = baseFuelPointsPerTon / (primitive ? primitiveFuelFactor(year) : 1);
-  const fuelOnly = roundHalf(entity.fuel() / fuelPointsPerTon);
-  const fuel = fuelOnly + Math.ceil(fuelOnly * 0.02);
+  const fuel = calculateAdvancedAerospaceFuelSystemWeight(entity);
   const freeHeatSinks = calculateAdvancedAerospaceMinimumHeatSinks(entity, engine);
   const heatSinks = Math.max(0, entity.heatSinkCount() - freeHeatSinks);
   const armor = calculateArmorWeight(entity, primitive);
@@ -93,20 +101,6 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
     dockingCollars, quarters, gravDecks, escapeCraft, exact, rounded: ceilToHalfTon(exact) };
 }
 
-function calculateSailWeight(entity: JumpShipEntity, primitive: boolean, year: number): number {
-  if (!entity.sail()) return 0;
-  let divisor: number, base: number;
-  if (primitive && year < 2300) {
-    if (year < 2230) { divisor = 2000; base = 300; }
-    else if (year < 2260) { divisor = 4000; base = 150; }
-    else { divisor = 8000; base = 75; }
-  } else {
-    divisor = entity.entityType === 'WarShip' ? 20000 : primitive ? 20000 : 7500;
-    base = 30;
-  }
-  return Math.ceil(entity.tonnage() / divisor) + base;
-}
-
 function calculateArmorWeight(entity: JumpShipEntity, primitive: boolean): number {
   const armor = entity.uniformArmor()?.armor;
   if (!armor) return 0;
@@ -141,7 +135,6 @@ function calculateExtraSlotWeight(entity: JumpShipEntity): number {
   return result;
 }
 
-function roundHalf(value: number): number { return Math.round(value * 2) / 2; }
 function primitiveEngineMultiplier(year: number): number { return year >= 2300 ? .06 : year >= 2251 ? .066 : year >= 2201 ? .084 : year >= 2151 ? .102 : .12; }
 function primitiveControlMultiplier(year: number): number { return year >= 2300 ? .0025 : year >= 2251 ? .00275 : year >= 2201 ? .0035 : year >= 2151 ? .005 : .00625; }
 function primitiveFuelFactor(year: number): number { return year >= 2300 ? 1 : year >= 2251 ? 1.1 : year >= 2201 ? 1.4 : year >= 2151 ? 1.7 : 2; }

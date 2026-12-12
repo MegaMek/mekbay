@@ -231,7 +231,7 @@ function addUnitSpecials(
   specials: AlphaStrikeSpecialAbilityCollector,
 ): void {
   specials.merge(collectAlphaStrikeInfantrySpecials(entity, type));
-  addIntrinsicCommandSpecial(entity, specials);
+  addCockpitSpecials(entity, specials);
   addCargoSpecials(entity, type, specials);
   addTransportSpecials(entity, type, specials);
   if (entity.applicableQuirks().some(({ quirk }) => quirk.key === 'trailer_hitch')) specials.add('HTC');
@@ -472,13 +472,15 @@ function finalizeSpecials(specials: AlphaStrikeSpecialAbilityCollector): void {
   }
 }
 
-function addIntrinsicCommandSpecial(
+function addCockpitSpecials(
   entity: BaseEntity,
   specials: AlphaStrikeSpecialAbilityCollector,
 ): void {
   if (isMekEntity(entity) || isAeroEntity(entity)) {
-    if (entity.cockpitType() === 'Interface') specials.add('DN');
-    if (CommandCockpits.has(entity.cockpitType())) {
+    const cockpit = entity.cockpitType();
+    if (cockpit === 'Interface') specials.add('DN');
+    if (cockpit === 'Virtual Reality Piloting Pod') specials.add('VR');
+    if (CommandCockpits.has(cockpit)) {
       addCommandSpecial(specials, 'MHQ', 1);
     }
   }

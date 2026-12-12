@@ -148,6 +148,28 @@ describe('construction system technology', () => {
     }
   });
 
+  for (const type of ['Fuel Cell', 'Fission'] as const) {
+    it(`requires Advanced rules for combat vehicle ${type} engines even after their common date (TO:AUE p. 119)`, () => {
+      for (const family of ['Tank', 'Naval', 'VTOL'] as const) {
+        const entity = createConstructionEntity(family, registry);
+        entity.year.set(3151);
+        entity.rulesLevel.set(2);
+        expect(constructionEngineCompatible(entity, type, 'IS')).withContext(family).toBeFalse();
+
+        entity.mountedEngine().type.set(type);
+        expect(entity.staticTechLevel()).withContext(family).toBe('Advanced');
+        const engineIssues = () => constructionTechnologyMessages(entity).filter(
+          message => message.code === 'SYSTEM_TECH_LEVEL' && message.message.startsWith('Engine'));
+        expect(engineIssues().length).withContext(family).toBe(1);
+
+        entity.raiseRulesLevelToRequirement();
+        expect(entity.rulesLevel()).withContext(family).toBe(3);
+        expect(constructionEngineCompatible(entity, type, 'IS')).withContext(family).toBeTrue();
+        expect(engineIssues()).withContext(family).toEqual([]);
+      }
+    });
+  }
+
   it('uses aerospace engine technology for large craft while retaining large ground-engine restrictions', () => {
     for (const family of ['SmallCraft', 'DropShip', 'JumpShip', 'WarShip'] as const) {
       const entity = createConstructionEntity(family, registry);

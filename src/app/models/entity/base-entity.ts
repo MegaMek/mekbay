@@ -22,6 +22,7 @@ import {
   withLocationComponent,
   withUniformLocationComponent,
 } from './components';
+import type { EngineTechFlags } from './components/engine-data';
 import {
   AmmoEquipment,
   ArmorEquipment,
@@ -46,6 +47,7 @@ import {
 } from '../escalating-equipment.model';
 import { c3SystemTypeForEquipment } from '../c3-network.model';
 import { resolveShieldSize } from './utils/physical-weapon';
+import { isVehicleEntity } from './utils/entity-type-guards';
 import { isJumpJetEquipment, isUmuEquipment } from '../jump-equipment.model';
 import { EquipmentRelationships, type EquipmentBayInput } from './equipment-relationships';
 import {
@@ -248,12 +250,17 @@ export abstract class BaseEntity implements EntityTechnology {
     return OMNI_TECH;
   }
 
+  engineVehicleType(): EngineTechFlags['vehicle'] {
+    if (this.isSupportVehicle()) return 'support';
+    return isVehicleEntity(this) ? 'combat' : undefined;
+  }
+
   /** Engine, armor, structure, and other systems added by Entity's base implementation. */
   protected baseSystemTechAdvancements(): readonly TechRatingSource[] {
     const sources: TechRatingSource[] = [];
     const engine = this.mountedEngine();
     if (engine.installed) {
-      sources.push(engine.getTechAdvancement({ supportVee: this.isSupportVehicle() }));
+      sources.push(engine.getTechAdvancement({ vehicle: this.engineVehicleType() }));
     }
     const armorEquipment = new Map<string, ArmorEquipment>();
     for (const mountedArmor of this.armorByLocation().values()) {
@@ -297,7 +304,7 @@ export abstract class BaseEntity implements EntityTechnology {
     if (engine.installed && !this.usesLargeEngineTechnology()) {
       systemSources[0] = engine.getTechAdvancement({
         large: false,
-        supportVee: this.isSupportVehicle(),
+        vehicle: this.engineVehicleType(),
       });
     }
     sources.push(...systemSources);

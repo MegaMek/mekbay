@@ -17,8 +17,12 @@ export interface ConstructionTechnologyEligibility {
 
 /** Resolve the same candidate engine variant for selectors and installed-system validation. */
 export function constructionEngineTechnology(entity: BaseEntity, type: EngineType, base: EntityTechBase) {
-  return getEngineTechAdvancement(type, { clan: !entity.isSupportVehicle() && base === 'Clan',
-    large: entity.usesLargeEngineTechnology() && entity.mountedEngine().rating > 400, supportVee: entity.isSupportVehicle() });
+  const vehicle = entity.engineVehicleType();
+  return getEngineTechAdvancement(type, {
+    clan: vehicle !== 'support' && base === 'Clan',
+    large: entity.usesLargeEngineTechnology() && entity.mountedEngine().isLarge,
+    vehicle,
+  });
 }
 
 /** Native rules levels are static; dates independently constrain technology availability. */

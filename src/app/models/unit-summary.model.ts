@@ -13,7 +13,7 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 40 as const;
+export const UNIT_SUMMARY_VERSION = 42 as const;
 
 /** One distinct parse or validation issue, with how many times the unit has it. */
 export interface UnitIssue {
@@ -281,6 +281,8 @@ export interface UnitSummary {
   assignedQuirks: string[];
   features: string[];
   icon: string;
+  /** Needed to select the same vehicle default without the native chassis and equipment. */
+  vehicleSpriteRole?: 'tractor' | 'trailer';
   cargo?: {
     n: number;
     type: string;

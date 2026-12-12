@@ -457,6 +457,18 @@ describe('native construction material modes', () => {
     });
   }
 
+  it('keeps IndustrialMek and support vehicle fuel cells and fission engines Standard (TM pp. 68, 127)', () => {
+    const industrial = createConstructionEntity('Biped', registry) as MekEntity;
+    setConstructionStructure(industrial, registry.equipment['Industrial'] as StructureEquipment);
+    const support = createConstructionEntity('SupportTank', registry);
+    for (const entity of [industrial, support]) {
+      for (const type of ['Fuel Cell', 'Fission'] as const) {
+        entity.mountedEngine().type.set(type);
+        expect(entity.staticTechLevel()).withContext(`${entity.entityType} ${type}`).toBe('Standard');
+      }
+    }
+  });
+
   it('requires advanced rules for non-BAR armor on a support vehicle', () => {
     const entity = createConstructionEntity('SupportTank', registry);
     expect(entity.staticTechLevel()).toBe('Standard');

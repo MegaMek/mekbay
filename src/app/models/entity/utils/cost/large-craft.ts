@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { DROPSHIP_COLLAR_TECH } from '../../components/construction-tech-data';
 import type { DropShipEntity } from '../../entities/aero/dropship-entity';
 import type { JumpShipEntity } from '../../entities/largecraft/jumpship-entity';
 import type { SpaceStationEntity } from '../../entities/largecraft/space-station-entity';
@@ -10,18 +11,18 @@ import type { EntityTransportBay } from '../../types';
 import { calculateSmallCraftFuelSystemWeight, nextHalfTon } from './common';
 import { amount, buildCostReport, multiplier, type EntityCostEntry, type EntityCostReport } from './cost-report';
 import { capitalCraftArmorPointsPerTon, smallCraftArmorPointsPerTon } from '../large-craft-armor';
+import {
+  calculateAdvancedAerospaceEngineWeight,
+  calculateAdvancedAerospaceFuelSystemWeight,
+} from '../weight/advanced-aerospace-weight';
 
 type CapitalCraft = JumpShipEntity | WarShipEntity | SpaceStationEntity;
 
 export function calculateDropShipCostReport(
   entity: DropShipEntity, equipment: readonly EntityCostEntry[],
 ): EntityCostReport {
-  const tonnage = entity.tonnage();
-  const primitiveBeforeCollars = entity.uniformArmor()?.type === 'PRIMITIVE_AERO'
-    && entity.effectiveOriginalBuildYear() < 2458;
-  const collarCost = primitiveBeforeCollars ? 0
-    : ['Unspecified', 'Standard'].includes(entity.collarType()) ? 10000
-    : entity.collarType() === 'Prototype' ? 1010000 : 0;
+  // Standard collars predate the K-F boom (IO:AE pp. 113, 116). TM p. 283 prices the collar.
+  const collarCost = !entity.hasDockingCollar() ? 0 : entity.collarType() === 'Prototype' ? 1010000 : 10000;
   return buildCostReport([
     ...smallCraftSystemEntries(entity), ...equipment, amount('Docking Collar', collarCost),
     amount('Bays', calculateLargeCraftBayAndDoorCost(entity)),
@@ -34,9 +35,8 @@ export function calculateJumpShipCostReport(
   entity: JumpShipEntity, equipment: readonly EntityCostEntry[],
 ): EntityCostReport {
   return buildCostReport([
-    ...capitalSystemEntries(entity), amount('Attitude Thrusters', 1000 * entity.tonnage() * 0.012),
-    amount('Landing Gear', 1000), amount('K-F Drive', calculateKfDriveCost(entity, 7500, 1)),
-    amount('Lithium-Fusion Battery', 10000000 * (entity.tonnage() / 10000)),
+    ...capitalSystemEntries(entity), amount('K-F Drive', calculateKfDriveCost(entity, 1)),
+    amount('K-F Drive Support Systems', 10000000 * (entity.tonnage() / 10000)),
     ...capitalCommonEntries(entity), ...equipment, multiplier('Weight Multiplier', 1.25),
   ], true);
 }
@@ -44,12 +44,12 @@ export function calculateJumpShipCostReport(
 export function calculateWarShipCostReport(
   entity: WarShipEntity, equipment: readonly EntityCostEntry[],
 ): EntityCostReport {
-  const thrust = entity.originalWalkMP();
+  // TO:AUE p. 223 prices a subcompact core at 16 times its components.
+  // Primitive cores use the ordinary WarShip rate (IO:AE p. 181, SO:AA p. 146).
+  const coreMultiplier = entity.driveCoreType() === 'Subcompact' ? 16 : 5;
   return buildCostReport([
-    ...capitalSystemEntries(entity), amount('Engine', 500 * thrust * (entity.tonnage() / 100)),
-    amount('Drive Unit', 1000 * thrust * entity.tonnage() * 0.06), amount('Landing Gear', 1000),
-    amount('K-F Drive', calculateKfDriveCost(entity, 20000, 5)),
-    amount('Lithium-Fusion Battery', 20000000 * (50 + entity.tonnage() / 10000)),
+    ...capitalSystemEntries(entity), amount('K-F Drive', calculateKfDriveCost(entity, coreMultiplier)),
+    amount('K-F Drive Support Systems', 20000000 * (50 + entity.tonnage() / 10000)),
     ...capitalCommonEntries(entity), ...equipment, multiplier('Weight Multiplier', 2),
   ], true);
 }
@@ -62,25 +62,32 @@ export function calculateSpaceStationCostReport(
     ? (tonnage > 100000 ? 50 : 20)
     : 5;
   return buildCostReport([
-    ...capitalSystemEntries(entity), amount('Attitude Thrusters', 1000 * tonnage * 0.012),
-    amount('Landing Gear', 1000), ...capitalCommonEntries(entity), ...equipment,
+    ...capitalSystemEntries(entity), ...capitalCommonEntries(entity), ...equipment,
     { type: 'Weight Multiplier', factor: multiplier },
   ], true);
 }
 
+// SO:AA p. 146 prices the engine and jump sail by their construction mass.
 function capitalSystemEntries(entity: CapitalCraft): EntityCostEntry[] {
   return [
     amount('Bridge', 200000 + 10 * entity.tonnage()), amount('Computer', 200000),
     amount('Life Support', 5000 * crewAndPassengerCount(entity)), amount('Sensors', 80000),
     amount('Fire Control Computer', 100000), amount('Gunnery Control Systems', 10000 * arcsWithGuns(entity)),
     amount('Structure', 100000 * entity.structuralIntegrity()),
+    amount('Drive Unit', 500 * entity.originalWalkMP() * (entity.tonnage() / 100)),
+    amount('Engine', 1000 * calculateAdvancedAerospaceEngineWeight(entity)),
+    amount('Engine Control Unit', 1000),
   ];
 }
 
 function capitalCommonEntries(entity: CapitalCraft): EntityCostEntry[] {
+  // IO:AE pp. 112–114, 116, 125. The pre-boom hardpoint rate applies to JumpShips and WarShips.
+  const preBoom = entity.entityType !== 'SpaceStation' && entity.year() < DROPSHIP_COLLAR_TECH.dates.prototype;
   return [
-    amount('Sail', 25000), amount('Docking Collars', 100000 * dockingCount(entity, false)),
-    amount('Fuel Tanks', calculateCapitalFuelTankCost(entity)), amount('Armor', calculateLargeCraftArmorCost(entity)),
+    amount('Attitude Thrusters', 25000),
+    amount('Docking Collars', (preBoom ? 500000 : 100000) * entity.dockingCollarCount()),
+    amount('Fuel Tanks', 200 * calculateAdvancedAerospaceFuelSystemWeight(entity)),
+    amount('Armor', calculateLargeCraftArmorCost(entity)),
     amount('Heatsinks', heatSinkCost(entity)), amount('Life Boats and Escape Pods', escapeCraftCost(entity)),
     amount('Grav Decks', calculateGravDeckCost(entity)), amount('Bays', calculateLargeCraftBayAndDoorCost(entity)),
     amount('HPG', entity.hpg() ? 1000000000 : 0),
@@ -117,35 +124,19 @@ function arcsWithGuns(entity: CapitalCraft | DropShipEntity): number {
     `${mount.location ?? ''}:${includeRear && mount.rearMounted ? 'rear' : 'front'}`)).size;
 }
 
-function calculateKfDriveCost(entity: JumpShipEntity, sailTonnageDivisor: number, multiplier: number): number {
-  const costDocks = dockingCount(entity, true);
+function calculateKfDriveCost(entity: JumpShipEntity, multiplier: number): number {
+  // IO:AE p. 181. A DropShuttle bay counts as two collars for the drive calculation only.
+  const shuttleBays = entity.transporters().filter(t => t.kind === 'bay' && t.configuration.type === 'drop-shuttle');
+  const costDocks = entity.dockingCollarCount() + 2 * shuttleBays.length;
   let driveCost = 60000000 + 75000000 * costDocks
     + 25000000 + 5000000 * costDocks
     + 50000000
     + 50000 * entity.kfIntegrity()
-    + 50000 * (30 + entity.tonnage() / sailTonnageDivisor)
+    + 50000 * entity.sailWeight()
     + 500000 + 200000 * costDocks;
   driveCost *= multiplier;
   if (entity.lithiumFusion()) driveCost *= 3;
   return driveCost;
-}
-
-function dockingCount(entity: CapitalCraft, forCost: boolean): number {
-  return entity.transporters().reduce((count, transporter) => {
-    if (transporter.kind === 'docking-collar') return count + 1;
-    if (forCost && transporter.kind === 'bay' && transporter.configuration.type === 'drop-shuttle') {
-      return count + 2;
-    }
-    return count;
-  }, 0);
-}
-
-function calculateCapitalFuelTankCost(entity: CapitalCraft): number {
-  return (200 * entity.fuel()) / capitalFuelPerTon(entity.tonnage()) * 1.02;
-}
-
-function capitalFuelPerTon(tonnage: number): number {
-  return tonnage >= 250000 ? 2.5 : tonnage >= 110000 ? 5 : 10;
 }
 
 function calculateGravDeckCost(entity: CapitalCraft): number {
