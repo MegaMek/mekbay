@@ -4,7 +4,7 @@
 import type { BaseEntity } from '../entity/base-entity';
 import { isAeroEntity, isBattleArmorEntity, isInfantryEntity, isInfantryFamilyEntity, isMekEntity, isProtoMekEntity, isVehicleEntity } from '../entity/utils/entity-type-guards';
 import { INFANTRY_TRANSPORT_WEIGHTS } from '../entity/types/transport';
-import { getBayTransporterType } from '../entity/bays/bay-definitions';
+import { getBayLabel } from '../entity/bays/bay-definitions';
 
 export type InternalBayLoad = Readonly<{ bay: string; unitId: string; tons: number; spaces?: number } | { bay: string; cargo: string; tons: number }>;
 
@@ -37,14 +37,16 @@ export function accumulateBayLosses(aboard: readonly InternalBayLoad[], pending:
 }
 
 export function internalCargoBays(entity: BaseEntity) {
+    let compartment = 0;
     return entity.transporters().flatMap(t => {
-        if (t.kind === 'troop-space') return [{ id: t.id, label: 'Infantry compartment', troops: true, cargo: false, capacity: t.totalSpace, byTons: true, suitBerths: false }];
+        if (t.kind === 'troop-space') return [{ id: t.id, label: `Infantry compartment ${++compartment}`,
+            troops: true, cargo: false, capacity: t.totalSpace, byTons: true, suitBerths: false }];
         if (t.kind !== 'bay') return [];
         const cargo = t.configuration.type.includes('cargo');
         const troops = cargo || t.configuration.type === 'infantry' || t.configuration.type === 'battle-armor';
         const unitBay = isAeroEntity(entity) && ['mek', 'light-vehicle', 'heavy-vehicle', 'super-heavy-vehicle',
             'protomek', 'fighter', 'small-craft', 'drop-shuttle'].includes(t.configuration.type);
-        return troops || unitBay ? [{ id: t.id, label: getBayTransporterType(t.configuration), troops: troops || unitBay, cargo,
+        return troops || unitBay ? [{ id: t.id, label: getBayLabel(t), troops: troops || unitBay, cargo,
             capacity: t.configuration.type === 'protomek' ? t.capacity * 5 : t.capacity, byTons: cargo || t.configuration.type === 'infantry', suitBerths: t.configuration.type === 'battle-armor' }] : [];
     });
 }

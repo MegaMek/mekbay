@@ -47,7 +47,7 @@ export function createInfantryStrengthDisplay(
         const damage = addText(element, '', 7.523, 51.747, { size: 7.2, anchor: 'middle' });
         const hitArea = svgElement('rect');
         setAttributes(hitArea, { x: 0, y: 0, width: CELL_WIDTH, height: 57.114, fill: 'transparent' });
-        element.appendChild(hitArea);
+        element.prepend(hitArea);
         host.appendChild(element);
         return {
             element, label, glyph, damage,

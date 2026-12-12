@@ -403,6 +403,7 @@ export class TacticalViewComponent {
         if (!snapshot || !entity) return Object.freeze([]);
         const groups = new Map<SystemDamageKind, TacticalDamageTrackGroup['stages'][number][]>();
         for (const track of snapshot.damageTracks) {
+            if (track.system === 'bay-door') continue;
             const stages = groups.get(track.system) ?? [];
             stages.push(Object.freeze({ track, caption: systemDamageStageCaption(entity, track) }));
             groups.set(track.system, stages);
@@ -415,6 +416,23 @@ export class TacticalViewComponent {
             }
             return Object.freeze({ system, label: systemDamageSystemLabel(system), stages: Object.freeze(stages) });
         }));
+    });
+    /** Each bay has its own door count. Losing a bay's last door matters even if other bays still work. */
+    protected readonly bayDoors = computed(() => {
+        const tracks = this.nonMekSnapshot()?.damageTracks.filter(track => track.system === 'bay-door');
+        const entity = this.member()?.entity;
+        if (!tracks?.length || !entity) return null;
+        let total = 0;
+        let working = 0;
+        let blocked = 0;
+        const bays = tracks.map(track => {
+            const available = track.maximumHits - this.nonMekTrackHits(track);
+            total += track.maximumHits;
+            working += available;
+            if (!available) blocked++;
+            return { track, caption: systemDamageStageCaption(entity, track), available };
+        });
+        return { total, working, blocked, bays };
     });
     protected readonly orderedMekLocations = computed<readonly MekRecordSheetLocation[]>(() => {
         const snapshot = this.mekSnapshot();

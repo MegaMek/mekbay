@@ -7,7 +7,8 @@ import { Subject } from 'rxjs';
 import { asArmorFaceId,asComponentId,asCrewPositionId,asLocationId } from '../../../models/entity/entity-identifiers';
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../../../models/cbt-ruleset.model';
 import { gameRulesFor } from '../../../models/rules/game-rules';
-import { TestInfantryEntity,TestTankEntity,TestAeroSpaceFighterEntity,TestVtolEntity } from '../../../models/entity/testing/test-entities';
+import { TestBattleArmorEntity,TestInfantryEntity,TestTankEntity,TestAeroSpaceFighterEntity,TestVtolEntity } from '../../../models/entity/testing/test-entities';
+import { addTestEquipmentWithFlags } from '../../../models/entity/testing/test-mounted-equipment';
 import type { ChoicePickerConfig } from '../../../services/picker-factory.service';
 import type { CBTForceMember } from '../../../models/force-member.model';
 import { createNonMekUnit } from '../../../models/runtime/cbt-non-mek-unit';
@@ -28,6 +29,7 @@ import { ToastService } from '../../../services/toast.service';
 import { UnitNameService } from '../../../services/unit-name.service';
 import { asUnitUuid } from '../../../services/unit-catalog/unit-catalog.types';
 import { drawClusterHitsReference } from '../../../utils/sheets/record-sheet-svg-rendering';
+import { RecordSheetSvgGenerator } from '../../../utils/sheets/record-sheet-svg-generator';
 import { ClusterTableDialogComponent } from '../../cluster-table-dialog/cluster-table-dialog.component';
 import { PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import {
@@ -88,12 +90,19 @@ describe('PageViewerNonMekRuntimeService sheet interactivity', () => {
         });
     }
 
-    for (const [makeEntity, field] of [
-        [() => new TestAeroSpaceFighterEntity(), 'aeroGunnery'],
-        [() => new TestVtolEntity(), 'gunnery'],
+    for (const [Family, field, expectedPiloting] of [
+        [TestAeroSpaceFighterEntity, 'aeroGunnery', 3],
+        [TestVtolEntity, 'gunnery', 6],
+        [TestInfantryEntity, 'gunnery', 8],
+        [TestInfantryEntity, 'piloting', 6],
+        [TestBattleArmorEntity, 'gunnery', 5],
+        [TestBattleArmorEntity, 'piloting', 6],
     ] as const) {
-        it(`edits ${field} from the SVG without changing the other pair`, async () => {
-            const entity = makeEntity();
+        it(`${Family.name} edits only ${field} when clicking the digit on the generated sheet`, async () => {
+            const entity = new Family();
+            if (field === 'piloting') {
+                addTestEquipmentWithFlags(entity, entity instanceof TestInfantryEntity ? 'F_ANTI_MEK_GEAR' : 'F_MAGNETIC_CLAMP');
+            }
             const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
             entity.uuid.set(uuid);
             const unit = createNonMekUnit(entity, { instanceId: 'unit', uuid,
@@ -109,22 +118,46 @@ describe('PageViewerNonMekRuntimeService sheet interactivity', () => {
                 { provide: OptionsService, useValue: { options: () => ({}) } },
                 { provide: PageViewerZoomPanService, useValue: { cancelGesture: () => {} } },
                 PageViewerOverlayService,
-                ...[LoggerService, UnitNameService, DialogsService, ForcePilotEditorService,
+                { provide: LoggerService, useValue: { warn: () => {} } },
+                { provide: UnitNameService, useValue: { applyToRecordSheet: () => {} } },
+                ...[DialogsService, ForcePilotEditorService,
                     OverlayManagerService, ToastService].map(provide => ({ provide, useValue: {} })),
             ] });
             const replace = jasmine.createSpy('replaceUnitCrewProfile').and.resolveTo(profile);
             const member = { kind: 'cbt', id: 'unit', entity, nonMekRecordSheetSnapshot: () => snapshot,
-                force: { getUnitCrewProfile: () => profile, replaceUnitCrewProfile: replace,
+                force: { readOnly: () => false, getEquipmentPanelSnapshot: () => null,
+                    changed: new Subject(), sessionChanged: new Subject(),
+                    getUnitCrewProfile: () => profile, replaceUnitCrewProfile: replace,
                     getUnitSnapshot: () => ({ editContext: snapshot.editContext }) } } as unknown as CBTForceMember;
             const service = TestBed.inject(PageViewerNonMekRuntimeService);
-            service.handle(member, { kind: 'crew-skill', positionId: profile.positions[0].positionId,
-                skill: 'gunnery', context: snapshot.editContext }, new MouseEvent('click'));
-            const config = picker.calls.mostRecent().args[0] as ChoicePickerConfig;
-            expect(config.selected).toBe(field === 'aeroGunnery' ? 5 : 2);
-            config.onPick({ label: '1', value: 1 });
-            await Promise.resolve();
-            expect(replace.calls.mostRecent().args[1][0]).toEqual({ ...profile.positions[0], [field]: 1 });
-            expect(snapshot.crew[0].piloting).toBe(field === 'aeroGunnery' ? 3 : 6);
+            const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: unit.ruleset(), format: 'auto' });
+            svg.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:9999';
+            document.body.append(svg);
+            const clickDigit = (skill: string) => {
+                const rect = svg.getElementById(skill + 'Skill0')!.getBoundingClientRect();
+                document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)!
+                    .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+            };
+            try {
+                expect(service.bind(member, svg)).toBeTrue();
+                if (entity.unitType() === 'Infantry' && field === 'gunnery') {
+                    clickDigit('piloting');
+                    expect(picker).not.toHaveBeenCalled();
+                    expect(svg.querySelector('.crewSkillButton[skill="piloting"]')).toBeNull();
+                }
+                clickDigit(field === 'piloting' ? 'piloting' : 'gunnery');
+                expect(picker).toHaveBeenCalledTimes(1);
+                const config = picker.calls.mostRecent().args[0] as ChoicePickerConfig;
+                expect(config.selected).toBe(profile.positions[0][field]);
+                if (field === 'piloting') expect(config.title).toBe("Anti-'Mech");
+                config.onPick({ label: '1', value: 1 });
+                await Promise.resolve();
+                expect(replace.calls.mostRecent().args[1][0]).toEqual({ ...profile.positions[0], [field]: 1 });
+                expect(snapshot.crew[0].piloting).toBe(expectedPiloting);
+            } finally {
+                service.clear();
+                svg.remove();
+            }
         });
     }
     it('sets and clears movement through the owning runtime and rejects a stale sheet interaction', async () => {

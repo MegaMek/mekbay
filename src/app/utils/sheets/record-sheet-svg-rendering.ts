@@ -8,7 +8,9 @@ import { aerospaceMineDispenserCapacity } from '../../models/aerospace-support-e
 import { sensorEquipmentKind } from '../../models/sensor-equipment.model';
 import { isApolloEquipment } from '../../models/apollo-mode.model';
 import { aerospaceAttackValues, type AerospaceAttackValues } from '../aerospace-range.util';
-import { isMekEntity } from '../../models/entity/utils/entity-type-guards';
+import type { InfantryBaseEntity } from '../../models/entity/entities/infantry/infantry-base-entity';
+import { fixedEntityPilotingSkill } from '../../models/entity/utils/battle-value/skill-facts';
+import { isInfantryEntity, isMekEntity } from '../../models/entity/utils/entity-type-guards';
 import type { RecordSheetAmmoSection } from './record-sheet-ammo-rendering';
 import type { BaseEntity, HeatDissipationBoost } from '../../models/entity/base-entity';
 import type { CBTRuleset } from '../../models/cbt-ruleset.model';
@@ -748,6 +750,27 @@ export function appendDataPanelFacts(
   }
 }
 
+/** Single-station name row. The target covers the caption, the writing line and the assigned name. */
+export function addCrewNameField(
+  parent: SVGElement,
+  caption: SVGTextElement,
+  nameX: number,
+  endX: number,
+  scale = 1,
+): void {
+  const left = Number(caption.getAttribute('x'));
+  const baseline = Number(caption.getAttribute('y'));
+  const size = Number(caption.getAttribute('font-size'));
+  const name = addText(parent, '', nameX, baseline, { size });
+  name.id = 'pilotName0';
+  const blank = addLine(parent, nameX, baseline + scale, endX, baseline + scale, '#000', 0.72 * scale);
+  blank.id = 'blankCrewName0';
+  const top = baseline - Math.max(size, 9 * scale);
+  const button = transparentRect(left, top, endX - left, baseline + 2 * scale - top, 'crewNameButton');
+  setAttributes(button, { crewId: 0, textElement: name.id, blankElement: blank.id });
+  parent.appendChild(button);
+}
+
 /** Every unit's crew values sit the same gap after their caption's natural width; captions are never squeezed. */
 export function crewSkillValueX(caption: SVGTextElement, fontScale = 1): number {
   return valueXAfterCaptions([caption], 3 * fontScale);
@@ -780,6 +803,26 @@ export function addCrewSkillButton(parent: SVGElement, value: SVGTextElement, cr
   button.setAttribute('skill', skill);
   parent.appendChild(button);
   return button;
+}
+
+/** Infantry and Battle Armor use the piloting field for their anti-'Mech skill. */
+export function addInfantrySkills(
+  parent: SVGElement,
+  entity: InfantryBaseEntity,
+  gunneryLabel: SVGTextElement,
+  antiMekLabel: SVGTextElement,
+  scale: number,
+): void {
+  const gunnery = addCrewSkillValue(parent, '4', crewSkillValueX(gunneryLabel, scale), gunneryLabel, scale);
+  gunnery.id = 'gunnerySkill0';
+  addCrewSkillButton(parent, gunnery, 0, 'gunnery');
+
+  const fixed = fixedEntityPilotingSkill(entity);
+  const value = isInfantryEntity(entity) && !entity.canMakeAntiMekAttacks() ? '—' : String(fixed ?? 5);
+  const antiMek = addCrewSkillValue(parent, value, crewSkillValueX(antiMekLabel, scale), antiMekLabel, scale);
+  antiMek.id = 'pilotingSkill0';
+  if (fixed === null) addCrewSkillButton(parent, antiMek, 0, 'piloting');
+  else antiMek.setAttribute('aria-disabled', 'true');
 }
 
 /** Width a layout reserves after its crew-name field for the crew-state menu and its gap. */
@@ -1125,7 +1168,8 @@ export function decoratePaperdollPips(layer: SVGGElement, forceRear = false): vo
 
 export function drawCriticalPanel(svg: SVGSVGElement, entity: BaseEntity, box: Box, title = 'CRITICAL HITS'): void {
   const group = addFrame(svg, title, box);
-  const criticals = [...buildNonMekRuntimeIndex(entity).damageTracks.values()].map(systemDamagePresentation);
+  const criticals = [...buildNonMekRuntimeIndex(entity).damageTracks.values()]
+    .map(track => systemDamagePresentation(entity, track));
   const visible = criticals.slice(0, Math.max(1, Math.floor((box.height - 25) / 11)));
   visible.forEach((critical, index) => {
     const y = 29 + index * 11;

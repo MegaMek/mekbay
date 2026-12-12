@@ -39,6 +39,7 @@ import {
 crewSkillValueX,
 CREW_STATE_MENU_SPACE,
 type Box,
+addCrewNameField,
 addCrewSkillButton,
 addCrewSkillValue,
 addDiagramHeading,
@@ -69,7 +70,6 @@ recordSheetInventoryWeapons,
 setAttributes,
 setInventoryComponentIds,
 svgElement,
-transparentRect,
 type RecordSheetLinkedEquipment,
 } from '../record-sheet-svg-rendering';
 import {
@@ -502,16 +502,10 @@ export function drawCompactVehicleCrewPanel(
     const group = addFrame(svg, 'CREW DATA', box, {
         cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 45 },
     });
-    addText(group, 'Crew:', 3, 30, { size: RECORD_SHEET_FONT.inventory, weight: 700 });
+    const nameCaption = addText(group, 'Crew:', 3, 30, { size: RECORD_SHEET_FONT.inventory, weight: 700 });
     // The name line leaves the crew-state menu room before the right gutter.
     const nameEnd = SvgFrameUtil.innerRight(box.width) - 2 - CREW_STATE_MENU_SPACE;
-    const name = addText(group, '', 23.036, 30, { size: RECORD_SHEET_FONT.inventory, maxWidth: nameEnd - 23.036 });
-    name.id = 'pilotName0';
-    const nameButton = transparentRect(21, 20, nameEnd - 21, 12, 'crewNameButton');
-    nameButton.setAttribute('crewId', '0');
-    nameButton.setAttribute('textElement', name.id);
-    group.appendChild(nameButton);
-    addLine(group, 23.036, 31, nameEnd, 31, '#111', 0.72);
+    addCrewNameField(group, nameCaption, 23.036, nameEnd);
 
     const gunneryLabel = addText(group, 'Gunnery Skill:', 3, 42, { size: RECORD_SHEET_FONT.inventory, weight: 700 });
     const gunnery = addCrewSkillValue(group, '4', crewSkillValueX(gunneryLabel), gunneryLabel);
@@ -665,7 +659,7 @@ export function appendVehicleDamageTrackBindings(svg: SVGSVGElement, entity: Bas
         svg.appendChild(hidden);
     }
     for (const definition of buildNonMekRuntimeIndex(entity).damageTracks.values()) {
-        const track = systemDamagePresentation(definition);
+        const track = systemDamagePresentation(entity, definition);
         let control = svg.getElementById(track.sheetId);
         if (!control) {
             control = svgElement('rect');

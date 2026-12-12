@@ -434,10 +434,7 @@ function renderInfantryStrength(
     snapshot: NonMekRecordSheetSnapshot,
     existing: InfantryStrengthDisplay | undefined,
     issues: string[],
-    bind: (
-        element: SVGElement,
-        interaction: () => RecordSheetInteraction | null,
-    ) => void,
+    bind: RecordSheetBind,
     context: () => UnitEditContext,
     markChanges: boolean,
 ): InfantryStrengthDisplay | undefined {
@@ -466,7 +463,7 @@ function renderInfantryStrength(
                 strength,
                 context: context(),
             });
-        });
+        }, 'value');
     }
     return display;
 }

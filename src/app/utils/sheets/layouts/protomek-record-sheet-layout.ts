@@ -34,13 +34,13 @@ formatGeometryNumber,
 crewSkillValueX,
 CREW_STATE_MENU_SPACE,
 type Box,
+addCrewNameField,
 addCrewSkillButton,
 addCrewSkillValue,
 drawCrewHitGrid,
 drawElevationTracker,
 addFrame,
 addIssuesNote,
-addLine,
 addText,
 condenseDataPanelCaption,
 fitRecordSheetTextLine,
@@ -63,7 +63,6 @@ scalePageBox,
 setCompactClusterRacks,
 setInventoryComponentIds,
 svgElement,
-transparentRect,
 } from '../record-sheet-svg-rendering';
 import { SvgFrameUtil } from '../svg-frame.util';
 import { CompactRecordSheetLayout, type RecordSheetLayoutRequest } from './record-sheet-layout';
@@ -697,14 +696,8 @@ function drawCompactProtoMekPilot(svg: SVGSVGElement, box: Box): void {
     const font = (value: number): number => value * fontScale;
     // The name line leaves the crew-state menu room before the hit track.
     const nameEnd = x(135.428) - CREW_STATE_MENU_SPACE;
-    const nameButton = transparentRect(x(7), y(13), nameEnd - x(7), y(10), 'crewNameButton');
-    nameButton.setAttribute('crewId', '0');
-    nameButton.setAttribute('textElement', 'crewName0');
-    group.appendChild(nameButton);
-    addText(group, 'Name:', x(9.845), y(21.668), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    const name = addText(group, '', x(32.073), y(21.668), { size: font(RECORD_SHEET_FONT.inventory), maxWidth: nameEnd - x(32.073) });
-    name.id = 'crewName0';
-    addLine(group, x(32.073), y(22.668), nameEnd, y(22.668), '#111', 0.72 * fontScale);
+    const nameCaption = addText(group, 'Name:', x(9.845), y(21.668), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
+    addCrewNameField(group, nameCaption, x(32.073), nameEnd, fontScale);
     const gunneryLabel = addText(group, 'Gunnery Skill:', x(9.845), y(30.941), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
     const skill = addCrewSkillValue(group, '4', crewSkillValueX(gunneryLabel, fontScale), gunneryLabel, fontScale);
     skill.id = 'gunnerySkill0';

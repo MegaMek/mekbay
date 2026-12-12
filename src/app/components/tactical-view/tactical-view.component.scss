@@ -1167,15 +1167,74 @@ weapons-equipment-panel {
   background: var(--tactical-danger);
   color: #fff;
 }
-.read-only .system-stage {
+.read-only .system-stage,
+.read-only .bay-row {
   opacity: 1;
+}
+
+.bay-doors > summary,
+.bay-row {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 34px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.bay-doors > summary {
+  list-style: none;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+}
+.bay-doors > summary::-webkit-details-marker {
+  display: none;
+}
+.bay-doors > summary:hover,
+.bay-row:hover:not(:disabled) {
+  background: var(--hover-highlight-transparent);
+}
+.bay-doors .system-list {
+  background: var(--tactical-panel-strong);
+}
+.bay-row {
+  min-width: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 4px 0 4px 20px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--tactical-line) 50%, transparent);
+  color: var(--text-color);
+}
+.door-total,
+.door-count {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.door-count {
+  min-width: 44px;
+  padding: 4px;
+  border: 1px solid var(--tactical-line);
+  text-align: center;
+}
+.damaged .door-total,
+.damaged .door-count {
+  color: var(--tactical-accent);
+}
+.blocked-count,
+.blocked .door-count {
+  color: color-mix(in srgb, var(--tactical-danger) 50%, var(--text-color));
 }
 
 @media (pointer: coarse) {
   .critical-row {
     min-height: 28px;
   }
-  .system-row {
+  .system-row,
+  .bay-doors > summary,
+  .bay-row {
     min-height: 40px;
   }
   .system-stage {

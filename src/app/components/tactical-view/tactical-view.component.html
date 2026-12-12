@@ -363,7 +363,7 @@
             </section>
             <ng-container [ngTemplateOutlet]="artilleryPanel" />
             </div>
-            @if (damageTrackGroups().length > 0) {
+            @if (entity.damageTracks.length > 0) {
             <section class="tactical-panel framed-borders systems-panel" id="tactical-criticals" tabindex="-1">
                 <div class="panel-heading">
                     <h2>Critical Damage</h2>
@@ -385,6 +385,31 @@
                     </div>
                     }
                 </div>
+                @if (bayDoors(); as doors) {
+                <details class="bay-doors">
+                    <summary [class.damaged]="doors.working < doors.total">
+                        <span class="chevron" aria-hidden="true"></span>
+                        <span class="system-label">Bay Doors</span>
+                        @if (doors.blocked) {
+                        <span class="blocked-count">{{ doors.blocked }} {{ doors.blocked === 1 ? 'bay' : 'bays' }} blocked</span>
+                        }
+                        <span class="door-total">{{ doors.working }}/{{ doors.total }} working</span>
+                    </summary>
+                    <div class="system-list">
+                        @for (bay of doors.bays; track bay.track.damageTrackId) {
+                        @let description = bay.caption + ', ' + bay.available + ' of ' + bay.track.maximumHits +
+                            (bay.track.maximumHits === 1 ? ' door working' : ' doors working');
+                        <button type="button" class="bay-row" [class.damaged]="bay.available < bay.track.maximumHits"
+                            [class.blocked]="bay.available === 0" [disabled]="readOnly()"
+                            [attr.aria-label]="description" [attr.title]="description"
+                            (click)="openNonMekTrackPicker(bay.track, $event)">
+                            <span>{{ bay.caption }}</span>
+                            <strong class="door-count">{{ bay.available }}/{{ bay.track.maximumHits }}</strong>
+                        </button>
+                        }
+                    </div>
+                </details>
+                }
             </section>
             }
             }

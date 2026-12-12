@@ -6,11 +6,10 @@ import { systemDamageControls } from '../../../models/runtime/system-damage-pres
 import {
 type Box,
 drawCrewHitGrid,
+addCrewNameField,
 addFrame,
-addLine,
 addText,
 drawCriticalDamageBox,
-transparentRect,
 } from '../record-sheet-svg-rendering';
 import { AERO_LOWER_PANEL_TAB_NOTCH, appendAeroSkillRows } from './aero-record-sheet-components';
 
@@ -57,14 +56,8 @@ export function drawFighterPilotPanel(svg: SVGSVGElement, box: Box): void {
     const y = (value: number): number => value * sy;
     const font = (value: number): number => value * Math.min(sx, sy);
 
-    addText(group, 'Name:', x(3), y(30), { size: font(6.76), weight: 700 });
-    const name = addText(group, '', x(25.228), y(30), { size: font(6.76), maxWidth: x(111.372) });
-    name.id = 'pilotName0';
-    addLine(group, x(25.228), y(31), x(136.6), y(31), '#000', 0.72);
-    const nameButton = transparentRect(x(23), y(20), x(115), y(14), 'crewNameButton');
-    nameButton.setAttribute('crewId', '0');
-    nameButton.setAttribute('textElement', name.id);
-    group.appendChild(nameButton);
+    const nameCaption = addText(group, 'Name:', x(3), y(30), { size: font(6.76), weight: 700 });
+    addCrewNameField(group, nameCaption, x(25.228), x(136.6), font(1));
 
     appendAeroSkillRows(group, { x, y, font }, 42);
 

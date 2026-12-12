@@ -260,7 +260,7 @@ export function projectNonMekRecordSheet(
             system: track.system,
             ...(track.stage === undefined ? {} : { stage: track.stage }),
             ...(track.scope === undefined ? {} : { scope: track.scope }),
-            ...systemDamagePresentation(track),
+            ...systemDamagePresentation(entity, track),
             maximumHits: track.maximumHits,
             ...(track.motiveLevel === undefined ? {} : { motiveLevel: track.motiveLevel }),
             committedHits,

@@ -158,6 +158,11 @@ export function getBayRecordSheetName(configuration: TransportBayConfiguration):
   return getBayTransporterType(configuration);
 }
 
+/** The number printed in the cargo list distinguishes bays of the same type. */
+export function getBayLabel(bay: EntityTransportBay): string {
+  return `Bay ${bay.bayNumber} · ${getBayRecordSheetName(bay.configuration)}`;
+}
+
 export function getBayRecordSheetCapacity(bay: EntityTransportBay): number {
   switch (bay.configuration.type) {
     case 'battle-armor':

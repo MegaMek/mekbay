@@ -1200,6 +1200,9 @@ describe('RecordSheetSvgGenerator', () => {
 
         expect(pages.length).toBe(2);
         expect(pages.map(page => page.dataset['mekbayPageRole'])).toEqual(['primary', 'supplemental']);
+        for (const page of pages) {
+            expect(page.querySelector('.crewNameButton[crewId="0"][textElement="pilotName0"]')).not.toBeNull();
+        }
         expect(pages[0].textContent).toContain('Standard Scale on Reverse');
         expect(pages[0].textContent).toContain('NAC 0');
         expect(pages[0].textContent).not.toContain('Laser 0');
