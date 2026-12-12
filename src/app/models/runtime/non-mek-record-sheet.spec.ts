@@ -9,6 +9,7 @@ import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../cbt-ruleset.model';
 import {
 TestAeroSpaceFighterEntity,
 TestBattleArmorEntity,
+TestDropShipEntity,
 TestInfantryEntity,
 TestJumpShipEntity,
 TestProtoMekEntity,
@@ -19,6 +20,7 @@ import { addTestEquipment,addTestEquipmentWithFlags } from '../entity/testing/te
 import { AmmoEquipment, WeaponEquipment } from '../equipment.model';
 import { type InstanceBaselineRef } from './runtime-state';
 
+import { internalCargoBays } from './internal-bay-loads';
 import { projectNonMekEquipmentPanel } from './non-mek-equipment-panel';
 import { projectNonMekRecordSheet } from './non-mek-record-sheet';
 import { componentIdForMount } from './unit-runtime-index';
@@ -423,6 +425,21 @@ describe('projectNonMekRecordSheet', () => {
         expect(snapshot.crewStateDisplayKeys).toEqual(['stunned', 'killed']);
         expect(snapshot.crew[0].effectiveState).toBe('stunned');
         expect(snapshot.movement).toEqual({ walk: 0, run: 0, maxRun: 0, jump: 0, umu: 0 });
+    });
+
+    it('uses the same printed bay number in the door picker and cargo chooser while retaining the track ID', () => {
+        const entity = new TestDropShipEntity();
+        entity.uuid.set(UUID);
+        entity.transporters.set([{ id: 'transporter-1', kind: 'bay', bayNumber: 9, doors: 2, capacity: 100,
+            configuration: { type: 'cargo' }, omni: false }]);
+        const runtime = createNonMekRuntimeForTest('unit:bay-doors', baseline(), entity, CORE_2026_RULESET);
+        const sheet = projectNonMekRecordSheet(entity, runtime.getIndex(), runtime.snapshot(), CORE_2026_RULESET,
+            runtime.query(), 0, 0);
+        expect(internalCargoBays(entity)[0].label).toBe('Bay 9 · Cargo');
+        expect(sheet.damageTracks.find(track => track.system === 'bay-door')).toEqual(jasmine.objectContaining({
+            damageTrackId: systemDamageId('bay-door', undefined, 'transporter-1'),
+            label: 'Bay 9 · Cargo doors', maximumHits: 2,
+        }));
     });
 
     it('projects aerospace heat preview, dissipation, and effective destruction', () => {

@@ -397,10 +397,11 @@
                     </summary>
                     <div class="system-list">
                         @for (bay of doors.bays; track bay.track.damageTrackId) {
+                        @let description = bay.caption + ', ' + bay.available + ' of ' + bay.track.maximumHits +
+                            (bay.track.maximumHits === 1 ? ' door working' : ' doors working');
                         <button type="button" class="bay-row" [class.damaged]="bay.available < bay.track.maximumHits"
                             [class.blocked]="bay.available === 0" [disabled]="readOnly()"
-                            [attr.aria-label]="bay.caption + ', ' + bay.available + ' of ' + bay.track.maximumHits + ' doors working'"
-                            [attr.title]="bay.caption + ' · ' + bay.available + '/' + bay.track.maximumHits + ' doors working'"
+                            [attr.aria-label]="description" [attr.title]="description"
                             (click)="openNonMekTrackPicker(bay.track, $event)">
                             <span>{{ bay.caption }}</span>
                             <strong class="door-count">{{ bay.available }}/{{ bay.track.maximumHits }}</strong>

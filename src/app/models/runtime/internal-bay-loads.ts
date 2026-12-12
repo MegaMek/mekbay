@@ -37,8 +37,10 @@ export function accumulateBayLosses(aboard: readonly InternalBayLoad[], pending:
 }
 
 export function internalCargoBays(entity: BaseEntity) {
+    let compartment = 0;
     return entity.transporters().flatMap(t => {
-        if (t.kind === 'troop-space') return [{ id: t.id, label: 'Infantry compartment', troops: true, cargo: false, capacity: t.totalSpace, byTons: true, suitBerths: false }];
+        if (t.kind === 'troop-space') return [{ id: t.id, label: `Infantry compartment ${++compartment}`,
+            troops: true, cargo: false, capacity: t.totalSpace, byTons: true, suitBerths: false }];
         if (t.kind !== 'bay') return [];
         const cargo = t.configuration.type.includes('cargo');
         const troops = cargo || t.configuration.type === 'infantry' || t.configuration.type === 'battle-armor';

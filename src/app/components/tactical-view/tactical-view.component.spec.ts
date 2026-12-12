@@ -86,6 +86,7 @@ describe('Tactical View critical damage', () => {
         expect(rows.length).toBe(5);
         expect(rows[3].textContent).toContain('Bay 4 · Cargo');
         expect(rows[4].textContent).toContain('Bay 5 · Cargo');
+        expect(rows[3].getAttribute('aria-label')).toBe('Bay 4 · Cargo, 2 of 2 doors working');
         rows[3].click();
         expect(handle).toHaveBeenCalledOnceWith(member, jasmine.objectContaining({
             kind: 'damage-track', damageTrackId: systemDamageId('bay-door', undefined, 'transporter-14'),
