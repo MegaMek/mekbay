@@ -8,7 +8,7 @@ import { Subject } from 'rxjs';
 import { GameSystem } from '../models/common.model';
 import { ASForce } from '../models/as-force.model';
 import { CBTForce } from '../models/cbt-force.model';
-import type { ForceUnit } from '../models/force-unit.model';
+import type { ForceMember } from '../models/force-member.model';
 import {
     Force,
     type ForceOwnerAuthorityFingerprint,
@@ -2133,7 +2133,7 @@ export class ForcePersistenceService {
      * Canvas Data
      */
 
-    public deleteCanvasDataOfUnit(unit: ForceUnit): void {
+    public deleteCanvasDataOfUnit(unit: ForceMember): void {
         this.dbService.deleteCanvasData(unit.id);
     }
 

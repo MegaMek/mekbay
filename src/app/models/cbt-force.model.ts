@@ -68,6 +68,7 @@ prepareDirectUnitAdmission,
 type PreparedCBTForcePersistenceV2,
 } from './runtime/force-persistence-boundary';
 import {
+DEFAULT_FORCE_DEPLOYMENT_ID,
 scenarioRulesFromOptions,
 type DeploymentConfiguration,
 type ScenarioRules,
@@ -498,6 +499,23 @@ export class CBTForce extends Force<never> {
             changed: constructionRuntimeSource(candidate) !== constructionRuntimeSource(current) };
     }
 
+    /** Keep the roster slot and its crew, but start the selected design with pristine state. */
+    public changeVariant(member: CBTForceMember, uuid: UnitUuid, context: UnitEditContext): Promise<CBTForceMember> {
+        return this.updateMember(member, context, async (current, scenario) => {
+            if (current.uuid === uuid) return null;
+            const unit = await this.injector.get(CBTUnitService).create({
+                uuid, instanceId: member.id, scenario,
+                deployment: { id: DEFAULT_FORCE_DEPLOYMENT_ID },
+                crewToRetain: current.getCrewAssignment(),
+            });
+            const rejection = await this.unitAdmissionRejection(unit, member.id);
+            if (rejection) throw new Error(rejection.kind === 'failed' ? rejection.message
+                : rejection.decision.blockers.map(blocker => blocker.message).join('\n'));
+            // No equipment is shared, even when a mount ID happens to match.
+            return { unit, componentIds: new Map() };
+        });
+    }
+
     /** Atomically saves runtime edits and/or switches one instance to a saved custom design. */
     public applyConstruction(
         member: CBTForceMember, refit?: ConstructionRefit, runtime?: ConstructionRuntimeChanges,
@@ -505,54 +523,66 @@ export class CBTForce extends Force<never> {
     ): Promise<CBTForceMember> {
         const capturedOrigins = new Map(refit?.origins);
         const commands = runtime?.commands.map(command => command.type === 'repair-all' ? command : captureUnitCommand(command));
-        return this.enqueueCBTMutation(async () => {
-            if (this.readOnly()) throw new Error('This force is read-only');
-            const current = this.unitStore.cbtUnit(member.id);
-            if (member.force !== this || this.getCBTMember(member.id) !== member || !current) {
-                throw new Error('The force unit changed or was removed while construction was open');
-            }
-            if (runtime && !isUnitEditContextCurrent(runtime.context, this.getUnitSnapshot(member.id)!.editContext)) {
-                throw new Error('The force unit changed. Reopen construction before saving its runtime edits.');
-            }
-            if (!refit && !commands?.length) return member;
+        return this.updateMember(member, runtime?.context, async (current, scenario) => {
+            if (!refit && !commands?.length) return null;
             if (refit && isMekEntity(refit.entity)) {
                 const [issue] = refit.entity.frankenMekDonorSizeIssues();
                 if (issue) throw new Error(issue.message);
             }
             if (refit && !await this.injector.get(ForceCustomDesignsService).checkNative(this, refit.entity.uuid(), refit.source, member.id)) throw new Error('Refit cancelled.');
             if (requireRepaired && !constructionCanUpdateDesign(this.getUnitSnapshot(member.id)!)) throw new Error('Fully repair this unit and finish pending changes before updating its design.');
+            const edited = commands?.length ? await prepareConstructionRuntime(current, commands, scenario) : current;
+            return refit
+                ? prepareConstructionRefit(edited, refit.entity, refit.source, capturedOrigins, scenario)
+                : { unit: edited };
+        });
+    }
+
+    /** A design change supplies the mapping of old components to those retained by the new design. */
+    private updateMember(
+        member: CBTForceMember, expected: UnitEditContext | undefined,
+        prepare: (current: CBTUnit, scenario: ScenarioRules) => Promise<{
+            unit: CBTUnit; componentIds?: ReadonlyMap<ComponentId, ComponentId>;
+        } | null>,
+    ): Promise<CBTForceMember> {
+        return this.enqueueCBTMutation(async () => {
+            if (this.readOnly() || !this.isWholeOwnerActive()) throw new Error('This force is read-only');
+            const current = this.unitStore.cbtUnit(member.id);
+            if (member.force !== this || this.getCBTMember(member.id) !== member || !current
+                || (expected && !isUnitEditContextCurrent(expected, this.getUnitSnapshot(member.id)!.editContext))) {
+                throw new Error('The force unit changed or was removed. Reopen it and try again.');
+            }
             const context = this.beginCBTForceMutation();
             const envelope = context.previous;
             const scenario = this.unitStore.scenarioRules();
             if (!envelope || !scenario) throw new Error('The force runtime is not ready');
             const fence = this.unitStore.snapshot();
             const generation = this.captureForceOwnerGeneration();
-            const edited = commands?.length ? await prepareConstructionRuntime(current, commands, scenario) : current;
-            const prepared = refit
-                ? await prepareConstructionRefit(edited, refit.entity, refit.source, capturedOrigins, scenario)
-                : { unit: edited, componentIds: new Map([...current.getIndex().components.keys()].map(id => [id, id])) };
-            const capture = refit ? undefined : this.captureRuntimeCommandMutation([member.id]);
+            const prepared = await prepare(current, scenario);
+            if (!prepared) return member;
+            const { componentIds } = prepared;
+            const capture = componentIds ? undefined : this.captureRuntimeCommandMutation([member.id]);
             const serialized = prepared.unit.serialize();
             const encounter = context.typedEncounterState ?? envelope.encounter;
-            const networks = encounter.networks.flatMap(network => {
+            const networks = componentIds ? encounter.networks.flatMap(network => {
                 const endpoints = network.endpoints.flatMap(endpoint => {
                     if (endpoint.instanceId !== member.id) return [endpoint];
-                    const componentId = prepared.componentIds.get(endpoint.componentId);
+                    const componentId = componentIds.get(endpoint.componentId);
                     return componentId ? [{ ...endpoint, componentId }] : [];
                 });
                 if (endpoints.length < 2 || (network.networkType === 'c3'
                     && !endpoints.some(endpoint => endpoint.role === 'master'))) return [];
                 return [{ ...network, endpoints }];
-            });
+            }) : encounter.networks;
             const updated = await validateSerializedCBTForceV2({ ...envelope,
                 forceRevision: nextForceRevision(envelope.forceRevision),
                 units: envelope.units.map(entry => entry.instanceId === member.id
                     ? { ...entry, unit: serialized, stateRevision: serialized.stateRevision } : entry),
                 encounter: { ...encounter, networks },
             });
-            if (this.readOnly() || !this.isForceOwnerGenerationCurrent(generation)
+            if (this.readOnly() || !this.isWholeOwnerActive() || !this.isForceOwnerGenerationCurrent(generation)
                 || !this.unitStore.isSnapshotCurrent(fence) || this.getCBTMember(member.id) !== member) {
-                throw new Error('The force changed while the refit was being prepared; save again to retry');
+                throw new Error('The force changed while preparing the unit. Try again.');
             }
             let personnel = this.prepareCBTForcePersonnel(envelope, updated);
             const retainedCrew = prepared.unit.getIndex().crewPositions;
@@ -564,7 +594,7 @@ export class CBTForce extends Force<never> {
             this.commitCBTForceMutation(context, { envelope: updated, reused: false },
                 () => this.unitStore.replace(updated, new Map([[member.id, prepared.unit]])), personnel);
             // Combat checkpoints refer to the old topology after a design change.
-            if (refit) this.session.prune(new Set([member.id]));
+            if (componentIds) this.session.prune(new Set([member.id]));
             else if (capture) this.recordRuntimeCommandMutation(capture, unitHistory(RUNTIME_HISTORY_MESSAGE.EQUIPMENT_CHANGED, member.id));
             this.emitChangedFromReservedIntent([member.id]);
             return this.getCBTMember(member.id)!;
@@ -968,6 +998,19 @@ export class CBTForce extends Force<never> {
         return this.cbtForceV2MemberInstanceIds().length;
     }
 
+    /** Both new units and replacement variants must be playable and fit the force's custom design limit. */
+    private async unitAdmissionRejection(unit: CBTUnit, replacedId?: string) {
+        const source = unit.getNativeSource();
+        if (source?.isCustom && !await this.injector.get(ForceCustomDesignsService).checkNative(this, unit.uuid, source, replacedId)) {
+            return directAdmissionFailure('CANDIDATE_PREPARATION_FAILED', 'The custom design cannot be added to this force.');
+        }
+        if (isCBTMekUnit(unit)) {
+            const decision = evaluateCBTMekRuntimeCapability(unit);
+            if (decision.readiness === 'deferred') return Object.freeze({ kind: 'deferred' as const, decision });
+        }
+        return null;
+    }
+
     /** Resolves one exact native Entity and atomically admits its sparse runtime. */
     public async admitRetainedUnit(
         request: CBTDirectUnitAdmissionRequest,
@@ -1051,13 +1094,8 @@ export class CBTForce extends Force<never> {
                         ? {}
                         : { initialStateProfileId }),
                 });
-                if (candidate.getNativeSource()?.isCustom && !await this.injector.get(ForceCustomDesignsService).checkNative(this, uuid, candidate.getNativeSource())) return directAdmissionFailure('CANDIDATE_PREPARATION_FAILED', 'The custom design cannot be added to this force.');
-                if (isCBTMekUnit(candidate)) {
-                    const decision = evaluateCBTMekRuntimeCapability(candidate);
-                    if (decision.readiness === 'deferred') {
-                        return Object.freeze({ kind: 'deferred' as const, decision });
-                    }
-                }
+                const rejection = await this.unitAdmissionRejection(candidate);
+                if (rejection) return rejection;
             } catch (error) {
                 return directAdmissionFailure(
                     'CANDIDATE_PREPARATION_FAILED',

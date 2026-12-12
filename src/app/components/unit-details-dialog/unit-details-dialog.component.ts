@@ -110,7 +110,7 @@ export class UnitDetailsDialogComponent {
     private optionsService = inject(OptionsService);
     add = output<UnitSummary>();
     select = output<UnitSummary>();
-    change = output<{ oldUnit: ASForceUnit; newUnit: UnitSummary }>();
+    change = output<{ oldUnit: ForceMember; newUnit: UnitSummary }>();
     indexChange = output<number>();
     baseDialogRef = viewChild('baseDialog', { read: ElementRef });
     sheetTabRef = viewChild<UnitDetailsSheetTabComponent>(UnitDetailsSheetTabComponent);
@@ -559,7 +559,7 @@ export class UnitDetailsDialogComponent {
 
     async onChange() {
         const action = this.activeChangeAction();
-        if (!action) return;
+        if (!action || this.isChangeDisabled()) return;
 
         const result = await action.apply(this.unit);
         if (result === false) return;
@@ -602,6 +602,7 @@ export class UnitDetailsDialogComponent {
             data: <UnitDetailsDialogData>{
                 unitList: event.variants,
                 unitIndex: event.variants.indexOf(event.variant),
+                gameSystem: this.currentGameSystem(),
                 gunnerySkill: this.gunnerySkill(),
                 pilotingSkill: this.pilotingSkill(),
                 hideAddButton: this.data.hideAddButton,
@@ -617,33 +618,23 @@ export class UnitDetailsDialogComponent {
     }
 
     private variantChangeAction(): UnitDetailsChangeAction | undefined {
-        const currentItem = this.unitList()[this.unitIndex()];
-        if (currentItem instanceof ASForceUnit) {
-            return this.forceUnitChangeAction(currentItem);
-        }
+        const member = this.currentForceMember();
+        if (!member) return this.data.showChangeButton === true ? undefined : this.data.changeAction;
 
-        return this.data.showChangeButton === true ? undefined : this.data.changeAction;
-    }
-
-    private forceUnitChangeAction(originalForceUnit: ASForceUnit): UnitDetailsChangeAction {
+        const originalUnit = this.unit;
         return {
-            originalUnit: originalForceUnit.getSummary(),
-            disabled: () => originalForceUnit.readOnly(),
+            originalUnit,
+            disabled: () => member.force.readOnly(),
             closeParentOnChange: true,
             apply: async (selectedUnit: UnitSummary) => {
-                const result = await this.forceCommands.replaceAlphaStrikeUnit(originalForceUnit, selectedUnit);
+                const result = await this.forceCommands.changeVariant(member, selectedUnit);
                 if (!result) return false;
 
                 this.toastService.showToast(
-                    `Changed ${this.unitNames.name(originalForceUnit.getSummary())} to ${this.unitNames.name(selectedUnit)}.`,
+                    `Changed ${this.unitNames.name(originalUnit)} to ${this.unitNames.name(selectedUnit)}.`,
                     'success'
                 );
-                this.change.emit({ oldUnit: originalForceUnit, newUnit: selectedUnit });
-
-                const newIndex = this.unitList().findIndex((unit) => unit instanceof ASForceUnit && unit.id === result.id);
-                if (newIndex >= 0) {
-                    this.unitIndex.set(newIndex);
-                }
+                this.change.emit({ oldUnit: member, newUnit: selectedUnit });
                 return true;
             },
         };
