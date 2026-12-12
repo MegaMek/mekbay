@@ -4,16 +4,16 @@
 
 import { Injectable, computed, signal } from '@angular/core';
 
-import type { CBTForceUnit } from '../../../models/cbt-force-unit.model';
 import type {
     PageViewerPageDescriptor,
     PageViewerShadowDescriptor,
     PageViewerTransitionState
 } from './types';
+import type { PageViewerMember } from './types';
 
 @Injectable()
 export class PageViewerStateService {
-    readonly forceUnits = signal<CBTForceUnit[]>([]);
+    readonly forceUnits = signal<PageViewerMember[]>([]);
     readonly selectedUnitId = signal<string | null>(null);
     readonly suppressSelectionRedisplay = signal(false);
     readonly viewStartIndex = signal(0);
@@ -29,9 +29,9 @@ export class PageViewerStateService {
     readonly activePages = signal<PageViewerPageDescriptor[]>([]);
     readonly shadowPages = signal<PageViewerShadowDescriptor[]>([]);
     readonly transientShadowPages = signal<PageViewerShadowDescriptor[]>([]);
-    private readonly openInventoryDialogCount = signal(0);
+    private readonly openAmmoLoadoutDialogCount = signal(0);
 
-    readonly inventoryDialogOpen = computed(() => this.openInventoryDialogCount() > 0);
+    readonly ammoLoadoutDialogOpen = computed(() => this.openAmmoLoadoutDialogCount() > 0);
 
     readonly effectiveVisiblePageCount = computed(() => {
         if (!this.allowMultipleActiveSheets()) {
@@ -41,7 +41,7 @@ export class PageViewerStateService {
         return Math.max(1, Math.min(this.visiblePageCount(), this.maxVisiblePageCount()));
     });
 
-    setForceUnits(units: CBTForceUnit[]): void {
+    setForceUnits(units: PageViewerMember[]): void {
         this.forceUnits.set(units);
         this.viewStartIndex.update((currentIndex) => this.normalizeIndex(currentIndex));
     }
@@ -54,12 +54,12 @@ export class PageViewerStateService {
         this.viewStartIndex.set(this.normalizeIndex(index));
     }
 
-    beginInventoryDialog(): void {
-        this.openInventoryDialogCount.update(count => count + 1);
+    beginAmmoLoadoutDialog(): void {
+        this.openAmmoLoadoutDialogCount.update(count => count + 1);
     }
 
-    endInventoryDialog(): void {
-        this.openInventoryDialogCount.update(count => Math.max(0, count - 1));
+    endAmmoLoadoutDialog(): void {
+        this.openAmmoLoadoutDialogCount.update(count => Math.max(0, count - 1));
     }
 
     normalizeIndex(index: number): number {
@@ -85,6 +85,6 @@ export class PageViewerStateService {
         this.activePages.set([]);
         this.shadowPages.set([]);
         this.transientShadowPages.set([]);
-        this.openInventoryDialogCount.set(0);
+        this.openAmmoLoadoutDialogCount.set(0);
     }
 }

@@ -15,20 +15,20 @@ import { DialogsService } from '../../services/dialogs.service';
 /*
  * 
  * ASInteractionOverlayComponent - Global overlay for Alpha Strike force interactions.
- * Shows "Commit and End Turn" button when any unit has uncommitted changes.
+ * Shows the "End Turn" button while any unit has uncommitted changes, a declared movement mode or a timed status.
  */
 
 @Component({
     selector: 'as-interaction-overlay',
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        @if (hasDirtyUnits()) {
+        @if (canEndTurn()) {
             <div class="phase-controls">
                 <button role="button" 
                         class="phase-button end-phase-button preventZoomRese" 
                         tabindex="0"
-                        (click)="commitAll($event)">
-                    COMMIT AND END TURN
+                        (click)="endTurn($event)">
+                    END TURN
                 </button>
             </div>
         }
@@ -95,24 +95,23 @@ export class ASInteractionOverlayComponent {
 
     force = input<ASForce | null>(null);
 
-    hasDirtyUnits = computed<boolean>(() => {
+    canEndTurn = computed<boolean>(() => {
         const f = this.force();
-        if (!f) return false;
-        
-        const units = f.units();
-        return units.some(unit => unit.isDirty());
+        if (!f || f.readOnly()) return false;
+
+        return f.units().some(unit => unit.needsEndTurn());
     });
 
-    async commitAll(event: MouseEvent): Promise<void> {
+    /** End Phase for the whole force: pending changes take effect, movement modes clear, timed statuses run down. */
+    endTurn(event: MouseEvent): void {
         event.stopPropagation();
-        
+
         const f = this.force();
         if (!f) return;
 
-        const units = f.units();
-        for (const unit of units) {
-            if (unit.isDirty()) {
-                unit.commitPending();
+        for (const unit of f.units()) {
+            if (unit.needsEndTurn()) {
+                unit.endTurn();
             }
         }
     }

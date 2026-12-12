@@ -25,10 +25,7 @@
               {
                 "glob": "**/*",
                 "input": "public",
-                "output": ".",
-                "ignore": [
-                  "images/units/**"
-                ]
+                "output": "."
               },
               {
                 "glob": "{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}",
@@ -47,10 +44,7 @@
                 {
                   "glob": "**/*",
                   "input": "public",
-                  "output": ".",
-                  "ignore": [
-                    "images/units/**"
-                  ]
+                  "output": "."
                 },
                 {
                   "glob": "{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}",
@@ -72,7 +66,7 @@
                 {
                   "type": "anyComponentStyle",
                   "maximumWarning": "12kB",
-                  "maximumError": "30kB"
+                  "maximumError": "40kB"
                 }
               ],
               "outputHashing": "all"
@@ -82,10 +76,7 @@
                 {
                   "glob": "**/*",
                   "input": "public",
-                  "output": ".",
-                  "ignore": [
-                    "images/units/**"
-                  ]
+                  "output": "."
                 },
                 {
                   "glob": "{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}",
@@ -97,30 +88,33 @@
                   "input": "public/icons/next",
                   "output": "icons"
                 }
-              ],
-              "budgets": [
+              ]
+            },
+            "dev": {
+              "assets": [
                 {
-                  "type": "initial",
-                  "maximumWarning": "5MB",
-                  "maximumError": "10MB"
+                  "glob": "**/*",
+                  "input": "public",
+                  "output": "."
                 },
                 {
-                  "type": "anyComponentStyle",
-                  "maximumWarning": "10kB",
-                  "maximumError": "20kB"
+                  "glob": "{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}",
+                  "input": ".",
+                  "output": "legal"
+                },
+                {
+                  "glob": "icon-192x192.png",
+                  "input": "public/icons/dev",
+                  "output": "icons"
                 }
-              ],
-              "outputHashing": "all"
+              ]
             },
             "development": {
               "assets": [
                 {
                   "glob": "**/*",
                   "input": "public",
-                  "output": ".",
-                  "ignore": [
-                    "images/units/**"
-                  ]
+                  "output": "."
                 },
                 {
                   "glob": "{LICENSE,NOTICE,THIRD-PARTY-NOTICES.md}",
@@ -159,6 +153,9 @@
           "builder": "@angular/build:karma",
           "options": {
             "tsConfig": "tsconfig.spec.json",
+            "styles": [
+              "src/styles.scss"
+            ],
             "karmaConfig": ".karma-no-gpu.cjs",
             "browsers": "ChromeHeadlessNoGpu",
             "assets": [

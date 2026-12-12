@@ -2,11 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { TestBed } from '@angular/core/testing';
 
 import { PageViewerSwipeDomService } from './page-viewer-swipe-dom.service';
-import { PageViewerWrapperLayoutService } from './page-viewer-wrapper-layout.service';
-import type { PageViewerSwipeRendererInstruction, PageViewerSwipeRendererSlotState } from './page-viewer-swipe-renderer.service';
+import type { PageViewerSwipeRendererInstruction, PageViewerSwipeRendererSlotState } from './page-viewer-swipe-renderer';
 
 function createSvg(): SVGSVGElement {
     return document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -17,7 +17,7 @@ describe('PageViewerSwipeDomService', () => {
 
     beforeEach(() => {
         TestBed.configureTestingModule({
-            providers: [PageViewerWrapperLayoutService, PageViewerSwipeDomService]
+            providers: [PageViewerZoomPanService, PageViewerSwipeDomService]
         });
 
         service = TestBed.inject(PageViewerSwipeDomService);
@@ -169,6 +169,7 @@ describe('PageViewerSwipeDomService', () => {
                 decision: {
                     action: 'attach' as const,
                     overlayMode: 'page' as const,
+                    showTopRightControls: true,
                     updateVisualState: true,
                     isSelected: true,
                     showNeighborVisible: false
@@ -183,7 +184,6 @@ describe('PageViewerSwipeDomService', () => {
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper').and.callFake(({ wrapper, svg }) => {
             wrapper.appendChild(svg);
         });
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
 
@@ -194,8 +194,6 @@ describe('PageViewerSwipeDomService', () => {
             renderUpdate,
             resolveUnit: () => unit,
             scale: 1,
-            visiblePages: 1,
-            readOnly: false,
             showFluff: true,
             performanceMode: false,
             setPageWrapperContentState,
@@ -204,7 +202,6 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         });
@@ -239,6 +236,7 @@ describe('PageViewerSwipeDomService', () => {
                 decision: {
                     action: 'attach' as const,
                     overlayMode: 'page' as const,
+                    showTopRightControls: false,
                     updateVisualState: true,
                     isSelected: false,
                     showNeighborVisible: true
@@ -251,7 +249,6 @@ describe('PageViewerSwipeDomService', () => {
         const setWrapperSelectedState = jasmine.createSpy('setWrapperSelectedState');
         const setSwipeNeighborVisibilityState = jasmine.createSpy('setSwipeNeighborVisibilityState');
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper');
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
 
@@ -262,8 +259,6 @@ describe('PageViewerSwipeDomService', () => {
             renderUpdate,
             resolveUnit: () => unit,
             scale: 1,
-            visiblePages: 1,
-            readOnly: false,
             showFluff: false,
             performanceMode: true,
             setPageWrapperContentState,
@@ -272,7 +267,6 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
         });
@@ -347,6 +341,7 @@ describe('PageViewerSwipeDomService', () => {
     it('applies attach instructions and returns displayed unit ids', () => {
         const slot = document.createElement('div');
         const svg = createSvg();
+        svg.innerHTML = '<image id="fluff-image-injected"></image>';
         const slotStates: PageViewerSwipeRendererSlotState[] = [{
             slotIndex: 0,
             slotOffset: 0,
@@ -364,6 +359,7 @@ describe('PageViewerSwipeDomService', () => {
             decision: {
                 action: 'attach',
                 overlayMode: 'page',
+                showTopRightControls: true,
                 updateVisualState: true,
                 isSelected: true,
                 showNeighborVisible: false
@@ -378,19 +374,16 @@ describe('PageViewerSwipeDomService', () => {
         const attachSvgToWrapper = jasmine.createSpy('attachSvgToWrapper').and.callFake(({ wrapper, svg: targetSvg }) => {
             wrapper.appendChild(targetSvg);
         });
-        const applyFluffImageVisibilityToSvg = jasmine.createSpy('applyFluffImageVisibilityToSvg');
         const bindWrapperInteractiveLayers = jasmine.createSpy('bindWrapperInteractiveLayers');
         const getOrCreateInteractionOverlay = jasmine.createSpy('getOrCreateInteractionOverlay');
         const unit = { id: 'unit-0' } as never;
 
-        const displayedUnitIds = service.applyInstructions({
+        const options: Parameters<PageViewerSwipeDomService['applyInstructions']>[0] = {
             slotStates,
             slotInstructions: [instruction],
             resolveUnit: () => unit,
             attachedUnitToSlotMap,
             scale: 1,
-            visiblePages: 1,
-            readOnly: false,
             showFluff: true,
             performanceMode: false,
             setPageWrapperContentState,
@@ -399,10 +392,10 @@ describe('PageViewerSwipeDomService', () => {
             setWrapperSelectedState,
             setSwipeNeighborVisibilityState,
             attachSvgToWrapper,
-            applyFluffImageVisibilityToSvg,
             bindWrapperInteractiveLayers,
             getOrCreateInteractionOverlay
-        });
+        };
+        const displayedUnitIds = service.applyInstructions(options);
 
         expect(Array.from(displayedUnitIds)).toEqual(['unit-0']);
         expect(slot.dataset['unitId']).toBe('unit-0');
@@ -412,9 +405,19 @@ describe('PageViewerSwipeDomService', () => {
         expect(setWrapperSelectedState).toHaveBeenCalledWith(slot, true);
         expect(setSwipeNeighborVisibilityState).toHaveBeenCalledWith(slot, false);
         expect(attachSvgToWrapper).toHaveBeenCalled();
-        expect(applyFluffImageVisibilityToSvg).toHaveBeenCalledWith(svg, true);
-        expect(bindWrapperInteractiveLayers).toHaveBeenCalledWith(slot, unit, svg, 'page');
+        expect(svg.querySelector<SVGElement>('#fluff-image-injected')!.style.display).toBe('block');
+        expect(bindWrapperInteractiveLayers).toHaveBeenCalledWith(slot, unit, svg, 'page', true);
         expect(getOrCreateInteractionOverlay).not.toHaveBeenCalled();
+
+        instruction.decision.action = 'reuse-existing';
+        instruction.decision.showTopRightControls = false;
+        service.applyInstructions(options);
+        expect(getOrCreateInteractionOverlay).toHaveBeenCalledWith(slot, unit, 'page', false);
+        instruction.decision.overlayMode = 'fixed';
+        instruction.decision.showTopRightControls = true;
+        service.applyInstructions(options);
+        expect(getOrCreateInteractionOverlay).toHaveBeenCalledWith(slot, unit, 'fixed', true);
+        expect(attachSvgToWrapper).toHaveBeenCalledTimes(1);
     });
 
     it('resolves the next displayed units from winning unit indices when not in add-only mode', () => {
@@ -430,7 +433,10 @@ describe('PageViewerSwipeDomService', () => {
             units: units as never
         });
 
-        expect(displayedUnits?.map((unit) => unit.id)).toEqual(['c', 'b']);
+        expect(displayedUnits?.map((unit) => unit.id)).toEqual([
+            'c',
+            'b',
+        ]);
     });
 
     it('skips displayed unit reconciliation in add-only mode', () => {

@@ -5,7 +5,7 @@
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { DbService, type UserData } from './db.service';
 import { LoggerService } from './logger.service';
-import type { AvailableAuthProvider, LinkedOAuthProvider, UserStateSnapshot } from '../models/account-auth.model';
+import type { AiContentConsent, AvailableAuthProvider, LinkedOAuthProvider, UserStateSnapshot } from '../models/account-auth.model';
 import { uuidv4 } from '../utils/uuid.util';
 import { normalizeDisplayName } from '../utils/display-name.util';
 
@@ -25,6 +25,7 @@ export class UserStateService {
     public oauthProviderCount = computed<number>(() => this.userData().oauthProviderCount ?? (this.userData().oauthProviders?.length ?? 0));
     public oauthProviders = computed<LinkedOAuthProvider[]>(() => this.userData().oauthProviders || []);
     public accountProtectionPromptDismissed = computed<boolean>(() => this.userData().accountProtectionPromptDismissed === true);
+    public aiContentConsent = computed<AiContentConsent | undefined>(() => this.userData().aiContentConsent);
     public availableAuthProviders = computed<AvailableAuthProvider[]>(() => this.availableAuthProvidersState());
 
     constructor() {
@@ -124,6 +125,11 @@ export class UserStateService {
         });
     }
 
+    public async setAiContentConsent(aiContentConsent: AiContentConsent): Promise<void> {
+        if (this.aiContentConsent() === aiContentConsent) return;
+        await this.persistUserData({ ...this.userData(), aiContentConsent });
+    }
+
     public async applyServerState(snapshot: UserStateSnapshot): Promise<void> {
         const nextUserData = { ...this.userData() };
 
@@ -138,6 +144,11 @@ export class UserStateService {
         const displayName = normalizeDisplayName(snapshot.displayName);
         if (displayName) {
             nextUserData.displayName = displayName;
+        }
+
+        // An account that has not answered yet keeps the answer this device holds.
+        if (snapshot.aiContentConsent) {
+            nextUserData.aiContentConsent = snapshot.aiContentConsent;
         }
 
         if ('hasOAuth' in snapshot) {

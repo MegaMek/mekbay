@@ -1,0 +1,38 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12.75 276.625 156.125 67.25">
+  <g transform="matrix(0.959 0 0 0.959 3 2.322)">
+    <g id="armor_diagram_tripod-rear" transform="matrix(0.99999752,0,0,-1,-386.79847,757.7908)" xmlns="http://www.w3.org/2000/svg">
+      <path style="fill:#c7c8ca;fill-opacity:1;fill-rule:nonzero;stroke:none" d="M0 0L26.003-1.645h2.741v-.797l1.667-1.646H55.036l1.668 1.646v.797h2.742L85.976 0l2.193 2.742L90.906 37.84 89.26 39.486s-21.039 2.705-24.879 3.253c-.538 8.088-10.884 12.184-21.394 12.32-10.867 .14-21.912-3.956-22.469-12.32-3.838-.548-23.805-3.253-23.805-3.253L-4.932 37.84-2.194 2.742z" transform="translate(439.1839,410.9971)"/>
+      <path style="fill:#c7c8ca;fill-opacity:1;fill-rule:nonzero;stroke:none" d="M0 0V16.999c-7.677 4.935-8.226 27.146-8.226 27.146" transform="translate(467.928,409.591)"/>
+      <g transform="translate(435.0765,414.8281)">
+        <path id="armorLTR" style="fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none" d="M20.1 42.7c-4.2-.6-23.39-3.2-23.39-3.2l-1.64-1.7L-2.19 2.74-.0000558-.000866 26-1.64h2.4V15.6c-7.7 4.9-8.3 27.1-8.3 27.1z" class="armor unitLocation" data-loc="LT" data-rear="1"/>
+        <path id="armorRTR" style="fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none" d="M64.3 43.4v-.7s0-22.2-7.7-27.1V-2.5l.1 .06v.8h2.7L86-.000866 88.2 2.74 90.9 37.8l-1.6 1.7s-21.1 2.7-24.9 3.2c0 .3 0 .5-.1 .7z" data-loc="RT" class="armor unitLocation" data-rear="1"/>
+        <path id="armorCTR" style="fill:#ffffff;fill-opacity:1;fill-rule:nonzero;stroke:none" d="M64.3 43.4C63.2 51.1 53.2 54.9 43 55.1c-10.9 .1-21.9-4-22.5-12.4h-.4s.6-22.2 8.3-27.1V-1.64h.3v-.8l1.7-1.65H55L56.6-2.5V15.6c7.7 4.9 7.7 27.1 7.7 27.1v.7z" data-loc="CT" data-rear="1" class="armor unitLocation"/>
+      </g>
+      <path style="fill:none;stroke:#000000;stroke-width:1.449;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="M0 0L26.003-1.645h2.741v-.797l1.668-1.646H55.036l1.668 1.646v.797h2.742L85.976 0l2.193 2.742L90.907 37.84 89.26 39.486s-21.039 2.705-24.879 3.253c-.538 8.088-10.884 12.184-21.394 12.32-10.867 .14-21.912-3.956-22.469-12.32-3.838-.548-23.805-3.253-23.805-3.253L-4.932 37.84-2.194 2.742z" transform="translate(435.0765,414.8281)"/>
+      <path style="fill:none;stroke:#000000;stroke-width:1.449;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="M0 0V16.999c-7.677 4.935-8.226 27.146-8.226 27.146" transform="translate(463.8207,413.422)"/>
+      <path style="fill:none;stroke:#000000;stroke-width:1.449;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-opacity:1" d="M0 0V16.999c7.677 4.935 7.677 27.146 7.677 27.146" transform="translate(491.7809,413.422)"/>
+      <g transform="matrix(1,0,0,-1,0,765)">
+        <g id="armorPips-rear">
+          <path data-row-height="3" data-fill="armor" data-location="CT_R" d="M 477.685 349.655 L 467.2 349.69 L 465.98 348.6 L 465.92 334 L 465.57 333.2 L 463.42 331.2 L 461.91 328.8 L 460.74 326 L 459.54 321.6 L 458.94 318 L 458.34 312.8 L 458.14 307.8 L 458.8 305.03 L 459.4 304.03 L 459.97 303.8 L 460.02 303.2 L 460.6 302.37 L 464.03 300.2 L 467.073 299.12 L 488.297 299.12 L 491.34 300.2 L 494.77 302.37 L 495.35 303.2 L 495.4 303.8 L 495.97 304.03 L 496.57 305.03 L 497.23 307.8 L 497.03 312.8 L 496.43 318 L 495.83 321.6 L 494.63 326 L 493.46 328.8 L 491.95 331.2 L 489.8 333.2 L 489.45 334 L 489.39 348.6 L 488.17 349.69 Z" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 1.03; stroke-dasharray: 2.06;"/>
+          <path data-row-height="3" data-fill="armor" data-location="RT_R" d="M 452.8 312.8 L 453.56 313.4 L 453.86 314 L 454.72 320.6 L 456.78 328.4 L 458.69 332.6 L 461.46 335.8 L 461.46 346.6 L 460.8 347.56 L 460.2 347.84 L 436.4 347.84 L 435.37 347 L 434.94 345.6 L 433.52 325 L 433.14 324 L 432.54 316.6 L 432.43 314.2 L 432.84 313.4 L 433.6 312.8 Z" transform="matrix(-1 0 0 1 955.37 0)" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 1.03; stroke-dasharray: 2.06;"/>
+          <path data-row-height="3" data-fill="armor" data-location="LT_R" d="M 452.8 312.8 L 453.56 313.4 L 453.86 314 L 454.72 320.6 L 456.78 328.4 L 458.69 332.6 L 461.46 335.8 L 461.46 346.6 L 460.8 347.56 L 460.2 347.84 L 436.4 347.84 L 435.37 347 L 434.94 345.6 L 433.52 325 L 433.14 324 L 432.54 316.6 L 432.43 314.2 L 432.84 313.4 L 433.6 312.8 Z" style="fill: none; stroke: rgb(0, 0, 255); stroke-width: 1.03; stroke-dasharray: 2.06;"/>
+        </g>
+      </g>
+    </g>
+  </g>
+  <g data-mekbay-paperdoll-overlay="armor" font-family="Roboto, Arial, sans-serif" font-weight="700" pointer-events="none">
+    <g class="diagram-location-label">
+      <text y="342.754" font-size="5.558" x="105.455" text-anchor="end">Center Torso Rear</text>
+      <text y="323.917" font-size="5.558" x="155.537" text-anchor="middle">Torso Rear</text>
+      <text y="315.179" font-size="5.558" x="155.537" text-anchor="middle">Right</text>
+      <text y="315.179" font-size="5.558" x="28.623" text-anchor="middle">Left</text>
+      <text y="323.917" font-size="5.558" x="28.623" text-anchor="middle">Torso Rear</text>
+    </g>
+    <g class="diagram-value">
+      <text id="textArmor_CTR" x="107.955" y="342.844" font-size="5.609"></text>
+      <text id="textArmor_RTR" x="155.537" y="332.267" font-size="5.609" text-anchor="middle"></text>
+      <text id="textArmor_LTR" x="28.623" y="332.267" font-size="5.609" text-anchor="middle"></text>
+    </g>
+  </g>
+</svg>

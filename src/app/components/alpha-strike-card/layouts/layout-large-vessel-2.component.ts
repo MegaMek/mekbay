@@ -3,8 +3,9 @@
 // Author: Drake
 
 import { Component, ChangeDetectionStrategy, computed } from '@angular/core';
-import { UpperCasePipe } from '@angular/common';
+import { AsVesselHeaderComponent } from './vessel-header.component';
 import { AsLayoutBaseComponent } from './layout-base.component';
+import type { SpecialAbilityState } from '../../../models/as-special-ability-state.model';
 
 /*
  *
@@ -31,7 +32,7 @@ interface ArcDamage {
     mslM?: number | string;
     mslL?: number | string;
     mslE?: number | string;
-    spe?: string;
+    specials?: string[];
 }
 
 /** Effective arc damage with crit damage reduction applied */
@@ -55,12 +56,12 @@ interface EffectiveArcDamage extends ArcDamage {
 }
 
 @Component({
-    selector: 'as-layout-large-vessel-2',
+    selector: 'g[as-layout-large-vessel-2]',
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './layout-large-vessel-2.component.html',
-    styleUrls: ['./layout-large-vessel-2.component.scss'],
+    styleUrl: './layout-large-vessel-2.component.scss',
     imports: [
-        UpperCasePipe,
+        AsVesselHeaderComponent,
     ],
     host: {
         '[class.interactive]': 'interactive()',
@@ -68,6 +69,32 @@ interface EffectiveArcDamage extends ArcDamage {
     }
 })
 export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
+    protected readonly columns = computed(() => this.hasCap() ? ['STD', 'CAP', 'SCAP', 'MSL'] : ['STD', 'SCAP', 'MSL']);
+    protected readonly columnWidth = computed(() => 472.1 / (this.columns().length + 1));
+    protected readonly tableHeight = computed(() => this.cardStyle() === 'default' ? 285.4 : 279.8);
+    protected readonly rowHeight = computed(() => (this.tableHeight() - 15.68 - 35.26 - 37.5 - 38.05) / 4);
+    protected readonly rangeRows = computed(() => [
+        { label: `S (${this.toHitShort()}+)`, key: 'S' },
+        { label: `M(${this.toHitMedium()}+)`, key: 'M' },
+        { label: `L (${this.toHitLong()}+)`, key: 'L' },
+        { label: `E (${this.toHitExtreme()}+)`, key: 'E' },
+    ]);
+    private readonly cellFont = '600 22.4px Roboto';
+    protected readonly cellBaseline = computed(() => this.textBaseline(this.cellFont, 22.4) - 11.2);
+    protected arcValue(arc: EffectiveArcDamage, column: string, range: string): string {
+        const prefix = column === 'STD' ? 'effDmg' : column === 'CAP' ? 'effCap' : column === 'SCAP' ? 'effScap' : 'effMsl';
+        return arc[`${prefix}${range}` as keyof EffectiveArcDamage] as string;
+    }
+    /** Each arc's specials along its SPE row, narrowed together when they overrun the row. */
+    protected readonly arcSpecials = computed(() => this.arcDamageData().map(arc => {
+        const specials = arc.specials ?? [];
+        const runs = this.layoutTextRuns(
+            specials.map<SpecialAbilityState>(special => ({ original: special, effective: special })),
+            (item, index) => this.specialDisplayText(item, index === specials.length - 1),
+            0, 0, Infinity, 0, this.cellFont, this.measureText(' ', this.cellFont));
+        const last = runs.at(-1);
+        return { runs, scale: last ? Math.min(1, (472.1 - this.columnWidth()) / (last.x + last.width)) : 1 };
+    }));
     hasCap = computed<boolean>(() => {
         const stats = this.asStats();
         return stats.TP == 'WS' || stats.TP == 'SS' || stats.TP == 'JS';
@@ -111,7 +138,7 @@ export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
                 mslM: d(stats.frontArc?.MSL.dmgM),
                 mslL: d(stats.frontArc?.MSL.dmgL),
                 mslE: d(stats.frontArc?.MSL.dmgE),
-                spe: stats.frontArc?.specials.join(', '),
+                specials: stats.frontArc?.specials,
             },
             {
                 label: 'AFT ARC DAMAGE',
@@ -132,7 +159,7 @@ export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
                 mslM: d(stats.rearArc?.MSL.dmgM),
                 mslL: d(stats.rearArc?.MSL.dmgL),
                 mslE: d(stats.rearArc?.MSL.dmgE),
-                spe: stats.rearArc?.specials.join(', '),
+                specials: stats.rearArc?.specials,
             },
             {
                 label: 'LEFT SIDE DAMAGE',
@@ -153,7 +180,7 @@ export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
                 mslM: d(stats.leftArc?.MSL.dmgM),
                 mslL: d(stats.leftArc?.MSL.dmgL),
                 mslE: d(stats.leftArc?.MSL.dmgE),
-                spe: stats.leftArc?.specials.join(', '),
+                specials: stats.leftArc?.specials,
             },
             {
                 label: 'RIGHT SIDE DAMAGE',
@@ -174,7 +201,7 @@ export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
                 mslM: d(stats.rightArc?.MSL.dmgM),
                 mslL: d(stats.rightArc?.MSL.dmgL),
                 mslE: d(stats.rightArc?.MSL.dmgE),
-                spe: stats.rightArc?.specials.join(', '),
+                specials: stats.rightArc?.specials,
             },
         ];
     });
@@ -188,16 +215,6 @@ export class AsLayoutLargeVessel2Component extends AsLayoutBaseComponent {
             return parseInt(val, 10);
         }
         return val;
-    }
-
-    /**
-     * Get column name from index based on whether CAP column is present.
-     */
-    getColumnName(index: number): string {
-        if (this.hasCap()) {
-            return ['STD', 'CAP', 'SCAP', 'MSL'][index] ?? '';
-        }
-        return ['STD', 'SCAP', 'MSL'][index] ?? '';
     }
 
     /**

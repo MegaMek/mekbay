@@ -3,9 +3,11 @@
 // Author: Drake
 
 import { Component, type ElementRef, type AfterViewInit, signal, output, computed, effect, untracked, input, ChangeDetectionStrategy, viewChild, DestroyRef, inject } from '@angular/core';
-import type { NumericPickerComponent, NumericPickerResult, PickerPosition } from '../picker/picker.interface';
+import type { NumericPickerComponent, NumericPickerResult, PickerMode, PickerModePreview, PickerPosition } from '../picker/picker.interface';
+import { PickerModesComponent } from '../picker/picker-modes.component';
 import { vibrate } from '../../utils/vibrate.util';
 import { LayoutService } from '../../services/layout.service';
+import { AutoFitTextDirective } from '../../directives/auto-fit-text.directive';
 
 /*
  * 
@@ -34,8 +36,8 @@ const KEYBOARD_INPUT_TIMEOUT = 1000; // 1 second timeout for number concatenatio
 
 @Component({
     selector: 'rotating-picker',
+    imports: [AutoFitTextDirective, PickerModesComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [],
     host: {
         '(keydown)': 'onKeyDown($event)',
         '(wheel)': 'onWheel($event)'
@@ -63,7 +65,12 @@ const KEYBOARD_INPUT_TIMEOUT = 1000; // 1 second timeout for number concatenatio
                             stroke-width="2"
                         />
                     </svg>
-                    <div class="title-text" [style.font-size]="titleFontSize()">{{ title() }}</div>
+                    <div class="title-text"
+                        [mbAutoFitText]="title()"
+                        [mbAutoFitTextMinCharacters]="0"
+                        [mbAutoFitTextMinScale]="0.1"
+                        [mbAutoFitTextObserveWidth]="false"
+                    >{{ title()?.toUpperCase() }}</div>
                 </div>
             }
 
@@ -151,6 +158,13 @@ const KEYBOARD_INPUT_TIMEOUT = 1000; // 1 second timeout for number concatenatio
                 <circle [attr.cx]="radius()" [attr.cy]="radius()" [attr.r]="radius()" class="dial-border" />
                 
             </svg>
+
+            <!-- Modes under the dial, or over its title when the dial sits at the bottom of the screen. -->
+            @if (modes().length > 0) {
+                <picker-modes class="modes" [class.above]="modesAbove()" [modes]="modes()" [prompt]="modesPrompt()"
+                    [selected]="mode()" [caption]="modeCaption()" [lightTheme]="lightTheme()"
+                    (selectedChange)="setMode($event)" />
+            }
         </div>
     `,
     styles: [`
@@ -191,21 +205,34 @@ const KEYBOARD_INPUT_TIMEOUT = 1000; // 1 second timeout for number concatenatio
         }
         .title-text {
             position: absolute;
-            left: 22px;
+            left: 24px;
             top: 0;
-            width: 94px;
+            width: 90px;
             height: 40px;
             display: flex;
             align-items: center;
             justify-content: center;
             z-index: 1;
+            font-size: 16px;
             font-weight: bold;
-            text-transform: uppercase;
+            line-height: 1;
+            white-space: nowrap;
             letter-spacing: 0.05em;
             color: #fff;
             background: transparent;
             min-height: unset;
             text-align: center;
+        }
+
+        .modes {
+            position: absolute;
+            top: calc(100% + 10px);
+            left: 50%;
+            transform: translateX(-50%);
+        }
+        .modes.above {
+            top: auto;
+            bottom: calc(100% + 46px);
         }
 
         .dial-background {
@@ -327,10 +354,15 @@ export class RotatingPickerComponent implements AfterViewInit, NumericPickerComp
     stepDegreeRange = input<[number, number]>([MIN_360_ROTATION_STEPS, MAX_360_ROTATION_STEPS]);
     stepRangeBounds = input<[number, number]>([ROTATION_LOWER_LIMIT, ROTATION_UPPER_LIMIT]);
     initialEvent = signal<PointerEvent | null>(null);
+    /** Ways to read the picked number, chosen under the dial (`PickerMode`). */
+    modes = input<readonly PickerMode[]>([]);
+    modesPrompt = input('');
+    modePreview = input<PickerModePreview | null>(null);
 
     // NumericPickerComponent interface outputs
     picked = output<NumericPickerResult>();
     cancelled = output<void>();
+    modeChanged = output<string | null>();
 
     // Internal state
     currentValue = signal<number>(0);
@@ -351,19 +383,12 @@ export class RotatingPickerComponent implements AfterViewInit, NumericPickerComp
     readonly innerRadius = computed(() => this.radius() * 0.4);
     readonly notchIndices = computed(() => Array.from({ length: 24 }, (_, i) => i));
 
-    readonly titleFontSize = computed(() => {
-        const t = this.title();
-        if (!t) return '1em';
-        const maxWidth = 90; // available width inside the hex
-        const avgCharWidth = 10; // px per char at base size
-        const estimatedWidth = t.length * avgCharWidth;
-        const scaleFactor = Math.min(1, maxWidth / estimatedWidth);
-        const finalSize = Math.max(0.5, scaleFactor); // minimum 0.5em
-        return `${finalSize}em`;
-    });
+    readonly mode = signal<string | null>(null);
+    readonly modeCaption = computed(() => this.modePreview()?.(this.currentValue(), this.mode()) ?? null);
+    readonly modesAbove = computed(() => this.position().y + this.radius() + 90 > window.innerHeight);
 
     readonly isOverThreshold = computed(() => {
-        const thresh = this.threshold();
+        const thresh = this.modes().find(mode => mode.id === this.mode())?.threshold ?? this.threshold();
         if (thresh === null) return false;
         return this.currentValue() > thresh;
     });
@@ -564,6 +589,11 @@ export class RotatingPickerComponent implements AfterViewInit, NumericPickerComp
 
     cancel(): void {
         this.cancelled.emit();
+    }
+
+    setMode(mode: string | null): void {
+        this.mode.set(mode);
+        this.modeChanged.emit(mode);
     }
 
     onPointerDown(event: PointerEvent): void {

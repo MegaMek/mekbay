@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Component, ChangeDetectionStrategy, input, computed, effect, inject, Injector, signal, type OnInit } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import type { UnitSummary, UnitFluffCatalogEntry, UnitImageFluff } from '../../../models/unit-summary.model';
-import { getUnitServerHost } from '../../../models/common.model';
-import { DataService } from '../../../services/data.service';
-import { LoadingSpinnerComponent } from '../../loading-spinner/loading-spinner.component';
+import { UnitNameService } from '../../../services/unit-name.service';
+import { Component, ChangeDetectionStrategy, DestroyRef, input, computed, effect, inject, signal } from '@angular/core';
+import type { UnitSummary } from '../../../models/unit-summary.model';
+import type { UnitFluff } from '../../../models/unit-fluff.model';
+import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
+import { NativeUnitFluffService } from '../../../services/catalogs/native-unit-fluff.service';
+import { AiContentConsentService } from '../../../services/ai-content-consent.service';
+import { AiContentNoticeComponent } from '../../ai-content-notice/ai-content-notice.component';
 
 interface ManufacturerFactoryDisplay {
     pairedText: string;
@@ -17,84 +19,78 @@ interface ManufacturerFactoryDisplay {
 
 @Component({
     selector: 'unit-details-intel-tab',
+    imports: [AiContentNoticeComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [CommonModule, LoadingSpinnerComponent],
     templateUrl: './unit-details-intel-tab.component.html',
-    styleUrls: ['./unit-details-intel-tab.component.css']
+    styleUrl: './unit-details-intel-tab.component.css',
+    host: { '[class.consent-pending]': 'consentPending()' },
 })
-export class UnitDetailsIntelTabComponent implements OnInit {
+export class UnitDetailsIntelTabComponent {
+    readonly unitNames = inject(UnitNameService);
     unit = input.required<UnitSummary>();
     isSwiping = input<boolean>(false);
 
-    private readonly dataService = inject(DataService);
-    private readonly injector = inject(Injector);
-    private fluffRequestId = 0;
+    private readonly fluffImages = inject(UnitFluffImageService);
+    private readonly nativeFluff = inject(NativeUnitFluffService);
+    private readonly aiContentConsent = inject(AiContentConsentService);
 
-    fluff = signal<UnitFluffCatalogEntry | undefined>(undefined);
-    isFluffLoading = signal(false);
+    fluffImageUrl = computed(() => this.fluffImages.resolveUrl(this.unit()));
+    fluff = signal<UnitFluff | undefined>(undefined);
+    loading = signal(true);
+    loadError = signal(false);
 
-    ngOnInit(): void {
-        effect(() => {
+    /** Until the user answers the AI content notice, the tab is blurred behind it. */
+    readonly consentPending = computed(() => this.aiContentConsent.consent() === undefined);
+    /** Rejected keeps the artwork and the manufacturers; descriptions and history are hidden. */
+    readonly showProse = computed(() => this.aiContentConsent.consent() !== 'rejected');
+
+    constructor() {
+        inject(DestroyRef).onDestroy(() => {
+            // Do not retain native prose after the structurally-created Intel
+            // tab leaves the view. The root service itself is stateless.
+            this.fluff.set(undefined);
+        });
+        effect((onCleanup) => {
             const unit = this.unit();
-            const requestId = ++this.fluffRequestId;
+            let current = true;
+            this.fluff.set(undefined);
+            this.loading.set(true);
+            this.loadError.set(false);
 
-            this.fluff.set(this.getUnitImageFallback(unit.fluff));
-            this.isFluffLoading.set(true);
-
-            void this.dataService.getUnitFluff(unit)
-                .then((fluff) => {
-                    if (requestId !== this.fluffRequestId) return;
-                    this.fluff.set(fluff);
-                })
-                .catch(() => {
-                    if (requestId !== this.fluffRequestId) return;
-                    this.fluff.set(this.getUnitImageFallback(unit.fluff));
-                })
-                .finally(() => {
-                    if (requestId !== this.fluffRequestId) return;
-                    this.isFluffLoading.set(false);
-                });
-        }, { injector: this.injector });
+            void this.nativeFluff.load(unit).then(fluff => {
+                if (!current) return;
+                this.fluff.set(fluff);
+                this.loading.set(false);
+            }).catch(() => {
+                if (!current) return;
+                this.fluff.set(undefined);
+                this.loading.set(false);
+                this.loadError.set(true);
+            });
+            onCleanup(() => { current = false; });
+        });
     }
 
     private hasValue(text: string | undefined): boolean {
         return !!text?.trim();
     }
 
-    fluffImageUrl = computed(() => {
+    private readonly hasVisibleText = computed(() => {
         const fluff = this.fluff();
-
-        if (fluff?.img) {
-            if (fluff.img.endsWith('hud.png')) return; // Ignore HUD images
-            return `${getUnitServerHost(this.unit())}/images/fluff/${fluff.img}`;
-        }
-        return null;
-    });
-
-    isImageOnlyIntel = computed(() => {
-        if (this.isFluffLoading()) return false;
-
-        const fluff = this.fluff();
-        if (!fluff || !this.fluffImageUrl()) return false;
+        if (!fluff) return false;
 
         const hasSystems = !!(fluff.systems && fluff.systems.length > 0);
-        const hasTextContent = [
-            fluff.manufacturer,
-            fluff.primaryFactory,
-            fluff.capabilities,
-            fluff.overview,
-            fluff.deployment,
-            fluff.history,
-            fluff.notes,
-        ].some((value) => this.hasValue(value));
-
-        return !hasSystems && !hasTextContent;
+        const prose = this.showProse()
+            ? [fluff.capabilities, fluff.overview, fluff.deployment, fluff.history, fluff.notes]
+            : [];
+        return hasSystems || [fluff.manufacturer, fluff.primaryFactory, ...prose].some((value) => this.hasValue(value));
     });
 
-    private getUnitImageFallback(fluff: UnitImageFluff | undefined): UnitFluffCatalogEntry | undefined {
-        const image = fluff?.img?.trim();
-        return image ? { img: image } : undefined;
-    }
+    private readonly loaded = computed(() => !this.loading() && !this.loadError());
+
+    isImageOnlyIntel = computed(() => this.loaded() && !!this.fluffImageUrl() && !this.hasVisibleText());
+
+    noIntel = computed(() => this.loaded() && !this.fluffImageUrl() && !this.hasVisibleText());
 
     sanitizeFluffHtml(text: string | undefined): string {
         if (!text) return '';

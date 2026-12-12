@@ -16,6 +16,11 @@
                     <input type="checkbox" class="bt-checkbox" [checked]="lobby.locked" [disabled]="!lobby.isHost" (change)="onLockChange($event)" />
                     <span>Locked</span>
                 </label>
+                <button class="bt-button settings-button" type="button" title="Lobby settings" aria-label="Lobby settings" (click)="openSettings()">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                        <path d="M19.14 12.94a7.5 7.5 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.48-.41h-3.84a.5.5 0 0 0-.47.41l-.36 2.54a7 7 0 0 0-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58a7.5 7.5 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32a.5.5 0 0 0 .59.22l2.39-.96c.5.38 1.04.7 1.62.94l.36 2.54a.5.5 0 0 0 .47.41h3.84a.5.5 0 0 0 .48-.41l.36-2.54a7 7 0 0 0 1.62-.94l2.39.96a.5.5 0 0 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.03-1.58ZM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2Z" />
+                    </svg>
+                </button>
             </div>
 
             <div class="op-sides lobby-sides" cdkDropListGroup>
@@ -123,3 +128,5 @@
         <button class="bt-button" type="button" (click)="close()">CLOSE</button>
     </div>
 </div>
+
+

@@ -5,21 +5,12 @@
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
 import type { JumpShipEntity } from '../../entities/largecraft/jumpship-entity';
-import { ceilToHalfTon } from './weight-rounding';
-
-const SYSTEM_FLAGS = [
-  'F_ENDO_STEEL', 'F_ENDO_COMPOSITE', 'F_ENDO_STEEL_PROTO', 'F_COMPOSITE',
-  'F_INDUSTRIAL_STRUCTURE', 'F_REINFORCED', 'F_FERRO_FIBROUS',
-  'F_FERRO_FIBROUS_PROTO', 'F_FERRO_LAMELLOR', 'F_LIGHT_FERRO', 'F_HEAVY_FERRO',
-  'F_REACTIVE', 'F_REFLECTIVE', 'F_HARDENED_ARMOR', 'F_PRIMITIVE_ARMOR',
-  'F_COMMERCIAL_ARMOR', 'F_INDUSTRIAL_ARMOR', 'F_HEAVY_INDUSTRIAL_ARMOR',
-  'F_ANTI_PENETRATIVE_ABLATIVE', 'F_HEAT_DISSIPATING', 'F_IMPACT_RESISTANT',
-  'F_BALLISTIC_REINFORCED', 'F_ELECTRIC_DISCHARGE_ARMOR', 'F_HEAT_SINK',
-  'F_DOUBLE_HEAT_SINK', 'F_IS_DOUBLE_HEAT_SINK_PROTOTYPE',
-] as const;
-const SLOT_FLAGS = ['F_CHAFF_POD', 'F_SPACE_MINE_DISPENSER', 'F_MOBILE_HPG',
-  'F_RECON_CAMERA', 'F_HIRES_IMAGER', 'F_HYPERSPECTRAL_IMAGER', 'F_INFRARED_IMAGER',
-  'F_LOOKDOWN_RADAR'] as const;
+import { ceilToHalfTon, ceilToWholeTon } from './weight-rounding';
+import { capitalCraftArmorPointsPerTon } from '../large-craft-armor';
+import { isConstructionSystemEquipment } from '../../../construction-equipment.model';
+import { isNavalC3Equipment } from '../../../c3-network.model';
+import { usesLargeCraftAerospaceSupportSlot } from '../../../aerospace-support-equipment.model';
+import { usesLargeCraftSensorSlot } from '../../../sensor-equipment.model';
 
 export interface AdvancedAerospaceWeightBreakdown {
   readonly structure: number; readonly engine: number; readonly jumpDrive: number;
@@ -35,6 +26,26 @@ export function calculateAdvancedAerospaceEffectiveTonnage(entity: JumpShipEntit
   return calculateAdvancedAerospaceWeightBreakdown(entity).rounded;
 }
 
+export function calculateAdvancedAerospaceEngineWeight(entity: JumpShipEntity): number {
+  // SO:AA pp. 134–135, IO:AE p. 123. Station-keeping uses 0.2 thrust, including on primitive hulls.
+  const multiplier = entity.driveCoreType() === 'Primitive' ? primitiveEngineMultiplier(entity.effectiveOriginalBuildYear()) : 0.06;
+  return ceilToHalfTon(entity.tonnage() * Math.max(0.2, entity.originalWalkMP()) * multiplier);
+}
+
+// SO:AA p. 135, IO:AE p. 123. Recover half-ton fuel lots from the stored points,
+// then round the combined fuel and pump mass up to a whole ton.
+export function calculateAdvancedAerospaceFuelSystemWeight(entity: JumpShipEntity): number {
+  const tonnage = entity.tonnage();
+  const pointsPerTon = tonnage < 110000 ? 10 : tonnage < 250000 ? 5 : 2.5;
+  const factor = entity.driveCoreType() === 'Primitive' ? primitiveFuelFactor(entity.effectiveOriginalBuildYear()) : 1;
+  const fuel = ceilToHalfTon(entity.fuel() / (pointsPerTon / factor));
+  return ceilToWholeTon(fuel * 1.02);
+}
+
+export function calculateAdvancedAerospaceMinimumHeatSinks(entity: JumpShipEntity, engine = calculateAdvancedAerospaceEngineWeight(entity)): number {
+  return Math.floor(45 + Math.sqrt(engine * (entity.driveCoreType() === 'Primitive' ? 1 : 2)));
+}
+
 export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity): AdvancedAerospaceWeightBreakdown {
   const tonnage = entity.tonnage();
   const primitive = entity.driveCoreType() === 'Primitive';
@@ -42,21 +53,15 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
   const structure = entity.entityType === 'WarShip'
     ? ceilToHalfTon(entity.structuralIntegrity() * tonnage / 1000)
     : ceilToHalfTon(tonnage / (entity.entityType === 'SpaceStation' ? 100 : 150));
-  const engineMultiplier = primitive ? primitiveEngineMultiplier(year) : 0.06;
-  const engine = roundHalf(entity.originalWalkMP() === 0
-    ? 0.012 * tonnage
-    : tonnage * entity.originalWalkMP() * engineMultiplier);
+  const engine = calculateAdvancedAerospaceEngineWeight(entity);
   const jumpDrive = entity.jumpDriveWeight();
   const lithiumFusionBattery = entity.lithiumFusion() ? 0.01 * tonnage : 0;
-  const sail = calculateSailWeight(entity, primitive, year);
+  const sail = entity.sailWeight();
   const controls = Math.ceil(tonnage * (primitive
     ? primitiveControlMultiplier(year)
     : entity.entityType === 'SpaceStation' ? 0.001 : 0.0025));
-  const baseFuelPointsPerTon = tonnage < 110000 ? 10 : tonnage < 250000 ? 5 : 2.5;
-  const fuelPointsPerTon = baseFuelPointsPerTon / (primitive ? primitiveFuelFactor(year) : 1);
-  const fuelOnly = roundHalf(entity.fuel() / fuelPointsPerTon);
-  const fuel = fuelOnly + Math.ceil(fuelOnly * 0.02);
-  const freeHeatSinks = Math.floor(45 + Math.sqrt(engine * (primitive ? 1 : 2)));
+  const fuel = calculateAdvancedAerospaceFuelSystemWeight(entity);
+  const freeHeatSinks = calculateAdvancedAerospaceMinimumHeatSinks(entity, engine);
   const heatSinks = Math.max(0, entity.heatSinkCount() - freeHeatSinks);
   const armor = calculateArmorWeight(entity, primitive);
   const fireControl = calculateExtraSlotWeight(entity);
@@ -72,7 +77,7 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
       }
     } else if (equipment instanceof WeaponEquipment) {
       weapons += requireTonnage(entity, mount);
-    } else if (equipment instanceof MiscEquipment && !equipment.hasAnyFlag([...SYSTEM_FLAGS])) {
+    } else if (equipment instanceof MiscEquipment && !isConstructionSystemEquipment(equipment)) {
       miscellaneous += requireTonnage(entity, mount);
     }
   }
@@ -96,32 +101,13 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
     dockingCollars, quarters, gravDecks, escapeCraft, exact, rounded: ceilToHalfTon(exact) };
 }
 
-function calculateSailWeight(entity: JumpShipEntity, primitive: boolean, year: number): number {
-  if (!entity.sail()) return 0;
-  let divisor: number, base: number;
-  if (primitive && year < 2300) {
-    if (year < 2230) { divisor = 2000; base = 300; }
-    else if (year < 2260) { divisor = 4000; base = 150; }
-    else { divisor = 8000; base = 75; }
-  } else {
-    divisor = entity.entityType === 'WarShip' ? 20000 : primitive ? 20000 : 7500;
-    base = 30;
-  }
-  return Math.ceil(entity.tonnage() / divisor) + base;
-}
-
 function calculateArmorWeight(entity: JumpShipEntity, primitive: boolean): number {
   const armor = entity.uniformArmor()?.armor;
   if (!armor) return 0;
   let points = entity.totalArmorPoints();
   if (primitive) points = Math.ceil(points / 0.66);
   const weightedPoints = Math.max(0, points - 6 * Math.round(entity.structuralIntegrity() / 10));
-  let pointsPerTon = 16 * armor.pptMultiplier;
-  const thresholds = [150000, 250000];
-  if (armor.pptCapital.length > thresholds.length) {
-    const index = thresholds.findIndex(threshold => entity.tonnage() < threshold);
-    pointsPerTon = armor.pptCapital[index < 0 ? armor.pptCapital.length - 1 : index] ?? pointsPerTon;
-  }
+  const pointsPerTon = capitalCraftArmorPointsPerTon(entity.tonnage(), armor);
   return ceilToHalfTon(weightedPoints / pointsPerTon);
 }
 
@@ -132,13 +118,15 @@ function calculateExtraSlotWeight(entity: JumpShipEntity): number {
     const equipment = mount.equipment;
     if (!equipment || mount.location === 'Unallocated' || mount.location === 'None') continue;
     if (!(equipment instanceof WeaponEquipment)
-      && !(equipment instanceof MiscEquipment && equipment.hasAnyFlag([...SLOT_FLAGS]))) continue;
+      && !(equipment instanceof MiscEquipment
+        && (usesLargeCraftAerospaceSupportSlot(equipment)
+          || usesLargeCraftSensorSlot(equipment)))) continue;
     const arc = arcs.get(mount.location) ?? { slots: 0, tonnage: 0 };
     arc.slots += equipment.hasFlag('F_MASS_DRIVER') ? 10 : 1;
     arc.tonnage += requireTonnage(entity, mount);
     arcs.set(mount.location, arc);
   }
-  const multiplier = entity.equipment().some(mount => mount.equipment?.hasFlag('F_NAVAL_C3')) ? 2 : 1;
+  const multiplier = entity.equipment().some(mount => isNavalC3Equipment(mount.equipment)) ? 2 : 1;
   let result = 0;
   for (const arc of arcs.values()) {
     const excess = Math.trunc((arc.slots - 1) / slotsPerArc);
@@ -147,7 +135,6 @@ function calculateExtraSlotWeight(entity: JumpShipEntity): number {
   return result;
 }
 
-function roundHalf(value: number): number { return Math.round(value * 2) / 2; }
 function primitiveEngineMultiplier(year: number): number { return year >= 2300 ? .06 : year >= 2251 ? .066 : year >= 2201 ? .084 : year >= 2151 ? .102 : .12; }
 function primitiveControlMultiplier(year: number): number { return year >= 2300 ? .0025 : year >= 2251 ? .00275 : year >= 2201 ? .0035 : year >= 2151 ? .005 : .00625; }
 function primitiveFuelFactor(year: number): number { return year >= 2300 ? 1 : year >= 2251 ? 1.1 : year >= 2201 ? 1.4 : year >= 2151 ? 1.7 : 2; }

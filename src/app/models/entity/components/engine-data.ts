@@ -137,7 +137,7 @@ export interface EngineTypeDescriptor {
   readonly largeTech?: TechAdvancement;
   /** Large Clan variant tech. */
   readonly largeClanTech?: TechAdvancement;
-  /** Support-vehicle variant tech (overrides `tech` when the SV flag is set). */
+  /** Support-vehicle variant tech. */
   readonly supportTech?: TechAdvancement;
 }
 
@@ -604,19 +604,25 @@ export const ENGINE_DATA: Readonly<Record<EngineType, EngineTypeDescriptor>> = {
 // Descriptor lookup helpers
 // ============================================================================
 
-/**
- * Resolve the correct `EngineTechAdvancement` for an engine instance,
- * selecting among standard / clan / large / support variants.
- *
- * Mirrors the selection logic in MegaMek `Engine.getTechAdvancement()`.
- */
+export interface EngineTechFlags {
+  readonly clan?: boolean;
+  readonly large?: boolean;
+  readonly vehicle?: 'combat' | 'support';
+}
+
+/** Select the technology for an installed or proposed engine. */
 export function getEngineTechAdvancement(
   type: EngineType,
-  flags: { clan?: boolean; large?: boolean; supportVee?: boolean },
+  flags: EngineTechFlags,
 ): TechAdvancement {
   const desc = ENGINE_DATA[type];
 
-  if (flags.supportVee && desc.supportTech) return desc.supportTech;
+  if (flags.vehicle === 'support' && desc.supportTech) return desc.supportTech;
+
+  // TO:AUE pp. 118–119. CV-Cell and CV-Fission need Advanced rules even after their common dates.
+  if (flags.vehicle === 'combat' && (type === 'Fuel Cell' || type === 'Fission')) {
+    return { ...desc.tech, level: 'Advanced' };
+  }
 
   if (flags.large) {
     if (flags.clan && desc.largeClanTech) return desc.largeClanTech;

@@ -2,17 +2,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { computed, type Injector, signal, type Signal } from '@angular/core';
-import type { DataService } from '../services/data.service';
-import type { UnitSummary } from "./unit-summary.model";
-import type { UnitInitializerService } from '../services/unit-initializer.service';
+import { computed, type Injector, signal } from '@angular/core';
+import type { UnitSummary } from './unit-summary.model';
 import { AsAbilityLookupService } from '../services/as-ability-lookup.service';
-import { type ASSerializedState, type ASSerializedUnit, AS_SERIALIZED_UNIT_SCHEMA } from './force-serialization';
+import {
+    type ASSerializedState,
+    type ASSerializedUnit,
+    type ConditionData,
+} from './force-serialization';
 import type { ASForce } from './as-force.model';
-import { ForceUnit } from './force-unit.model';
-import { Sanitizer } from '../utils/sanitizer.util';
+import {
+    applyForceUnitOwnerC3Position,
+    type ForceUnit,
+} from './force-unit.model';
+import type { UnitGroup } from './force.model';
 import { ASForceUnitState } from './as-force-unit-state.model';
-import type { CrewMember } from './crew-member.model';
 import type { ASCustomPilotAbility } from './pilot-abilities.model';
 import { adjustPointValueForSkill } from '../utils/pv-skill-adjustment.util';
 import type { SpecialAbilityState } from './as-special-ability-state.model';
@@ -31,54 +35,53 @@ import {
     resolveASAbilityEffects,
 } from '../utils/as-ability-effect-engine.util';
 import { isAerospace, isAerospaceMovementMode, isGroundMovementMode } from '../utils/as-common.util';
-import { isFormationTargetCopyBonusActive } from '../utils/formation-target.util';
+import {
+    resolveAlphaStrikeTagEcmCapabilitySummary,
+    type UnitTagEcmCapabilitySummary,
+} from './unit-capability-summary.model';
+import type { C3Component } from './c3-network.model';
+import type { UnitConditionKey } from './unit-condition.model';
+import { uuidv7 } from '../utils/uuid.util';
+import {
+    AS_MOVEMENT_MODE_DEFINITIONS, asAirMovementType, asUnitStatusDefinition, canEndMovementAirborne, isASFlightToken,
+    type ASMovementOption, type ASMovementTokenMode, type ASUnitStatusId,
+} from './as-turn-markers.model';
 
 /** Represents either a standard ability (by ID) or a custom ability (object) */
 export type AbilitySelection = string | ASCustomPilotAbility;
 
 
-export class ASForceUnit extends ForceUnit {
-    override get force(): ASForce { return super.force as ASForce; }
-    override set force(value: ASForce) { super.force = value; }
-    protected override state: ASForceUnitState;
+export class ASForceUnit implements ForceUnit {
+    protected readonly unit: UnitSummary;
+    protected readonly state: ASForceUnitState;
     protected readonly abilityLookup: AsAbilityLookupService;
+    private readonly _forceRef = signal<ASForce>(null!);
 
-    private readonly _pilotName = signal<string | undefined>(undefined);
-    private readonly _pilotSkill = signal<number>(4);
-    private readonly _pilotAbilities = signal<AbilitySelection[]>([]);
+    id = uuidv7();
+    updatedTs = 0;
+    disabledSaving = false;
+
+    get force(): ASForce { return this._forceRef(); }
+    set force(value: ASForce) { this._forceRef.set(value); }
+
+    readonly readOnly = computed(() => this.force.readOnly());
+    readonly pilot = computed(() => this.force.getAssignedPerson(this.id, 'pilot'));
+    readonly commander = computed(() => this.pilot()?.commander === true);
     private readonly _formationAbilities = signal<string[]>([]);
 
-    readonly alias = this._pilotName.asReadonly();
-    readonly pilotSkill = this._pilotSkill.asReadonly();
-    readonly manualPilotAbilities = this._pilotAbilities.asReadonly();
+    readonly alias = computed(() => this.pilot()?.name);
+    readonly pilotSkill = computed(() => this.pilot()?.gunnery ?? 4);
+    readonly manualPilotAbilities = computed<readonly AbilitySelection[]>(() => this.pilot()?.abilities ?? []);
     readonly formationAbilities = this._formationAbilities.asReadonly();
-    /**
-     * Formation choices remain serialized as the setup snapshot, but a Support
-     * Formation's copied bonus is inactive while fewer than three of its units
-     * remain active. Keeping this runtime-only also restores the same choices
-     * if the formation later returns to three active units.
-     */
-    readonly activeFormationAbilities = computed<readonly string[]>(() => {
-        const abilities = this._formationAbilities();
-        if (abilities.length === 0) return abilities;
-
-        const owner = this.force.groups().find((group) =>
-            group.units().some((unit) => unit.id === this.id)
-        );
-        if (!owner || isFormationTargetCopyBonusActive(owner)) {
-            return abilities;
-        }
-        return [];
-    });
     readonly pilotAbilities = computed<AbilitySelection[]>(() => {
-        const manualAbilities = this._pilotAbilities();
+        const manualAbilities = this.manualPilotAbilities();
         const mergedAbilities: AbilitySelection[] = [...manualAbilities];
         const seenAbilityIds = new Set(
             manualAbilities
                 .filter((ability): ability is string => typeof ability === 'string')
         );
 
-        for (const abilityId of this.activeFormationAbilities()) {
+        for (const abilityId of this._formationAbilities()) {
             if (seenAbilityIds.has(abilityId)) {
                 continue;
             }
@@ -91,25 +94,89 @@ export class ASForceUnit extends ForceUnit {
 
     constructor(unit: UnitSummary,
         force: ASForce,
-        dataService: DataService,
-        unitInitializer: UnitInitializerService,
         injector: Injector
     ) {
-        super(unit, force, dataService, unitInitializer, injector);
+        this.unit = unit;
+        this.force = force;
         this.state = new ASForceUnitState(this);
+        this.resetStatuses();
         this.abilityLookup = injector.get(AsAbilityLookupService);
     }
 
-    override destroy() {
-        super.destroy();
+    getDisplayName(): string {
+        return `${this.unit.chassis} ${this.unit.model}`.trim();
     }
 
-    public async load() {
-        if (this.isLoaded()) return;
-        try {
-            this.isLoaded.set(true);
-        } finally {
-        }
+    get modified(): boolean {
+        return this.state.modified();
+    }
+
+    setModified(): void {
+        if (this.disabledSaving) return;
+        this.state.modified.set(true);
+        this.updatedTs = Date.now();
+        this.force.emitChanged();
+    }
+
+    get destroyed(): boolean {
+        return this.state.destroyed();
+    }
+
+    getConditions(): ReadonlyMap<UnitConditionKey, ConditionData | undefined> {
+        if (!this.crewVacant()) return this.state.conditions();
+        return new Map([...this.state.conditions(), ['abandoned', undefined], ['immobile', undefined]]);
+    }
+
+    isC3EndpointOperational(_componentIndex: number, _component?: C3Component): boolean {
+        return !this.destroyed && !this.crewVacant();
+    }
+
+    isC3Jammed(): boolean {
+        return false;
+    }
+
+    get c3Position() {
+        return this.state.c3Position;
+    }
+
+    [applyForceUnitOwnerC3Position](pos: { x: number; y: number } | null): void {
+        this.state.c3Position.set(pos === null ? null : { x: pos.x, y: pos.y });
+    }
+
+    setFormationCommander(value: boolean, markModified = true): void {
+        if (this.commander() === value) return;
+        if (!this.force.updatePilotProfile(this, { commander: value ? true : undefined })) return;
+        if (markModified) this.setModified();
+    }
+
+    getSummary(): UnitSummary {
+        return this.unit;
+    }
+
+    getFormationSummary(): UnitSummary {
+        return this.unit;
+    }
+
+    getC3Specials(): readonly string[] {
+        return this.unit.as.specials ?? [];
+    }
+
+    getC3Presentation() {
+        return Object.freeze({
+            chassis: this.unit.chassis,
+            model: this.unit.model,
+            icon: this.unit.icon,
+            tons: this.unit.tons,
+            walk: this.unit.walk,
+        });
+    }
+
+    getTagEcmCapabilitySummary(): UnitTagEcmCapabilitySummary {
+        return resolveAlphaStrikeTagEcmCapabilitySummary(this.getSummary().as.specials);
+    }
+
+    getGroup(): UnitGroup<ForceUnit> | null {
+        return this.force.groups().find(group => group.units().some(unit => unit === this)) ?? null;
     }
     
     public getBaseBv = computed<number>(() => {
@@ -117,8 +184,6 @@ export class ASForceUnit extends ForceUnit {
     });
 
     public getPreSkillBv = computed<number>(() => this.getBaseBv());
-
-    public readonly baseAdjustedBv = computed<number>(() => this.getPreSkillBv());
 
     getBv = computed<number>(() => {
         const adjustedPv = this.adjustedPv();
@@ -129,16 +194,14 @@ export class ASForceUnit extends ForceUnit {
     })
 
     public adjustedPv = computed<number>(() => {
+        if (this.crewVacant()) return 0;
         return adjustPointValueForSkill(
             this.getBaseBv(),
             this.pilotSkill()
         );
     });
 
-    /** Alpha Strike units don't have detailed crew management - return empty signal */
-    getCrewMembers = computed<CrewMember[]>(() => {
-        return [];
-    });
+    public readonly crewVacant = computed(() => this.force.getUnitCrewPolicy(this.id).kind !== 'none' && !this.pilot());
 
     getHeat = computed<number>(() => {
         return this.state.heat();
@@ -237,13 +300,13 @@ export class ASForceUnit extends ForceUnit {
     private activeAbilityEffectRefs(): ASAbilityEffectRef[] {
         const refs: ASAbilityEffectRef[] = [];
 
-        for (const ability of this._pilotAbilities()) {
+        for (const ability of this.manualPilotAbilities()) {
             if (typeof ability === 'string') {
                 refs.push({ source: 'pilot', id: ability });
             }
         }
 
-        for (const abilityId of this.activeFormationAbilities()) {
+        for (const abilityId of this._formationAbilities()) {
             const pilotRef: ASAbilityEffectRef = { source: 'pilot', id: abilityId };
             if (hasRegisteredASAbilityEffect(pilotRef)) {
                 refs.push(pilotRef);
@@ -419,6 +482,63 @@ export class ASForceUnit extends ForceUnit {
         this.setModified();
     }
 
+    setMovement(mode: ASMovementTokenMode | null): void {
+        if (isASFlightToken(mode)) {
+            this.state.setStatus('airborne', mode === 'airborne');
+            this.state.movement.set('activated');
+        } else {
+            const airType = this.airMovementType();
+            if (mode === 'hover' || mode === 'liftoff') {
+                this.state.setStatus('airborne', true);
+            } else if (mode && airType && this.state.statuses().has('airborne') && !canEndMovementAirborne(airType, mode, this.effectiveMovement()[airType])) {
+                this.state.setStatus('airborne', false);
+            }
+            this.state.movement.set(mode);
+        }
+        this.setModified();
+    }
+
+    setStatus(id: ASUnitStatusId, active: boolean): void {
+        if (id === 'airmech-mode' || id === 'fighter-mode') {
+            this.state.setStatus(id === 'airmech-mode' ? 'fighter-mode' : 'airmech-mode', false);
+            this.state.setStatus('airborne', active);
+            this.state.movement.set(null);
+        }
+        if (id === 'vehicle-mode') this.state.movement.set(null);
+        if (id === 'airborne' && active) {
+            const airType = this.airMovementType();
+            const mode = this.state.movement();
+            if (airType && mode && mode !== 'activated' && !canEndMovementAirborne(airType, mode, this.effectiveMovement()[airType])) this.state.movement.set(null);
+        } else if (id === 'airborne' && ['hover', 'liftoff'].includes(this.state.movement() ?? '')) {
+            this.state.movement.set(null);
+        }
+        this.state.setStatus(id, active);
+        this.setModified();
+    }
+
+    /** Atmospheric aerospace units and units whose primary movement is VTOL or WiGE start airborne. */
+    private resetStatuses(): void {
+        const airType = asAirMovementType(this.unit.as);
+        this.state.statuses.set(new Map());
+        if (airType && this.unit.as.MVm[airType] > 0 && (this.isAerospace() || airType === this.unit.as.MVp)) this.state.setStatus('airborne', true);
+    }
+
+    /** Whether ending the turn does anything for this unit. */
+    needsEndTurn = computed<boolean>(() => this.state.isDirty() || this.state.hasTurnMarkers() || this.isShutdown());
+
+    /**
+     * End Phase: a unit that began it shut down from heat restarts with no heat (Cooling Down, step 4, p. 53), pending
+     * changes take effect, the movement mode is cleared and timed statuses run down.
+     */
+    endTurn(): void {
+        if (this.isShutdown()) {
+            this.state.heat.set(0);
+            this.state.pendingHeat.set(0);
+        }
+        this.state.clearTurnMarkers();
+        this.commitPending();
+    }
+
     repairAll(): void {
         this.state.destroyed.set(false);
         this.state.setConditions([]);
@@ -436,6 +556,8 @@ export class ASForceUnit extends ForceUnit {
         this.state.exhaustedAbilities.set(new Set());
         this.state.pendingExhausted.set(new Set());
         this.state.pendingRestored.set(new Set());
+        this.state.movement.set(null);
+        this.resetStatuses();
         this.setModified();
     }
 
@@ -474,18 +596,15 @@ export class ASForceUnit extends ForceUnit {
     }
 
     setPilotName(name: string | undefined): void {
-        this._pilotName.set(name);
-        this.setModified();
+        if (this.force.updatePilotProfile(this, { name })) this.setModified();
     }
 
     setPilotSkill(skill: number): void {
-        this._pilotSkill.set(skill);
-        this.setModified();
+        if (this.force.updatePilotProfile(this, { gunnery: skill })) this.setModified();
     }
 
     setPilotAbilities(abilities: AbilitySelection[]): void {
-        this._pilotAbilities.set(abilities);
-        this.setModified();
+        if (this.force.updatePilotProfile(this, { abilities })) this.setModified();
     }
 
     setFormationAbilities(abilities: string[], markModified: boolean = true): void {
@@ -503,38 +622,25 @@ export class ASForceUnit extends ForceUnit {
     }
 
     public getPilotSkill = computed<number>(() => {
-        return this._pilotSkill();
+        return this.pilotSkill();
     });
 
     public getPilotStats = computed<number>(() => {
-        return this._pilotSkill();
+        return this.pilotSkill();
     });
 
-    public override update(data: ASSerializedUnit) {
+    public update(data: ASSerializedUnit) {
         if (data.updatedTs !== undefined) {
             this.updatedTs = data.updatedTs;
         }
-        // Update pilot name/alias
-        if (data.alias !== this.alias()) {
-            this._pilotName.set(data.alias);
-        }
-        // Update pilot skill
-        if (data.skill !== undefined && data.skill !== this._pilotSkill()) {
-            this._pilotSkill.set(data.skill);
-        }
-        // Update pilot abilities
-        if (data.abilities !== undefined) {
-            this._pilotAbilities.set(data.abilities);
-        }
-        this._formationAbilities.set(data.formationAbilities ?? []);
-        this._formationCommander.set(data.commander ?? false);
+        this._formationAbilities.set([...(data.formationAbilities ?? [])]);
         // Update state (includes pending)
         if (data.state) {
             this.state.update(data.state);
         }
     }
 
-    public override serialize(): ASSerializedUnit {
+    public serialize(): ASSerializedUnit {
         // Build consumed map with [committed, pending] format
         const consumed: Record<string, [number, number]> = {};
         for (const [key, value] of Object.entries(this.state.consumedAbilities())) {
@@ -548,117 +654,67 @@ export class ASForceUnit extends ForceUnit {
             }
         }
         
-        const stateObj: ASSerializedState = {
-            modified: this.state.modified(),
-            destroyed: this.state.destroyed(),
-            conditions: this.state.conditionsForSerialization(),
-            c3Position: this.state.c3Position() ?? undefined,
-            heat: [this.state.heat(), this.state.pendingHeat()],
-            armor: [this.state.armor(), this.state.pendingArmor()],
-            internal: [this.state.internal(), this.state.pendingInternal()],
-            crits: [...this.state.crits()],
-            pCrits: [...this.state.pendingCrits()],
-            consumed: Object.keys(consumed).length > 0 ? consumed : undefined,
-            exhausted: (this.state.exhaustedAbilities().size > 0 || 
-                       this.state.pendingExhausted().size > 0 || 
-                       this.state.pendingRestored().size > 0) 
-                ? [
+        const heat: [number, number] = [this.state.heat(), this.state.pendingHeat()];
+        const armor: [number, number] = [this.state.armor(), this.state.pendingArmor()];
+        const internal: [number, number] = [this.state.internal(), this.state.pendingInternal()];
+        const crits = this.state.crits().map(({ key, timestamp }): [string, number] => [key, timestamp]);
+        const pendingCrits = this.state.pendingCrits()
+            .map(({ key, timestamp }): [string, number] => [key, timestamp]);
+        const hasExhausted = this.state.exhaustedAbilities().size > 0
+            || this.state.pendingExhausted().size > 0
+            || this.state.pendingRestored().size > 0;
+        const conditions = this.state.conditionsForSerialization();
+        const state: ASSerializedState = {
+            ...(this.state.modified() ? { modified: true } : {}),
+            ...(this.state.destroyed() ? { destroyed: true } : {}),
+            ...(conditions === undefined ? {} : { conditions }),
+            ...(this.state.c3Position() === null ? {} : { c3Position: this.state.c3Position()! }),
+            ...(heat[0] === 0 && heat[1] === 0 ? {} : { heat }),
+            ...(armor[0] === 0 && armor[1] === 0 ? {} : { armor }),
+            ...(internal[0] === 0 && internal[1] === 0 ? {} : { internal }),
+            ...(crits.length === 0 ? {} : { crits }),
+            ...(pendingCrits.length === 0 ? {} : { pCrits: pendingCrits }),
+            ...(Object.keys(consumed).length === 0 ? {} : { consumed }),
+            ...(hasExhausted
+                ? { exhausted: [
                     [...this.state.exhaustedAbilities()],
                     [...this.state.pendingExhausted()],
-                    [...this.state.pendingRestored()]
-                  ] 
-                : undefined,
+                    [...this.state.pendingRestored()],
+                ] as [string[], string[], string[]] }
+                : {}),
+            ...(this.state.movement() === null ? {} : { move: this.state.movement()! }),
+            ...(this.state.statuses().size === 0 ? {} : { statuses: [...this.state.statuses()] }),
         };
-        const data: ASSerializedUnit = {
+        const formationAbilities = this._formationAbilities();
+        const hashCanary = this.getSummary().sourceHashCanary;
+        return {
             id: this.id,
-            state: stateObj,
-            unit: this.getUnit().name, // Serialize only the name,
-            alias: this.alias(),
-            updatedTs: this.updatedTs || undefined,
-            skill: this._pilotSkill(),
-            abilities: this._pilotAbilities(),
-            formationAbilities: this._formationAbilities().length > 0 ? this._formationAbilities() : undefined,
-            commander: this._formationCommander() || undefined,
+            uuid: this.getSummary().uuid,
+            ...(hashCanary === undefined ? {} : { sourceHashCanary: hashCanary }),
+            ...(Object.keys(state).length === 0 ? {} : { state }),
+            ...(this.updatedTs === 0 ? {} : { updatedTs: this.updatedTs }),
+            ...(formationAbilities.length === 0 ? {} : { formationAbilities: [...formationAbilities] }),
         };
-        return data;
     }
 
-    protected deserializeState(state: ASSerializedState) {
-        // State is already sanitized by AS_SERIALIZED_STATE_SCHEMA via AS_SERIALIZED_UNIT_SCHEMA
-        this.state.modified.set(state.modified);
-        this.state.destroyed.set(state.destroyed);
-        this.state.setConditions(state.conditions ?? []);
-        
-        // Heat/armor/internal are already validated as [number, number] tuples
-        this.state.heat.set(state.heat[0]);
-        this.state.pendingHeat.set(state.heat[1]);
-        
-        this.state.armor.set(state.armor[0]);
-        this.state.pendingArmor.set(state.armor[1]);
-        
-        this.state.internal.set(state.internal[0]);
-        this.state.pendingInternal.set(state.internal[1]);
-        
-        // Crits are already validated arrays
-        this.state.crits.set([...state.crits]);
-        this.state.pendingCrits.set([...state.pCrits]);
-        
-        // Handle consumed abilities
-        if (state.consumed) {
-            const consumed: Record<string, number> = {};
-            const pending: Record<string, number> = {};
-            for (const [key, value] of Object.entries(state.consumed)) {
-                if (value[0]) consumed[key] = value[0];
-                if (value[1]) pending[key] = value[1];
-            }
-            this.state.consumedAbilities.set(consumed);
-            this.state.pendingConsumed.set(pending);
-        }
-        
-        // Handle exhausted abilities
-        if (state.exhausted) {
-            this.state.exhaustedAbilities.set(new Set(state.exhausted[0]));
-            this.state.pendingExhausted.set(new Set(state.exhausted[1]));
-            this.state.pendingRestored.set(new Set(state.exhausted[2]));
-        }
-        
-        if (state.c3Position) {
-            this.state.c3Position.set(state.c3Position);
-        }
-    }
-
-    public static override deserialize(
+    /** Materializes a row already sanitized by ASForce's force-record boundary. */
+    public static deserialize(
         data: ASSerializedUnit,
         force: ASForce,
-        dataService: DataService,
-        unitInitializer: UnitInitializerService,
+        unit: UnitSummary,
         injector: Injector
     ): ASForceUnit {
-        // Sanitize the input data using the schema
-        const sanitizedData = Sanitizer.sanitize(data, AS_SERIALIZED_UNIT_SCHEMA);
+        if (unit.uuid !== data.uuid) {
+            throw new Error('Serialized Alpha Strike unit does not match its catalog summary');
+        }
+        const fu = new ASForceUnit(unit, force, injector);
+        fu.id = data.id;
         
-        const unit = dataService.getUnitByName(sanitizedData.unit);
-        if (!unit) {
-            throw new Error(`Unit with name "${sanitizedData.unit}" not found in dataService`);
+        fu._formationAbilities.set([...(data.formationAbilities ?? [])]);
+        if (data.updatedTs !== undefined) {
+            fu.updatedTs = data.updatedTs;
         }
-        const fu = new ASForceUnit(unit, force, dataService, unitInitializer, injector);
-        fu.id = sanitizedData.id;
-        
-        if (sanitizedData.alias !== undefined) {
-            fu._pilotName.set(sanitizedData.alias);
-        }
-        if (sanitizedData.skill !== undefined) {
-            fu._pilotSkill.set(sanitizedData.skill);
-        }
-        if (sanitizedData.abilities !== undefined) {
-            fu._pilotAbilities.set(sanitizedData.abilities);
-        }
-        fu._formationAbilities.set(sanitizedData.formationAbilities ?? []);
-        fu._formationCommander.set(sanitizedData.commander ?? false);
-        if (sanitizedData.updatedTs !== undefined) {
-            fu.updatedTs = sanitizedData.updatedTs;
-        }
-        fu.deserializeState(sanitizedData.state);
+        if (data.state !== undefined) fu.state.update(data.state);
         return fu;
     }
 
@@ -672,6 +728,19 @@ export class ASForceUnit extends ForceUnit {
         const movements = this.unit.as.MVm;
         return isAerospace(type, movements);
     });
+
+    readonly usesAerospaceMovement = computed(() => this.isAerospace() || this.state.statuses().has('fighter-mode'));
+
+    private movementInCurrentForm(movement: Record<string, number>): Record<string, number> {
+        const statuses = this.state.statuses();
+        if ('g' in movement && !statuses.has('airborne')) movement = { ...movement, g: Math.min(2, movement['g']) };
+        if (this.unit.as.TP !== 'BM' || (!('a' in movement) && !statuses.has('vehicle-mode'))) return movement;
+        const flight = this.airMovementType();
+        return Object.fromEntries(Object.entries(movement).filter(([mode]) => flight ? mode === flight
+            : mode !== 'a' && mode !== 'g' && (mode !== 'j' || !statuses.has('vehicle-mode'))));
+    }
+
+    readonly currentMovement = computed(() => this.movementInCurrentForm(this.effectiveMovement()));
 
     isVehicle = computed<boolean>(() => {
         const type = this.unit.as.TP;
@@ -700,7 +769,7 @@ export class ASForceUnit extends ForceUnit {
         if (entries.length === 0) return {};
 
         // Normalize: ensure ground movement ('') exists when only jump is present
-        if (!mvm[''] && mvm['j'] !== undefined) {
+        if (mvm[''] === undefined && mvm['j'] !== undefined) {
             if (this.unit.as.TP === 'BM' || (entries.length === 1 && entries[0][0] === 'j')) {
                 entries.unshift(['', mvm['j']]);
             }
@@ -709,23 +778,30 @@ export class ASForceUnit extends ForceUnit {
         // Build result with '' first if present
         const result: { [mode: string]: number } = {};
         let baseGroundMovementValue: number | undefined;
+        const crewVacant = this.crewVacant();
 
         for (const [mode, inches] of entries) {
-            if (typeof inches !== 'number' || inches <= 0) continue;
+            if (crewVacant) {
+                if (mode === '') baseGroundMovementValue = 0;
+                else result[mode] = 0;
+                continue;
+            }
 
+            const baseMove = mode === 'qw' && this.state.statuses().has('vehicle-mode') ? inches + 2 : inches;
             let reducedInches: number;
             if (this.isAerospace()) {
                 reducedInches = this.applyAerospaceThrustReductionWithCrits(inches, orderedCrits);
             } else if (this.isVehicle()) {
                 reducedInches = this.applyVehicleMotiveReductionWithCrits(inches, orderedCrits);
             } else {
-                reducedInches = this.applyMpHitsReduction(inches, mpHits);
+                reducedInches = this.applyMpHitsReduction(baseMove, mpHits);
             }
             
-            if (!isAerospaceMovementMode(mode) && isShutdown) {
+            const groundUnitMove = !this.isAerospace() && !isAerospaceMovementMode(mode);
+            if (groundUnitMove && isShutdown) {
                 reducedInches = 0;
             } else {
-                if (isGroundMovementMode(mode)) {
+                if (groundUnitMove && isGroundMovementMode(mode)) {
                     // Apply heat reduction only to ground movement
                     reducedInches -= heat * 2;
                 }
@@ -820,7 +896,7 @@ export class ASForceUnit extends ForceUnit {
         if (this.isShutdown()) {
             return true;
         }
-        const movement = this.effectiveMovement();
+        const movement = this.currentMovement();
         const entries = Object.entries(movement);
         if (entries.length === 0) return false;
 
@@ -834,7 +910,7 @@ export class ASForceUnit extends ForceUnit {
         if (this.previewShutdown()) {
             return true;
         }
-        const movement = this.previewMovement();
+        const movement = this.movementInCurrentForm(this.previewMovement());
         const entries = Object.entries(movement);
         if (entries.length === 0) return false;
 
@@ -849,6 +925,7 @@ export class ASForceUnit extends ForceUnit {
      * @param orderedCrits Ordered crits array (for vehicles)
      */
     private calculateTmm(
+        movement: Readonly<Record<string, number>>,
         isImmobilized: boolean,
         heat: number,
         mpHits: number,
@@ -860,61 +937,26 @@ export class ASForceUnit extends ForceUnit {
         }
 
         const stats = this.unit.as;
-        const mvm = stats.MVm;
-        if (!mvm) return {};
-
-        const entries = Object.entries(mvm);
-        if (entries.length === 0) return {};
-
-        // Normalize: ensure ground movement ('') exists when only jump is present
-        if (!mvm[''] && mvm['j'] !== undefined) {
-            if (this.unit.as.TP === 'BM' || (entries.length === 1 && entries[0][0] === 'j')) {
-                entries.unshift(['', mvm['j']]);
-            }
+        if (stats.TMM == null || this.isAerospace()) return {};
+        const base = this.isVehicle()
+            ? stats.TMM - this.calculateVehicleTmmPenaltyWithCrits(orderedCrits)
+            : this.applyMpHitsTmmReduction(stats.TMM, mpHits);
+        const halves = this.isVehicle()
+            ? orderedCrits.filter(crit => crit.key === 'motive2' || crit.key === 'engine').length
+            : mpHits;
+        const rating = (prefix: string, loss: number) => {
+            const special = stats.specials?.find(entry => entry.startsWith(prefix));
+            return special ? Math.max(0, Number(special.slice(prefix.length)) - loss) : 0;
+        };
+        const values: Record<string, number> = {};
+        for (const mode of Object.keys(movement)) {
+            if (isAerospaceMovementMode(mode)) continue;
+            let value = Math.max(0, base - (mode !== 'j' && heat >= 2 ? 1 : 0));
+            if (mode === 'j') value += rating('JMPS', halves) - rating('JMPW', 0);
+            if (mode === 's') value += rating('SUBS', halves) - rating('SUBW', halves);
+            if (mode === '' || value !== values['']) values[mode] = value;
         }
-
-        // Calculate TMM penalty from crits
-        let vehicleTmmPenalty = 0;
-        if (this.isVehicle()) {
-            vehicleTmmPenalty = this.calculateVehicleTmmPenaltyWithCrits(orderedCrits);
-        }
-        
-        // Calculate TMM for each movement mode
-        const tmmByMode: { [mode: string]: number } = {};
-
-        for (const [mode, inches] of entries) {
-            if (typeof inches !== 'number' || inches <= 0) continue;
-
-            const baseTmm = this.calculateBaseTMMFromInches(inches);
-            const critAdjustedTmm = this.isVehicle()
-                ? baseTmm - vehicleTmmPenalty
-                : this.applyMpHitsTmmReduction(baseTmm, mpHits);
-
-            // Apply heat TMM penalty: -1 at heat level 2+ (only for ground movement)
-            const heatPenalty = mode === '' ? (heat >= 2 ? 1 : 0) : 0;
-
-            const effectiveTmm = Math.max(0, critAdjustedTmm - heatPenalty);
-            tmmByMode[mode] = effectiveTmm;
-        }
-
-        if (Object.keys(tmmByMode).length === 0) return {};
-
-        // Get base (ground) TMM - prefer '' key, otherwise use the first available mode
-        const groundTmm = tmmByMode[''];
-
-        // Build result with '' always first, merging modes with same TMM as ground
-        const result: { [mode: string]: number } = {};
-        if (groundTmm !== undefined) {
-            result[''] = groundTmm;
-        }
-        for (const [mode, tmm] of Object.entries(tmmByMode)) {
-            // Skip '' (already added) and modes with same TMM as ground
-            if (mode === 'a') continue; // Skip, aerospace movement has no TMM and is confusing for LAM
-            if (mode === '' || tmm === groundTmm) continue;
-            result[mode] = tmm;
-        }
-
-        return result;
+        return values;
     }
 
     /**
@@ -924,6 +966,7 @@ export class ASForceUnit extends ForceUnit {
      */
     effectiveTmm = computed<{ [mode: string]: number }>(() => {
         return this.calculateTmm(
+            this.currentMovement(),
             this.isImmobilized(),
             this.effectiveHeatForPenalties('committed'),
             this.effectiveCritHits('mp', this.state.getCommittedCritHits('mp'), 'committed'),
@@ -936,11 +979,134 @@ export class ASForceUnit extends ForceUnit {
      */
     previewTmm = computed<{ [mode: string]: number }>(() => {
         return this.calculateTmm(
+            this.movementInCurrentForm(this.previewMovement()),
             this.previewImmobilized(),
             this.effectiveHeatForPenalties('preview'),
             this.effectiveCritHits('mp', this.state.getPreviewCritHits('mp'), 'preview'),
             this.state.getPreviewCritsOrdered()
         );
+    });
+
+    /**
+     * A ground unit that is shut down or has no Move left is immobile and gets no movement this turn (p. 32).
+     * Aerospace units are left out: they get no target movement modifier in flight (p. 187).
+     */
+    private readonly immobileThisTurn = computed<boolean>(() => !this.usesAerospaceMovement()
+        && (this.isImmobilized() || [...this.state.statuses().keys()].some(id => asUnitStatusDefinition(id).immobile)));
+
+    private movementOption(mode: ASMovementTokenMode, tmm: number | null): ASMovementOption {
+        // Infantry always has a +0 attacker movement modifier (p. 42); sprinting still rules out attacking.
+        const infantry = this.unit.as.TP === 'CI' || this.unit.as.TP === 'BA';
+        const gliding = this.unit.as.specials?.includes('GLD') && (mode === 'ground' || mode === 'minimum' || mode === 'liftoff' || mode === 'land');
+        const attackMode = gliding ? 'jump' : mode;
+        const attack = attackMode === 'jump' && this.pilotAbilities().includes('jumping_jack')
+            ? 1 : AS_MOVEMENT_MODE_DEFINITIONS[attackMode].attackModifier;
+        return { mode, tmm, attack: infantry && attack !== null ? 0 : attack };
+    }
+
+    private readonly airMovementType = computed(() => asAirMovementType(this.unit.as, this.state.statuses()));
+
+    readonly groundMovementMode = computed(() => {
+        if (this.usesAerospaceMovement()) return undefined;
+        const air = this.airMovementType();
+        if (air && this.state.statuses().has('airborne')) return air;
+        return Object.keys(this.currentMovement()).find(mode => mode !== 'v' && isGroundMovementMode(mode));
+    });
+
+    private aerospaceMovementOptions(hull: 'a' | 'i' | 'p'): ASMovementOption[] {
+        const type = this.unit.as.TP;
+        const dropShip = type === 'DA' || type === 'DS';
+        const groundedAttack = dropShip ? -1 : 0;
+        const aloft = this.state.statuses().has('airborne');
+        const thrust = this.isShutdown() ? 0 : this.effectiveMovement()[hull] ?? 0;
+        const options: ASMovementOption[] = [];
+        if (aloft) {
+            options.push({ mode: 'airborne', tmm: null, airborneModifier: dropShip ? 0 : 2, attack: 0,
+                ...(type === 'SC' ? { airToAirModifier: 1 } : {}) });
+        }
+        options.push({ mode: 'grounded', tmm: type === 'DS' ? -4 : 0, attack: type === 'DS' ? -2 : groundedAttack });
+        if (!aloft && hull === 'a' && thrust > 0) {
+            options.push({ mode: 'taxi', tmm: 0, attack: groundedAttack },
+                { mode: 'standstill', tmm: 0, attack: groundedAttack - 1 });
+        } else if (hull !== 'a' && aloft) {
+            options.push(this.movementOption('hover', 0));
+        }
+        if ((!aloft || this.state.movement() === 'liftoff') && thrust >= (hull === 'i' ? 1 : 2)) {
+            options.push(this.movementOption('liftoff', 0));
+        }
+        return options;
+    }
+
+    movementOptions = computed<ASMovementOption[]>(() => {
+        const airType = this.airMovementType();
+        if (airType === 'a' || airType === 'i' || airType === 'p') return this.aerospaceMovementOptions(airType);
+        if (this.isAerospace()) return [this.movementOption('activated', null)];
+        if (this.immobileThisTurn()) return [];
+        const movement = this.currentMovement();
+        const statuses = this.state.statuses();
+        const airMech = statuses.has('airmech-mode');
+        const aloft = statuses.has('airborne');
+        const tmm = this.effectiveTmm();
+        const groundMode = this.groundMovementMode();
+        const option = (mode: ASMovementTokenMode, value: number): ASMovementOption => {
+            for (const status of statuses.keys()) value = asUnitStatusDefinition(status).tmm?.(value) ?? value;
+            const result = this.movementOption(mode, value);
+            if (airMech) return { ...result, airborneModifier: 1, attack: result.attack === null ? null : result.attack + 2 };
+            if (aloft && airType && mode !== 'standstill' && mode !== 'liftoff' && canEndMovementAirborne(airType, mode, movement[airType])) {
+                return { ...result, airborneModifier: 1 };
+            }
+            return result;
+        };
+        const options = [option('standstill', 0)];
+        if (groundMode !== undefined || movement['j'] > 0) options.push(option('minimum', 0));
+        const groundTmm = groundMode !== undefined && movement[groundMode] > 0 ? tmm[groundMode] ?? tmm[''] ?? 0 : undefined;
+        if (groundTmm !== undefined) options.push(option('ground', groundTmm));
+        if (movement['j'] > 0) {
+            options.push(option('jump', (tmm['j'] ?? tmm[''] ?? 0) + 1));
+        }
+        if (groundTmm !== undefined) options.push(option('sprint', groundTmm));
+        if (movement['s'] > 0 && groundMode !== 's') {
+            const subTmm = tmm['s'] ?? tmm[''] ?? 0;
+            options.push(option('submerge', subTmm), option('sub-sprint', subTmm));
+        }
+        if (airType && (aloft || this.state.movement() === 'land')) options.push(option('land', tmm[airType] ?? tmm[''] ?? 0));
+        if (airType && (!aloft || this.state.movement() === 'liftoff') && this.effectiveMovement()[airType] >= (airType === 'g' ? 4 : 2)) {
+            options.push(option('liftoff', tmm[airType] ?? tmm[''] ?? 0));
+        }
+        return options;
+    });
+
+    /** Flight status applies before activation and carries over to the next turn. */
+    readonly flightMovement = computed(() => {
+        const mode = this.state.statuses().has('airborne') ? 'airborne' : 'grounded';
+        return this.movementOptions().find(option => option.mode === mode);
+    });
+
+    /**
+     * The unit's movement mode this turn with its current modifiers: Immobile on its own when the unit cannot move,
+     * otherwise the mode the player declared, or null when none is declared.
+     */
+    declaredMovement = computed<ASMovementOption | null>(() => {
+        if (this.immobileThisTurn()) return this.movementOption('immobile', -4);
+        const declaration = this.state.movement();
+        if (declaration === null) return null;
+        const mode = declaration === 'activated' ? this.flightMovement()?.mode ?? declaration : declaration;
+        return this.movementOptions().find(option => option.mode === mode) ?? null;
+    });
+
+    /**
+     * What the unit's own attacks take this turn from its declared movement mode and its statuses (p. 44), and what
+     * keeps it from attacking at all: being shut down (pp. 53, 90) or sprinting (p. 38).
+     */
+    attackState = computed<{ modifier: number; blockedBy: string | null }>(() => {
+        const statuses = [...this.state.statuses().keys()].map(asUnitStatusDefinition);
+        const movement = this.declaredMovement() ?? this.flightMovement();
+        const blockedBy = this.isShutdown() ? 'Shutdown'
+            : statuses.find(status => status.attack === null)?.label
+            ?? (movement?.attack === null ? AS_MOVEMENT_MODE_DEFINITIONS[movement.mode].label : null);
+        const movementModifier = movement ? movement.attack ?? 0 : this.state.statuses().has('airmech-mode') ? 2 : 0;
+        const modifier = movementModifier + statuses.reduce((sum, status) => sum + (status.attack ?? 0), 0);
+        return { modifier, blockedBy };
     });
 
     /**
@@ -1101,18 +1267,6 @@ export class ASForceUnit extends ForceUnit {
         return baseTmm - currentTmm;
     }
 
-    /**
-     * Calculate base TMM from movement in inches (undamaged unit starting values).
-     */
-    private calculateBaseTMMFromInches(inches: number): number {
-        // Alpha Strike TMM ranges
-        if (inches <= 4) return 0;
-        if (inches <= 8) return 1;
-        if (inches <= 12) return 2;
-        if (inches <= 18) return 3;
-        if (inches <= 34) return 4;
-        return 5;
-    }
 
     // ===== Damage Calculations =====
 
@@ -1127,6 +1281,7 @@ export class ASForceUnit extends ForceUnit {
         weaponHits: number,
         orderedCrits: { key: string; timestamp: number }[]
     ): string {
+        if (this.crewVacant()) return '0';
         if (this.isVehicle()) {
             return this.calculateVehicleDamageReductionWithCrits(base, orderedCrits);
         }
@@ -1381,7 +1536,7 @@ export class ASForceUnit extends ForceUnit {
                 if (gVal !== undefined || aVal !== undefined) {
                     const parts: string[] = [];
                     if (gVal !== undefined) parts.push(`${gVal}″g`);
-                    if (aVal !== undefined) parts.push(`${aVal}″a`);
+                    if (aVal !== undefined) parts.push(`${aVal}a`);
                     effective = `LAM (${parts.join('/')})`;
                 }
             }

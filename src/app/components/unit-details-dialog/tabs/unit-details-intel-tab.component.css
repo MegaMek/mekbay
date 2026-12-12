@@ -45,13 +45,6 @@
     width: 100%;
 }
 
-.intel-loading-spinner {
-    position: absolute;
-    inset: 0;
-    z-index: 1;
-    background: rgba(32, 43, 70, 0.62);
-}
-
 .fluff-image-container {
     float: right;
     display: flex;
@@ -93,10 +86,33 @@
     word-wrap: break-word;
 }
 
-.no-fluff {
+.no-fluff,
+.intel-status {
     text-align: center;
     color: var(--text-color-secondary);
     margin-top: 24px;
+}
+
+.intel-error {
+    color: var(--error-color, #ffb4ab);
+}
+
+/* AI content notice: the tab fits its area, so the notice centres in what is visible. */
+:host(.consent-pending) {
+    flex: 1 1 0;
+    min-height: 0;
+    overflow: hidden;
+    position: relative;
+}
+
+:host(.consent-pending) .fluff-content {
+    filter: blur(6px);
+    user-select: none;
+}
+
+ai-content-notice {
+    position: absolute;
+    inset: 0;
 }
 
 /* Responsive */

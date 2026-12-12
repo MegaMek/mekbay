@@ -1,0 +1,59 @@
+<div class="wide-dialog mobile-fullscreen ammo-loadout-dialog">
+    <div class="wide-dialog-title ammo-loadout-dialog-title-row">
+        <h2>Ammo Loadout · {{ unitTitle() }}</h2>
+        <div class="title-buttons">
+            <button class="ammo-loadout-dialog-title-button preventZoomReset" type="button" aria-label="Dismiss" title="Dismiss" (click)="close()">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
+                    stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
+                    <path d="M18 6L6 18" />
+                    <path d="M6 6L18 18" />
+                </svg>
+            </button>
+        </div>
+    </div>
+    <div class="wide-dialog-body loadout-swipe-body" swipe [direction]="'horizontal'" [shouldBlockSwipe]="shouldBlockSwipe" (swipestart)="onSwipeStart()" (swipemove)="onSwipeMove($event)" (swipeend)="onSwipeEnd($event)">
+        <div class="loadout-swipe-container" [class.animating]="isSwipeAnimating()" [class.swiping]="isSwiping()">
+            <div class="loadout-swipe-panel current-panel" [style.--current-offset]="currentPanelOffset()">
+                <ammo-loadout-panel [runtime]="runtime()" />
+            </div>
+            @if (incomingRuntime(); as runtime) {
+                <div #incomingPanel class="loadout-swipe-panel incoming-panel" [style.--incoming-offset]="incomingPanelOffset()">
+                    <ammo-loadout-panel [runtime]="runtime" />
+                </div>
+            }
+        </div>
+    </div>
+    <div class="wide-dialog-actions ammo-loadout-dialog-footer">
+        <button [class.hidden]="!hasPrev()" class="footer-nav footer-nav-left" type="button" (click)="onPrev()"
+            [attr.aria-label]="prevUnitLabel() ? 'Previous Unit: ' + prevUnitLabel() : 'Previous Unit'"
+            [title]="prevUnitLabel()">
+            <span class="chevron chevron-left nav-arrow-symbol" aria-hidden="true"></span>
+            <span class="nav-unit-name">
+                <span class="nav-unit-model">{{ unitModel(prevUnit()) }}</span>
+                <span class="nav-unit-chassis">{{ unitChassis(prevUnit()) }}</span>
+            </span>
+        </button>
+        <div class="ammo-loadout-dialog-footer-center">
+            @if (runtime().ammo().length > 0) {
+                <button class="bt-button square" type="button" aria-label="Reset ammo loadout" title="Reset ammo loadout"
+                    [disabled]="readOnly() || runtime().busy() || !runtime().hasAmmoLoadoutChanges()"
+                    (click)="runtime().resetAmmoLoadout()">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                        <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
+                        <path d="M3 3v5h5"></path>
+                    </svg>
+                </button>
+            }
+            <button class="bt-button" type="button" (click)="close()">DISMISS</button>
+        </div>
+        <button [class.hidden]="!hasNext()" class="footer-nav footer-nav-right" type="button" (click)="onNext()"
+            [attr.aria-label]="nextUnitLabel() ? 'Next Unit: ' + nextUnitLabel() : 'Next Unit'"
+            [title]="nextUnitLabel()">
+            <span class="nav-unit-name">
+                <span class="nav-unit-model">{{ unitModel(nextUnit()) }}</span>
+                <span class="nav-unit-chassis">{{ unitChassis(nextUnit()) }}</span>
+            </span>
+            <span class="chevron chevron-right nav-arrow-symbol" aria-hidden="true"></span>
+        </button>
+    </div>
+</div>

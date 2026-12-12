@@ -25,19 +25,19 @@ describe('PageViewerStateService', () => {
         expect(service.effectiveVisiblePageCount()).toBe(1);
     });
 
-    it('tracks open inventory dialogs', () => {
-        expect(service.inventoryDialogOpen()).toBeFalse();
+    it('tracks open ammo loadout dialogs', () => {
+        expect(service.ammoLoadoutDialogOpen()).toBeFalse();
 
-        service.beginInventoryDialog();
-        service.beginInventoryDialog();
+        service.beginAmmoLoadoutDialog();
+        service.beginAmmoLoadoutDialog();
 
-        expect(service.inventoryDialogOpen()).toBeTrue();
+        expect(service.ammoLoadoutDialogOpen()).toBeTrue();
 
-        service.endInventoryDialog();
-        expect(service.inventoryDialogOpen()).toBeTrue();
+        service.endAmmoLoadoutDialog();
+        expect(service.ammoLoadoutDialogOpen()).toBeTrue();
 
-        service.endInventoryDialog();
-        expect(service.inventoryDialogOpen()).toBeFalse();
+        service.endAmmoLoadoutDialog();
+        expect(service.ammoLoadoutDialogOpen()).toBeFalse();
     });
 
     it('normalizes indices against the current force units', () => {
@@ -67,6 +67,6 @@ describe('PageViewerStateService', () => {
         expect(service.suppressSelectionRedisplay()).toBeFalse();
         expect(service.viewStartIndex()).toBe(0);
         expect(service.activeTransition().phase).toBe('idle');
-        expect(service.inventoryDialogOpen()).toBeFalse();
+        expect(service.ammoLoadoutDialogOpen()).toBeFalse();
     });
 });

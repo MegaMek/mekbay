@@ -70,6 +70,20 @@
     height: 18px;
 }
 
+.settings-button {
+    flex: 0 0 auto;
+    width: 32px;
+    min-width: 0;
+    height: 32px;
+    min-height: 32px;
+    padding: 0;
+
+    svg {
+        width: 18px;
+        height: 18px;
+    }
+}
+
 .lock-control {
     display: flex;
     align-items: center;
@@ -206,3 +220,5 @@
         text-align: left;
     }
 }
+
+

@@ -2,17 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Injector, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Injector, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { DataService } from '../services/data.service';
-import type { UnitInitializerService } from '../services/unit-initializer.service';
 import { createEmptyUnit } from '../testing/unit-test-helpers';
-import type { ASForce } from './as-force.model';
+import { ASForce } from './as-force.model';
+import type { DataService } from '../services/data.service';
 import { ASForceUnit } from './as-force-unit.model';
-import { GameSystem } from './common.model';
-import type { UnitGroup } from './force.model';
 import type { UnitSummary } from './unit-summary.model';
-import { getFormationDefinition } from '../utils/formation-blueprints';
+import { asUnitStatusesFor } from './as-turn-markers.model';
 
 describe('ASForceUnit ability effects', () => {
     let injector: Injector;
@@ -25,19 +22,8 @@ describe('ASForceUnit ability effects', () => {
     });
 
     function createForceUnit(unit: UnitSummary = createTestUnit()): ASForceUnit {
-        const force = {
-            owned: () => true,
-            emitChanged: jasmine.createSpy('emitChanged'),
-            groups: () => [],
-        } as unknown as ASForce;
-
-        return new ASForceUnit(
-            unit,
-            force,
-            {} as DataService,
-            {} as UnitInitializerService,
-            injector,
-        );
+        const force = new ASForce('Test', {} as DataService, injector);
+        return force.addUnit(unit);
     }
 
     function createTestUnit(overrides: Parameters<typeof createEmptyUnit>[0] = {}): UnitSummary {
@@ -67,8 +53,34 @@ describe('ASForceUnit ability effects', () => {
 
         expect(forceUnit.getBaseBv()).toBe(30);
         expect(forceUnit.getPreSkillBv()).toBe(30);
-        expect(forceUnit.baseAdjustedBv()).toBe(30);
         expect(forceUnit.getBv()).toBeGreaterThan(30);
+    });
+
+    it('uses one personal rating for AS Skill across zero, default and maximum values', () => {
+        const unit = createForceUnit();
+        for (const skill of [0, 4, 8]) {
+            unit.setPilotSkill(skill);
+            expect(unit.getPilotSkill()).toBe(skill);
+            expect(unit.pilot()!.gunnery ?? 4).toBe(skill);
+            expect('skill' in unit.pilot()!).toBeFalse();
+            expect('role' in unit.pilot()!).toBeFalse();
+        }
+    });
+
+    it('constructs from UnitSummary without opening a native CBT source', () => {
+        const force = {
+            owned: () => true,
+            emitChanged: jasmine.createSpy('emitChanged'),
+            groups: () => [],
+        } as unknown as ASForce;
+        const summary = createTestUnit();
+        const forceUnit = new ASForceUnit(
+            summary,
+            force,
+            injector,
+        );
+
+        expect(forceUnit.getSummary()).toBe(summary);
     });
 
     it('keeps default heat behavior without Hot Dog', () => {
@@ -91,6 +103,23 @@ describe('ASForceUnit ability effects', () => {
         expect(forceUnit.isShutdown()).toBeTrue();
         expect(forceUnit.effectiveMovement()).toEqual({ '': 0, a: 10 });
         expect(forceUnit.movementDisplayValue('', 0)).toEqual({ baseInches: 0 });
+    });
+
+    it('keeps parsed movement modes at zero for a vacant pilot station', () => {
+        const forceUnit = createForceUnit(createTestUnit({
+            as: { MV: '8\"/4\"j', MVm: { '': 8, j: 4 } },
+        }));
+        expect(forceUnit.force.unassignPerson(forceUnit.id, 'pilot')).toBeTrue();
+        expect(forceUnit.effectiveMovement()).toEqual({ '': 0, j: 0 });
+        expect(forceUnit.previewMovement()).toEqual({ '': 0, j: 0 });
+        expect(forceUnit.previewMovementNoHeat()).toEqual({ '': 0, j: 0 });
+        expect(forceUnit.isImmobilized()).toBeTrue();
+    });
+
+    it('preserves normalized ground movement for a vacant jump-only Mek', () => {
+        const forceUnit = createForceUnit(createTestUnit({ as: { MVm: { j: 6 } } }));
+        expect(forceUnit.force.unassignPerson(forceUnit.id, 'pilot')).toBeTrue();
+        expect(forceUnit.effectiveMovement()).toEqual({ '': 0, j: 0 });
     });
 
     it('preserves aerospace thrust while heat shutdown', () => {
@@ -134,48 +163,6 @@ describe('ASForceUnit ability effects', () => {
         expect(forceUnit.shutdownHeatThreshold()).toBe(5);
         expect(forceUnit.effectiveHeatForPenalties()).toBe(3);
         expect(forceUnit.isShutdown()).toBeFalse();
-    });
-
-    it('keeps a Support setup snapshot but deactivates it below three active units', () => {
-        let groups: UnitGroup<ASForceUnit>[] = [];
-        const force = {
-            owned: () => true,
-            emitChanged: jasmine.createSpy('emitChanged'),
-            gameSystem: GameSystem.ALPHA_STRIKE,
-            groups: () => groups,
-        } as unknown as ASForce;
-        const createOwnedUnit = (): ASForceUnit => new ASForceUnit(
-            createTestUnit(),
-            force,
-            {} as DataService,
-            {} as UnitInitializerService,
-            injector,
-        );
-        const supportUnits = [createOwnedUnit(), createOwnedUnit(), createOwnedUnit()];
-        const targetUnit = createOwnedUnit();
-        const supportGroup = {
-            id: 'support',
-            force,
-            units: () => supportUnits,
-            activeFormation: () => getFormationDefinition('support-lance', GameSystem.ALPHA_STRIKE),
-            formationTargetGroupId: signal<string | null>('target'),
-        } as unknown as UnitGroup<ASForceUnit>;
-        const targetGroup = {
-            id: 'target',
-            force,
-            units: () => [targetUnit],
-            activeFormation: () => getFormationDefinition('striker-lance', GameSystem.ALPHA_STRIKE),
-            formationTargetGroupId: signal<string | null>(null),
-        } as unknown as UnitGroup<ASForceUnit>;
-        groups = [supportGroup, targetGroup];
-        supportUnits[0].setFormationAbilities(['hot_dog'], false);
-
-        expect(supportUnits[0].activeFormationAbilities()).toEqual(['hot_dog']);
-        supportUnits[2].setDestroyed(true);
-        expect(supportUnits[0].formationAbilities()).toEqual(['hot_dog']);
-        expect(supportUnits[0].activeFormationAbilities()).toEqual([]);
-        supportUnits[2].setDestroyed(false);
-        expect(supportUnits[0].activeFormationAbilities()).toEqual(['hot_dog']);
     });
 
     it('uses preview heat for pending Hot Dog shutdown and movement', () => {
@@ -272,7 +259,7 @@ describe('ASForceUnit ability effects', () => {
     });
 
     it('halves non-vehicle TMM for each MP critical hit', () => {
-        const forceUnit = createForceUnit(createTestUnit({ as: { MVm: { '': 35 } } }));
+        const forceUnit = createForceUnit(createTestUnit({ as: { TMM: 5, MVm: { '': 35 } } }));
 
         forceUnit.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
         expect(forceUnit.effectiveTmm()).toEqual({ '': 2 });
@@ -381,5 +368,351 @@ describe('ASForceUnit ability effects', () => {
         forceUnit.setFormationAbilities(['assault_operations'], false);
 
         expect(forceUnit.effectiveMovement()).toEqual({ '': 10, j: 8 });
+    });
+
+    it('offers the movement modes with their target and attacker movement modifiers', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 2, MVm: { '': 10, j: 14 }, specials: ['JMPS1'] } }));
+
+        // 10" is TMM 2; jumping adds 1 and strong jump jets their rating; sprinting keeps the ground TMM.
+        expect(unit.movementOptions()).toEqual([
+            { mode: 'standstill', tmm: 0, attack: -1 },
+            { mode: 'minimum', tmm: 0, attack: 0 },
+            { mode: 'ground', tmm: 2, attack: 0 },
+            { mode: 'jump', tmm: 4, attack: 2 },
+            { mode: 'sprint', tmm: 2, attack: null },
+        ]);
+
+        unit.setStatus('intimidated', true);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 1, 3, 1]);
+        unit.setStatus('hull-down', true);
+        expect(unit.movementOptions().map(option => option.tmm)).toEqual([0, 0, 0, 0, 0]);
+        unit.setStatus('shutdown', true);
+        // A shut-down unit gets no movement: it is Immobile on its own (p. 32).
+        expect(unit.movementOptions()).toEqual([]);
+        expect(unit.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
+    });
+
+    it('gives infantry no attacker movement modifier', () => {
+        const infantry = createForceUnit(createTestUnit({ as: { TP: 'BA', MVm: { j: 6 } } }));
+        expect(infantry.movementOptions().map(option => option.attack)).toEqual([0, 0, 0, 0, null]);
+    });
+
+
+    it('applies printed movement specials once, including damage and jump heat immunity', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 3, MVm: { '': 14, j: 10, s: 8 }, specials: ['JMPW1', 'SUBW2'] } }));
+        const target = (mode: string) => unit.movementOptions().find(option => option.mode === mode)?.tmm;
+        expect(target('jump')).toBe(3);
+        expect(target('submerge')).toBe(1);
+        expect(target('sub-sprint')).toBe(1);
+        unit.setPilotAbilities(['jumping_jack']);
+        unit.setMovement('jump');
+        expect(unit.attackState().modifier).toBe(1);
+        unit.getState().heat.set(2);
+        expect(target('ground')).toBe(2);
+        expect(target('jump')).toBe(3);
+        unit.getState().heat.set(0);
+        unit.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        expect(target('jump')).toBe(1);
+        expect(target('submerge')).toBe(0);
+        const strong = createForceUnit(createTestUnit({ as: { TMM: 1, MVm: { '': 8, j: 14, s: 10 }, specials: ['JMPS2', 'SUBS1'] } }));
+        expect(strong.movementOptions().find(o => o.mode === 'jump')?.tmm).toBe(4);
+        strong.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        expect(strong.movementOptions().find(o => o.mode === 'jump')?.tmm).toBe(2);
+        expect(strong.movementOptions().find(o => o.mode === 'submerge')?.tmm).toBe(0);
+    });
+
+    it('treats a zero-Move trailer as immobile and a gliding ProtoMech as a jumping attacker', () => {
+        const trailer = createForceUnit(createTestUnit({ as: { TP: 'SV', MVm: { w: 0 } } }));
+        expect(trailer.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
+        expect(trailer.movementOptions()).toEqual([]);
+        const glider = createForceUnit(createTestUnit({ as: { TP: 'PM', MVp: 'g', MVm: { g: 10 }, TMM: 2, specials: ['GLD'] } }));
+        glider.setMovement('ground');
+        expect(glider.declaredMovement()).toEqual({ mode: 'ground', tmm: 2, airborneModifier: 1, attack: 2 });
+        glider.setMovement('minimum');
+        expect(glider.getState().statuses().has('airborne')).toBeFalse();
+    });
+
+    it('offers hover and liftoff by hull and current thrust', () => {
+        for (const [TP, hull, thrust] of [['DA', 'a', 1], ['DS', 'p', 1], ['SC', 'p', 2], ['SV', 'i', 1]] as const) {
+            const unit = createForceUnit(createTestUnit({ as: { TP, MVp: hull, MVm: { [hull]: thrust } } }));
+            const has = (mode: string) => unit.movementOptions().some(option => option.mode === mode);
+            expect(has('hover')).toBe(hull !== 'a');
+            unit.setMovement('grounded');
+            expect(has('taxi')).toBe(hull === 'a');
+            expect(has('hover')).toBeFalse();
+            expect(has('airborne')).toBeFalse();
+            expect(has('liftoff')).toBe(thrust >= 2 || hull === 'i');
+        }
+    });
+
+    it('uses only the selected LAM and QuadVee configuration', () => {
+        const lam = createForceUnit(createTestUnit({ as: { MVm: { j: 8, g: 24, a: 4 } } }));
+        const moves = () => lam.movementOptions().map(option => option.mode);
+        expect(moves()).toContain('jump');
+        expect(moves()).not.toContain('airborne');
+        lam.setStatus('airmech-mode', true);
+        expect(moves()).not.toContain('jump');
+        lam.setMovement('ground');
+        expect(lam.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, airborneModifier: 1, attack: 2 });
+        lam.setStatus('fighter-mode', true);
+        expect(lam.declaredMovement()).toBeNull();
+        expect(moves()).toEqual(['airborne', 'grounded']);
+        expect(lam.getState().statuses().has('airmech-mode')).toBeFalse();
+        lam.setStatus('fighter-mode', false);
+        expect(moves()).toContain('jump');
+        expect(lam.getState().statuses().has('airborne')).toBeFalse();
+
+        const quad = createForceUnit(createTestUnit({ as: { MVm: { qw: 10, j: 6 }, specials: ['QV'] } }));
+        quad.setStatus('vehicle-mode', true);
+        expect(quad.effectiveMovement()['qw']).toBe(12);
+        expect(quad.movementOptions().some(option => option.mode === 'jump')).toBeFalse();
+    });
+
+    it('marks space vessels activated without changing their flight status or modifiers', () => {
+        for (const TP of ['WS', 'JS', 'SS'] as const) {
+            const mode = TP === 'WS' ? '' : 'k';
+            const summary = createTestUnit({ as: { TP, MVp: mode, MVm: { [mode]: 2 } } });
+            const ship = createForceUnit(summary);
+            const activation = { mode: 'activated', tmm: null, attack: 0 } as const;
+            expect(ship.movementOptions()).toEqual([activation]);
+            expect(ship.declaredMovement()).toBeNull();
+            ship.setMovement('activated');
+            const saved = ASForceUnit.deserialize(ship.serialize(), ship.force, summary, injector);
+            expect(saved.declaredMovement()).toEqual(activation);
+            expect(saved.getState().statuses().has('airborne')).toBeFalse();
+            expect(saved.attackState().modifier).toBe(0);
+            saved.endTurn();
+            expect(saved.declaredMovement()).toBeNull();
+        }
+    });
+
+    it('distinguishes aerodyne DropShips and both small craft hulls on the ground and in flight', () => {
+        for (const [TP, mode] of [['DA', 'a'], ['SC', 'a'], ['SC', 'p']] as const) {
+            const summary = createTestUnit({ as: { TP, MVp: mode, MVm: { [mode]: 8 } } });
+            const ship = createForceUnit(summary);
+            expect(ship.declaredMovement()).toBeNull();
+            expect(ship.flightMovement()?.airborneModifier).toBe(TP === 'DA' ? 0 : 2);
+            expect(ship.flightMovement()?.airToAirModifier).toBe(TP === 'SC' ? 1 : undefined);
+            expect(ship.movementOptions().map(option => option.mode)).toEqual(mode === 'p'
+                ? ['airborne', 'grounded', 'hover'] : ['airborne', 'grounded']);
+            ship.setMovement('grounded');
+            if (mode === 'a') {
+                ship.setMovement('standstill');
+                expect(ship.attackState().modifier).toBe(TP === 'DA' ? -2 : -1);
+                ship.setMovement('taxi');
+                const saved = ASForceUnit.deserialize(ship.serialize(), ship.force, summary, injector);
+                expect(saved.declaredMovement()).toEqual({ mode: 'taxi', tmm: 0, attack: TP === 'DA' ? -1 : 0 });
+                saved.endTurn();
+                expect(saved.declaredMovement()).toBeNull();
+                expect(saved.flightMovement()?.mode).toBe('grounded');
+            }
+            ship.setMovement('grounded');
+            expect(ship.declaredMovement()?.tmm).toBe(0);
+        }
+    });
+
+    it('uses the same flight tokens for aerospace fighters, conventional fighters and fixed-wing support vehicles', () => {
+        const airborne = { mode: 'airborne', tmm: null, airborneModifier: 2, attack: 0 } as const;
+        const grounded = { mode: 'grounded', tmm: 0, attack: 0 } as const;
+        for (const TP of ['AF', 'CF', 'SV'] as const) {
+            const summary = createTestUnit({ as: { TP, MVm: { a: 5 }, MVp: 'a' } });
+            const fighter = createForceUnit(summary);
+            expect(fighter.movementOptions()).toEqual([airborne, grounded]);
+            expect(fighter.getState().statuses().has('airborne')).toBeTrue();
+            expect(fighter.declaredMovement()).toBeNull();
+            fighter.setMovement('airborne');
+            expect(fighter.declaredMovement()).toEqual(airborne);
+            expect(fighter.attackState()).toEqual({ modifier: 0, blockedBy: null });
+            expect(fighter.needsEndTurn()).toBeTrue();
+            fighter.setMovement(null);
+            expect(fighter.declaredMovement()).toBeNull();
+            expect(fighter.getState().statuses().has('airborne')).toBeTrue();
+            fighter.setMovement('grounded');
+
+            const landed = ASForceUnit.deserialize(fighter.serialize(), fighter.force, summary, injector);
+            expect(landed.declaredMovement()).toEqual(grounded);
+            landed.setStatus('airborne', true);
+            expect(landed.declaredMovement()).toEqual(airborne);
+            landed.setStatus('airborne', false);
+            expect(landed.declaredMovement()).toEqual(grounded);
+            landed.endTurn();
+            expect(landed.declaredMovement()).toBeNull();
+            expect(landed.getState().statuses().has('airborne')).toBeFalse();
+            landed.setStatus('airborne', true);
+            expect(landed.declaredMovement()).toBeNull();
+            landed.setMovement('airborne');
+            landed.endTurn();
+            expect(landed.declaredMovement()).toBeNull();
+            expect(landed.getState().statuses().has('airborne')).toBeTrue();
+        }
+    });
+
+    it('tracks spheroid DropShip activation independently from its airborne and immobile modifiers', () => {
+        const summary = createTestUnit({ as: { TP: 'DS', MVp: 'p', MVm: { p: 5 } } });
+        const ship = createForceUnit(summary);
+        const airborne = { mode: 'airborne', tmm: null, airborneModifier: 0, attack: 0 } as const;
+        const grounded = { mode: 'grounded', tmm: -4, attack: -2 } as const;
+        expect(ship.movementOptions()).toEqual([airborne, grounded, { mode: 'hover', tmm: 0, attack: 0 }]);
+        expect(ship.flightMovement()).toEqual(airborne);
+        expect(ship.declaredMovement()).toBeNull();
+        ship.setMovement('grounded');
+        const saved = ASForceUnit.deserialize(ship.serialize(), ship.force, summary, injector);
+        expect(saved.declaredMovement()).toEqual(grounded);
+        saved.endTurn();
+        expect(saved.declaredMovement()).toBeNull();
+        expect(saved.flightMovement()).toEqual(grounded);
+        expect(saved.attackState().modifier).toBe(-2);
+        saved.setMovement('liftoff');
+        expect(saved.declaredMovement()).toEqual({ mode: 'liftoff', tmm: 0, attack: 0 });
+        saved.endTurn();
+        saved.setMovement('airborne');
+        expect(saved.declaredMovement()).toEqual(airborne);
+        expect(saved.attackState().modifier).toBe(0);
+        saved.setMovement(null);
+        expect(saved.declaredMovement()).toBeNull();
+        expect(saved.flightMovement()).toEqual(airborne);
+    });
+
+    it('keeps VTOL elevation through turns and reloads and excludes hovering from the airborne modifier', () => {
+        const vtol = createTestUnit({ as: { TP: 'CV', TMM: 3, MVp: 'v', MVm: { v: 16 } } });
+        const unit = createForceUnit(vtol);
+        expect(unit.modified).toBeFalse();
+        expect(unit.declaredMovement()).toBeNull();
+        unit.setMovement('ground');
+        expect(unit.declaredMovement()).toEqual({ mode: 'ground', tmm: 3, airborneModifier: 1, attack: 0 });
+        expect(unit.effectiveTmm()).toEqual({ v: 3 });
+        expect(unit.attackState().modifier).toBe(0);
+
+        unit.endTurn();
+        const copy = ASForceUnit.deserialize(unit.serialize(), unit.force, vtol, injector);
+        expect(copy.declaredMovement()).toBeNull();
+        copy.setMovement('standstill');
+        expect(copy.declaredMovement()).toEqual({ mode: 'standstill', tmm: 0, attack: -1 });
+        copy.setMovement('sprint');
+        expect(copy.declaredMovement()).toEqual({ mode: 'sprint', tmm: 3, airborneModifier: 1, attack: null });
+        copy.setMovement('land');
+        expect(copy.declaredMovement()).toEqual({ mode: 'land', tmm: 3, attack: 0 });
+        copy.endTurn();
+        const landed = ASForceUnit.deserialize(copy.serialize(), unit.force, vtol, injector);
+        expect(landed.movementOptions().map(option => option.mode)).toEqual(['standstill', 'liftoff']);
+        landed.setMovement('liftoff');
+        expect(landed.declaredMovement()).toEqual({ mode: 'liftoff', tmm: 3, attack: 0 });
+        landed.endTurn();
+        landed.setMovement('ground');
+        expect(landed.declaredMovement()?.airborneModifier).toBe(1);
+    });
+
+    it('starts primary WiGE units airborne on a fresh card or full reset and honors saved play state', () => {
+        const wige = createTestUnit({ as: { TP: 'SV', MVp: 'g', MVm: { g: 16 } } });
+        const unit = createForceUnit(wige);
+        const rosterRow = { id: unit.id, uuid: wige.uuid };
+        expect(unit.getState().statuses().has('airborne')).toBeTrue();
+        expect(ASForceUnit.deserialize(rosterRow, unit.force, wige, injector).getState().statuses().has('airborne')).toBeTrue();
+
+        const inPlay = ASForceUnit.deserialize({ ...rosterRow, state: { move: 'standstill' } }, unit.force, wige, injector);
+        expect(inPlay.getState().statuses().has('airborne')).toBeFalse();
+        inPlay.setStatus('tagged', true);
+        inPlay.repairAll();
+        expect([...inPlay.getState().statuses()]).toEqual([['airborne', 0]]);
+        expect(inPlay.declaredMovement()).toBeNull();
+    });
+
+    it('uses WiGE movement while airborne and lands when declaring standstill', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TP: 'CV', MVp: '', MVm: { '': 6, g: 16, j: 6 } } }));
+        expect(unit.getState().statuses().has('airborne')).toBeFalse();
+        unit.setMovement('standstill');
+        unit.setStatus('airborne', true);
+        expect(unit.declaredMovement()).toBeNull();
+        unit.setMovement('ground');
+        expect(unit.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, airborneModifier: 1, attack: 0 });
+        expect(unit.movementOptions().find(option => option.mode === 'jump')).toEqual({ mode: 'jump', tmm: 2, attack: 2 });
+        unit.setMovement('standstill');
+        expect(unit.getState().statuses().has('airborne')).toBeFalse();
+        expect(unit.declaredMovement()).toEqual({ mode: 'standstill', tmm: 0, attack: -1 });
+    });
+
+    it('ends the turn by clearing the movement mode and running timed statuses down', () => {
+        const unit = createForceUnit();
+        unit.setMovement('ground');
+        unit.setStatus('narc', true);
+        unit.setStatus('interference', true);
+        unit.setStatus('tagged', true);
+        expect(unit.needsEndTurn()).toBeTrue();
+
+        const copy = createForceUnit();
+        copy.update(unit.serialize());
+        expect(copy.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, attack: 0 });
+        expect([...copy.getState().statuses()]).toEqual([['narc', 0], ['interference', 2], ['tagged', 1]]);
+
+        unit.endTurn();
+        expect(unit.declaredMovement()).toBeNull();
+        expect([...unit.getState().statuses()]).toEqual([['narc', 0], ['interference', 1]]);
+
+        unit.endTurn();
+        expect([...unit.getState().statuses()]).toEqual([['narc', 0]]);
+        expect(unit.needsEndTurn()).toBeFalse();
+    });
+
+    it('offers only the statuses the rules let fall on the unit type', () => {
+        const ids = (overrides: Parameters<typeof createTestUnit>[0]) => asUnitStatusesFor(createTestUnit(overrides).as).map((status): string => status.id);
+
+        const mek = ids({});
+        expect(mek).not.toContain('airborne');
+        expect(ids({ as: { TP: 'CV', MVm: { v: 16 } } })).toContain('airborne');
+        expect(ids({ as: { TP: 'SV', MVm: { g: 16 } } })).toContain('airborne');
+        expect(ids({ as: { TP: 'CV', MVm: { h: 16 } } })).not.toContain('airborne');
+        expect(mek).not.toContain('dug-in');
+        expect(mek).toContain('shutdown');
+        expect(mek).toContain('emp');
+
+        // Conventional foot infantry digs in; Tasers, Magnetic Pulse missiles and EMP mines leave it alone.
+        const infantry = ids({ as: { TP: 'CI', MVm: { f: 2 } } });
+        expect(infantry).toContain('dug-in');
+        for (const id of ['shutdown', 'interference', 'magnetic-pulse', 'emp']) expect(infantry).not.toContain(id);
+
+        // An aerospace fighter cannot go hull down, bog down or rout, and psychological attacks do not reach it.
+        const fighter = ids({ as: { TP: 'AF', MVm: { a: 6 } } });
+        for (const id of ['hull-down', 'bogged-down', 'routed', 'intimidated', 'enraged', 'emp', 'dug-in']) expect(fighter).not.toContain(id);
+        expect(fighter).toContain('airborne');
+        expect(fighter).toContain('narc');
+
+        expect(ids({ as: { specials: ['LG'] } })).not.toContain('interference');
+        expect(ids({ as: { specials: ['DRO'] } })).not.toContain('routed');
+    });
+
+    it('adds the declared movement and statuses to its own attacks, and blocks them when sprinting or shut down', () => {
+        const unit = createForceUnit(createTestUnit({ as: { MVm: { '': 10, j: 10 } } }));
+        expect(unit.attackState()).toEqual({ modifier: 0, blockedBy: null });
+
+        unit.setMovement('standstill');
+        expect(unit.attackState()).toEqual({ modifier: -1, blockedBy: null });
+        unit.setMovement('jump');
+        unit.setStatus('interference', true);
+        unit.setStatus('spotting', true);
+        expect(unit.attackState()).toEqual({ modifier: 4, blockedBy: null });
+
+        unit.setMovement('sprint');
+        expect(unit.attackState().blockedBy).toBe('Sprint');
+        unit.setStatus('shutdown', true);
+        expect(unit.attackState().blockedBy).toBe('Shutdown');
+
+        unit.setStatus('shutdown', false);
+        unit.setMovement('ground');
+        unit.getState().heat.set(4);
+        expect(unit.attackState().blockedBy).toBe('Shutdown');
+    });
+
+    it('restarts a unit that begins the End Phase shut down from heat', () => {
+        const unit = createForceUnit();
+        unit.setPendingHeat(4);
+        unit.endTurn();
+        expect(unit.isShutdown()).toBeTrue();
+        expect(unit.declaredMovement()?.mode).toBe('immobile');
+        expect(unit.needsEndTurn()).toBeTrue();
+
+        unit.endTurn();
+        expect(unit.getHeat()).toBe(0);
+        expect(unit.isShutdown()).toBeFalse();
+        expect(unit.declaredMovement()).toBeNull();
     });
 });

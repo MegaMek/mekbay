@@ -65,13 +65,14 @@ export interface SemanticToken {
  */
 export interface SemanticFilterState {
     [key: string]: {
-        value: any;
+        value: unknown;
         interactedWith: boolean;
         includeRanges?: [number, number][];  // For range filters: multiple include ranges (OR logic)
         excludeRanges?: [number, number][];  // For range filters: multiple exclude ranges
         displayText?: string;                // For range filters: formatted effective ranges (e.g., "0-10, 20-30")
         semanticOnly?: boolean;              // True if this filter can't be shown in UI
         wildcardPatterns?: WildcardPattern[];  // For dropdown filters: wildcard patterns (e.g., "AC*")
+        countableTokens?: SemanticToken[];   // The dropdown selection cannot represent every countable query clause.
         exclusive?: boolean;                // True when semantic text used == for exclusive matching
     };
 }
@@ -420,41 +421,17 @@ export function parseValueWithQuantity(value: string): { name: string; constrain
         numStr = quantityPart.slice(1);
     }
 
-    // Check for range (N-M or N~M)
-    const rangeMatch = numStr.match(/^(\d+)[-~](\d+)$/);
-    if (rangeMatch) {
-        const min = parseInt(rangeMatch[1], 10);
-        const max = parseInt(rangeMatch[2], 10);
-        if (!isNaN(min) && !isNaN(max)) {
-            // For ranges, operator can only be = (include) or != (exclude)
-            // Other operators don't make sense with ranges
-            if (operator !== '=' && operator !== '!=') {
-                operator = '=';  // Default to include for ranges
-            }
-            return {
-                name: namePart,
-                constraint: {
-                    operator,
-                    count: Math.min(min, max),
-                    countMax: Math.max(min, max)
-                }
-            };
-        }
-    }
-
-    // Parse single number
-    const num = parseInt(numStr, 10);
-    if (isNaN(num) || num < 0) {
-        // Not a valid quantity, treat colon as part of the name
+    // The whole suffix must be a quantity. "BAR: 5 Armor" is an equipment name.
+    const quantity = /^(\d+)(?:[-~](\d+))?$/.exec(numStr.trim());
+    if (!quantity) {
         return { name: value, constraint: null };
     }
-
+    const count = Number(quantity[1]);
+    if (quantity[2] === undefined) return { name: namePart, constraint: { operator, count } };
+    const end = Number(quantity[2]);
     return {
         name: namePart,
-        constraint: {
-            operator,
-            count: num
-        }
+        constraint: { operator: operator === '!=' ? '!=' : '=', count: Math.min(count, end), countMax: Math.max(count, end) },
     };
 }
 
@@ -542,9 +519,9 @@ export function tokensToFilterState(
                     semanticOnly: positiveSelected && negativeSelected ? true : undefined,
                 };
             }
-        } else if (conf.type === AdvFilterType.RANGE) {
+        } else if (conf.type === AdvFilterType.RANGE || conf.numeric) {
             // Handle range filters with support for multiple ranges (OR logic) and exclusions
-            const totalRange = totalRanges[conf.key] || [0, 100];
+            const totalRange = totalRanges[conf.key] || [0, conf.numeric ? Number.MAX_SAFE_INTEGER : 100];
             
             // Collect all include ranges and exclude ranges
             const includeRanges: [number, number][] = [];
@@ -683,7 +660,7 @@ export function tokensToFilterState(
                 includeRanges: finalIncludeRanges,
                 excludeRanges: finalExcludeRanges,
                 displayText,
-                semanticOnly
+                semanticOnly: conf.numeric || semanticOnly
             };
 
         } else if (conf.type === AdvFilterType.DROPDOWN) {
@@ -878,6 +855,8 @@ export function tokensToFilterState(
                         value: selection,
                         interactedWith: true,
                         wildcardPatterns: wildcardPatterns.length > 0 ? wildcardPatterns : undefined,
+                        countableTokens: conf.countable && (wildcardPatterns.length > 0 || exclusive || fieldTokens.length > 1)
+                            ? fieldTokens : undefined,
                         semanticOnly: semanticOnly || undefined,
                         exclusive: exclusive || undefined
                     };
@@ -1005,15 +984,20 @@ export function filterStateToSemanticText(
 
         const semanticKey = conf.semanticKey || conf.key;
 
+        if (state.countableTokens) {
+            parts.push(...state.countableTokens.map(token => token.rawText));
+            continue;
+        }
+
         if (conf.type === AdvFilterType.BOOLEAN) {
             const value = normalizeTriStateBooleanFilterValue(state.value);
             const expression = getBooleanFilterSemanticExpression(conf, value);
             if (expression) {
                 parts.push(expression);
             }
-        } else if (conf.type === AdvFilterType.RANGE) {
+        } else if (conf.type === AdvFilterType.RANGE || conf.numeric) {
             const [min, max] = state.value as [number, number];
-            const totalRange = totalRanges[key] || [0, 100];
+            const totalRange = totalRanges[key] || [0, conf.numeric ? Number.MAX_SAFE_INTEGER : 100];
             const extState = state as SemanticFilterState[string];
 
             // Handle exclude ranges (semantic-only)

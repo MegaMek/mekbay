@@ -1,0 +1,251 @@
+:host {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    margin-top: 16px;
+}
+
+.abilities-section > p {
+    text-align: center;
+    margin-bottom: 12px;
+}
+
+.ability-slot {
+    margin-bottom: 12px;
+}
+
+.formation-effect-card {
+    padding: 12px;
+    margin-bottom: 12px;
+
+    &.ineligible {
+        opacity: 0.75;
+    }
+}
+
+.formation-header {
+    margin-bottom: 8px;
+}
+
+.formation-effect-header {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+}
+
+.formation-effect-title {
+    font-weight: 600;
+    color: var(--text-color);
+}
+
+.formation-effect-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+.formation-effect-count {
+    margin-left: 4px;
+    color: var(--text-color-tertiary);
+    font-size: 0.8em;
+    line-height: 1.2;
+}
+
+.formation-effect-reset {
+    border: none;
+    background: transparent;
+    color: #999;
+    opacity: 0.75;
+    cursor: pointer;
+    padding: 2px;
+    display: flex;
+    width: 14px;
+}
+
+.formation-effect-reset:hover:not(:disabled),
+.formation-effect-reset:focus-visible {
+    color: red;
+    opacity: 1;
+}
+
+.formation-effect-reset:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.formation-effect-summary {
+    margin-bottom: 10px;
+    font-size: 0.85em;
+    color: var(--text-color-secondary);
+    line-height: 1.35;
+}
+
+.formation-effect-section {
+    &.ineligible {
+        opacity: 0.75;
+    }
+}
+
+.formation-effect-section + .formation-effect-section {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.formation-picker-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.formation-ability-slot {
+    margin-bottom: 0;
+}
+
+.formation-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 10px;
+}
+
+.dropdown-trigger {
+    width: 100%;
+    padding: 10px 12px;
+    cursor: pointer;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    text-align: left;
+    font-size: 1em;
+}
+
+.dropdown-trigger:hover {
+    border-color: #666;
+}
+
+.placeholder {
+    color: #888;
+}
+
+.selected-ability-info {
+    text-align: left;
+    padding: 10px 12px;
+    background-color: rgba(255, 255, 255, 0.05);
+}
+
+.ability-detail-header {
+    display: flex;
+    justify-content: space-between;
+    align-self: flex-start;
+    margin-bottom: 4px;
+    gap: 12px;
+
+    .group {
+        display: flex;
+        flex-direction: row;
+        gap: 4px;
+        flex-wrap: wrap;
+    }
+}
+
+.ability-detail-name {
+    font-weight: 600;
+    color: var(--text-color);
+}
+
+.ability-detail-cost {
+    font-size: 0.85em;
+    color: var(--bt-yellow);
+    padding: 2px 6px;
+    background: rgba(240, 192, 64, 0.15);
+    white-space: nowrap;
+    align-self: flex-start;
+}
+
+.ability-detail-rules {
+    font-size: 0.8em;
+    color: var(--text-color-tertiary);
+    margin-bottom: 6px;
+}
+
+.ability-detail-summary {
+    font-size: 0.9em;
+    color: var(--text-color-secondary);
+    line-height: 1.4;
+}
+
+.remove-btn {
+    background: transparent;
+    border: none;
+    color: #999;
+    cursor: pointer;
+    padding: 2px;
+    display: flex;
+}
+
+.remove-btn:hover {
+    color: red;
+}
+
+.ability-limits-info {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    background: rgba(255, 255, 255, 0.05);
+    font-size: 0.9em;
+    color: var(--text-color-secondary);
+    
+    .separator {
+        color: var(--text-color-tertiary);
+    }
+    
+    .over-limit {
+        color: red;
+        font-weight: 600;
+    }
+    
+    &.disabled-message {
+        color: var(--text-color-tertiary);
+        font-style: italic;
+    }
+}
+
+.dropdown-trigger:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.custom-badge {
+    font-size: 0.7em;
+    padding: 2px 5px;
+    background: var(--bt-yellow);
+    color: #000;
+    font-weight: 700;
+    text-transform: uppercase;
+    margin-right: 6px;
+    vertical-align: middle;
+}
+
+.clickable {
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.clickable:hover {
+    background-color: rgba(255, 255, 255, 0.08);
+}
+
+.unit-type-warning {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 0.78em;
+    color: orange;
+    font-style: italic;
+    justify-content: center;
+}

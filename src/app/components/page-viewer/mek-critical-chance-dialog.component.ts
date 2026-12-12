@@ -1,38 +1,44 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Author: Drake
 
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+
+import type {
+    MekCriticalChanceModifier,
+    MekCriticalChanceResult,
+} from '../../models/runtime/mek-critical-hit-v2';
+import { mekCriticalChanceTotal, resolveMekCriticalChance } from '../../models/runtime/mek-critical-hit-v2';
 import { DiceRollerComponent } from '../dice-roller/dice-roller.component';
-import {
-    resolveMekCriticalChance,
-    type MekCriticalChanceModifier,
-    type MekCriticalChanceResult,
-} from '../../utils/mek-critical-hit.util';
 
 export interface MekCriticalChanceDialogData {
+    /** The unit, when automation opens the dialog away from its record sheet. */
+    readonly subject?: string;
+    /** This check's place among the unit's queued critical checks, such as `1/2`. */
+    readonly queuePosition?: string;
     readonly locationLabel: string;
     readonly canBlowOff: boolean;
-    readonly industrialMek: boolean;
+    readonly industrialMek?: boolean;
     readonly modifiers?: readonly MekCriticalChanceModifier[];
-    readonly initialResult?: MekCriticalChanceResult;
-    readonly initialRoll?: readonly [number, number];
-    readonly onResultChange?: (result: MekCriticalChanceResult | null) => void;
-    readonly onRollChange?: (roll: readonly [number, number]) => void;
-    readonly manual?: boolean;
 }
 
 @Component({
     selector: 'mek-critical-chance-dialog',
-    standalone: true,
     imports: [DiceRollerComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         <div class="panel glass preventZoomReset framed-borders has-shadow" (click)="$event.stopPropagation()">
             <div class="header">Critical Chance: {{ data.locationLabel }}</div>
+            @if (data.queuePosition; as position) {
+                <div class="critical-queue-position" [title]="'Critical check ' + position + ' on this unit'">
+                    {{ position }}
+                </div>
+            }
             <div class="body">
                 <div class="critical-dialog-body">
+                    @if (data.subject; as subject) {
+                        <div class="critical-subject">{{ subject }}</div>
+                    }
                     <div class="roll-details critical-roll-details" aria-label="Critical chance modifiers">
                         <div class="roll-details-label">Modifiers</div>
                         <div class="modifiers critical-modifiers">
@@ -118,7 +124,7 @@ export interface MekCriticalChanceDialogData {
                         (click)="roll()"
                     >
                         <button
-                            class="random-button huge"
+                            class="random-button"
                             type="button"
                             aria-label="Roll critical chance"
                             title="Roll critical chance"
@@ -136,22 +142,17 @@ export interface MekCriticalChanceDialogData {
                             <dice-roller
                                 #roller
                                 [diceCount]="2"
-                                [initialResults]="data.initialRoll ?? null"
                                 [modifier]="modifierTotal()"
                                 (finished)="onFinished($event)"
                             />
                         </div>
                     </div>
-                    <div class="critical-result-slot">
-                        <div class="critical-table-hint">
-                            {{ criticalTableHint() }}
-                        </div>
-                    </div>
+                    <div class="critical-table-hint">{{ criticalTableHint }}</div>
                 </div>
             </div>
-            <div class="actions critical-dismiss-actions">
+            <div class="actions critical-chance-actions">
                 @if (result(); as currentResult) {
-                    <div class="critical-chance-options rolled-result-action">
+                    <div class="critical-chance-options">
                         <button
                             class="bt-button critical-result-action"
                             [class.success]="currentResult.kind === 'none'"
@@ -167,21 +168,19 @@ export interface MekCriticalChanceDialogData {
                     <div class="critical-manual-results">
                         <div class="critical-manual-results-label">Criticals</div>
                         <div class="critical-chance-options" aria-label="Set critical hit count manually">
-                            @for (manualResult of manualResults; track manualResult.label) {
+                            @for (manualResult of manualResults; track $index) {
                                 <button
                                     class="bt-button"
-                                    [class.success]="manualResult.result.kind === 'none'"
-                                    [class.primary]="manualResult.result.kind !== 'none'"
+                                    [class.success]="manualResult.kind === 'none'"
+                                    [class.primary]="manualResult.kind !== 'none'"
                                     type="button"
                                     [disabled]="isRolling()"
-                                    (click)="continueWith(manualResult.result)">{{ manualResult.label }}</button>
+                                    (click)="continueWith(manualResult)">{{ manualLabel(manualResult) }}</button>
                             }
                         </div>
                     </div>
                 }
-                <button class="bt-button" type="button" [disabled]="isRolling()" (click)="close()">
-                    {{ data.manual ? 'CANCEL' : 'CLOSE' }}
-                </button>
+                <button class="bt-button" type="button" [disabled]="isRolling()" (click)="close()">CLOSE</button>
             </div>
         </div>
     `,
@@ -194,7 +193,7 @@ export class MekCriticalChanceDialogComponent {
     private readonly dialogRef = inject(DialogRef<MekCriticalChanceResult | undefined>);
     readonly data = inject<MekCriticalChanceDialogData>(DIALOG_DATA);
     readonly roller = viewChild<DiceRollerComponent>('roller');
-    readonly result = signal<MekCriticalChanceResult | null>(this.data.initialResult ?? null);
+    readonly result = signal<MekCriticalChanceResult | null>(null);
     readonly modifiers = this.data.modifiers ?? [];
     readonly isRolling = computed(() => this.roller()?.isRolling() ?? false);
     private readonly optionalModifiers = signal(new Set(
@@ -203,35 +202,32 @@ export class MekCriticalChanceDialogComponent {
     ));
     readonly situationalModifierEnabled = signal(false);
     readonly situationalModifier = signal(0);
-    readonly manualResults: readonly { label: string; result: MekCriticalChanceResult }[] = [
-        { label: 'NO CRITICAL', result: { kind: 'none' } },
-        { label: '1', result: { kind: 'critical-hits', count: 1 } },
-        { label: '2', result: { kind: 'critical-hits', count: 2 } },
-        {
-            label: this.data.canBlowOff ? 'BLOWN OFF' : '3',
-            result: resolveMekCriticalChance(12, this.data.canBlowOff, this.data.industrialMek),
-        },
-    ];
+    /** Every result of the table, for a player who rolled real dice. */
+    readonly manualResults: readonly MekCriticalChanceResult[] = [
+        7, 9, 11, 12, ...(this.data.industrialMek && !this.data.canBlowOff ? [14] : []),
+    ].map(total => resolveMekCriticalChance(total, this.data.canBlowOff, this.data.industrialMek));
+    readonly criticalTableHint = this.data.industrialMek
+        ? `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12–13: ${this.data.canBlowOff ? 'blow off' : '3'} | 14: ${this.data.canBlowOff ? 'blow off' : '4'}`
+        : `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12: ${this.data.canBlowOff ? 'blow off' : '3'}`;
     readonly modifierTotal = computed(() => this.modifiers.reduce((total, modifier) =>
         total + (!modifier.optional || this.optionalModifiers().has(modifier.label) ? modifier.value : 0),
     this.situationalModifierEnabled() ? this.situationalModifier() : 0));
 
     roll(): void {
-        if (this.isRolling()) return;
-        this.roller()?.roll();
+        if (!this.isRolling()) this.roller()?.roll();
     }
 
     onFinished(event: { readonly results: readonly number[] }): void {
-        if (event.results.length === 2) {
-            this.data.onRollChange?.([event.results[0], event.results[1]]);
-        }
         this.resolveRoll(event.results.reduce((total, die) => total + die, 0));
     }
 
     private resolveRoll(raw: number): void {
-        const modifier = this.modifierTotal();
-        const modified = Math.min(this.data.industrialMek ? 14 : 12, raw + modifier);
-        this.setResult(resolveMekCriticalChance(modified, this.data.canBlowOff, this.data.industrialMek));
+        const modified = mekCriticalChanceTotal(raw, this.modifierTotal(), this.data.industrialMek);
+        this.result.set(resolveMekCriticalChance(
+            modified,
+            this.data.canBlowOff,
+            this.data.industrialMek ?? false,
+        ));
     }
 
     optionalModifierEnabled(modifier: MekCriticalChanceModifier): boolean {
@@ -262,7 +258,7 @@ export class MekCriticalChanceDialogComponent {
         const roller = this.roller();
         const results = roller?.diceResults();
         if (!roller?.rollFinished() || !results || results.some(value => value === null)) {
-            this.setResult(null);
+            this.result.set(null);
             return;
         }
         this.resolveRoll(results.reduce<number>((total, die) => total + (die ?? 0), 0));
@@ -272,33 +268,22 @@ export class MekCriticalChanceDialogComponent {
         return value >= 0 ? `+${value}` : String(value);
     }
 
+    manualLabel(result: MekCriticalChanceResult): string {
+        if (result.kind === 'none') return 'NO CRITICAL';
+        return result.kind === 'blown-off' ? 'BLOWN OFF' : String(result.count);
+    }
+
     continueLabel(result: MekCriticalChanceResult): string {
         if (result.kind === 'none') return 'NO CRITICAL HITS';
         if (result.kind === 'blown-off') return 'APPLY BLOWN-OFF';
         return `APPLY ${result.count} CRITICAL${result.count === 1 ? '' : 'S'}`;
     }
 
-    criticalTableHint(): string {
-        const twelve = this.data.canBlowOff ? 'blow off' : '3';
-        if (!this.data.industrialMek) {
-            return `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12: ${twelve}`;
-        }
-        const fourteen = this.data.canBlowOff ? 'blow off' : '4';
-        return `2–7: No Critical | 8–9: 1 | 10–11: 2 | 12–13: ${twelve} | 14+: ${fourteen}`;
-    }
-
     continueWith(result: MekCriticalChanceResult): void {
-        this.setResult(result);
         this.dialogRef.close(result);
     }
 
     close(): void {
-        if (this.isRolling()) return;
-        this.dialogRef.close(undefined);
-    }
-
-    private setResult(result: MekCriticalChanceResult | null): void {
-        this.result.set(result);
-        this.data.onResultChange?.(result);
+        if (!this.isRolling()) this.dialogRef.close();
     }
 }

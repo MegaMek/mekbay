@@ -66,13 +66,10 @@
     transition: color 0.15s ease;
 }
 
-.add-tag-btn:hover {
+.add-tag-btn:hover,
+.add-tag-btn.tagged,
+.readonly-tag-icon {
     color: var(--bt-yellow);
-}
-
-.add-tag-btn svg,
-.readonly-tag-icon svg {
-    display: block;
 }
 
 .readonly-tag-icon {

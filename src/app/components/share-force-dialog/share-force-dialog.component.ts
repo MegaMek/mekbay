@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { OptionsService } from '../../services/options.service';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { ForceBuilderService } from '../../services/force-builder.service';
+import { ForcePersistenceService } from '../../services/force-persistence.service';
 import { ToastService } from '../../services/toast.service';
 import { copyTextToClipboard } from '../../utils/clipboard.util';
 import { buildShareUrl } from '../../utils/share-url.util';
@@ -24,7 +26,6 @@ export interface ShareForceDialogData {
 
 @Component({
     selector: 'share-force-dialog',
-    standalone: true,
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [ForcePreviewComponent],
     host: {
@@ -84,7 +85,7 @@ export interface ShareForceDialogData {
                             EXCEL
                         }
                     </button>
-                    @if (force.gameSystem === GameSystem.CLASSIC) {
+                    @if (force.gameSystem === GameSystem.CBT) {
                         <button class="bt-button export-btn" (click)="exportToMUL()" [disabled]="isExporting()">
                             @if (isExporting()) {
                                 EXPORTING...
@@ -174,9 +175,11 @@ export interface ShareForceDialogData {
 })
 
 export class ShareForceDialogComponent {
+    private readonly optionsService = inject(OptionsService);
     public dialogRef = inject<DialogRef<string | number | null, ShareForceDialogComponent>>(DialogRef);
     private data: ShareForceDialogData = inject(DIALOG_DATA);
     forceBuilderService = inject(ForceBuilderService);
+    private readonly forcePersistence = inject(ForcePersistenceService);
     toastService = inject(ToastService);
     private dialogsService = inject(DialogsService);
     instanceId = signal<string | null>(null);
@@ -201,8 +204,8 @@ export class ShareForceDialogComponent {
     }
 
     async exportToExcel() {
-        const forceUnits = this.force.units();
-        if (!forceUnits || forceUnits.length === 0) {
+        const members = this.force.members();
+        if (members.length === 0) {
             this.toastService.showToast('No units to export.', 'error');
             return;
         }
@@ -215,8 +218,8 @@ export class ShareForceDialogComponent {
         this.isExporting.set(true);
         try {
             const { exportForceToExcel } = await import('../../utils/excel-export.util');
-            await exportForceToExcel(this.force);
-            this.toastService.showToast(`Exported ${forceUnits.length} units to Excel.`, 'success');
+            await exportForceToExcel(this.force, members, undefined, this.optionsService.options().displayUnitNameFormat);
+            this.toastService.showToast(`Exported ${members.length} units to Excel.`, 'success');
         } catch (err) {
             console.error('Failed to export to Excel:', err);
             this.toastService.showToast('Failed to export to Excel.', 'error');
@@ -226,8 +229,8 @@ export class ShareForceDialogComponent {
     }
 
     async exportToCSV() {
-        const forceUnits = this.force.units();
-        if (!forceUnits || forceUnits.length === 0) {
+        const members = this.force.members();
+        if (members.length === 0) {
             this.toastService.showToast('No units to export.', 'error');
             return;
         }
@@ -240,8 +243,8 @@ export class ShareForceDialogComponent {
         this.isExporting.set(true);
         try {
             const { exportForceToCSV } = await import('../../utils/excel-export.util');
-            await exportForceToCSV(this.force);
-            this.toastService.showToast(`Exported ${forceUnits.length} units to CSV.`, 'success');
+            await exportForceToCSV(this.force, members, undefined, this.optionsService.options().displayUnitNameFormat);
+            this.toastService.showToast(`Exported ${members.length} units to CSV.`, 'success');
         } catch (err) {
             console.error('Failed to export to CSV:', err);
             this.toastService.showToast('Failed to export to CSV.', 'error');
@@ -251,11 +254,11 @@ export class ShareForceDialogComponent {
     }
 
     async exportToMUL() {
-        const forceUnits = this.force.units();
-        if (this.force.gameSystem !== GameSystem.CLASSIC) {
+        const members = this.force.members();
+        if (this.force.gameSystem !== GameSystem.CBT) {
             return;
         }
-        if (!forceUnits || forceUnits.length === 0) {
+        if (members.length === 0) {
             this.toastService.showToast('No units to export.', 'error');
             return;
         }
@@ -264,7 +267,7 @@ export class ShareForceDialogComponent {
         try {
             const { exportForceToMul } = await import('../../utils/mul-file.util');
             await exportForceToMul(this.force as CBTForce);
-            this.toastService.showToast(`Exported ${forceUnits.length} units to MUL.`, 'success');
+            this.toastService.showToast(`Exported ${members.length} units to MUL.`, 'success');
         } catch (err) {
             console.error('Failed to export to MUL:', err);
             this.toastService.showToast('Failed to export to MUL.', 'error');
@@ -278,8 +281,8 @@ export class ShareForceDialogComponent {
         // Single-force clean URL (units-based, for sharing without instance IDs)
         const singleForceParams = buildForceQueryParams(this.force);
 
-        // Instance ID of the current force
-        const instanceId = this.force.instanceId() || null;
+        // A live link needs a stored force; a roster not saved yet has only its clean link.
+        const instanceId = this.forcePersistence.hasStoredForceIdentity(this.force) ? this.force.instanceId() : null;
         this.instanceId.set(instanceId);
 
         this.shareLiveUrl.set(instanceId

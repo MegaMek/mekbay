@@ -1,0 +1,999 @@
+// Size the weapon rows to the available panel width.
+:host {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    container: weapons-panel / inline-size;
+}
+
+.weapons-equipment-panel {
+    --weapon-equipment-title-height: 30px;
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(4, var(--equipment-range-column, 42px)) var(--equipment-action-column, fit-content(420px));
+    --equipment-name-column: minmax(140px, 1fr);
+    --weapon-equipment-columns: 0px var(--weapon-equipment-content-columns) 0px;
+    width: 100%;
+    margin-inline: auto;
+    align-items: center;
+
+    @media (max-height: 600px) {
+        --weapon-equipment-title-height: 24px;
+    }
+}
+
+.secondary-controls-toggle { display: none; }
+.mobile-group-selection { display: none; }
+
+.weapons-equipment-panel.hide-actions-column {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(4, var(--equipment-range-column, 42px));
+}
+
+.weapons-equipment-panel.has-targets {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-target-column, 38px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(4, var(--equipment-range-column, 42px)) var(--equipment-action-column, fit-content(420px));
+}
+
+.weapons-equipment-panel.has-targets.hide-actions-column {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-target-column, 38px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(4, var(--equipment-range-column, 42px));
+}
+
+.weapons-equipment-panel.ground-extreme-ranges {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(5, var(--equipment-range-column, 42px)) var(--equipment-action-column, fit-content(420px));
+}
+
+.weapons-equipment-panel.ground-extreme-ranges.hide-actions-column {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(5, var(--equipment-range-column, 42px));
+}
+
+.weapons-equipment-panel.ground-extreme-ranges.has-targets {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-target-column, 38px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(5, var(--equipment-range-column, 42px)) var(--equipment-action-column, fit-content(420px));
+}
+
+.weapons-equipment-panel.ground-extreme-ranges.has-targets.hide-actions-column {
+    --weapon-equipment-content-columns: var(--equipment-drag-column, 24px) var(--equipment-selection-column, 28px) var(--equipment-target-column, 38px) var(--equipment-name-column, fit-content(100%)) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-stat-column, 42px) var(--equipment-damage-column, fit-content(200px)) repeat(5, var(--equipment-range-column, 42px));
+}
+
+.weapon-equipment-grid {
+    display: grid;
+    grid-template-columns: var(--weapon-equipment-columns);
+    gap: 4px;
+    align-self: center;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow: visible;
+    touch-action: pan-y pinch-zoom;
+}
+
+.range-footnote {
+    grid-column: 2 / -2;
+    padding: 4px 8px;
+}
+
+.weapon-equipment-header,
+.weapon-equipment-row {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 4px;
+    align-items: center;
+    padding: 4px;
+}
+
+.weapon-equipment-header {
+    position: sticky;
+    margin-top: -1px;
+    top: calc(var(--weapon-equipment-sticky-top, 0px) + var(--weapon-equipment-title-height) - 1px);
+    z-index: 2;
+    background: var(--background-color);
+    color: var(--text-color-secondary);
+    font-size: 0.78rem;
+    font-weight: 700;
+    min-height: 16px;
+}
+
+.weapons-equipment-panel.aero-ranges .weapon-equipment-header {
+    min-height: 32px;
+}
+
+.range-header {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.05;
+}
+
+.range-caption {
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.name-header,
+.tn-header,
+.actions-header {
+    justify-self: stretch;
+    text-align: left;
+}
+
+.tn-header {
+    text-align: center;
+}
+
+.actions-header {
+    padding-left: 4px;
+}
+
+.weapon-equipment-section {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 0;
+}
+
+.weapon-equipment-section h3 {
+    position: sticky;
+    // A host that pins its own heading above the panel says where that heading ends.
+    top: var(--weapon-equipment-sticky-top, 0px);
+    z-index: 3;
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    align-items: center;
+    min-height: var(--weapon-equipment-title-height);
+    box-sizing: border-box;
+    background: var(--background-color);
+    text-align: left;
+    margin: 0;
+    padding: 0;
+    color: var(--text-color-secondary);
+    font-size: 0.9rem;
+    letter-spacing: 0;
+    text-transform: uppercase;
+}
+
+.section-title {
+    grid-column: 2 / -2;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    padding: 2px 8px;
+    overflow-wrap: anywhere;
+}
+
+.section-skill {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    white-space: nowrap;
+    
+    .value {
+        color: var(--text-color);
+        font-size: 1.32em;
+        line-height: 0;
+    }
+}
+
+.grid-fill {
+    min-width: 0;
+    pointer-events: none;
+}
+
+.grid-fill-left {
+    grid-column: 1;
+}
+
+.grid-fill-right {
+    grid-column: -2 / -1;
+}
+
+.centered-header,
+.centered-cell {
+    display: inline-flex;
+    gap: 3px;
+    align-items: center;
+    justify-content: center;
+    justify-self: center;
+}
+
+.hit-header svg,
+.hit-cell svg {
+    width: 14px;
+    height: 14px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+}
+
+.weapon-equipment-list {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+    gap: 1px;
+    margin-top: 4px;
+    font-size: 0.82rem;
+}
+
+.weapon-equipment-row {
+    border-bottom: 1px solid var(--border-color);
+
+    &:last-child {
+        border-bottom: 0;
+    }
+}
+
+.weapon-equipment-row.destroyed-entry .equipment-name {
+    text-decoration-line: line-through;
+}
+
+.weapon-equipment-row.disabled-entry {
+    color: var(--text-color-secondary);
+}
+
+.weapon-equipment-row.operation-disabled-entry {
+    color: var(--text-color-secondary);
+}
+
+.weapon-equipment-row.disabled-entry .equipment-name {
+    text-decoration-line: line-through;
+}
+
+.weapon-equipment-row.mga-array-row {
+    border-top: 1px solid var(--border-color);
+    background: color-mix(in srgb, var(--bt-yellow-background) 28%, transparent);
+}
+
+.weapon-equipment-row.mga-member-row {
+    border-left: 3px solid var(--border-color);
+    background: color-mix(in srgb, var(--background-color-light) 55%, transparent);
+}
+
+.weapon-equipment-row.mga-member-controlled .equipment-name {
+    color: var(--text-color-secondary);
+}
+
+.weapon-equipment-row.cdk-drag-preview {
+    grid-template-columns: var(--weapon-equipment-columns);
+    width: 100%;
+    box-sizing: border-box;
+    background: transparent;
+    border-bottom-color: transparent;
+    opacity: 1;
+    overflow: hidden;
+    padding: 4px;
+    gap: 4px;
+}
+
+.weapon-equipment-row.cdk-drag-placeholder {
+    opacity: 0.3;
+}
+
+.modifier.destroyed {
+    color: var(--damage-color);
+    text-decoration-line: line-through;
+}
+
+.modifier.disabled {
+    color: var(--text-color-secondary);
+}
+
+.modifier.fired {
+    padding: 0 4px;
+    border: 1px solid var(--bt-yellow-strong);
+    border-radius: 3px;
+    color: var(--bt-yellow-strong);
+    font-weight: 700;
+    text-transform: uppercase;
+}
+
+.drag-cell,
+.select-cell,
+.select-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.select-header .ranged-select-all {
+    width: 14px;
+    height: 14px;
+}
+
+.target-selector {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: #111;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.target-selector.target-selected {
+    border-color: rgba(255, 255, 255, 0.55);
+}
+
+.target-selector.target-mixed:not(.target-selected)::before {
+    content: '';
+    display: block;
+    width: 8px;
+    height: 2px;
+    background: var(--text-color-secondary);
+}
+
+.target-selector:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.drag-cell {
+    grid-column: 2;
+}
+
+.select-cell {
+    grid-column: 3;
+}
+
+.tn-cell {
+    grid-column: 4;
+    justify-self: center;
+    min-width: 28px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+
+.tn-cell[data-tooltip-host] {
+    cursor: help;
+}
+
+.tn-value {
+    display: block;
+    text-align: center;
+    font-weight: 900;
+    font-size: 1.5em;
+    font-variant-numeric: tabular-nums;
+    background: #222;
+    color: var(--text-color);
+    border: 1px solid var(--text-color-secondary);
+    max-width: 28px;
+    width: 28px;
+}
+
+
+// Opens the target's paperdoll; shows the location the weapon aims at.
+.aim-toggle {
+    width: 28px;
+    padding: 0;
+    border: 1px solid var(--text-color-secondary);
+    border-radius: 2px;
+    background: transparent;
+    color: var(--text-color-secondary);
+    font-size: 0.62em;
+    font-weight: 800;
+    line-height: 1.5;
+    cursor: pointer;
+
+    &.aimed {
+        border-color: var(--bt-yellow-strong);
+        background: var(--bt-yellow-strong);
+        color: #000;
+    }
+
+    &:disabled {
+        cursor: default;
+    }
+}
+
+.tn-cell.out-of-range .tn-value {
+    color: var(--damage-color);
+    border-color: var(--damage-color);
+}
+
+.name-cell {
+    grid-column: 4;
+    font-weight: 500;
+}
+
+.hit-cell {
+    grid-column: 5;
+
+    .hit-value {
+        font-weight: 800;
+        font-size: 1.2em;
+    }
+}
+
+.hit-cell.weakened {
+    color: var(--damage-color);
+}
+
+.location-cell {
+    grid-column: 6;
+}
+
+.heat-cell {
+    grid-column: 7;
+}
+
+.heat-cell.damaged {
+    color: var(--damage-color);
+}
+
+.damage-cell {
+    grid-column: 8;
+}
+
+.min-cell {
+    grid-column: 9;
+}
+
+.min-cell.minimum-range-active .min-value {
+    color: var(--damage-color);
+    font-weight: 800;
+    font-size: 1.4em;
+}
+
+.range-short {
+    grid-column: 10;
+}
+
+.range-medium {
+    grid-column: 11;
+}
+
+.range-long {
+    grid-column: 12;
+}
+
+.range-extreme {
+    grid-column: 12;
+}
+
+.weapons-equipment-panel.ground-extreme-ranges .range-extreme {
+    grid-column: 13;
+}
+
+.weapons-equipment-panel.aero-ranges .range-short {
+    grid-column: 9;
+}
+
+.weapons-equipment-panel.aero-ranges .range-medium {
+    grid-column: 10;
+}
+
+.weapons-equipment-panel.aero-ranges .range-long {
+    grid-column: 11;
+}
+
+.actions-cell {
+    grid-column: 13;
+    min-width: 0;
+}
+
+.weapons-equipment-panel.ground-extreme-ranges .actions-cell {
+    grid-column: 14;
+}
+
+.weapons-equipment-panel.has-targets .name-cell {
+    grid-column: 5;
+}
+
+.weapons-equipment-panel.has-targets .hit-cell {
+    grid-column: 6;
+}
+
+.weapons-equipment-panel.has-targets .location-cell {
+    grid-column: 7;
+}
+
+.weapons-equipment-panel.has-targets .heat-cell {
+    grid-column: 8;
+}
+
+.weapons-equipment-panel.has-targets .damage-cell {
+    grid-column: 9;
+}
+
+.weapons-equipment-panel.hide-heat-column .damage-header,
+.weapons-equipment-panel.hide-heat-column .damage-cell {
+    grid-column: span 2;
+}
+
+.weapons-equipment-panel.has-targets .min-cell {
+    grid-column: 10;
+}
+
+.weapons-equipment-panel.has-targets .range-short {
+    grid-column: 11;
+}
+
+.weapons-equipment-panel.has-targets .range-medium {
+    grid-column: 12;
+}
+
+.weapons-equipment-panel.has-targets .range-long {
+    grid-column: 13;
+}
+
+.weapons-equipment-panel.has-targets .range-extreme {
+    grid-column: 13;
+}
+
+.weapons-equipment-panel.has-targets.ground-extreme-ranges .range-extreme {
+    grid-column: 14;
+}
+
+.weapons-equipment-panel.has-targets.aero-ranges .range-short {
+    grid-column: 10;
+}
+
+.weapons-equipment-panel.has-targets.aero-ranges .range-medium {
+    grid-column: 11;
+}
+
+.weapons-equipment-panel.has-targets.aero-ranges .range-long {
+    grid-column: 12;
+}
+
+.weapons-equipment-panel.has-targets .actions-cell {
+    grid-column: 14;
+}
+
+.weapons-equipment-panel.has-targets.ground-extreme-ranges .actions-cell {
+    grid-column: 15;
+}
+
+.drag-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 24px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    background: transparent;
+    color: var(--text-color-secondary);
+    cursor: grab;
+    font-size: 0.9rem;
+    letter-spacing: -1px;
+}
+
+.name-cell {
+    display: flex;
+    gap: 2px 5px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    min-width: 100px;
+}
+
+.equipment-name {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    text-align: left;
+}
+
+.mga-branch {
+    flex: 0 0 14px;
+    width: 14px;
+    height: 24px;
+    margin-top: -24px;
+    margin-left: 14px;
+    border-bottom: 1px solid var(--text-color-secondary);
+    border-left: 1px solid var(--text-color-secondary);
+}
+
+.weapon-equipment-row.mga-member-row + .weapon-equipment-row.mga-member-row .mga-branch {
+    height: 38px;
+    margin-top: -38px;
+}
+
+.mga-membership-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 16px;
+    padding: 1px 5px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color-light);
+    color: var(--text-color-secondary);
+    font-size: 0.78rem;
+    font-weight: 500;
+    line-height: 1.2;
+    white-space: nowrap;
+}
+
+.mga-array-summary {
+    border-color: color-mix(in srgb, var(--bt-yellow-strong) 60%, var(--border-color));
+    color: var(--text-color);
+}
+
+.modifier {
+    flex: 0 0 auto;
+    color: var(--text-color-secondary);
+    font-size: 0.9em;
+    font-style: italic;
+}
+
+.mode-choice,
+.control-select,
+.mode-badge {
+    flex: 0 1 auto;
+    color: var(--text-color-secondary);
+    line-height: 1.2;
+}
+
+.mode-badge {
+    max-width: 160px;
+    border: 1px solid var(--border-color);
+    background: var(--background-color-light);
+    font: inherit;
+}
+
+.mode-choice,
+.control-select {
+    width: auto;
+    min-width: 54px;
+    max-width: 160px;
+}
+
+.mode-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.range-cell {
+    min-width: 32px;
+    height: 26px;
+    padding: 0 4px;
+    white-space: nowrap;
+    border: 1px solid var(--border-color);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.range-cell:disabled {
+    cursor: not-allowed;
+    color: var(--text-color-tertiary);
+}
+
+.weapon-equipment-row.destroyed-entry .range-cell:not(:disabled) {
+    border-color: #700;
+}
+
+.range-cell.selected-range {
+    border-color: var(--bt-yellow-strong);
+    background: var(--range-selection-color, var(--bt-yellow));
+    color: #111;
+    font-weight: 700;
+}
+
+.range-cell.out-of-range {
+    border-color: var(--damage-color);
+    background: color-mix(in srgb, var(--damage-color) 18%, transparent);
+    color: var(--damage-color);
+    font-weight: 800;
+}
+
+.grouped-cells,
+.range-cells {
+    display: contents;
+}
+
+.actions-cell,
+.controls-cell {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.controls-cell .bt-button,
+.controls-cell .control-label {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.actions-cell .bt-button {
+    min-height: 24px;
+    height: 24px;
+    padding-block: 0;
+    font-size: 0.78rem;
+}
+
+.actions-cell .bt-button.square-small {
+    width: 24px;
+    min-width: 24px;
+}
+
+.damage-cell {
+    min-width: 90px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+}
+
+.control-label {
+    color: var(--text-color-secondary);
+}
+
+.ammo-cell.empty-ammo {
+    color: var(--damage-color);
+    font-weight: bold;
+}
+
+.ammo-cell.destroyed-ammo .ammo-choice-static {
+    color: var(--damage-color);
+    text-decoration-line: line-through;
+}
+
+.ammo-cell.disabled-ammo .ammo-choice-static {
+    color: var(--disabled-color);
+}
+
+.ammo-stepper-button {
+    flex: 0 0 24px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    cursor: pointer;
+    font: inherit;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--text-color);
+}
+
+.ammo-stepper-button:disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+
+.ammo-cell {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    min-width: 0;
+}
+
+.ammo-cell > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ammo-choice {
+    width: 100%;
+    min-width: 0;
+}
+
+.ammo-choice-static {
+    width: 100%;
+    min-width: 0;
+    min-height: 24px;
+    border: 1px solid transparent;
+    font: inherit;
+    display: inline-flex;
+    align-items: center;
+    border-color: transparent;
+    padding: 0px 4px;
+}
+
+.mode-choice,
+.control-select,
+.control-button,
+.ammo-choice {
+    min-height: 24px;
+    align-items: center;
+    display: flex;
+    font-size: 0.8rem;
+    font-weight: normal;
+    color: var(--text-color);
+}
+
+.control-button {
+    background-color: var(--picker-choice-normal-color);
+    color: var(--picker-choice-normal-text-color, var(--text-color));
+
+    &.active {
+        background: var(--picker-choice-selected-color, var(--bt-yellow-background-bright));
+        color: var(--picker-choice-selected-text-color, var(--picker-choice-normal-text-color, var(--text-color)));
+    }
+
+    &.active.muted-active {
+        background: var(--picker-choice-muted-selected-color, var(--bt-yellow-background));
+        color: var(--picker-choice-muted-selected-text-color, var(--picker-choice-selected-text-color, var(--picker-choice-normal-text-color, var(--text-color))));
+    }
+
+    &:disabled {
+        background: var(--picker-choice-disabled-color);
+        color: var(--picker-choice-disabled-text-color, var(--picker-choice-normal-text-color, var(--text-color-secondary)));
+    }
+}
+
+.control-button.escalating-failure-sequence-control {
+    width: 32px;
+    min-width: 32px;
+    justify-content: center;
+    padding-inline: 0;
+}
+
+.control-button.escalating-failure-sequence-control + .control-button.escalating-failure-sequence-control {
+    margin-left: -4px;
+}
+
+.weapons-equipment-panel {
+    .weapon-equipment-list { margin-top: 0; }
+    .weapon-equipment-header { font-size: .72rem; }
+    .weapon-equipment-row { cursor: pointer; }
+    .weapon-equipment-row:hover { background-color: var(--hover-highlight-transparent); }
+    .weapon-equipment-row.row-selected { background-color: color-mix(in srgb, var(--primary-focus-color) 10%, transparent); box-shadow: inset 3px 0 var(--primary-focus-color); }
+    .name-cell { min-width: 0; }
+    .equipment-name { font-weight: 600; overflow-wrap: anywhere; }
+    .actions-cell { flex-wrap: wrap; }
+    .secondary-controls-toggle { align-items: center; justify-content: center; gap: 6px; min-width: 26px; min-height: 26px; margin-left: auto; padding: 2px 6px; font-size: .7rem; cursor: pointer; order: 1; }
+    .secondary-controls-toggle .chevron { --chevron-size: 12px; }
+    .current-ammo { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
+    .secondary-controls-toggle[aria-expanded='true'] { --btn-text-color: var(--primary-focus-color); --btn-border-color: var(--primary-focus-color); }
+    button:focus-visible, input:focus-visible { outline: 2px solid var(--primary-focus-color); outline-offset: 2px; }
+}
+
+@container weapons-panel (max-width: 1050px) {
+    .weapons-equipment-panel {
+        --equipment-action-column: 0px;
+        .secondary-controls-toggle { display: inline-flex; max-width: 100%; }
+        .name-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+        .equipment-name { flex: 1 1 70px; }
+        .actions-header { display: none; }
+        .group-actions { display: none; }
+        .controls-expanded .group-actions { display: block; grid-column: 1 / -1; padding: 4px 8px 4px 36px; border-top: 1px dashed var(--border-color); background: color-mix(in srgb, var(--text-color) 3%, transparent); }
+        .controls-expanded .actions-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+        .controls-expanded .ammo-cell { flex: 0 1 auto; width: auto; max-width: 100%; }
+        .controls-expanded .controls-cell { flex: 0 0 auto; max-width: 100%; }
+        .controls-expanded .ammo-cell > .grouped-cells { display: flex; flex-wrap: nowrap; gap: 4px; width: 100%; align-items: center; }
+        .controls-expanded .ammo-choice, .controls-expanded .ammo-choice-static { width: auto; min-width: 0; flex: 0 1 auto; }
+        .controls-expanded .ammo-stepper-button { flex: 0 0 32px; width: 32px; min-height: 32px; }
+        .controls-expanded .controls-cell .bt-button { min-height: 36px; }
+        .ammo-choice, .ammo-choice-static { white-space: normal; overflow-wrap: anywhere; }
+    }
+}
+
+/*
+ * Phones: a two-line card per row, with the weapon name on top and,
+ * below, a stat strip with small captions over the values and the range boxes pushed right.
+ * Each row wraps its range boxes onto their own line only when they don't fit beside its stats.
+ */
+@mixin card-layout {
+    .weapon-equipment-grid { display: flex; flex-direction: column; gap: 0; }
+    .weapon-equipment-header, .grid-fill, .drag-cell { display: none; }
+    .weapon-equipment-section { display: flex; flex-direction: column; }
+    .section-title { display: flex; gap: 6px; padding: 4px 8px; font-size: .78rem; }
+    .section-title-text { flex: 1; }
+    .mobile-group-selection:has(input, button) { display: flex; align-items: center; justify-content: center; width: 24px; flex: 0 0 24px; }
+    .mobile-group-selection input, .mobile-group-selection button { width: 18px; height: 18px; }
+    .weapon-equipment-list { display: flex; flex-direction: column; margin: 0; gap: 0; }
+    .weapon-equipment-row, .weapon-equipment-row:last-child {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: flex-end;
+        gap: 3px 10px;
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0;
+        padding: 5px 8px 6px;
+        border: 0;
+        border-bottom: 1px solid var(--border-color);
+        font-size: .8rem;
+    }
+    .weapon-equipment-row.mga-member-row { width: calc(100% - 16px); margin-left: 16px; }
+    .mga-branch { flex: 0 0 14px; width: 14px; height: 14px; margin: -14px 0 0; }
+    .mga-membership-badge { font-size: .7rem; }
+    .grouped-cells { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .group-identity { flex-basis: 100%; min-height: 26px; }
+    .select-cell { flex: 0 0 24px; }
+    .tn-cell { flex: 0 0 28px; }
+    .name-cell { flex: 1; min-width: 0; font-size: .85rem; }
+    .group-stats { flex-wrap: wrap; align-items: flex-end; gap: 2px 14px; }
+    .group-ranges { margin-left: auto; align-items: flex-end; gap: 6px; }
+    .group-actions { flex-basis: 100%; padding-left: 0; }
+    .meta-cell { flex-direction: column; align-items: flex-start; justify-content: flex-end; gap: 2px; width: auto; min-width: 0; line-height: 1.1; }
+    .meta-cell::before, .range-cell::before {
+        content: attr(data-label);
+        color: var(--text-color-tertiary);
+        font-size: .56rem;
+        font-weight: 700;
+        letter-spacing: .06em;
+        line-height: 1;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+    .hit-cell .hit-value { font-size: 1.1em; line-height: 1; }
+    .damage-cell { flex-grow: 0; }
+    .range-cells.meta-cell::before, .ammo-cell::before { display: none; }
+    .range-cells { display: flex; gap: 3px; }
+    .range-cell { display: inline-flex; flex-direction: column; align-items: center; min-width: 34px; padding: 0 3px; font-size: .8rem; }
+    /* Stats and MIN are borderless boxes like the range bands beside them, so their labels and values line up. */
+    .group-stats .meta-cell, .min-cell, .range-cell { box-sizing: border-box; justify-content: center; gap: 2px; min-height: 32px; line-height: 1; }
+    .group-stats .meta-cell, .min-cell { border: 1px solid transparent; }
+    .min-cell { align-items: center; }
+    .actions-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+    .ammo-cell { flex-direction: row; align-items: center; flex: 0 1 auto; max-width: 100%; }
+    .ammo-cell > .grouped-cells { flex-wrap: nowrap; gap: 4px; }
+}
+
+@container weapons-panel (max-width: 600px) {
+    .weapons-equipment-panel {
+        @include card-layout;
+        // Cards are tall: a pinned section title would cost a phone too much of its view.
+        .weapon-equipment-section h3 { position: static; }
+        .group-actions { display: none; }
+        .controls-expanded .group-actions { display: block; padding-left: 8px; }
+    }
+}
+
+/*
+ * Wide tables show ammo and controls inline. Ammo fills the column so its steppers, and the
+ * HIT/mode buttons after them, land on the same x in every row.
+ */
+@container weapons-panel (min-width: 1051px) {
+    .weapons-equipment-panel {
+        .actions-cell { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 6px; }
+        .ammo-cell { grid-column: 1; display: flex; width: 100%; }
+        .ammo-choice, .ammo-choice-static { flex: 1 1 auto; }
+        .controls-cell { grid-column: 2; justify-content: flex-end; }
+        .empty-row-controls { display: none; }
+    }
+}
+
+/* Mouse-driven tables can be denser than the touch targets phones need. */
+@container weapons-panel (min-width: 601px) {
+    @media (pointer: fine) {
+        .weapons-equipment-panel {
+            .weapon-equipment-row { padding-block: 2px; }
+            .range-cell { height: 24px; }
+            .secondary-controls-toggle { min-height: 22px; }
+        }
+    }
+}
+
+@media (pointer: coarse) {
+    .weapons-equipment-panel {
+        .controls-expanded .ammo-stepper-button { flex-basis: 44px; width: 44px; }
+        .controls-expanded .ammo-choice, .controls-expanded .ammo-stepper-button, .controls-expanded .controls-cell .bt-button { min-height: 44px; }
+    }
+}
+
+@container weapons-panel (min-width: 601px) and (max-width: 850px) {
+    .weapons-equipment-panel {
+        --equipment-drag-column: 16px;
+        --equipment-selection-column: 24px;
+        --equipment-target-column: 30px;
+        --equipment-stat-column: 28px;
+        --equipment-damage-column: minmax(54px, 90px);
+        --equipment-range-column: 34px;
+        --equipment-name-column: minmax(110px, 1fr);
+        .weapon-equipment-header, .weapon-equipment-row { gap: 2px; padding: 3px; font-size: 12px; }
+        .name-cell, .secondary-controls-toggle { font-size: 12px; }
+        .hit-cell, .location-cell, .heat-cell, .damage-cell, .min-cell { min-width: 0; }
+        .range-cell { min-width: 0; width: 100%; }
+        .secondary-controls-toggle { padding-inline: 4px; min-height: 24px; }
+        .current-ammo { max-width: 16ch; }
+        .mode-choice { font-size: 11px; }
+        .section-title { padding: 4px 8px; }
+    }
+}

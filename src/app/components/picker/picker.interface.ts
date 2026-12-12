@@ -3,6 +3,7 @@
 // Author: Drake
 
 import type { InputSignal, OutputEmitterRef, WritableSignal } from '@angular/core';
+import type { TooltipType } from '../tooltip/tooltip.component';
 
 /*
  * Picker interface for all picker components
@@ -29,6 +30,26 @@ export type PickerTargetType = 'skill' | 'crit' | 'armor' | 'inventory' | 'heats
 
 /** Choice value type - string or number */
 export type PickerValue = string | number;
+
+// =============================================================================
+// Picker Modes
+// =============================================================================
+
+/**
+ * A way to read the number being picked, chosen on the picker itself: a kind of damage, for one. With none chosen
+ * the number is read plainly.
+ */
+export interface PickerMode {
+    readonly id: string;
+    /** The chip's short text. */
+    readonly label: string;
+    readonly name: string;
+    /** The value above which the dial warns while this mode is chosen. */
+    readonly threshold?: number;
+}
+
+/** What picking `value` in a mode (null for none) comes to, shown under the modes as the value changes. */
+export type PickerModePreview = (value: number, mode: string | null) => string | null;
 
 // =============================================================================
 // Choice Picker Types (Linear/Radial)
@@ -71,7 +92,7 @@ export interface PickerChoice {
     keepOpen?: boolean;
     displayType?: PickerDisplayType;
     choices?: PickerDropdownOption[];
-    tooltipType?: 'info' | 'success' | 'error';
+    tooltipType?: TooltipType;
 }
 
 // =============================================================================
@@ -171,9 +192,4 @@ export type PickerInstance = ChoicePickerInstance | NumericPickerInstance;
 /** Type guard to check if an instance is a ChoicePickerInstance */
 export function isChoicePickerInstance(instance: PickerInstance): instance is ChoicePickerInstance {
     return 'values' in instance.component;
-}
-
-/** Type guard to check if an instance is a NumericPickerInstance */
-export function isNumericPickerInstance(instance: PickerInstance): instance is NumericPickerInstance {
-    return 'min' in instance.component && 'max' in instance.component;
 }

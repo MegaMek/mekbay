@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { SpriteAssignments } from '../services/sprite-storage.service';
+import type { UnitSpriteAssignments } from './unit-sprite-assignment-resolver';
 import {
   TestAeroSpaceFighterEntity as AeroEntity,
   TestBattleArmorEntity as BattleArmorEntity,
@@ -12,13 +12,16 @@ import {
   TestQuadMekEntity as QuadMekEntity,
   TestSmallCraftEntity as SmallCraftEntity,
   TestSupportNavalEntity as SupportNavalEntity,
+  TestSupportTankEntity as SupportTankEntity,
   TestTankEntity as TankEntity,
   TestTripodMekEntity as TripodMekEntity,
   TestWarShipEntity as WarShipEntity,
 } from '../models/entity/testing/test-entities';
+import { addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';
 import { getDefaultSpriteAssignmentKey, resolveUnitSpritePath } from './unit-sprite-resolver';
+import { createEmptyUnit } from '../testing/unit-test-helpers';
 
-const assignments: SpriteAssignments = {
+const assignments: UnitSpriteAssignments = {
   exact: {
     'ATLAS AS7-D': 'meks/Atlas_D.png',
     'DEFAULT_MEDIUM': 'defaults/default_medium.png',
@@ -45,6 +48,58 @@ const assignments: SpriteAssignments = {
 };
 
 describe('unit sprite resolver', () => {
+  const thunderbirdAssignments: UnitSpriteAssignments = {
+    ...assignments,
+    chassis: { THUNDERBIRD: 'fighter/Thunderbird THB-D36.png' },
+  };
+
+  it('gives a Mek named Thunderbird its Mek fallback while retaining the aerospace name match', () => {
+    const mek = new BipedMekEntity();
+    mek.chassis.set('thunderbird');
+    mek.model.set('Custom');
+    mek.setTonnage(50);
+    expect(resolveUnitSpritePath(mek, thunderbirdAssignments)).toBe('defaults/default_medium.png');
+    const aero = new AeroEntity();
+    aero.chassis.set('Thunderbird');
+    expect(resolveUnitSpritePath(aero, thunderbirdAssignments)).toBe('fighter/Thunderbird THB-D36.png');
+  });
+
+  it('replaces wrong-type cached summary icons and keeps compatible choices and defaults', () => {
+    const summary = createEmptyUnit({
+      chassis: 'Thunderbird', model: 'Custom', entityType: 'Mek', moveType: 'Biped', weightClass: 'Medium',
+      icon: 'fighter/Thunderbird THB-D36.png',
+    });
+    expect(resolveUnitSpritePath(summary, thunderbirdAssignments)).toBe('defaults/default_medium.png');
+    summary.icon = 'defaults/asf.png';
+    expect(resolveUnitSpritePath(summary, thunderbirdAssignments)).toBe('defaults/default_medium.png');
+    summary.icon = 'meks/Atlas.png';
+    expect(resolveUnitSpritePath(summary, thunderbirdAssignments)).toBe('meks/Atlas.png');
+    summary.icon = 'defaults/default_medium.png';
+    expect(resolveUnitSpritePath(summary, thunderbirdAssignments)).toBe('defaults/default_medium.png');
+  });
+
+  it('prefers an explicit sprite and resumes automatic assignment when cleared', () => {
+    const entity = new BipedMekEntity();
+    entity.chassis.set('Atlas');
+    entity.model.set('AS7-D');
+    entity.iconPath.set('vehicles/custom.png');
+    expect(resolveUnitSpritePath(entity, assignments)).toBe('vehicles/custom.png');
+    expect(resolveUnitSpritePath(entity, undefined)).toBe('vehicles/custom.png');
+    entity.iconPath.set('');
+    expect(resolveUnitSpritePath(entity, assignments)).toBe('meks/Atlas_D.png');
+  });
+
+  it('skips missing sprites through automatic assignment and the unit-type default', () => {
+    const entity = new BipedMekEntity();
+    entity.chassis.set('Atlas');
+    entity.model.set('AS7-D');
+    entity.setTonnage(50);
+    entity.iconPath.set('missing.png');
+    expect(resolveUnitSpritePath(entity, assignments, path => path !== 'missing.png')).toBe('meks/Atlas_D.png');
+    expect(resolveUnitSpritePath(entity, assignments, path => path.startsWith('defaults/')))
+      .toBe('defaults/default_medium.png');
+  });
+
   it('uses exact unit mappings before chassis mappings', () => {
     const entity = new BipedMekEntity();
     entity.chassis.set('Atlas');
@@ -77,7 +132,7 @@ describe('unit sprite resolver', () => {
     entity.chassis.set('Mad Cat');
     entity.clanName.set('Timber Wolf');
     entity.model.set('Prime');
-    const clanAssignments: SpriteAssignments = {
+    const clanAssignments: UnitSpriteAssignments = {
       exact: { 'MAD CAT (TIMBER WOLF) PRIME': 'meks/TimberWolfPrime.png' },
       chassis: { 'MAD CAT (TIMBER WOLF)': 'meks/TimberWolf.png' },
     };
@@ -118,6 +173,49 @@ describe('unit sprite resolver', () => {
     naval.motiveType.set('Naval');
     expect(getDefaultSpriteAssignmentKey(naval)).toBe('default_naval');
     expect(resolveUnitSpritePath(naval, assignments)).toBe('defaults/default_naval.png');
+  });
+
+  it('uses the heavy wheeled sprite through assault and superheavy classes', () => {
+    const tank = new TankEntity();
+    tank.motiveType.set('Wheeled');
+    tank.setTonnage(55);
+    expect(getDefaultSpriteAssignmentKey(tank)).toBe('default_wheeled');
+    for (const tons of [65, 80, 105]) {
+      tank.setTonnage(tons);
+      expect(getDefaultSpriteAssignmentKey(tank)).withContext(String(tons)).toBe('default_wheeled_heavy');
+    }
+  });
+
+  it('selects a trailer by size before the normal wheeled or tracked default', () => {
+    const trailer = new TankEntity();
+    trailer.motiveType.set('Wheeled');
+    trailer.isTrailer.set(true);
+    trailer.setTonnage(10);
+    expect(getDefaultSpriteAssignmentKey(trailer)).toBe('default_trailer');
+    trailer.setTonnage(65);
+    expect(getDefaultSpriteAssignmentKey(trailer)).toBe('default_trailer_large');
+
+    const support = new SupportTankEntity();
+    support.motiveType.set('Tracked');
+    addTestEquipmentWithFlags(support, 'F_TRAILER_MODIFICATION');
+    support.setTonnage(4);
+    expect(getDefaultSpriteAssignmentKey(support)).toBe('default_trailer_small');
+    support.setTonnage(65);
+    expect(getDefaultSpriteAssignmentKey(support)).toBe('default_trailer');
+    support.setTonnage(120);
+    expect(getDefaultSpriteAssignmentKey(support)).toBe('default_trailer_large');
+  });
+
+  it('prefers the tractor sprite when a railcar has both chassis modifications', () => {
+    const railcar = new SupportTankEntity();
+    railcar.motiveType.set('Rail');
+    expect(getDefaultSpriteAssignmentKey(railcar)).toBe('default_rail');
+    addTestEquipmentWithFlags(railcar, 'F_TRAILER_MODIFICATION');
+    expect(getDefaultSpriteAssignmentKey(railcar)).toBe('default_rail_car');
+    addTestEquipmentWithFlags(railcar, 'F_TRACTOR_MODIFICATION');
+    expect(getDefaultSpriteAssignmentKey(railcar)).toBe('default_rail_tractor');
+    railcar.motiveType.set('MagLev');
+    expect(getDefaultSpriteAssignmentKey(railcar)).toBe('default_maglev_tractor');
   });
 
   it('falls back for infantry and aerospace families', () => {
