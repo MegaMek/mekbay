@@ -298,6 +298,9 @@ export class UnitDetailsGeneralTabComponent {
         else member.nonMekRecordSheetSnapshot();
         return member.force.getUnitSnapshot(member.id);
     });
+    protected readonly quirkRuleset = computed(() =>
+        this.runtimeSnapshot()?.ruleset ?? this.optionsService.options().CBTRules);
+
     isComponentDestroyed(component: UnitComponent): boolean {
         return component.destroyed ?? false;
     }

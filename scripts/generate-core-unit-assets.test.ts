@@ -26,6 +26,19 @@ import { parseMegaMekUnitFileMetadata } from './lib/megamek-unit-file-metadata';
 const MEK_UUID = '019f583e-c1e4-7d03-a9cd-ff4cf5046746';
 const TANK_UUID = '019f583e-dc22-7aca-a8e3-6788d5a89717';
 
+test('the authored design quirk catalog has a Total Warfare rule and only distinct Core overrides', () => {
+  const file = path.resolve(__dirname, '../public/online-assets/static/quirks.json');
+  const { quirks } = JSON.parse(fs.readFileSync(file, 'utf8')) as ApplicationCatalogDependencyBundle['quirks'];
+  for (const { key, description } of quirks) {
+    assert.ok(typeof description === 'object' && description['total-warfare']?.trim(), `${key} needs a Total Warfare rule`);
+    const core = description['core-2026'];
+    if (core !== undefined) {
+      assert.ok(core.trim(), `${key} has an empty Core rule`);
+      assert.notEqual(core, description['total-warfare'], `${key} can use the Total Warfare fallback`);
+    }
+  }
+});
+
 test('publishes deterministic UUID files, a direct SHA-1 manifest, and one ZIP', async (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mekbay-units-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

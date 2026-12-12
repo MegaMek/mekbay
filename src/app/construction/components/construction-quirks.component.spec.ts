@@ -1,8 +1,11 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { ConstructionQuirksComponent } from './construction-quirks.component';
 import { createConstructionEntity } from '../domain/construction-factory';
+import { TooltipDirective } from '../../directives/tooltip.directive';
+import type { BaseEntity } from '../../models/entity/base-entity';
 import { createTestEquipmentRegistry } from '../../models/entity/testing/test-equipment-registry';
 import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import { WeaponEquipment } from '../../models/equipment.model';
@@ -11,7 +14,12 @@ import type { MekWithArmsEntity } from '../../models/entity/entities/mek/mek-ent
 import type { Quirk } from '../../models/quirks.model';
 
 describe('construction quirk editor', () => {
-  const quirk: Quirk = { key: 'easy_pilot', name: 'Easy to Pilot', type: 'positive', description: 'Easier to pilot.' };
+  const quirk: Quirk = {
+    key: 'easy_pilot',
+    name: 'Easy to Pilot',
+    type: 'positive',
+    description: { 'total-warfare': 'TW text', 'core-2026': 'Core text' },
+  };
   const registry = createTestEquipmentRegistry();
   beforeEach(() =>
     TestBed.configureTestingModule({
@@ -26,6 +34,33 @@ describe('construction quirk editor', () => {
       ],
     }),
   );
+  function createEditor(entity: BaseEntity) {
+    const fixture = TestBed.createComponent(ConstructionQuirksComponent);
+    fixture.componentRef.setInput('entity', entity);
+    fixture.componentRef.setInput('ruleset', 'total-warfare');
+    return fixture;
+  }
+
+  it('switches the option title and assigned badge text without changing the stored quirk', () => {
+    const entity = createConstructionEntity('Biped', registry);
+    const fixture = createEditor(entity);
+    fixture.detectChanges();
+    const option = fixture.nativeElement.querySelector('.quirk-option') as HTMLButtonElement;
+    expect(option.title).toBe('TW text');
+    fixture.componentRef.setInput('ruleset', 'core-2026');
+    fixture.detectChanges();
+    expect(option.title).toBe('Core text');
+
+    entity.quirks.set([{ quirk }]);
+    fixture.detectChanges();
+    const tooltip = fixture.debugElement.query(By.directive(TooltipDirective)).injector.get(TooltipDirective);
+    expect(tooltip.tooltipContent()).toBe('Core text');
+    fixture.componentRef.setInput('ruleset', 'total-warfare');
+    fixture.detectChanges();
+    expect(tooltip.tooltipContent()).toBe('TW text');
+    expect(entity.quirks()[0].quirk).toBe(quirk);
+  });
+
   it('uses shared badges and routes design and individual weapon changes through undo', () => {
     const entity = createConstructionEntity('Biped', registry);
     const laser = new WeaponEquipment({
@@ -41,8 +76,7 @@ describe('construction quirk editor', () => {
     const second = addTestEquipment(entity, laser, {
       allocation: { kind: 'location', location: 'LT', placements: [{ location: 'LT', slotIndex: 1 }] },
     });
-    const fixture = TestBed.createComponent(ConstructionQuirksComponent);
-    fixture.componentRef.setInput('entity', entity);
+    const fixture = createEditor(entity);
     const component = fixture.componentInstance;
     let pending!: () => void;
     component.editRequested.subscribe((action) => (pending = action));
@@ -78,8 +112,7 @@ describe('construction quirk editor', () => {
       { name: 'accurate', ...address },
       { name: 'stable_weapon', ...address },
     ]);
-    const fixture = TestBed.createComponent(ConstructionQuirksComponent);
-    fixture.componentRef.setInput('entity', entity);
+    const fixture = createEditor(entity);
     const component = fixture.componentInstance;
     component.editRequested.subscribe((action) => action());
     fixture.detectChanges();
@@ -102,10 +135,15 @@ describe('construction quirk editor', () => {
   });
   it('moves a missing-hand quirk to the suppressed list and restores it when the hand returns, without changing assignments', () => {
     const entity = createConstructionEntity('Biped', registry) as MekWithArmsEntity;
-    const fists: Quirk = { key: 'battle_fists_la', name: 'Battle Fists (LA)', type: 'positive', description: '' };
+    const fists: Quirk = {
+      key: 'battle_fists_la',
+      name: 'Battle Fists (LA)',
+      type: 'positive',
+      description: { 'total-warfare': 'Left punch' },
+    };
     entity.quirks.set([{ quirk: fists }]);
-    const fixture = TestBed.createComponent(ConstructionQuirksComponent);
-    fixture.componentRef.setInput('entity', entity);
+    const fixture = createEditor(entity);
+    fixture.componentRef.setInput('ruleset', 'core-2026');
     const selected = () => fixture.nativeElement.querySelector('.selected-quirks quirk-badge');
     const suppressed = () => fixture.nativeElement.querySelector('.suppressed-quirks quirk-badge .quirk.muted');
     for (const left of [true, false, true]) {
@@ -117,6 +155,8 @@ describe('construction quirk editor', () => {
       expect(suppressed() !== null)
         .withContext(`suppressed left=${left}`)
         .toBe(!left);
+      const tooltip = fixture.debugElement.query(By.directive(TooltipDirective)).injector.get(TooltipDirective);
+      expect(tooltip.tooltipContent()).toBe('Left punch');
       expect(entity.quirks()).toEqual([{ quirk: fists }]);
     }
   });
@@ -125,8 +165,7 @@ describe('construction quirk editor', () => {
     const fists: Quirk = { key: 'battle_fists_la', name: 'Battle Fists (LA)', type: 'positive', description: '' };
     entity.quirks.set([{ quirk: fists }]);
     entity.hasHandActuator.update((hands) => ({ ...hands, left: false }));
-    const fixture = TestBed.createComponent(ConstructionQuirksComponent);
-    fixture.componentRef.setInput('entity', entity);
+    const fixture = createEditor(entity);
     let pending!: () => void;
     fixture.componentInstance.editRequested.subscribe((action) => (pending = action));
     fixture.detectChanges();

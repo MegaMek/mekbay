@@ -6,7 +6,7 @@
   <div class="selected-quirks">
     @for (entry of entity().applicableQuirks(); track entry.quirk.key) {
       <div class="selected-quirk">
-        <quirk-badge [quirk]="entry.quirk">
+        <quirk-badge [quirk]="entry.quirk" [ruleset]="ruleset()">
           <button
             type="button"
             class="remove"
@@ -36,7 +36,7 @@
       <span class="muted suppressed-label">Suppressed until the design allows them:</span>
       <div class="suppressed-list">
         @for (entry of suppressedQuirks(); track entry.quirk.key) {
-          <quirk-badge [quirk]="entry.quirk" [muted]="true">
+          <quirk-badge [quirk]="entry.quirk" [ruleset]="ruleset()" [muted]="true">
             <button
               type="button"
               class="remove"
@@ -60,7 +60,12 @@
   />
   <div class="quirk-options">
     @for (quirk of available(); track quirk.key) {
-      <button type="button" class="bt-button quirk-option" [title]="quirk.description" (click)="addQuirk(quirk.key)">
+      <button
+        type="button"
+        class="bt-button quirk-option"
+        [title]="quirkDescription(quirk, ruleset())"
+        (click)="addQuirk(quirk.key)"
+      >
         <span [class.negative]="quirk.type === 'negative'">{{ quirk.type === 'negative' ? '−' : '+' }}</span
         >{{ quirk.name }}
       </button>
@@ -89,7 +94,11 @@
     >
     <div class="selected-quirks">
       @for (entry of selectedWeaponQuirks(); track entry.name) {
-        <quirk-badge [quirk]="definition(entry.name)" [name]="definition(entry.name)?.name ?? entry.name">
+        <quirk-badge
+          [quirk]="definition(entry.name)"
+          [ruleset]="ruleset()"
+          [name]="definition(entry.name)?.name ?? entry.name"
+        >
           <button
             type="button"
             class="remove"
@@ -110,6 +119,7 @@
           @for (entry of suppressedWeaponQuirks(); track entry) {
             <quirk-badge
               [quirk]="definition(entry.name)"
+              [ruleset]="ruleset()"
               [name]="definition(entry.name)?.name ?? entry.name"
               [muted]="true"
             >
@@ -143,7 +153,7 @@
           type="button"
           class="bt-button quirk-option"
           [disabled]="!canAssignWeapon()"
-          [title]="quirk.description"
+          [title]="quirkDescription(quirk, ruleset())"
           (click)="addWeaponQuirk(quirk.key)"
         >
           <span [class.negative]="quirk.type === 'negative'">{{ quirk.type === 'negative' ? '−' : '+' }}</span

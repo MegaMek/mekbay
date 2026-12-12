@@ -410,7 +410,7 @@ export class UnitConstructionComponent {
   /** Building locations as absolute q,r coordinates rather than sheet hex names, in the map and the inspector. */
   readonly absoluteCoordinates = signal(this.session.getItem(ABSOLUTE_COORDINATES_KEY) === 'true');
   /** A force member keeps the rules its force plays; a standalone design follows the options. */
-  private readonly ruleset = computed(() => this.forceMember()?.ruleset() ?? this.optionsService.options().CBTRules);
+  protected readonly ruleset = computed(() => this.forceMember()?.ruleset() ?? this.optionsService.options().CBTRules);
   private readonly gameRules = computed(() => gameRulesFor(this.ruleset()));
   private readonly toast = inject(ToastService);
   private readonly injector = inject(Injector);

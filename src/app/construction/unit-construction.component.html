@@ -1579,6 +1579,7 @@
       } @else if (panel() === 'quirks') {
         <construction-quirks
           [entity]="entity()"
+          [ruleset]="ruleset()"
           [attr.inert]="!designEditing() ? '' : null"
           [class.design-locked]="!designEditing()"
           (editRequested)="change($event)"

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import type { CBTRuleset } from '../../models/cbt-ruleset.model';
 import type { BaseEntity } from '../../models/entity/base-entity';
 import type { EntityQuirk, EntityWeaponQuirk } from '../../models/entity/types/common';
+import { quirkDescription } from '../../models/quirks.model';
 import { QuirksCatalogService } from '../../services/catalogs/quirks-catalog.service';
 import { QuirkBadgeComponent } from '../../components/quirk-badge/quirk-badge.component';
 import { unitQuirkApplies } from '../../models/entity/utils/unit-quirks';
@@ -28,6 +30,8 @@ import {
 })
 export class ConstructionQuirksComponent {
   readonly entity = input.required<BaseEntity>();
+  readonly ruleset = input.required<CBTRuleset>();
+  protected readonly quirkDescription = quirkDescription;
   readonly editRequested = output<() => void>();
   private readonly catalog = inject(QuirksCatalogService);
   readonly query = signal('');

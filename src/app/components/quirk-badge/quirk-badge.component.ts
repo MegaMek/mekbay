@@ -1,8 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import type { Quirk } from '../../models/quirks.model';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
+import type { CBTRuleset } from '../../models/cbt-ruleset.model';
+import { quirkDescription, type Quirk } from '../../models/quirks.model';
 import { TooltipDirective } from '../../directives/tooltip.directive';
 
 @Component({
@@ -13,7 +14,7 @@ import { TooltipDirective } from '../../directives/tooltip.directive';
     [class.positive]="!quirk()?.unresolved && quirk()?.type === 'positive'"
     [class.negative]="!quirk()?.unresolved && quirk()?.type === 'negative'"
     [class.muted]="muted()"
-    [tooltip]="quirk()?.description || null"
+    [tooltip]="description() || null"
   >
     {{ name() || quirk()?.name }}<ng-content />
   </span>`,
@@ -55,6 +56,8 @@ import { TooltipDirective } from '../../directives/tooltip.directive';
 })
 export class QuirkBadgeComponent {
   readonly quirk = input<Quirk>();
+  readonly ruleset = input.required<CBTRuleset>();
+  protected readonly description = computed(() => quirkDescription(this.quirk(), this.ruleset()));
   readonly name = input('');
   /** Keeps the positive/negative border but drops the fill for suppressed assignments. */
   readonly muted = input(false);

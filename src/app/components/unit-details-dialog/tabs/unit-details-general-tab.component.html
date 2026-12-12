@@ -262,7 +262,7 @@
       <div class="quirks">
         <div class="muted">Quirks:</div>
         @for (quirk of unit().quirks; let i = $index; track i) {
-          <quirk-badge [name]="quirk" [quirk]="getQuirk(quirk)" />
+          <quirk-badge [name]="quirk" [quirk]="getQuirk(quirk)" [ruleset]="quirkRuleset()" />
         }
       </div>
     </div>
