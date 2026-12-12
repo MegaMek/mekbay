@@ -79,6 +79,22 @@ describe('UnitBlockComponent capability badges', () => {
         expect(getTagEcmCapabilitySummary).toHaveBeenCalledTimes(1);
     });
 
+    it('labels the off badge ECM and keeps active mode labels', () => {
+        const fixture = TestBed.createComponent(UnitBlockComponent);
+        const ecm = signal({ mode: 'off', unavailable: false });
+        fixture.componentInstance.ecmDisplay = ecm;
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.ecm.off:not(.destroyed)').textContent).toBe('ECM');
+
+        ecm.set({ mode: 'off', unavailable: true });
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.ecm.off.destroyed').textContent).toBe('ECM');
+
+        ecm.set({ mode: 'eccm', unavailable: false });
+        fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.ecm.eccm').textContent).toBe('ECCM');
+    });
+
     it('omits both badges when the authority reports no capabilities', () => {
         const forceUnit = {
             getTagEcmCapabilitySummary: () => createUnitTagEcmCapabilitySummary({}),

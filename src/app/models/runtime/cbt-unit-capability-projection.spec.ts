@@ -61,7 +61,28 @@ describe('CBT unit capability projection', () => {
         });
     });
 
-    it('marks installed systems unavailable when damage or transient unit state blocks them', () => {
+    it('shows intact ECM on an abandoned unit just like manually switched-off ECM', () => {
+        const entity = new TestBipedMekEntity();
+        addTestEquipment(entity, tagWeapon('TAG', 6));
+        const ecm = addTestEquipment(entity, createEquipment({
+            id: 'Test ECM', name: 'Test ECM', type: 'misc', flags: ['F_ECM'],
+        }));
+        const ecmId = componentIdForMount(ecm);
+        const manual = projectCBTUnitTagEcmCapabilitySummary(source(entity, {
+            modes: new Map([[ecmId, ECMMode.OFF]]),
+        }));
+        const conditions = new Set<UnitConditionKey>(['abandoned']);
+        const vacant = projectCBTUnitTagEcmCapabilitySummary(source(entity, { conditions }));
+
+        expect(vacant.ecm).toEqual({ mode: ECMMode.OFF, unavailable: false });
+        expect(vacant.ecm).toEqual(manual.ecm);
+        expect(vacant.tag?.unavailable).toBeTrue();
+        expect(projectCBTUnitTagEcmCapabilitySummary(source(entity, {
+            conditions, unavailable: new Set([ecmId]),
+        })).ecm?.unavailable).toBeTrue();
+    });
+
+    it('marks installed systems unavailable when damage or shutdown blocks them', () => {
         const entity = new TestBipedMekEntity();
         const tag = addTestEquipment(entity, tagWeapon('TAG', 6));
         const ecm = addTestEquipment(entity, createEquipment({

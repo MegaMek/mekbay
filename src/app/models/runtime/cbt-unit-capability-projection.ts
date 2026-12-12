@@ -30,9 +30,8 @@ interface CBTCapabilitySource {
 export function projectCBTUnitTagEcmCapabilitySummary(
     source: CBTCapabilitySource,
 ): UnitTagEcmCapabilitySummary {
-    const unitOperational = !source.query.destroyed()
-        && !source.query.hasCondition('shutdown')
-        && !source.query.hasCondition('abandoned');
+    const unitPowered = !source.query.destroyed() && !source.query.hasCondition('shutdown');
+    const abandoned = source.query.hasCondition('abandoned');
     const components = [...source.index.components.values()]
         .flatMap(component => component.kind === 'equipment'
             && component.mount?.equipment
@@ -40,7 +39,7 @@ export function projectCBTUnitTagEcmCapabilitySummary(
                 componentId: component.id,
                 mount: component.mount,
                 equipment: component.mount.equipment,
-                available: unitOperational
+                available: unitPowered
                     && source.query.componentStatus(component.id) === 'available',
             })]
             : []);
@@ -49,7 +48,7 @@ export function projectCBTUnitTagEcmCapabilitySummary(
         .filter(component => component.equipment.hasFlag('F_TAG'))
         .map(component => Object.freeze({
             light: isLightTag(component.mount.displayName(), component.equipment),
-            available: component.available,
+            available: !abandoned && component.available,
         }));
 
     const electronicFacts: readonly ElectronicComponentFact[] = Object.freeze(components
@@ -61,7 +60,7 @@ export function projectCBTUnitTagEcmCapabilitySummary(
             operational: component.available,
         })));
     const ecms = preferActiveEcm(electronicFacts.map(fact => Object.freeze({
-        mode: effectiveEcmMode(electronicFacts, fact.componentId),
+        mode: abandoned ? ECMMode.OFF : effectiveEcmMode(electronicFacts, fact.componentId),
         available: fact.operational,
     })));
 

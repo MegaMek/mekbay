@@ -223,7 +223,7 @@ L25.311,132.56z M128.335,129.929l-9.917,2.643l-7.262-7.262l2.649-9.917l9.923-2.6
             }
             @if (ecmDisplay(); as ecm) {
               <div class="info-slot slim ecm {{ ecm.mode }}" [class.destroyed]="ecm.unavailable">
-                <span>{{ ecm.mode | uppercase }}</span>
+                <span>{{ ecm.mode === 'off' ? 'ECM' : (ecm.mode | uppercase) }}</span>
               </div>
             }
             @for (condition of activeConditions(); track condition.key) {
