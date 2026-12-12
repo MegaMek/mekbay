@@ -44,6 +44,7 @@ type RecordSheetPageFormat,
 } from '../record-sheet-layout';
 import {
 drawCrewHitGrid,
+addCrewNameField,
 addFrame,
 addIssuesNote,
 addLine,
@@ -778,10 +779,8 @@ function drawLargeAeroReverseDataPanel(
         size: font(9.67), weight: 700, maxWidth: x(238),
     });
     type.id = 'type';
-    const name = valueXAfterCaptions([condenseDataPanelCaption(addText(group, 'Name:', x(3), y(38), { size: font(9.67), weight: 700 }))]);
-    const fluffName = addText(group, '', name, y(38), { size: font(9.67), maxWidth: x(126.913) - name });
-    fluffName.id = 'fluffName';
-    addLine(group, name, y(39), x(126.913), y(39), '#000', 0.72 * Math.min(sx, sy));
+    const nameCaption = condenseDataPanelCaption(addText(group, 'Name:', x(3), y(38), { size: font(9.67), weight: 700 }));
+    addCrewNameField(group, nameCaption, valueXAfterCaptions([nameCaption]), x(126.913), font(1));
     addLine(group, x(3), y(43), x(274), y(43), '#000', 1.932 * Math.min(sx, sy));
     const title = addText(group, 'Weapons & Equipment Inventory', x(3), y(53), {
         size: font(RECORD_SHEET_FONT.section), weight: 700,

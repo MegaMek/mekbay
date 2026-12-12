@@ -307,7 +307,7 @@ function historyCriticalLabel(
 ): string {
     if (isCBTNonMekUnit(unit)) {
         const track = unit.getIndex().damageTracks.get(targetId as SystemDamageTrackId);
-        return track === undefined ? targetId : systemDamagePresentation(track).label;
+        return track === undefined ? targetId : systemDamagePresentation(unit.getUnit(), track).label;
     }
     if (!isCBTMekUnit(unit)) return targetId;
     const slot = historyMekSlot(unit, targetId)

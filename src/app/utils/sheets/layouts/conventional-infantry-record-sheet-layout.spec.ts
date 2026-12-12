@@ -103,6 +103,7 @@ describe('conventional infantry sheet presentation', () => {
         expect(svg.textContent).toContain('Mechanized Tracked');
         expect(svg.textContent).toContain('Damage Divisor:2.0E');
         expect(svg.querySelector('#pilotingSkill0')?.textContent).toBe('—');
+        expect(svg.querySelector('.crewSkillButton[skill="piloting"]')).toBeNull();
     });
 });
 

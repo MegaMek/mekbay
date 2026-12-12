@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { BaseEntity } from '../entity/base-entity';
+import { getBayLabel } from '../entity/bays/bay-definitions';
 import { systemDamageDefinitions,systemDamageReferenceValues,type SystemDamageDefinition,type SystemDamageKind,type SystemDamageReferenceValue } from '../rules/system-damage-rules';
 
 const SYSTEM_LAYOUT_NAMES: Readonly<Record<SystemDamageKind, string>> = Object.freeze({
@@ -16,7 +17,7 @@ const SYSTEM_LAYOUT_NAMES: Readonly<Record<SystemDamageKind, string>> = Object.f
 });
 
 /** Explicit bindings to existing authored layout elements; never used by game rules. */
-export function systemDamagePresentation(track: SystemDamageDefinition): Readonly<{
+export function systemDamagePresentation(entity: BaseEntity, track: SystemDamageDefinition): Readonly<{
     sheetId: string; label: string; visibleHitPips?: number;
 }> {
     let suffix = track.stage === undefined ? '' : `_${track.stage}`;
@@ -29,6 +30,9 @@ export function systemDamagePresentation(track: SystemDamageDefinition): Readonl
             : `_${location ?? track.scope}`;
     }
     const sheetId = `${SYSTEM_LAYOUT_NAMES[track.system]}${suffix}`;
+    if (track.system === 'bay-door') {
+        return Object.freeze({ sheetId, label: `${systemDamageStageCaption(entity, track)} doors` });
+    }
     const label = `${systemDamageSystemLabel(track.system)}${track.scope === undefined ? '' : ` (${track.scope})`}${track.stage === undefined ? '' : ` ${track.stage}`}`;
     return Object.freeze({ sheetId, label,
         ...(track.system === 'motive' && track.maximumHits > 1 ? { visibleHitPips: 9 } : {}),
@@ -45,6 +49,10 @@ export function systemDamageStageCaption(
     entity: BaseEntity,
     track: Pick<SystemDamageDefinition, 'system' | 'stage' | 'scope'>,
 ): string {
+    if (track.system === 'bay-door') {
+        const bay = entity.transporters().find(candidate => candidate.id === track.scope);
+        return bay?.kind === 'bay' ? getBayLabel(bay) : 'Bay';
+    }
     if (track.scope !== undefined) return systemDamageScopeCaption(track.scope);
     const value = systemDamageReferenceValues(entity, track.system)[(track.stage ?? 1) - 1];
     if (value !== undefined) return systemDamageReferenceCaption(value);
@@ -65,7 +73,7 @@ export function systemDamageLocationControls(entity: BaseEntity, system: 'stabil
 }>[] {
     return systemDamageDefinitions(entity).filter(track => track.system === system && track.scope !== undefined)
         .sort((left, right) => compareSystemDamageScopes(left.scope, right.scope))
-        .map(track => ({ id: systemDamagePresentation(track).sheetId, label: systemDamageScopeCaption(track.scope!) }));
+        .map(track => ({ id: systemDamagePresentation(entity, track).sheetId, label: systemDamageScopeCaption(track.scope!) }));
 }
 
 /** Generated controls bind semantic targets while their geometry stays in the layout. */
@@ -75,7 +83,7 @@ export function systemDamageControls(entity: BaseEntity, system: SystemDamageKin
     const definitions = systemDamageDefinitions(entity).filter(track => track.system === system && track.scope === scope);
     const effects = systemDamageReferenceValues(entity, system);
     return Object.freeze({
-        ids: definitions.map(track => systemDamagePresentation(track).sheetId),
+        ids: definitions.map(track => systemDamagePresentation(entity, track).sheetId),
         modifiers: definitions.map(track => {
             const value = effects[(track.stage ?? 1) - 1];
             return value === undefined ? '' : systemDamageReferenceCaption(value);

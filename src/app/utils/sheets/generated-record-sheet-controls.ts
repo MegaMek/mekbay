@@ -419,7 +419,8 @@ function appendMovementPresentation(svg: SVGSVGElement, entity: BaseEntity): voi
 
 function appendCrewVacancyPresentation(svg: SVGSVGElement): void {
   const frames = new Map<SVGGElement, Set<string>>();
-  svg.querySelectorAll<SVGElement>('.crewNameButton[crewId], .crewSkillButton[crewId]').forEach(control => {
+  // Only dedicated crew panels can be replaced wholesale. Names and skills can also sit in unit data panels.
+  svg.querySelectorAll<SVGElement>('.crewHit[crewId], .crewStateButton[crewId]').forEach(control => {
     const frame = control.closest<SVGGElement>('[data-mekbay-frame-width]');
     if (!frame) return;
     const occurrences = frames.get(frame) ?? new Set<string>();

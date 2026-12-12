@@ -36,6 +36,7 @@ import { CapitalShipPipRenderer } from '../capital-ship-pip-renderer';
 import {
 type Box,
 recordSheetInventoryWeapons,
+addCrewNameField,
 addCrewSkillButton,
 addCrewSkillValue,
 addDiagramHeading,
@@ -840,9 +841,8 @@ export function appendAeroDataPanelHeader(
     appendDataPanelType(group, entity, scale, 6);
     const vessel = identity === 'large-vessel';
     if (vessel) {
-        const name = valueXAfterCaptions([condenseDataPanelCaption(addText(group, 'Name:', x(6), y(38), { size, weight: 700 }))]);
-        addText(group, '', name, y(38), { size, maxWidth: x(105.218) - name }).id = 'fluffName';
-        addLine(group, name, y(39), x(105.218), y(39), '#000', font(0.72));
+        const caption = condenseDataPanelCaption(addText(group, 'Name:', x(6), y(38), { size, weight: 700 }));
+        addCrewNameField(group, caption, valueXAfterCaptions([caption]), x(105.218), font(1));
     }
     const thrustBaseline = vessel ? 47 : 38;
     condenseDataPanelCaption(addText(group, 'Thrust:', x(6), y(thrustBaseline), { size, weight: 700 })).id = 'movementPointsLabel';

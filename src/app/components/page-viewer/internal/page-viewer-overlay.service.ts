@@ -611,7 +611,7 @@ export class PageViewerOverlayService {
         this.openChoicePicker(member.id, event, {
             values: [8, 7, 6, 5, 4, 3, 2, 1, 0].map(value => ({ label: String(value), value })),
             selected: assigned[field] ?? (gunnery ? 4 : 5),
-            title: CREW_SKILL_TITLES[field],
+            title: field === 'piloting' && member.entity.unitType() === 'Infantry' ? "Anti-'Mech" : CREW_SKILL_TITLES[field],
             suggestedStyle: 'radial',
             targetType: 'skill',
             onPick: choice => {

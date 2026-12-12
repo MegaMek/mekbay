@@ -18,7 +18,7 @@ import type { BaseEntity } from '../../../models/entity/base-entity';
 import type { BattleArmorEntity } from '../../../models/entity/entities/infantry/battle-armor-entity';
 import { isBattleArmorEntity } from '../../../models/entity/utils/entity-type-guards';
 import { BattleArmorBVCalculator } from '../../../models/entity/utils/battle-value/family-calculators';
-import { adjustEntityBattleValueForSkills, effectiveEntityPilotingSkill } from '../../../models/entity/utils/battle-value/skill-facts';
+import { adjustEntityBattleValueForSkills } from '../../../models/entity/utils/battle-value/skill-facts';
 import {
     isAntiPersonnelMountEquipment,
     isBattleArmorStructuralEquipment,
@@ -29,10 +29,9 @@ import { isJumpBoosterEquipment, isJumpJetEquipment, isUmuEquipment } from '../.
 import { appendRecordSheetAmmoProfile, measureRecordSheetAmmoProfile } from '../record-sheet-ammo-rendering';
 import { COMPACT_FOOTER_SPACE, type RecordSheetPageProfile } from '../record-sheet-layout';
 import {
-    crewSkillValueX,
     type Box,
-    addCrewSkillValue,
     addFrame,
+    addInfantrySkills,
     addIssuesNote,
     addReferenceShade,
     addText,
@@ -143,11 +142,8 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
     type.id = 'type';
     type.setAttribute('data-mekbay-field', 'display-name');
     const gunneryLabel = addText(group, 'Gunnery Skill:', x(6.966), y(37.966), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    const gunnery = addCrewSkillValue(group, '4', crewSkillValueX(gunneryLabel, fontScale), gunneryLabel, fontScale);
-    gunnery.id = 'gunnerySkill0';
     const antiMekLabel = addText(group, "Anti-'Mech Skill:", x(99.466), y(37.966), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    const piloting = addCrewSkillValue(group, String(effectiveEntityPilotingSkill(entity, 5)), crewSkillValueX(antiMekLabel, fontScale), antiMekLabel, fontScale);
-    piloting.id = 'pilotingSkill0';
+    addInfantrySkills(group, entity, gunneryLabel, antiMekLabel, fontScale);
     addText(group, 'Ground MP:', x(6.966), y(45.966), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
     // A DWP slows the suit until it is dropped: the full Ground MP follows in brackets (TO:AUE p. 99)
     const unburdenedWalk = entity.computeWalkMP({ ...STANDARD_MOVEMENT_CALCULATION, ignoreDWP: true, ignoreBurden: true });

@@ -100,6 +100,11 @@ $outlined-controls: '.crewNameButton, .velocityCell, .elevationTrackCell';
       fill: var(--damaged-highlight-color) !important;
     }
 
+    // Tint the cell behind the soldier, keeping both numbers in their normal ink.
+    .infantry-strength-cell:where(.interactive):is(:hover, :focus-visible) > rect {
+      fill: var(--highlight-color);
+    }
+
     .selectable,
     .selectable > path {
       transition: fill ease-out 0.2s;

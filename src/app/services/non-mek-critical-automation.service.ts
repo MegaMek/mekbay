@@ -59,6 +59,7 @@ import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { CBTAutomationService } from './cbt-automation.service';
 import { remainingInternalBayLoads } from '../models/runtime/internal-bay-loads';
+import { systemDamageStageCaption } from '../models/runtime/system-damage-presentation';
 import { CBTCrewHitAutomationService } from './cbt-crew-hit-automation.service';
 import { directAutomationSubject } from './direct-automation-subject';
 import type { NonMekDamageGroup, NonMekDamageGroupOutcome } from './direct-non-mek-automation.service';
@@ -649,7 +650,7 @@ export class NonMekCriticalAutomationService {
                     .flatMap(track => Array<typeof track>(Math.max(0, track.maximumHits - trackHits(snapshot, track.id, perspective))).fill(track));
                 if (doors.length === 0) return none(['No operational bay door remains']);
                 const door = doors[Math.floor(Math.random() * doors.length)]!;
-                return { description, effects: [`One door of ${door.scope} can no longer be used`],
+                return { description, effects: [`${systemDamageStageCaption(snapshot.entity, door)} lost one door`],
                     apply: dispatch => dispatchAll(dispatch, [{ type: 'damage-track', damageTrackId: door.id, amount: 1, target, timestamp }]) };
             }
             case 'cargo': {

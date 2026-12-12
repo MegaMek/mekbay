@@ -8,10 +8,7 @@ import type { InfantryEntity } from '../../../models/entity/entities/infantry/in
 import { isInfantryEntity } from '../../../models/entity/utils/entity-type-guards';
 import { infantryDamageDivisor } from '../../../models/entity/utils/battle-value/infantry-rules';
 import { nonMekFliesAtElevation, nonMekMotiveType } from '../../../models/runtime/non-mek-airborne-state';
-import {
-  adjustEntityBattleValueForSkills,
-  effectiveEntityPilotingSkill,
-} from '../../../models/entity/utils/battle-value/skill-facts';
+import { adjustEntityBattleValueForSkills } from '../../../models/entity/utils/battle-value/skill-facts';
 import { AmmoEquipment, WeaponEquipment } from '../../../models/equipment.model';
 import { PILOT_ABILITIES } from '../../../models/pilot-abilities.model';
 import {
@@ -25,10 +22,10 @@ import { INFANTRY_STRENGTH_CELL_COUNT } from '../infantry-strength-projection';
 import type { RecordSheetPageProfile } from '../record-sheet-layout';
 import { SvgFrameUtil } from '../svg-frame.util';
 import {
-  crewSkillValueX,
   type Box,
-  addCrewSkillValue,
+  addCrewNameField,
   addFrame,
+  addInfantrySkills,
   addIssuesNote,
   addLine,
   addReferenceShade,
@@ -128,34 +125,14 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
       { size: font(8.6), maxWidth: x(26) },
     );
 
-    const facts: readonly [string, string, number, string?][] = [
-      ['Commander:', '', 29.777, undefined],
-      ['Gunnery Skill:', '4', 41.555, 'gunnerySkill0'],
-      [
-        "Anti-'Mech Skill:",
-        entity.canMakeAntiMekAttacks() ? String(effectiveEntityPilotingSkill(entity, 5)) : '—',
-        53.332,
-        'pilotingSkill0',
-      ],
-      ['Role:', entity.role() || '—', 65.109, undefined],
-      ['Max Weapon Damage*', '', 76.887, undefined],
-      ['Notes:', '', 88.664, undefined],
-    ];
-    const captions = facts.map(([label, , baseline]) =>
-      addText(group, label, x(3), y(baseline), { size: font(7.2), weight: 700 }));
-    facts.forEach(([label, value, baseline, id], index) => {
-      if (!value) return;
-      const node = id
-        ? addCrewSkillValue(group, value, crewSkillValueX(captions[index], fontScale), captions[index], fontScale)
-        : addText(group, value, x(label === 'Role:' ? 21.702 : 55.8), y(baseline), {
-            size: font(7.2),
-            maxWidth: x(58),
-          });
-      if (id) node.id = id;
-    });
-    const commander = addText(group, '', x(46.03), y(29.777), { size: font(7.2), maxWidth: x(68.047) });
-    commander.id = 'pilotName0';
-    addLine(group, x(46.03), y(30.777), x(114.077), y(30.777), '#111', 0.735 * fontScale);
+    const caption = (label: string, baseline: number) =>
+      addText(group, label, x(3), y(baseline), { size: font(7.2), weight: 700 });
+    addCrewNameField(group, caption('Commander:', 29.777), x(46.03), x(114.077), fontScale);
+    addInfantrySkills(group, entity, caption('Gunnery Skill:', 41.555), caption("Anti-'Mech Skill:", 53.332), fontScale);
+    caption('Role:', 65.109);
+    addText(group, entity.role() || '—', x(21.702), y(65.109), { size: font(7.2), maxWidth: x(58) });
+    caption('Max Weapon Damage*', 76.887);
+    caption('Notes:', 88.664);
     // TO:AuE's infantry record sheet names the one-shot weapon every trooper carries (TO:AuE p. 116).
     const disposable = entity.disposableWeapon();
     const disposableMount = disposable && entity.equipment().find((mount) => mount.platoonWeapon === 'disposable');

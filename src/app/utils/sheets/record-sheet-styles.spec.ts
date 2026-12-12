@@ -8,7 +8,11 @@ import {
     TestSmallCraftEntity, TestSpaceStationEntity, TestTripodMekEntity, TestVtolEntity, TestWarShipEntity,
 } from '../../models/entity/testing/test-entities';
 import { addTestEquipmentWithFlags } from '../../models/entity/testing/test-mounted-equipment';
+import { createNonMekUnit } from '../../models/runtime/cbt-non-mek-unit';
+import { projectNonMekRecordSheet } from '../../models/runtime/non-mek-record-sheet';
+import { asUnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import { CapitalShipPipRenderer } from './capital-ship-pip-renderer';
+import { bindNonMekRecordSheet } from '../../components/page-viewer/non-mek-record-sheet-binder';
 import { renderRecordSheetCrewVacancies } from '../../components/page-viewer/record-sheet-dom';
 import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 import { createRoot, drawGenericCrewPanel } from './record-sheet-svg-rendering';
@@ -256,6 +260,36 @@ describe('generated record-sheet styles', () => {
             expect(getComputedStyle(location).fill).toBe(night ? 'color(srgb 0.55 0 0)' : 'color(srgb 1 0.45 0.45)');
             svg.classList.remove('interactive-sheet');
         }
+    });
+
+    it('tints only the infantry cell background on hover in both themes', async () => {
+        const entity = new TestInfantryEntity();
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
+        entity.uuid.set(uuid);
+        const unit = createNonMekUnit(entity, { instanceId: 'infantry', uuid,
+            scenario: { id: 'test' }, deployment: { id: 'default' }, initialStateProfileId: 'pristine' });
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: unit.ruleset() });
+        const binding = bindNonMekRecordSheet(svg, {
+            ...projectNonMekRecordSheet(entity, unit.getIndex(), unit.snapshot(), unit.ruleset(), unit.query(), 0, 0),
+            editContext: { owner: unit, state: unit.snapshot() },
+        }, () => {});
+        svg.classList.add('interactive-sheet');
+        stage.appendChild(svg);
+        const cell = svg.querySelector<SVGGElement>('.infantry-strength-cell.interactive')!;
+        const background = cell.querySelector('rect')!;
+        const numbers = [...cell.querySelectorAll('text')];
+        expect(numbers.length).toBe(2);
+        cell.style.transition = 'none';
+        for (const night of [false, true]) {
+            stage.classList.toggle('night-mode', night);
+            const ink = numbers.map(number => getComputedStyle(number).fill);
+            const paper = getComputedStyle(background).fill;
+            cell.classList.add('style-test-hover');
+            expect(getComputedStyle(background).fill).not.toBe(paper);
+            expect(numbers.map(number => getComputedStyle(number).fill)).toEqual(ink);
+            cell.classList.remove('style-test-hover');
+        }
+        binding.destroy();
     });
 
     it('highlights only the capital block backdrop beneath its grid, shadow and damage layers', async () => {

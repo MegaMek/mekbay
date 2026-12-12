@@ -107,6 +107,49 @@ describe('bindNonMekRecordSheet', () => {
         });
     }
 
+    for (const Family of [testEntities.TestInfantryEntity, testEntities.TestProtoMekEntity,
+        testEntities.TestTankEntity, testEntities.TestVtolEntity, testEntities.TestSupportNavalEntity,
+        testEntities.TestAeroSpaceFighterEntity, testEntities.TestConvFighterEntity, testEntities.TestFixedWingSupportEntity,
+        testEntities.TestSmallCraftEntity, testEntities.TestDropShipEntity, testEntities.TestJumpShipEntity,
+        testEntities.TestWarShipEntity, testEntities.TestSpaceStationEntity]) {
+        it(`${Family.name}: opens the crew profile from the caption, writing line and assigned name`, async () => {
+            const svg = await RecordSheetSvgGenerator.generate(new Family(), { ruleset: 'total-warfare', format: 'auto' });
+            const base = stateSnapshot(0);
+            const occupant = (name: string) => ({ ...base, crew: [{ ...base.crew[0], effectiveState: 'healthy' as const, name }] });
+            const interactions: RecordSheetInteraction[] = [];
+            const binding = bindNonMekRecordSheet(svg, occupant(''), interaction => interactions.push(interaction));
+            svg.classList.add('interactive-sheet');
+            svg.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:9999';
+            document.body.append(svg);
+            try {
+                const blank = svg.getElementById('blankCrewName0')!;
+                const name = svg.getElementById('pilotName0')!;
+                const click = (element: Element) => {
+                    const rect = element.getBoundingClientRect();
+                    document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)!
+                        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+                    expect(interactions.splice(0)).toEqual([
+                        jasmine.objectContaining({ kind: 'crew-profile', positionId: CREW_ID }),
+                    ]);
+                };
+                expect(getComputedStyle(blank).visibility).toBe('visible');
+                click(blank);
+                click(name.previousElementSibling!);
+                const assigned = 'Alexandria Montgomery-Williams';
+                binding.render(occupant(assigned));
+                expect(getComputedStyle(blank).visibility).toBe('hidden');
+                expect(name.textContent).toBe(assigned);
+                expect(name.getBoundingClientRect().right).toBeLessThanOrEqual(blank.getBoundingClientRect().right + 1);
+                click(name);
+                binding.render({ ...base, crew: [{ ...base.crew[0], effectiveState: 'vacant' }] });
+                expect(svg.querySelector('.crew-frame-vacant #type, .crew-frame-vacant .infantry-strength-track')).toBeNull();
+            } finally {
+                binding.destroy();
+                svg.remove();
+            }
+        });
+    }
+
     it('shows the mapped name blank only when the crew name is empty', () => {
         const svg = stateSheet();
         svg.insertAdjacentHTML('beforeend', '<path id="blankCrewName0"></path>');

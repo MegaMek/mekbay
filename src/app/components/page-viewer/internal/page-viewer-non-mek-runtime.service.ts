@@ -300,7 +300,7 @@ export class PageViewerNonMekRuntimeService {
         if (!snap || !hasNonMekRuntime(snap)) return;
         const bays = internalCargoBays(member.entity);
         const bayId = bays.length === 1 ? bays[0]!.id : await this.dialogs.choose('Internal bay', 'Choose a bay.',
-            [...bays.map(b => ({ value: b.id, label: b.label + ' (' + b.id + ')' })), { value: '', label: 'Cancel' }], '');
+            [...bays.map(b => ({ value: b.id, label: b.label })), { value: '', label: 'Cancel' }], '');
         const bay = bays.find(b => b.id === bayId);
         if (!bay) return;
         const transporter = member.entity.transporters().find(t => t.id === bayId);

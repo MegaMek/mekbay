@@ -91,7 +91,7 @@
       fill: #fff !important;
     }
 
-    .skillValue,
+    .skillValue:not([aria-disabled='true']),
     .velocityValue,
     .elevationTrackValue,
     .customAmmoLoadout {

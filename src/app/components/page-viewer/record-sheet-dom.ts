@@ -12,6 +12,7 @@ import type {
 import { recordSheetAmmoProfileSections, updateRecordSheetAmmoProfile } from '../../utils/sheets/record-sheet-ammo-rendering';
 import type { RecordSheetDamageHighlights } from '../../utils/sheets/record-sheet-damage-highlights';
 import {
+    fitRecordSheetTextLine,
     formatNumber,
     recordSheetAmmoSections,
     recordSheetDispenserPayload,
@@ -431,6 +432,9 @@ export function renderRecordSheetCrewName(svg: SVGSVGElement, occurrence: number
         const blank = blankId ? svg.getElementById(blankId) : null;
         if (text) {
             text.textContent = name;
+            if (text instanceof SVGTextElement && blank instanceof SVGLineElement) {
+                fitRecordSheetTextLine(text, name, blank.x2.baseVal.value - blank.x1.baseVal.value);
+            }
             (text as SVGElement).style.visibility = hasName ? 'visible' : 'hidden';
             rendered = true;
         }
