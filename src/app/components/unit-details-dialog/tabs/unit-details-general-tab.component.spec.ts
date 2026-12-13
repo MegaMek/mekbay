@@ -22,8 +22,51 @@ import { NativeEntityService } from '../../../services/native-entity.service';
 import { GameService } from '../../../services/game.service';
 import { CustomUnitsService } from '../../../services/custom-units.service';
 import { PlayerNamesService } from '../../../services/player-names.service';
+import { TaggingService } from '../../../services/tagging.service';
+import { nextAnimationFrames } from '../../../utils/print-overlay.util';
 
 describe('UnitDetailsGeneralTabComponent', () => {
+    function createTab(template: string) {
+        TestBed.configureTestingModule({
+            providers: [
+                UnitNameService, DataService, DialogsService, LayoutService, OptionsService, GameService,
+                NativeEntityService, CustomUnitsService, PlayerNamesService, TaggingService,
+            ].map(provide => ({ provide, useValue: {} })),
+        });
+        TestBed.overrideComponent(UnitDetailsGeneralTabComponent, { set: { template, imports: [] } });
+        return TestBed.createComponent(UnitDetailsGeneralTabComponent);
+    }
+
+    it('fits short columns above the notices when the panel shrinks to a fractional height', async () => {
+        const fixture = createTab(`
+            <div style="container-type: inline-size; width: 1000px; height: 480px; overflow: auto">
+                <div class="tab-content tab-general">
+                    <div class="rail-layout" #railLayout>
+                        <aside class="rail" style="height: 160px"></aside>
+                        <div class="rail-main"></div>
+                    </div>
+                </div>
+                <div class="tab-notices" style="height: 32px"></div>
+            </div>
+        `);
+        fixture.componentRef.setInput('unit', { rulesRefs: [] });
+        fixture.detectChanges();
+        const panel = fixture.nativeElement.firstElementChild as HTMLElement;
+        const tab = panel.querySelector<HTMLElement>('.tab-general')!;
+        const notices = panel.querySelector<HTMLElement>('.tab-notices')!;
+        await nextAnimationFrames(3);
+        expect(tab.getBoundingClientRect().height).toBe(448);
+
+        panel.style.height = '360.875px';
+        notices.style.height = '40.25px';
+        await nextAnimationFrames(4);
+        const available = panel.getBoundingClientRect().height - notices.getBoundingClientRect().height;
+        expect(tab.getBoundingClientRect().height).toBeCloseTo(available, 1);
+        expect(panel.scrollHeight).toBe(panel.clientHeight);
+        const loadout = tab.querySelector<HTMLElement>('.rail-main')!;
+        expect(getComputedStyle(loadout).top).toBe(getComputedStyle(tab).paddingTop);
+    });
+
     describe('equipment condition', () => {
         it('always shows current ammo and damage for a force member, and pristine catalog components otherwise', () => {
             const { instance, entity, index, equipmentComponent } = createDirectMekRuntimeFixture();
@@ -34,12 +77,7 @@ describe('UnitDetailsGeneralTabComponent', () => {
                 }),
             } as unknown as CBTForce;
             const member = new CBTForceMember(instance.instanceId, force, entity);
-            TestBed.configureTestingModule({
-                providers: [UnitNameService, DataService, DialogsService, LayoutService, OptionsService, GameService, NativeEntityService, CustomUnitsService, PlayerNamesService]
-                    .map(provide => ({ provide, useValue: {} })),
-            });
-            TestBed.overrideComponent(UnitDetailsGeneralTabComponent, { set: { template: '', imports: [] } });
-            const fixture = TestBed.createComponent(UnitDetailsGeneralTabComponent);
+            const fixture = createTab('');
             const tab = fixture.componentInstance;
             const summary = { comp: buildUnitComponentMetadata(entity) } as UnitSummary;
             fixture.componentRef.setInput('unit', summary);
