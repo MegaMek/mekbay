@@ -30,7 +30,14 @@ import {
   getMekConstructionTech,
   getRiscHeatSinkOverrideKitTech,
 } from '../../models/entity/components';
-import { ICE_FUEL_TYPES, TECH_RATINGS, type CockpitType, type EngineType, type MotiveType, type TechRatingSource } from '../../models/entity/types';
+import {
+  ICE_FUEL_TYPES,
+  TECH_RATINGS,
+  type CockpitType,
+  type EngineType,
+  type MotiveType,
+  type TechRatingSource,
+} from '../../models/entity/types';
 import {
   constructionEquipmentEligibilityIssues,
   constructionEquipmentPlatformIssues,
@@ -245,7 +252,14 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
   if (entity instanceof MekEntity) text('clanName', 'Clan name', entity.clanName);
   // MegaMek UnitRole names as written to unit files; an empty role is undetermined, "None" is no combat role.
   const groundRoles = ['Ambusher', 'Brawler', 'Juggernaut', 'Missile Boat', 'Scout', 'Skirmisher', 'Sniper', 'Striker'];
-  const aerospaceRoles = ['Attack Fighter', 'Dogfighter', 'Fast Dogfighter', 'Fire Support', 'Interceptor', 'Transport'];
+  const aerospaceRoles = [
+    'Attack Fighter',
+    'Dogfighter',
+    'Fast Dogfighter',
+    'Fire Support',
+    'Interceptor',
+    'Transport',
+  ];
   select(
     'role',
     'Role',
@@ -380,7 +394,10 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
           walkMP: index + 1,
           rating: entity.calculateEngineRating(index + 1),
         }))
-          .filter((choice) => choice.rating >= 10 && choice.rating <= mekConstructionEngineLimit(entity) && choice.rating % 5 === 0)
+          .filter(
+            (choice) =>
+              choice.rating >= 10 && choice.rating <= mekConstructionEngineLimit(entity) && choice.rating % 5 === 0,
+          )
           .filter((choice) => engineFitsTonnage(choice.rating))
       : [];
 
@@ -489,13 +506,15 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
         'Engine rating / Walk MP',
         entity.originalWalkMP,
         (value) => {
-          if (value !== entity.originalWalkMP() || !entity.hasHybridStructure()) syncConstructionMekEngine(entity, value);
+          if (value !== entity.originalWalkMP() || !entity.hasHybridStructure())
+            syncConstructionMekEngine(entity, value);
           entity.originalWalkMP.set(value);
         },
         mekEngineChoices.map((choice) => choice.walkMP),
         'Systems',
         undefined,
-        (value) => `${entity.hasHybridStructure() && value === entity.originalWalkMP() ? entity.mountedEngine().rating : entity.calculateEngineRating(value)} · ${value} Walk MP`,
+        (value) =>
+          `${entity.hasHybridStructure() && value === entity.originalWalkMP() ? entity.mountedEngine().rating : entity.calculateEngineRating(value)} · ${value} Walk MP`,
       );
     if (entity.mixedTech() && !entity.isSupportVehicle())
       select(
@@ -586,7 +605,9 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
         (value) => {
           const sink = sinks.find((eq) => eq.id === value);
           // This selector replaces the whole system; installed-sink conflicts apply only when adding equipment.
-          return !!sink && technologyAllowed(sink.tech) && constructionEquipmentPlatformIssues(entity, sink).length === 0;
+          return (
+            !!sink && technologyAllowed(sink.tech) && constructionEquipmentPlatformIssues(entity, sink).length === 0
+          );
         },
         (value) => {
           const sink = sinks.find((eq) => eq.id === value);
@@ -1016,8 +1037,7 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
               ? constructionInfantryPrimaryApplies(weapon)
               : role === 'secondary'
                 ? constructionInfantrySecondaryLimit(entity) > 0
-                : entity.rulesLevel() >= 3) &&
-            constructionEquipmentEligibilityIssues(entity, weapon).length === 0
+                : entity.rulesLevel() >= 3) && constructionEquipmentEligibilityIssues(entity, weapon).length === 0
           );
         },
         (value) => (value ? (weapons.find((eq) => eq.id === value)?.name ?? signal()?.name ?? value) : 'None'),
@@ -1142,8 +1162,22 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
       },
     });
     // A stated crew may state its officers and gunners too, as a DropShip's; the minimum crew takes the table's.
-    number('building-officers', 'Of them officers', () => entity.crewBreakdown().officers, entity.officerCount.set, 'Systems', 0);
-    number('building-gunners', 'Of them gunners', () => entity.crewBreakdown().gunners, entity.gunnerCount.set, 'Systems', 0);
+    number(
+      'building-officers',
+      'Of them officers',
+      () => entity.crewBreakdown().officers,
+      entity.officerCount.set,
+      'Systems',
+      0,
+    );
+    number(
+      'building-gunners',
+      'Of them gunners',
+      () => entity.crewBreakdown().gunners,
+      entity.gunnerCount.set,
+      'Systems',
+      0,
+    );
     for (const id of ['building-crew', 'building-officers', 'building-gunners']) {
       const field = fields.find((item) => item.id === id)!;
       fields[fields.indexOf(field)] = { ...field, disabled: entity.crewCount() === null };
