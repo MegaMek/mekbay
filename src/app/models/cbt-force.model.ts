@@ -1286,6 +1286,28 @@ export class CBTForce extends Force<never> {
         return this.restoreRuntimeCommand('redo');
     }
 
+    public canClearRuntimeHistory(): boolean {
+        return this.isWholeOwnerActive() && !this.readOnly() && this.session.hasHistory();
+    }
+
+    /** Forget this force's saved log and session checkpoints without touching its live units. */
+    public clearRuntimeHistory(): Promise<boolean> {
+        return this.enqueueCBTMutation(() => {
+            const current = this.unitStore.envelope();
+            if (!current || !this.canClearRuntimeHistory()) return false;
+            const envelope = Object.freeze({
+                ...current,
+                forceRevision: nextForceRevision(current.forceRevision),
+                history: emptyRuntimeHistory(),
+            });
+            this.reserveForceOwnerMutationIntent();
+            this.unitStore.commit(envelope);
+            this.session.resetRuntime();
+            this.emitChangedFromReservedIntent([]);
+            return true;
+        });
+    }
+
     /**
      * Starts the game over: every unit returns to turn 1 Movement (`reset-turn-state`) and the log,
      * undo and redo start empty, so nothing before the restart can be undone. Committed damage stays.

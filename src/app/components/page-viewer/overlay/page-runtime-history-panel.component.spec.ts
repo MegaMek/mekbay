@@ -6,6 +6,8 @@ import { Subject } from 'rxjs';
 
 import type { CBTForce } from '../../../models/cbt-force.model';
 import { RUNTIME_HISTORY_MESSAGE } from '../../../models/runtime/runtime-history';
+import { DialogsService } from '../../../services/dialogs.service';
+import { OverlayManagerService } from '../../../services/overlay-manager.service';
 import { ForceWorkspaceStateService } from '../../../services/force-workspace-state.service';
 import { ToastService } from '../../../services/toast.service';
 import { PageRuntimeHistoryPanelComponent } from './page-runtime-history-panel.component';
@@ -48,12 +50,18 @@ describe('PageRuntimeHistoryPanelComponent', () => {
 
     function setup(history: () => readonly unknown[], undoState = { canUndo: true, canRedo: false }) {
         const changed = new Subject<void>();
+        const choose = jasmine.createSpy('choose').and.resolveTo(false);
+        const overlays = jasmine.createSpyObj<OverlayManagerService>('overlays', ['blockCloseUntil', 'unblockClose']);
         const close = jasmine.createSpy('close');
         const selectUnit = jasmine.createSpy('selectUnit');
         const members = { 'unit:second': { id: 'unit:second' } } as Record<string, unknown>;
         const force = {
             changed,
+            instanceId: () => 'force-1',
+            displayName: () => 'First Lance',
             readOnly: () => false,
+            canClearRuntimeHistory: () => history().length > 0,
+            clearRuntimeHistory: jasmine.createSpy('clearHistory').and.resolveTo(true),
             getRuntimeHistory: history,
             getRuntimeUndoState: () => undoState,
             undoRuntimeCommand: jasmine.createSpy('undo').and.resolveTo({ accepted: true, changed: true }),
@@ -75,6 +83,8 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         TestBed.configureTestingModule({
             imports: [PageRuntimeHistoryPanelComponent],
             providers: [
+                { provide: DialogsService, useValue: { choose } },
+                { provide: OverlayManagerService, useValue: overlays },
                 { provide: ForceWorkspaceStateService, useValue: { selectUnit } },
                 { provide: ToastService, useValue: { showToast: () => '' } },
             ],
@@ -88,7 +98,7 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         // Buttons by their visible text, or by their label when they show only an icon.
         const button = (text: string) => [...element.querySelectorAll('button')]
             .find(candidate => candidate.textContent?.includes(text) || candidate.getAttribute('aria-label') === text) as HTMLButtonElement;
-        return { fixture, element, force, changed, close, selectUnit, button };
+        return { fixture, element, force, changed, close, selectUnit, button, choose, overlays };
     }
 
     it('defaults to readable unit history, names phases and offers clickable force-wide unit names', () => {
@@ -134,6 +144,38 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         await fixture.whenStable();
         expect(force.undoRuntimeCommand).toHaveBeenCalledTimes(1);
         expect(force.redoRuntimeCommand).toHaveBeenCalledTimes(1);
+    });
+
+    it('confirms the entire force from This Unit, even when only another unit has saved rows', async () => {
+        let rows = [turnOneRows[2]];
+        const { fixture, button, force, changed, element, choose, overlays, close } = setup(
+            () => rows, { canUndo: false, canRedo: false });
+        expect(element.querySelectorAll('li')).toHaveSize(0);
+        expect(button('CLEAR').disabled).toBeFalse();
+        button('CLEAR').click();
+        await fixture.whenStable();
+        expect(choose).toHaveBeenCalledWith('Clear force history?', jasmine.stringMatching(/every unit.*First Lance/),
+            jasmine.any(Array), false);
+        expect(force.clearRuntimeHistory).not.toHaveBeenCalled();
+        expect(overlays.blockCloseUntil).toHaveBeenCalledOnceWith('runtime-history-force-1');
+        expect(overlays.unblockClose).toHaveBeenCalledOnceWith('runtime-history-force-1');
+
+        button('Force-wide').click();
+        fixture.detectChanges();
+        expect(element.querySelectorAll('li')).toHaveSize(1);
+        choose.and.resolveTo(true);
+        force.clearRuntimeHistory.and.callFake(async () => {
+            rows = [];
+            changed.next();
+            return true;
+        });
+        button('CLEAR').click();
+        await fixture.whenStable();
+        fixture.detectChanges();
+        expect(force.clearRuntimeHistory).toHaveBeenCalledTimes(1);
+        expect(element.textContent).toContain('No actions in the log yet.');
+        expect(button('CLEAR').disabled).toBeTrue();
+        expect(close).not.toHaveBeenCalled();
     });
 
     it('shows one turn at a time, opening on the latest and following it until an older turn is picked', () => {

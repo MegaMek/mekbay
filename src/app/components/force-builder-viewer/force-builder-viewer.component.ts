@@ -48,6 +48,7 @@ import { DataService } from '../../services/data.service';
 import { UnitAvailabilitySourceService } from '../../services/unit-availability-source.service';
 import { LobbyService } from '../../services/lobby.service';
 import { TooltipDirective } from '../../directives/tooltip.directive';
+import { FormatTonsPipe } from '../../pipes/format-tons.pipe';
 import { MULFACTION_EXTINCT } from '../../models/mulfactions.model';
 import { isCBTForceMember, type CBTForceMember, type ForceMember } from '../../models/force-member.model';
 import { CBTForce } from '../../models/cbt-force.model';
@@ -62,6 +63,7 @@ import { CrewDropTargetDirective } from '../force-crew/crew-drop-target.directiv
     DragDropModule,
     UnitBlockComponent,
     TooltipDirective,
+    FormatTonsPipe,
     ForceMemberValueComponent,
     ForceReserveCrewComponent,
     CrewDropTargetDirective,
@@ -892,6 +894,13 @@ export class ForceBuilderViewerComponent {
 
   groupMemberCount(force: Force, group: UnitGroup): number {
     return this.membersInGroup(force, group).length;
+  }
+
+  totalTons(members: readonly ForceMember[]): number {
+    return members.reduce(
+      (total, member) => total + (isCBTForceMember(member) ? member.entity.tonnage() : member.getSummary().tons),
+      0,
+    );
   }
 
   private async prepareCrossSystemConversion(

@@ -105,7 +105,11 @@
                             </div>
                             <div class="group-footer">
                                 @let groupMembers = membersInGroup(slotForce, group);
-                                <span class="group-bv"><span class="muted">{{ groupMembers.length }} Unit{{ groupMembers.length !== 1 ? 's' : '' }} · </span>{{ slotForce.gameSystem === 'as' ? 'PV' : 'BV' }}: <force-member-value [members]="groupMembers" /></span>
+                                <span class="group-bv">
+                                    <span class="muted">{{ groupMembers.length }} unit{{ groupMembers.length !== 1 ? 's' : '' }} · </span>
+                                    {{ slotForce.gameSystem === 'as' ? 'PV' : 'BV' }}: <force-member-value [members]="groupMembers" />
+                                    <span class="muted"> · {{ totalTons(groupMembers) | formatTons }} tons</span>
+                                </span>
                             </div>
                             @if (!isReadOnly && groups.length > 1) {
                             <button class="btn-remove group-remove" (click)="removeGroup($event, group)" title="Remove group">

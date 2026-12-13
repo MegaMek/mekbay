@@ -283,6 +283,64 @@ describe('CBTForce heat previews', () => {
     }
 });
 
+describe('CBTForce history clearing', () => {
+    it('clears saved and live history for one force without changing play or leaving an undo path', async () => {
+        const { force, reload, armorFaceId } = await readyCloneForce();
+        const [first, second] = force.getCBTMembers();
+        await force.dispatchUnitCommand(first.id, { type: 'end-turn', policy: 'manual' });
+        const playing = await reload(await force.serializeForPersistence() as SerializedCBTForce);
+        expect(playing.getRuntimeUndoState()).toEqual({ canUndo: false, canRedo: false });
+        expect(playing.canClearRuntimeHistory()).toBeTrue();
+
+        await playing.dispatchUnitCommand(first.id, { type: 'complete-turn-step', step: 0 });
+        await playing.dispatchUnitCommand(second.id, {
+            type: 'damage-armor', faceId: armorFaceId, amount: 2, target: 'pending',
+        });
+        await playing.dispatchUnitCommand(first.id, { type: 'set-heat', heat: 7 });
+        await playing.undoRuntimeCommand();
+        expect(playing.getRuntimeUndoState()).toEqual({ canUndo: true, canRedo: true });
+        const before = await playing.serializeForPersistence() as SerializedCBTForce;
+        const changed = jasmine.createSpy('changed');
+        playing.changed.subscribe(changed);
+
+        expect(await playing.clearRuntimeHistory()).toBeTrue();
+        expect(changed).toHaveBeenCalledTimes(1);
+        expect(playing.getRuntimeHistory()).toEqual([]);
+        expect(playing.getRuntimeUndoState()).toEqual({ canUndo: false, canRedo: false });
+        expect(playing.canClearRuntimeHistory()).toBeFalse();
+        expect((await playing.undoRuntimeCommand()).accepted).toBeFalse();
+        expect((await playing.redoRuntimeCommand()).accepted).toBeFalse();
+        expect(mekRuntimeSnapshot(playing, second.id).query.hasPendingPhaseChanges()).toBeTrue();
+        expect(force.getRuntimeHistory().length).toBeGreaterThan(0);
+
+        const saved = await playing.serializeForPersistence() as SerializedCBTForce;
+        expect(saved.cbt.history).toEqual(emptyRuntimeHistory());
+        expect(saved.cbt.forceRevision).toBeGreaterThan(before.cbt.forceRevision);
+        expect(saved.cbt.units).toEqual(before.cbt.units);
+        expect(saved.cbt.encounter).toEqual(before.cbt.encounter);
+        const restored = await reload(saved);
+        expect(restored.getRuntimeHistory()).toEqual([]);
+        await restored.dispatchUnitCommand(first.id, { type: 'set-heat', heat: 4 });
+        expect(restored.getRuntimeHistory().map(row => row.event.turn)).toEqual([2]);
+        expect(restored.getRuntimeUndoState().canUndo).toBeTrue();
+    });
+
+    it('leaves empty and read-only logs alone', async () => {
+        const { force, reload } = await readyCloneForce();
+        const changed = jasmine.createSpy('changed');
+        force.changed.subscribe(changed);
+        expect(await force.clearRuntimeHistory()).toBeFalse();
+        expect(changed).not.toHaveBeenCalled();
+
+        await force.dispatchUnitCommand(force.getCBTMembers()[0].id, { type: 'set-heat', heat: 5 });
+        const viewed = await reload({ ...await force.serializeForPersistence(), owned: false } as SerializedCBTForce);
+        expect(viewed.getRuntimeHistory()).toHaveSize(1);
+        expect(viewed.canClearRuntimeHistory()).toBeFalse();
+        expect(await viewed.clearRuntimeHistory()).toBeFalse();
+        expect(viewed.getRuntimeHistory()).toHaveSize(1);
+    });
+});
+
 describe('CBTForce game restart', () => {
     it('returns Meks to turn 1 Movement, discards uncommitted damage and starts an empty log without undo', async () => {
         const { force, armorFaceId } = await readyCloneForce();

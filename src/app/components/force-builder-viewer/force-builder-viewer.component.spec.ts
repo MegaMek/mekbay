@@ -8,6 +8,24 @@ import type { CBTForceMember, ForceMember } from '../../models/force-member.mode
 import { ForceBuilderViewerComponent } from './force-builder-viewer.component';
 
 describe('ForceBuilderViewerComponent', () => {
+  it('totals Classic group tonnage from the current roster, including units of equal weight', () => {
+    const viewer = Object.create(ForceBuilderViewerComponent.prototype) as ForceBuilderViewerComponent;
+    const members = [85, 80, 50, 35, 35].map(tons => ({
+      kind: 'cbt', entity: { tonnage: () => tons },
+    } as unknown as CBTForceMember));
+
+    expect(viewer.totalTons(members)).toBe(285);
+    expect(viewer.totalTons(members.slice(1))).toBe(200);
+    expect(viewer.totalTons([])).toBe(0);
+  });
+
+  it('keeps fractional tons when summing Alpha Strike group summaries', () => {
+    const viewer = Object.create(ForceBuilderViewerComponent.prototype) as ForceBuilderViewerComponent;
+    const members = [20, 2.5].map(tons => ({ getSummary: () => ({ tons }) } as unknown as ForceMember));
+
+    expect(viewer.totalTons(members)).toBe(22.5);
+  });
+
   it('opens CBT unit details with navigation across the loaded force', () => {
     const forceMembers = signal<ForceMember[]>([]);
     const force = { members: forceMembers } as unknown as CBTForce;

@@ -29,6 +29,7 @@ import {
     type RuntimeCommandSession,
 } from './runtime-command-session';
 import { emptyRuntimeHistory } from './persistence-v2';
+import { CBT_HISTORY_FIELD } from './force-storage-vocabulary';
 import type { SerializedRuntimeHistory } from './runtime-history';
 import { preserveEquipmentRowOrder, type RuntimeHistoryInput } from './cbt-force-runtime-history';
 import { isSerializedNonMekUnit } from './non-mek-unit-persistence';
@@ -83,6 +84,11 @@ export class CBTForceSession {
             canUndo: this.commandSession.cursor > 0,
             canRedo: this.commandSession.cursor < this.commandSession.entries.length,
         });
+    }
+
+    /** A reloaded log has no undo steps, and some undo steps have no visible log row. */
+    public hasHistory(): boolean {
+        return this.commandSession.entries.length > 0 || (this.units.history()?.[CBT_HISTORY_FIELD.turns].length ?? 0) > 0;
     }
 
     public history(durable: SerializedRuntimeHistory | null = this.units.history()) {

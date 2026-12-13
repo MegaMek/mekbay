@@ -22,9 +22,10 @@ import {
     runtimeHistoryMessageUnitId,
     type RuntimeHistoryEvent,
 } from '../../../models/runtime/runtime-history';
+import { DialogsService } from '../../../services/dialogs.service';
 import { ForceWorkspaceStateService } from '../../../services/force-workspace-state.service';
 import { LayoutService } from '../../../services/layout.service';
-import type { OverlayManagerService } from '../../../services/overlay-manager.service';
+import { OverlayManagerService } from '../../../services/overlay-manager.service';
 import { ToastService } from '../../../services/toast.service';
 
 interface RuntimeHistoryRow {
@@ -44,6 +45,10 @@ interface RuntimeHistoryTurnGroup {
     readonly phases: readonly RuntimeHistoryPhaseGroup[];
 }
 
+function runtimeHistoryOverlayKey(force: CBTForce): string {
+    return `runtime-history-${force.instanceId() ?? 'force'}`;
+}
+
 /** Opens the force's log beside `target` (fullscreen on mobile), or closes it when it is already open. */
 export function toggleRuntimeHistoryOverlay(
     force: CBTForce,
@@ -55,7 +60,7 @@ export function toggleRuntimeHistoryOverlay(
     injector: Injector,
     beforeOpen?: () => void,
 ): void {
-    const overlayKey = `runtime-history-${force.instanceId() ?? 'force'}`;
+    const overlayKey = runtimeHistoryOverlayKey(force);
     if (overlayManager.has(overlayKey)) {
         overlayManager.closeManagedOverlay(overlayKey);
         return;
@@ -106,7 +111,7 @@ export function toggleRuntimeHistoryOverlay(
                         (click)="scope.set('force')"
                     >Force-wide</button>
                 </nav>
-                <!-- Undo and redo step through the whole force's actions, whichever tab is shown. -->
+                <!-- Both tabs act on the entire force. -->
                 <button type="button" class="bt-button tiny" [disabled]="!undoState().canUndo" (click)="undo()"
                     title="Undo the force's last action">
                     UNDO
@@ -114,6 +119,10 @@ export function toggleRuntimeHistoryOverlay(
                 <button type="button" class="bt-button tiny" [disabled]="!undoState().canRedo" (click)="redo()"
                     title="Redo the force's next action">
                     REDO
+                </button>
+                <button type="button" class="bt-button tiny warning" [disabled]="!canClear()" (click)="clearHistory()"
+                    title="Clear the entire force's log and undo/redo history" aria-label="Clear force history">
+                    CLEAR
                 </button>
                 <button type="button" class="close-button" (click)="close()()" aria-label="Close log" title="Close log"></button>
             </header>
@@ -172,7 +181,6 @@ export function toggleRuntimeHistoryOverlay(
             height: 100%;
             max-height: none;
         }
-        /* One row: the scope tabs, then the force-wide undo, redo and the standard close X. */
         .log-header {
             display: flex;
             align-items: center;
@@ -200,6 +208,11 @@ export function toggleRuntimeHistoryOverlay(
         .history-tabs button.active {
             color: inherit;
             border-bottom-color: currentColor;
+        }
+        @media (max-width: 520px) {
+            .log-header { flex-wrap: wrap; }
+            .history-tabs { flex-basis: 100%; }
+            .log-header .bt-button { flex: 1; }
         }
         /* One turn shows at a time; the strip scrolls on its own at any width. */
         .turn-strip {
@@ -264,6 +277,8 @@ export function toggleRuntimeHistoryOverlay(
 })
 export class PageRuntimeHistoryPanelComponent {
     private readonly workspace = inject(ForceWorkspaceStateService);
+    private readonly dialogs = inject(DialogsService);
+    private readonly overlayManager = inject(OverlayManagerService);
     private readonly toast = inject(ToastService);
     private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
     readonly force = input.required<CBTForce>();
@@ -313,6 +328,11 @@ export class PageRuntimeHistoryPanelComponent {
         return force.readOnly() ? { canUndo: false, canRedo: false } : force.getRuntimeUndoState();
     });
 
+    readonly canClear = computed(() => {
+        this.version();
+        return this.force().canClearRuntimeHistory();
+    });
+
     constructor() {
         effect(onCleanup => {
             const subscription = this.force().changed.subscribe(() => this.version.update(value => value + 1));
@@ -341,6 +361,27 @@ export class PageRuntimeHistoryPanelComponent {
     async redo(): Promise<void> {
         const result = await this.force().redoRuntimeCommand();
         if (!result.accepted) this.toast.showToast(`Redo failed: ${result.reason}`, 'error');
+    }
+
+    async clearHistory(): Promise<void> {
+        const force = this.force();
+        if (!force.canClearRuntimeHistory()) return;
+        const key = runtimeHistoryOverlayKey(force);
+        this.overlayManager.blockCloseUntil(key);
+        try {
+            const confirmed = await this.dialogs.choose(
+                'Clear force history?',
+                `This permanently clears the log and undo/redo history for every unit in “${force.displayName()}”. `
+                    + 'The current turn and unit states will stay the same.',
+                [{ label: 'CLEAR HISTORY', value: true, class: 'danger' }, { label: 'CANCEL', value: false }],
+                false,
+            );
+            if (!confirmed) return;
+            if (await force.clearRuntimeHistory()) this.pickedTurn.set(null);
+            else this.toast.showToast('Could not clear force history.', 'error');
+        } finally {
+            this.overlayManager.unblockClose(key);
+        }
     }
 
     format(event: RuntimeHistoryEvent): string {
