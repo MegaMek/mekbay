@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { normalizeMulId } from '../utils/mul-id';
+import { normalizeMul2Id, normalizeMulId } from '../utils/mul-id';
 import { parseForceGeneratorAvailability } from '../types/force-generator-availability';
 import { BipedMekEntity } from '../entities/mek/biped-mek-entity';
 import { LamEntity } from '../entities/mek/lam-entity';
@@ -238,6 +238,7 @@ export function parseMtf(content: string, ctx: ParseContext): MekEntity {
   entity.chassis.set(header.chassis);
   entity.model.set(header.model);
   entity.mulId.set(header.mulId);
+  entity.mul2Id.set(header.mul2Id);
   entity.year.set(header.era);
   entity.originalBuildYear.set(header.originalEra === header.era ? -1 : header.originalEra);
   entity.source.set(header.source.map((source) => ctx.resolveSourcebook(source)));
@@ -703,6 +704,7 @@ interface DecodedMtfSource {
   chassis: string;
   model: string;
   mulId: number | null;
+  mul2Id: string | null;
   config: string;
   techBase: EntityTechBase;
   mixedTech: boolean;
@@ -760,6 +762,7 @@ function parseHeader(lines: string[], ctx: ParseContext): DecodedMtfSource {
     chassis: '',
     model: '',
     mulId: null,
+    mul2Id: null,
     config: 'Biped',
     techBase: 'IS',
     mixedTech: false,
@@ -888,6 +891,9 @@ function parseHeader(lines: string[], ctx: ParseContext): DecodedMtfSource {
         break;
       case 'mul id':
         h.mulId = normalizeMulId(value);
+        break;
+      case 'mul2_id':
+        h.mul2Id = normalizeMul2Id(value);
         break;
       case 'config': {
         const lowerValue = value.toLowerCase();

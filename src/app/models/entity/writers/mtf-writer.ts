@@ -147,6 +147,7 @@ function writeIdentity(entity: MekEntity, lines: string[]): void {
   if (entity.clanName()) lines.push(`clanname:${entity.clanName()}`);
   lines.push(`model:${entity.model()}`);
   if ((entity.mulId() ?? 0) > 0) lines.push(`mul id:${entity.mulId()}`);
+  if (entity.mul2Id()) lines.push(`mul2_id:${entity.mul2Id()}`);
   lines.push('');
 }
 

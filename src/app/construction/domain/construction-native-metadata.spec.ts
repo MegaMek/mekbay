@@ -11,17 +11,38 @@ import { DropShipEntity } from '../../models/entity/entities/aero/dropship-entit
 describe('construction native metadata', () => {
   const registry = createTestEquipmentRegistry();
   for (const kind of ['Biped', 'Tank', 'Aero', 'BattleArmor', 'Infantry', 'DropShip', 'JumpShip', 'BuildingEntity'] as const) {
+    it(`keeps the legacy reference when the MUL2 ID changes or is cleared for ${kind}`, () => {
+      const entity = createConstructionEntity(kind, registry);
+      const filename = kind === 'Biped' ? 'id.mtf' : 'id.blk';
+      entity.mulId.set(174);
+      const legacy = parseEntity(encodeNativeEntity(entity), filename, registry).entity;
+      expect(legacy.mul2Id()).toBeNull();
+      const fields = getConstructionFields(legacy);
+      expect(fields.some(field => field.id === 'mulId')).toBeFalse();
+      const id = fields.find(field => field.id === 'mul2Id')!;
+      id.set(' 002JQKJ7MB ');
+      const native = encodeNativeEntity(legacy);
+      expect(native).toContain(kind === 'Biped' ? 'mul2_id:002JQKJ7MB' : '<mul2_id>\n002JQKJ7MB\n</mul2_id>');
+      const parsed = parseEntity(native, filename, registry).entity;
+      expect(parsed.mulId()).toBe(174);
+      expect(parsed.mul2Id()).toBe('002JQKJ7MB');
+      expect(() => id.set('bad/value')).toThrowError();
+      expect(id.get()).toBe('002JQKJ7MB');
+      id.set('');
+      const cleared = encodeNativeEntity(legacy);
+      expect(cleared).not.toContain('mul2_id');
+      expect(parseEntity(cleared, filename, registry).entity.mulId()).toBe(174);
+    });
+
     it(`normalizes absent MUL IDs and preserves positive IDs for ${kind}`, () => {
       const entity = createConstructionEntity(kind, registry);
-      const field = getConstructionFields(entity).find(field => field.id === 'mulId')!;
-      for (const value of [null, '', 0, -1, -20, 1.5, 321]) {
-        field.set(value);
-        expect(entity.mulId()).toBe(value === 321 ? 321 : null);
+      for (const value of [null, 0, -1, -20, 321]) {
+        entity.mulId.set(value);
         const native = encodeNativeEntity(entity);
         expect(native.includes('mul id:')).toBe(value === 321);
-        expect(parseEntity(native, kind === 'Biped' ? 'id.mtf' : 'id.blk', registry).entity.mulId()).toBe(entity.mulId());
+        expect(parseEntity(native, kind === 'Biped' ? 'id.mtf' : 'id.blk', registry).entity.mulId()).toBe(value === 321 ? 321 : null);
       }
-      field.set(321);
+      entity.mulId.set(321);
       const native = encodeNativeEntity(entity);
       for (const invalid of ['-1', '-42', '0', '', '1.5']) {
         const input = kind === 'Biped' ? native.replace('mul id:321', 'mul id:' + invalid) : native.replace('<mul id:>\n321', '<mul id:>\n' + invalid);

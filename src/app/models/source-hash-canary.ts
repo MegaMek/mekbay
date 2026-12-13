@@ -43,7 +43,8 @@ export function sourceHashCanaryChanged(
 /** Shared by generated summaries, runtime restores, and custom-unit saves. */
 export async function nativeSourceHashCanary(source: string, format: NativeUnitFormat): Promise<SourceHashCanary> {
     source = extractNativeUnitArtwork(source, format).source;
-    const ignoredField = (key: string) => key === 'generator' || key === 'iconpath' || isNativeFluffField(key, format);
+    const ignoredField = (key: string) => key === 'generator' || key === 'iconpath'
+        || key === 'mul2_id' || isNativeFluffField(key, format);
     let inMtfSection = false;
     // Each MTF location's critical rows, which run from its header to the next header, blank line or comment
     const locationRows: string[][] = [];

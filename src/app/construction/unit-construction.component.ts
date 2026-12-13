@@ -2296,7 +2296,6 @@ export class UnitConstructionComponent {
     const cleared = field.placeholder !== undefined && (value == null || value === '');
     if (
       !cleared &&
-      field.id !== 'mulId' &&
       field.id !== 'manualBV' &&
       field.kind === 'number' &&
       (value == null || value === '' || !Number.isFinite(Number(value)))
@@ -3355,6 +3354,7 @@ export class UnitConstructionComponent {
         entity.refitFromUUID.set(originalUuid);
         entity.model.set(`${entity.model()} Custom`.trim());
         entity.mulId.set(null);
+        entity.mul2Id.set(null);
         this.newDesign.set(true);
       }
     } catch (error) {
@@ -3442,6 +3442,7 @@ export class UnitConstructionComponent {
     this.draftUuid = asUnitUuid(uuidv7());
     this.entity().uuid.set(this.draftUuid);
     this.entity().mulId.set(null);
+    this.entity().mul2Id.set(null);
     this.savedUuid.set(undefined);
     this.foreignDesign.set(false);
     this.newDesign.set(true);

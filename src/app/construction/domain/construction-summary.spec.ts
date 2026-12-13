@@ -56,10 +56,10 @@ describe('construction chassis summary', () => {
         const fields = getConstructionFields(entity);
         fields.find(field => field.id === 'clanName')!.set('Reporting name');
         fields.find(field => field.id === 'manualBV')!.set(1234);
-        fields.find(field => field.id === 'mulId')!.set(42);
+        fields.find(field => field.id === 'mul2Id')!.set('RH6GF7K36W');
         expect(entity.clanName()).toBe('Reporting name');
         expect(entity.manualBV()).toBe(1234);
-        expect(entity.mulId()).toBe(42);
+        expect(entity.mul2Id()).toBe('RH6GF7K36W');
         expect(fields.find(field => field.id === 'faction')?.options?.length).toBeGreaterThan(1);
     });
     it('preserves the exposed metadata for MTF and every BLK writer', () => {
@@ -67,10 +67,10 @@ describe('construction chassis summary', () => {
             const entity = createConstructionEntity(kind, registry);
             const fields = getConstructionFields(entity);
             fields.find(field => field.id === 'manualBV')!.set(1234);
-            fields.find(field => field.id === 'mulId')!.set(42);
+            fields.find(field => field.id === 'mul2Id')!.set('RH6GF7K36W');
             fields.find(field => field.id === 'faction')!.set('DC');
             const parsed = parseEntity(encodeNativeEntity(entity), kind === 'Biped' ? 'metadata.mtf' : 'metadata.blk', registry).entity;
-            expect([parsed.manualBV(), parsed.mulId(), parsed.faction()]).withContext(kind).toEqual([1234, 42, 'DC']);
+            expect([parsed.manualBV(), parsed.mul2Id(), parsed.faction()]).withContext(kind).toEqual([1234, 'RH6GF7K36W', 'DC']);
         }
     });
 });

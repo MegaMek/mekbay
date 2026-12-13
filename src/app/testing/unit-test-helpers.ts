@@ -90,6 +90,7 @@ export function createEmptyUnit(overrides: TestUnitOverrides = {}): UnitSummary 
         loadIssues: [],
         name: 'Test Unit',
         mul1id: -1,
+        mul2id: null,
         chassis: 'Test',
         baseChassis: unitOverrides.chassis ?? 'Test',
         model: 'TST-1',

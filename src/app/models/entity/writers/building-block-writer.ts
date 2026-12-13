@@ -97,7 +97,7 @@ export class BuildingBlockWriter {
 
 /**
  * Write the identity header shared by all entity types:
- *   UnitType, Name, Model, mul id
+ *   UnitType, Name, Model, mul id, mul2_id
  */
 export function writeIdentity(w: BuildingBlockWriter, entity: BaseEntity, unitType: string): void {
   w.addBlock('UUID', entity.uuid());
@@ -108,6 +108,7 @@ export function writeIdentity(w: BuildingBlockWriter, entity: BaseEntity, unitTy
   w.addBlock('Name', entity.chassis());
   w.addBlock('Model', entity.model());
   if ((entity.mulId() ?? 0) > 0) w.addBlock('mul id:', entity.mulId()!);
+  if (entity.mul2Id()) w.addBlock('mul2_id', entity.mul2Id()!);
 }
 
 /**

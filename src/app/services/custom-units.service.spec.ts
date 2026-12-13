@@ -328,6 +328,25 @@ describe('CustomUnitsService native construction persistence', () => {
     expect(project).toHaveBeenCalledTimes(4);
   });
 
+  it('publishes a new revision for a MUL-only edit without invalidating saved equipment', async () => {
+    const service = createService();
+    const entity = mek();
+    entity.mul2Id.set('002JQKJ7MB');
+    const original = await service.save(entity);
+    const [before] = await service.prepareSummaries(DEPENDENCIES);
+    await service.acknowledgeUpload(original, original.hash!, 'owner');
+
+    entity.mul2Id.set('RH6GF7K36W');
+    const updated = await service.save(entity, { uuid: original.uuid });
+    const [after] = await service.prepareSummaries(DEPENDENCIES);
+    expect(updated.source).toBe(original.source.replace('002JQKJ7MB', 'RH6GF7K36W'));
+    expect(updated.hash).not.toBe(original.hash);
+    expect(updated.pending).toBe('save');
+    expect(after.mul2id).toBe('RH6GF7K36W');
+    expect(before.sourceHashCanary).toBeDefined();
+    expect(after.sourceHashCanary).toBe(before.sourceHashCanary);
+  });
+
   it('rebuilds only the changed native source when a subscription is refreshed', async () => {
     const projector = await DEPENDENCIES.getProjector();
     const project = spyOn(projector, 'project').and.callThrough();

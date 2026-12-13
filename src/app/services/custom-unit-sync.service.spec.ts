@@ -88,13 +88,15 @@ describe('custom unit account sync', () => {
     it('downloads missing and changed designs only, and announces subscription updates once', async () => {
         const unchanged = await record(1), changed = await record(2, { owned: false, subscribed: true });
         await setup([unchanged, changed]);
-        const source = changed.source + 'revision:updated\n';
+        const source = changed.source + 'mul2_id:RH6GF7K36W\n';
         remote = [unchanged, await record(2, { owned: false, subscribed: true, source, hash: await sha1Base64Url(new TextEncoder().encode(source).buffer) }), await record(3)];
         await service.sync();
         const downloads = request.calls.allArgs().map(a => a[0]).filter(m => m.action === 'getCustomUnits');
         expect(downloads.length).toBe(1);
         expect(downloads[0].unitUuids).toEqual([id(2), id(3)]);
         expect((await library.get(id(2)))?.source).toBe(source);
+        expect(library.hasUpdate(id(2), changed.hash)).toBeTrue();
+        expect(library.hasUpdate(id(2), remote[1].hash)).toBeFalse();
         expect(toast).toHaveBeenCalledOnceWith(jasmine.stringContaining('1 subscribed custom design updated'), 'info');
         expect(service.subscriberCounts().get(id(1))).toBe(7);
         request.calls.reset();

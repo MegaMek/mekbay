@@ -9,7 +9,7 @@ import {
   mobileMaximumMP,
   type MobilePowerSystem,
 } from '../../models/entity/entities/misc/mobile-structure-rules';
-import { normalizeMulId } from '../../models/entity/utils/mul-id';
+import { normalizeMul2Id } from '../../models/entity/utils/mul-id';
 import type { WritableSignal } from '@angular/core';
 import type { BaseEntity } from '../../models/entity/base-entity';
 import { MekWithArmsEntity } from '../../models/entity/entities/mek/mek-entity';
@@ -256,14 +256,17 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
     (role) => !(entity instanceof AeroEntity ? groundRoles : aerospaceRoles).includes(role),
   );
   fields.push({
-    id: 'mulId',
+    id: 'mul2Id',
     label: 'MUL ID',
     group: 'Chassis',
-    kind: 'number',
-    get: entity.mulId,
-    set: (value) => entity.mulId.set(normalizeMulId(value === true || value === false ? null : value)),
-    min: 1,
-    step: 1,
+    kind: 'text',
+    get: entity.mul2Id,
+    set: (value) => {
+      const text = typeof value === 'string' ? value.trim() : '';
+      const id = normalizeMul2Id(text);
+      if (text && !id) throw new Error('MUL ID must contain only letters and digits.');
+      entity.mul2Id.set(id);
+    },
   });
   select(
     'faction',

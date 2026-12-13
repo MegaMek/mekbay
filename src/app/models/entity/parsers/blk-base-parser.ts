@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { normalizeMulId } from '../utils/mul-id';
+import { normalizeMul2Id, normalizeMulId } from '../utils/mul-id';
 import { parseForceGeneratorAvailability } from '../types/force-generator-availability';
 import { BaseEntity } from '../base-entity';
 import { AmmoEquipment, ammoMatchesWeapon, WeaponEquipment } from '../../equipment.model';
@@ -73,6 +73,7 @@ export function parseBaseBlk(bb: BuildingBlock, entity: BaseEntity, ctx: ParseCo
     const mulId = bb.getFirstString('mul id:');
     entity.mulId.set(normalizeMulId(mulId));
   }
+  entity.mul2Id.set(normalizeMul2Id(bb.getFirstString('mul2_id')));
 
   // ── Year ──
   if (bb.exists('year')) {

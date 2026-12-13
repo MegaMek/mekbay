@@ -134,15 +134,17 @@ describe('UnitSummaryBuilder', () => {
     }
   });
 
-  it('serializes the MUL reference as mul1id for standard and static summaries', () => {
+  it('serializes both MUL references for standard and static summaries', () => {
     for (const entity of [mek(), staticEntity()]) {
       entity.mulId.set(123);
+      entity.mul2Id.set('002JQKJ7MB');
       const summary = new UnitSummaryBuilder().build(entity, {
         entryKey,
         ruleset: CORE_2026_RULESET,
         format: entity instanceof StaticEmplacementEntity ? 'blk' : 'mtf',
       });
       expect(summary.mul1id).toBe(123);
+      expect(summary.mul2id).toBe('002JQKJ7MB');
       expect(Object.hasOwn(summary, 'id')).toBeFalse();
     }
   });

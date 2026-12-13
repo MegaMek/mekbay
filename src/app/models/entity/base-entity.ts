@@ -356,6 +356,7 @@ export abstract class BaseEntity implements EntityTechnology {
   readonly model = signal<string>('');
   readonly clanName = signal<string>('');
   readonly mulId = signal<number | null>(null);
+  readonly mul2Id = signal<string | null>(null);
   readonly role = signal<string>('');
   readonly omni = signal<boolean>(false);
 

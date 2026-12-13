@@ -140,11 +140,16 @@
           SARNA
         </a>
       }
-      @if ((unit().mul1id ?? 0) >= 1) {
-        <span class="label muted">MUL ID: </span
-        ><a class="mul-link" target="_BLANK" href="http://masterunitlist.info/Unit/Details/{{ unit().mul1id }}">{{
-          unit().mul1id
-        }}</a>
+      @if (unit().mul2id; as mul2id) {
+        <a
+          class="mul-link"
+          target="_blank"
+          rel="noopener noreferrer"
+          href="https://masterunitlist.battletech.com/u/{{ mul2id }}"
+          title="Open in the Master Unit List"
+        >
+          MUL
+        </a>
       }
     </div>
   </div>

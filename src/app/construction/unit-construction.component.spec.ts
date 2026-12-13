@@ -1563,13 +1563,14 @@ describe('construction editor document lifecycle', () => {
     );
     expect(editor.entity().applicableWeaponQuirks()).toHaveSize(1);
   });
-  it('clears the optional MUL field through the editor binding', () => {
-    const field = editor.fields().find((field) => field.id === 'mulId')!;
-    editor.setField(field, 42);
-    expect(editor.entity().mulId()).toBe(42);
-    editor.setField(field, null);
-    expect(editor.entity().mulId()).toBeNull();
-    editor.setField(field, 0);
-    expect(editor.entity().mulId()).toBeNull();
+  it('edits and clears a text MUL2 ID without changing the legacy ID', () => {
+    editor.entity().mulId.set(174);
+    const field = editor.fields().find((field) => field.id === 'mul2Id')!;
+    expect(field.kind).toBe('text');
+    editor.setField(field, 'RH6GF7K36W');
+    expect(editor.entity().mul2Id()).toBe('RH6GF7K36W');
+    editor.setField(field, '');
+    expect(editor.entity().mul2Id()).toBeNull();
+    expect(editor.entity().mulId()).toBe(174);
   });
 });
