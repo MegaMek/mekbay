@@ -84,6 +84,13 @@
 }
 
 /* Header */
+@container (width < 360px) {
+  unit-identity-bar,
+  :host ::ng-deep .modal-header .tab-button {
+    font-family: 'Roboto Condensed', sans-serif;
+  }
+}
+
 :host ::ng-deep .modal.activetab-intel .swipe-panel {
   background-color: #202b46;
 }

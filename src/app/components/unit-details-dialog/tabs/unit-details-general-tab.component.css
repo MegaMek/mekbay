@@ -560,10 +560,23 @@
   margin: 0;
 }
 
-/* On a phone, empty weapon categories hide so the bar stays one line. */
+/* Leave the switch beside the counts when they fit, and let it wrap as a unit. */
 @container (max-width: 500px) {
+  .tab-general .loadout-bar {
+    column-gap: 8px;
+  }
+
+  .tab-general .type-summary-bar {
+    gap: 4px;
+  }
+
   .tab-general .type-summary-rect.zero {
     display: none;
+  }
+
+  .tab-general .type-count {
+    min-width: 18px;
+    margin: 0 2px;
   }
 }
 
@@ -654,39 +667,63 @@
   vertical-align: middle;
 }
 
-/* On a phone, two aligned columns of cells, each caption over its value like the gauges above. */
 @container (max-width: 500px) {
+  .tab-general {
+    padding: 8px 12px;
+  }
+
+  .gauge {
+    gap: 1px;
+    padding-block: 3px 4px;
+  }
+
+  .gauge-value {
+    white-space: normal;
+  }
+
+  .gauge-track {
+    margin-top: auto;
+  }
+
+  .spec-group {
+    padding: 16px 9px 7px;
+  }
+
+  /* Keep each label with its value. A pair wider than half the panel gets its own row. */
   .spec-group dl {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 16px;
+    --spec-gap: 16px;
+    flex-flow: row wrap;
+    column-gap: var(--spec-gap);
   }
 
   .spec-group .pair {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0;
+    flex: 1 1 max-content;
+    min-width: calc((100% - var(--spec-gap)) / 2);
+    column-gap: 6px;
   }
 
   .spec-group .pair.wide {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
+  }
+
+  /* Keep an unpaired Origin field, usually Cost, aligned with the first column. */
+  .spec-group:not(.basic) .pair {
+    flex-grow: 0;
   }
 
   .spec-group dt {
-    color: var(--text-color-tertiary);
-    font-size: 0.66em;
-    font-weight: 600;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: 0.8em;
+  }
+}
+
+@container (width < 375px) {
+  .gauges,
+  .component-view-mode {
+    font-family: 'Roboto Condensed', sans-serif;
   }
 
-  .spec-group dd {
-    text-align: left;
-  }
-
-  .tab-general {
-    gap: 10px;
-    padding-top: 8px;
+  .gauge-label {
+    letter-spacing: normal;
   }
 }
 
@@ -782,6 +819,16 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+@container (max-width: 500px) {
+  .rail-layout,
+  .rail,
+  .rail-head,
+  .rail-panels,
+  .rail-main {
+    gap: 8px;
+  }
 }
 
 /* Both columns end on the tab's own bottom padding, so the last lines align. */
