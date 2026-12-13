@@ -156,7 +156,6 @@ export interface Options {
     canvasInput: OptionValue<'canvasInput'>;
     mouseWheelAction: MouseWheelAction;
     swipeToNextSheet: OptionValue<'swipeToNextSheet'>;
-    syncZoomBetweenSheets: boolean;
     unitDisplayName: OptionValue<'unitDisplayName'>;
     displayUnitNameFormat: DisplayUnitNameFormat;
     gameSystem: GameSystem;

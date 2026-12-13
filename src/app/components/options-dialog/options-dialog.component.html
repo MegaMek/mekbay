@@ -693,6 +693,40 @@
                 </p>
               </div>
             </div>
+            <div class="option-section-title">Record sheet appearance</div>
+            <div class="option-row">
+              <label for="recordSheetPaperSize">Paper size:</label>
+              <select
+                id="recordSheetPaperSize"
+                class="bt-select"
+                [value]="optionsService.options().printAllOptions.paperSize"
+                (change)="onRecordSheetPaperSizeChange($event)"
+              >
+                <option value="letter">Letter (default)</option>
+                <option value="a4">A4</option>
+              </select>
+            </div>
+            <div class="option-col">
+              <div class="option-row">
+                <label for="recordSheetPageLayout">Sheet layout:</label>
+                <select recordSheetPageLayout #sheetLayout id="recordSheetPageLayout" class="bt-select"></select>
+              </div>
+              <div class="description">
+                <p>{{ sheetLayout.description }}</p>
+              </div>
+            </div>
+            <div class="option-row">
+              <label for="recordSheetCenterPanelContent">Center panel:</label>
+              <select
+                id="recordSheetCenterPanelContent"
+                class="bt-select"
+                [value]="optionsService.options().printAllOptions.recordSheetCenterPanelContent"
+                (change)="onRecordSheetCenterPanelContentChange($event)"
+              >
+                <option value="clusterTable">Hit location and cluster table (default)</option>
+                <option value="fluffImage">Artwork</option>
+              </select>
+            </div>
             <div class="option-col">
               <div class="option-row">
                 <label for="recordSheetPipLayout">Pip layout:</label>
@@ -732,42 +766,7 @@
                 </p>
               </div>
             </div>
-            <div class="option-row">
-              <label for="recordSheetPaperSize">Paper size:</label>
-              <select
-                id="recordSheetPaperSize"
-                class="bt-select"
-                [value]="optionsService.options().printAllOptions.paperSize"
-                (change)="onRecordSheetPaperSizeChange($event)"
-              >
-                <option value="letter">Letter (default)</option>
-                <option value="a4">A4</option>
-              </select>
-            </div>
-            <div class="option-row">
-              <label for="recordSheetCenterPanelContent">Center panel:</label>
-              <select
-                id="recordSheetCenterPanelContent"
-                class="bt-select"
-                [value]="optionsService.options().printAllOptions.recordSheetCenterPanelContent"
-                (change)="onRecordSheetCenterPanelContentChange($event)"
-              >
-                <option value="clusterTable">Hit location and cluster table (default)</option>
-                <option value="fluffImage">Artwork</option>
-              </select>
-            </div>
-            <div class="option-row">
-              <label for="syncZoomBetweenSheets">Sync zoom/pan:</label>
-              <select
-                id="syncZoomBetweenSheets"
-                class="bt-select"
-                [value]="optionsService.options().syncZoomBetweenSheets"
-                (change)="onSyncZoomBetweenSheetsChange($event)"
-              >
-                <option value="true">Enabled (default)</option>
-                <option value="false">Disabled</option>
-              </select>
-            </div>
+            <div class="option-section-title">Sheet navigation</div>
             <div class="option-row">
               <label for="recordSheetDoubleTapZoomReset">Double-tap zoom reset:</label>
               <select
@@ -816,6 +815,7 @@
                 <option value="disabled">Disabled</option>
               </select>
             </div>
+            <div class="option-section-title">Turns and combat</div>
             <div class="option-col">
               <div class="option-row">
                 <label for="trackPhaseAndTurn">Track game phase/turn:</label>

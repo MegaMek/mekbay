@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { PageViewerDisplayWindow, PageViewerForceChangePlan, PageViewerMember } from './types';
+import { sheetMembers, type PageViewerSheet } from './page-viewer-sheets';
+import type { PageViewerDisplayWindow, PageViewerForceChangePlan } from './types';
 
 export function resolveDisplayStartIndex(totalUnits: number, visiblePages: number, currentViewStartIndex: number): number {
     if (totalUnits <= visiblePages) {
@@ -13,7 +14,7 @@ export function resolveDisplayStartIndex(totalUnits: number, visiblePages: numbe
 }
 
 export function resolveDisplayedUnits(
-    allUnits: readonly PageViewerMember[],
+    allUnits: readonly PageViewerSheet[],
     visiblePages: number,
     currentViewStartIndex: number
 ): PageViewerDisplayWindow {
@@ -27,7 +28,7 @@ export function resolveDisplayedUnits(
         };
     }
 
-    const units: PageViewerMember[] = [];
+    const units: PageViewerSheet[] = [];
     for (let slotIndex = 0; slotIndex < visiblePages; slotIndex++) {
         const unitIndex = (startIndex + slotIndex) % totalUnits;
         const unit = allUnits[unitIndex];
@@ -40,8 +41,8 @@ export function resolveDisplayedUnits(
 }
 
 export function buildForceChangePlan(options: {
-    allUnits: readonly PageViewerMember[];
-    displayedUnits: readonly PageViewerMember[];
+    allUnits: readonly PageViewerSheet[];
+    displayedUnits: readonly PageViewerSheet[];
     selectedUnitId: string | null;
     visibleCount: number;
     previousUnitCount: number;
@@ -54,11 +55,12 @@ export function buildForceChangePlan(options: {
     let preserveSelectedSlot = false;
 
     if (selectedUnitId && displayedUnits.length > 0 && totalUnits > 0) {
-        const previousSlotIndex = displayedUnits.findIndex((unit) => unit.id === selectedUnitId);
+        const containsSelection = (sheet: PageViewerSheet) => sheetMembers(sheet).some(member => member.id === selectedUnitId);
+        const previousSlotIndex = displayedUnits.findIndex(containsSelection);
         preserveSelectedSlot = previousSlotIndex >= 0;
 
         if (previousSlotIndex >= 0 && totalUnits > visibleCount) {
-            const newSelectedIndex = allUnits.findIndex((unit) => unit.id === selectedUnitId);
+            const newSelectedIndex = allUnits.findIndex(containsSelection);
             if (newSelectedIndex >= 0) {
                 const rawStartIndex = newSelectedIndex - previousSlotIndex;
                 const normalizedStartIndex = ((rawStartIndex % totalUnits) + totalUnits) % totalUnits;

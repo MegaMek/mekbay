@@ -131,6 +131,7 @@ export class PageInteractionOverlayComponent {
      */
     mode = input<'fixed' | 'page'>('page');
     showTopRightControls = input(true);
+    readonly sharedPage = input(false);
     
     get nativeElement(): HTMLElement {
         return this.host.nativeElement;
@@ -151,7 +152,8 @@ export class PageInteractionOverlayComponent {
     readonly movementIndicator = computed(() =>
         mekTurnMovementIndicator(this.turn()) ?? nonMekTurnMovementIndicator(this.entityTurn()));
 
-    turnTrackerVisible = computed(() => !this.pageViewerState.ammoLoadoutDialogOpen());
+    turnTrackerVisible = computed(() => !this.pageViewerState.ammoLoadoutDialogOpen()
+        && (!this.sharedPage() || this.forceWorkspace.selectedUnit() === this.member()));
 
     constructor() {
         effect(() => {

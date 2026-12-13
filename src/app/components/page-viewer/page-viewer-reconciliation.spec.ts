@@ -272,7 +272,7 @@ describe('PageViewerComponent Angular page reconciliation', () => {
 
     it('keeps sheets and wrapper descriptors aligned when the viewport fits the entire force', async () => {
         host.state.visiblePageCount.set(5);
-        viewer['displayUnit']({ fromSwipe: true });
+        viewer['displayUnit']();
         await settle();
 
         expect(host.state.viewStartIndex()).toBe(0);
@@ -329,7 +329,7 @@ describe('PageViewerComponent Angular page reconciliation', () => {
         control.classList.add('record-sheet-page-flip-control');
         unit.recordSheet()!.appendChild(control);
         const event = new MouseEvent('click', { bubbles: true, cancelable: true });
-        control.addEventListener('click', event => viewer['onRecordSheetPageFlip'](event));
+        control.addEventListener('click', event => viewer['onRecordSheetPageAction'](event));
         control.dispatchEvent(event);
 
         expect(host.pages()[1].nativeElement.querySelector(':scope > svg')).toBe(nextSheet);

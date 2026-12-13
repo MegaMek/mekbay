@@ -411,23 +411,26 @@ function writeFluff(entity: MekEntity, lines: string[]): void {
 // ============================================================================
 
 /**
- * Rows alone can't tell a split mount from another mount of its equipment in a location they share, so such a split
- * mount tags its rows (MegaMek MtfFile.mountTags). Tags number them 1..k per equipment in the order they are written.
+ * Untagged rows cannot reliably reconstruct a split across more than two locations or distinguish mounts of
+ * the same equipment sharing a location. Number these mounts per equipment in the order they are written.
  */
 function mtfRowTags(entity: MekEntity, grid: ReturnType<MekEntity['criticalSlotGrid']>):
   ReadonlyMap<EntityMountedEquipment, number> {
-  const locations = (mount: EntityMountedEquipment) => new Set(mount.placements?.map(placement => placement.location));
   const placed = entity.equipment().filter(mount => mount.placements?.length);
-  const sharesALocation = (mount: EntityMountedEquipment) => locations(mount).size > 1 && !mount.equipment?.isSpreadable
-    && placed.some(other => other !== mount && mtfMountKey(other) === mtfMountKey(mount)
-      && [...locations(other)].some(location => locations(mount).has(location)));
+  const needsTag = (mount: EntityMountedEquipment) => {
+    if (!mount.equipment?.canSplit() || mount.equipment.isSpreadable) return false;
+    const locations = mount.getOccupiedLocations();
+    if (locations.length > 2) return true;
+    return locations.length === 2 && placed.some(other => other !== mount && mtfMountKey(other) === mtfMountKey(mount)
+      && other.getOccupiedLocations().some(location => locations.includes(location)));
+  };
   const tags = new Map<EntityMountedEquipment, number>();
   const counts = new Map<string, number>();
   for (const location of mtfCriticalSectionOrder(entity)) {
     for (const slot of grid.get(location) ?? []) {
       if (slot.type !== 'equipment') continue;
       for (const mount of slot.mounts) {
-        if (tags.has(mount) || !sharesALocation(mount)) continue;
+        if (tags.has(mount) || !needsTag(mount)) continue;
         const key = mtfMountKey(mount);
         counts.set(key, (counts.get(key) ?? 0) + 1);
         tags.set(mount, counts.get(key)!);

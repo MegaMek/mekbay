@@ -27,6 +27,7 @@ export class CBTForceMember {
     #recordSheetLoad: Promise<readonly SVGSVGElement[]> | null = null;
     #recordSheetPipLayout: RecordSheetPipLayout = 'classic';
     #recordSheetPageFormat: RecordSheetPageFormat = 'letter';
+    #recordSheetCompact = false;
     #recordSheetShowQuirks = true;
     #recordSheetGroupWeapons = false;
     #recordSheetExtremeRange = false;
@@ -134,8 +135,13 @@ export class CBTForceMember {
         ruleset?: CBTRuleset,
         groupWeapons = false,
         extremeRange = false,
+        compact = false,
     ): Promise<readonly SVGSVGElement[]> {
-        if (this.#recordSheetPipLayout !== pipLayout || this.#recordSheetPageFormat !== pageFormat || this.#recordSheetShowQuirks !== showQuirks || this.#recordSheetArtwork !== fluffImageUrl || this.#recordSheetRuleset !== ruleset || this.#recordSheetGroupWeapons !== groupWeapons || this.#recordSheetExtremeRange !== extremeRange) {
+        if (this.#recordSheetPipLayout !== pipLayout || this.#recordSheetPageFormat !== pageFormat
+            || this.#recordSheetCompact !== compact || this.#recordSheetShowQuirks !== showQuirks
+            || this.#recordSheetArtwork !== fluffImageUrl || this.#recordSheetRuleset !== ruleset
+            || this.#recordSheetGroupWeapons !== groupWeapons || this.#recordSheetExtremeRange !== extremeRange) {
+            this.#recordSheetCompact = compact;
             this.#recordSheetGroupWeapons = groupWeapons;
             this.#recordSheetExtremeRange = extremeRange;
             this.#recordSheetRuleset = ruleset;

@@ -47,7 +47,6 @@ import { ViewerShadowPageComponent } from './parts/viewer-shadow-page/viewer-sha
 import { PageViewerStateService } from './internal/page-viewer-state.service';
 import { PageViewerNavigationService } from './internal/page-viewer-navigation.service';
 import { PageViewerRenderModelService } from './internal/page-viewer-render-model.service';
-import { PageViewerViewStateService } from './internal/page-viewer-view-state.service';
 import { clearActivePageElements, prepareActiveDisplay } from './internal/page-viewer-active-display';
 import { PageViewerOverlayService } from './internal/page-viewer-overlay.service';
 import {
@@ -64,9 +63,12 @@ import { PageViewerSwipeAnimationService } from './internal/page-viewer-swipe-an
 import { resolveSwipeEndPlan, resolveShadowPagesToMove, resolveSwipeViewStartIndex, resolveSwipeReversePlan } from './internal/page-viewer-swipe-decision';
 import { PageViewerSwipeDomService } from './internal/page-viewer-swipe-dom.service';
 import { buildSwipeRenderUpdate } from './internal/page-viewer-swipe-renderer';
-import type { PageViewerMember, PageViewerPageDescriptor, PageViewerShadowDescriptor, ViewportTransform } from './internal/types';
+import type { PageViewerMember, PageViewerPageDescriptor, PageViewerShadowDescriptor } from './internal/types';
 import { PageViewerSheetSourceService } from './internal/page-viewer-sheet-source.service';
+import { entryMember, SharedRecordSheet, sheetForMember, sheetMembers, viewerSheets, type PageViewerSheet } from './internal/page-viewer-sheets';
 import { showCenterPanelArtwork } from '../../utils/record-sheet-center-panel.util';
+import { recordSheetPageProfile } from '../../utils/sheets/record-sheet-layout';
+import { recordSheetLayoutProfile } from '../../utils/sheets/layouts/record-sheet-layout-resolver';
 import { PageViewerMekRuntimeService } from './internal/page-viewer-mek-runtime.service';
 import { PageViewerMekInteractionService } from './internal/page-viewer-mek-interaction.service';
 import { PageViewerNonMekRuntimeService } from './internal/page-viewer-non-mek-runtime.service';
@@ -98,7 +100,6 @@ type ShadowDirection = 'left' | 'right';
         PageViewerStateService,
         PageViewerNavigationService,
         PageViewerRenderModelService,
-        PageViewerViewStateService,
         PageViewerOverlayService,
         PageViewerShadowRenderService,
         PageViewerPresentationService,
@@ -132,11 +133,11 @@ export class PageViewerComponent implements AfterViewInit {
     private readonly groupWeapons = computed(() => this.optionsService.options().recordSheetGroupWeapons === 'enabled');
     private readonly extremeRange = computed(() => this.optionsService.options().CBTOptionalRules?.extremeRange === true);
     protected readonly pageFormat = computed(() => this.optionsService.options().printAllOptions.paperSize);
+    private readonly pageLayout = computed(() => this.optionsService.options().printAllOptions.recordSheetPageLayout);
     private dbService = inject(DbService);
     private pageViewerState = inject(PageViewerStateService);
     private pageViewerNavigation = inject(PageViewerNavigationService);
     private pageViewerRenderModel = inject(PageViewerRenderModelService);
-    private pageViewerViewState = inject(PageViewerViewStateService);
     private pageViewerOverlay = inject(PageViewerOverlayService);
     private pageViewerShadowRender = inject(PageViewerShadowRenderService);
     private pageViewerPresentation = inject(PageViewerPresentationService);
@@ -174,10 +175,10 @@ export class PageViewerComponent implements AfterViewInit {
         }
         return null;
     });
-    readonly forceUnits = computed<PageViewerMember[]>(() => {
-        const force = this.force();
-        if (!force) return [];
-        return force.members().filter((member): member is PageViewerMember => isCBTForceMember(member));
+    readonly forceUnits = computed(() => viewerSheets(this.force()?.getCBTMembers() ?? [], this.pageFormat(), this.pageLayout()));
+    private readonly selectedSheet = computed(() => {
+        const member = this.unit();
+        return member && sheetForMember(this.forceUnits(), member);
     });
 
     spaceEvenly = input(false);
@@ -200,8 +201,9 @@ export class PageViewerComponent implements AfterViewInit {
     currentSvg = signal<SVGSVGElement | null>(null);
 
     // Track displayed units
-    private displayedUnits = signal<PageViewerMember[]>([]);
-    readonly displayedUnitIds = computed(() => this.displayedUnits().map((unit) => unit.id));
+    private displayedUnits = signal<PageViewerSheet[]>([]);
+    private readonly displayedMembers = computed(() => this.displayedUnits().flatMap(sheetMembers));
+    readonly displayedUnitIds = computed(() => this.displayedMembers().map(member => member.id));
 
     // Heat diff marker data for each interaction service (keyed by unitId for stability)
     heatDiffMarkers = signal<Map<string, { data: HeatDiffMarkerData | null; visible: boolean }>>(new Map());
@@ -244,7 +246,7 @@ export class PageViewerComponent implements AfterViewInit {
 
     // Private state
     private resizeObserver: ResizeObserver | null = null;
-    private lastViewState: ViewportTransform | null = null;
+
 
     // Current displayed units for multi-page view
     private pageElements: HTMLDivElement[] = [];
@@ -278,7 +280,7 @@ export class PageViewerComponent implements AfterViewInit {
     // Lazy swipe state - track the range of created slots for dynamic extension
     private swipeLeftmostOffset = 0; // Leftmost slot offset from baseDisplayStartIndex
     private swipeRightmostOffset = 0; // Rightmost slot offset from baseDisplayStartIndex
-    private swipeAllUnits: PageViewerMember[] = []; // Cached reference to all units during swipe
+    private swipeAllUnits: PageViewerSheet[] = [];
 
     // View start index - tracks the leftmost displayed unit, independent of selection
     // This allows swiping without changing the selected unit
@@ -304,7 +306,7 @@ export class PageViewerComponent implements AfterViewInit {
         let previousPreviewIds = new Set<string>();
         effect(() => {
             if (!this.viewInitialized()) return;
-            const members = this.displayedUnits().filter(isCBTForceMember);
+            const members = this.displayedMembers();
             const currentIds = new Set<string>(members.map(member => member.id));
             const previews = members.map(member => Object.freeze({
                 unitId: member.id,
@@ -357,6 +359,7 @@ export class PageViewerComponent implements AfterViewInit {
             });
 
             const currentUnit = this.unit();
+            const currentSheet = this.selectedSheet();
             const pipLayout = this.pipLayout();
             const pageFormat = this.pageFormat();
             const showQuirks = this.showQuirks();
@@ -379,10 +382,14 @@ export class PageViewerComponent implements AfterViewInit {
             // effect forever, starving mechanics loading on the ADD path.
             untracked(() => void (async () => {
                 this.zoomPanService.setPageFormat(pageFormat);
-                // Load unit if needed
-                if (currentUnit) {
+                const regenerate = pipLayout !== previousPipLayout || showQuirks !== previousShowQuirks
+                    || groupWeapons !== previousGroupWeapons || extremeRange !== previousExtremeRange
+                    || artworkRevision !== previousArtworkRevision
+                    || (currentUnit === previousUnit && ruleset !== previousRuleset);
+                // A click within a mounted sheet only changes the selection. Keep that synchronous.
+                if (currentSheet && (regenerate || pageFormat !== previousPageFormat || !this.displayedUnits().includes(currentSheet))) {
                     try {
-                        await this.pageViewerSheetSource.load(currentUnit);
+                        await this.pageViewerSheetSource.load(currentSheet);
                     } catch (error) {
                         if (!cancelled && runId === unitEffectRunId) {
                             this.setUnitLoadFailure(error);
@@ -397,15 +404,10 @@ export class PageViewerComponent implements AfterViewInit {
                 }
 
                 if (pageFormat !== previousPageFormat) {
-                    this.pageViewerViewState.clearAll();
-                    this.lastViewState = null;
                     this.updateDimensions();
                     this.initialRenderComplete = false;
-                    this.displayUnit({ fromSwipe: true });
-                } else if (pipLayout !== previousPipLayout || showQuirks !== previousShowQuirks
-                    || groupWeapons !== previousGroupWeapons || extremeRange !== previousExtremeRange
-                    || artworkRevision !== previousArtworkRevision
-                    || (currentUnit === previousUnit && ruleset !== previousRuleset)) this.displayUnit({ fromSwipe: true });
+                    this.displayUnit();
+                } else if (regenerate) this.displayUnit();
                 else this.applySelectionChange(previousUnit, currentUnit);
                 previousRuleset = ruleset;
                 previousExtremeRange = extremeRange;
@@ -422,7 +424,7 @@ export class PageViewerComponent implements AfterViewInit {
 
         effect(() => {
             this.pageViewerState.setForceUnits(this.forceUnits());
-            this.pageViewerState.setSelectedUnitId(this.unit()?.id ?? null);
+            this.pageViewerState.setSelectedUnitId(this.selectedSheet()?.id ?? null);
             this.pageViewerState.visiblePageCount.set(this.visiblePageCount());
             this.pageViewerState.maxVisiblePageCount.set(this.maxVisiblePageCount());
             this.pageViewerState.allowMultipleActiveSheets.set(
@@ -435,9 +437,8 @@ export class PageViewerComponent implements AfterViewInit {
                 return;
             }
 
-            const snapshot = this.captureCurrentViewState();
-
-            this.pageViewerViewState.saveSharedViewState(snapshot);
+            this.zoomPanService.scale();
+            this.zoomPanService.translate();
             // Zooming or panning can move every neighbor outside the viewport,
             // even when the container and active page count have not changed.
             untracked(() => {
@@ -475,7 +476,7 @@ export class PageViewerComponent implements AfterViewInit {
     private watchSheetPresentation(): void {
         effect(() => {
             this.unitNameFormat();
-            const members = this.forceUnits();
+            const members = this.forceUnits().flatMap(sheetMembers);
             // The name service also reads options; keep those reads out of the
             // dependency set so brush and other unrelated settings do no work.
             untracked(() => {
@@ -490,7 +491,7 @@ export class PageViewerComponent implements AfterViewInit {
     }
 
     private watchForceUnits(): void {
-        let previousUnits: readonly PageViewerMember[] = [];
+        let previousUnits: readonly PageViewerSheet[] = [];
         effect(() => {
             const currentUnits = this.forceUnits();
             const initialized = this.viewInitialized();
@@ -690,7 +691,7 @@ export class PageViewerComponent implements AfterViewInit {
         if (!this.isSwiping) return;
         if (!this.swipeAllowed()) {
             this.cleanupSwipeState();
-            this.displayUnit({ fromSwipe: true });
+            this.displayUnit();
             return;
         }
 
@@ -712,9 +713,6 @@ export class PageViewerComponent implements AfterViewInit {
         const { pagesToMove, targetOffset } = swipeEndPlan;
 
         if (pagesToMove !== 0) {
-            // Store the last view state before animating so that we can restore it later
-            this.pageViewerViewState.saveSharedViewState(this.captureCurrentViewState());
-            
             // Pre-attach SVGs for the target position before animation starts
             // This ensures the destination page is visible during the animation, not blank
             // Using addOnly mode adds incoming SVGs without removing outgoing ones
@@ -753,10 +751,10 @@ export class PageViewerComponent implements AfterViewInit {
                 
                 // Clean up swipe state and re-render with new positions
                 this.cleanupSwipeState();
-                this.displayUnit({ fromSwipe: true });
+                this.displayUnit();
                 
                 // Update selection if needed
-                const selectedUnit = this.unit();
+                const selectedUnit = this.selectedSheet();
                 const displayedUnits = this.displayedUnits();
                 const isSelectedVisible = selectedUnit && displayedUnits.some(u => u.id === selectedUnit.id);
                 if (!isSelectedVisible && displayedUnits.length > 0) {
@@ -764,7 +762,7 @@ export class PageViewerComponent implements AfterViewInit {
                         ? displayedUnits[0]
                         : displayedUnits[displayedUnits.length - 1];
                     if (unitToSelect) {
-                        this.forceWorkspace.selectUnit(unitToSelect);
+                        this.forceWorkspace.selectUnit(entryMember(unitToSelect, pagesToMove > 0 ? 'right' : 'left'));
                     }
                 }
                 }
@@ -939,7 +937,7 @@ export class PageViewerComponent implements AfterViewInit {
             swipeWrapper.style.transition = 'none';
             swipeWrapper.style.transform = '';
             this.pageViewerNavigation.cancelTransition();
-            this.displayUnit({ fromSwipe: true });
+            this.displayUnit();
             return;
         }
 
@@ -954,7 +952,7 @@ export class PageViewerComponent implements AfterViewInit {
                 swipeWrapper.style.transition = 'none';
                 swipeWrapper.style.transform = '';
                 this.pageViewerNavigation.cancelTransition();
-                this.displayUnit({ fromSwipe: true });
+                this.displayUnit();
             }
         });
     }
@@ -1070,7 +1068,7 @@ export class PageViewerComponent implements AfterViewInit {
         }
     }
 
-    private setSwipePlaceholderContent(wrapper: HTMLDivElement, unit: PageViewerMember): void {
+    private setSwipePlaceholderContent(wrapper: HTMLDivElement, unit: PageViewerSheet): void {
         let placeholder = wrapper.querySelector(':scope > .swipe-page-placeholder') as HTMLDivElement | null;
         if (!placeholder) {
             placeholder = this.renderer.createElement('div') as HTMLDivElement;
@@ -1078,7 +1076,7 @@ export class PageViewerComponent implements AfterViewInit {
             this.renderer.appendChild(wrapper, placeholder);
         }
 
-        placeholder.textContent = this.unitNames.name(unit.entity);
+        placeholder.textContent = sheetMembers(unit).map(member => this.unitNames.name(member.entity)).join(' · ');
         this.renderer.addClass(wrapper, 'has-placeholder');
         this.renderer.removeClass(wrapper, 'has-svg');
         this.renderer.removeClass(wrapper, 'is-empty');
@@ -1095,37 +1093,28 @@ export class PageViewerComponent implements AfterViewInit {
 
     private bindWrapperInteractiveLayers(
         wrapper: HTMLDivElement,
-        unit: PageViewerMember,
+        sheet: PageViewerSheet,
         svg: SVGSVGElement,
         overlayMode: 'fixed' | 'page',
         showTopRightControls = true
     ): void {
-        this.bindCBTInteractiveLayers(wrapper, unit, svg, overlayMode, showTopRightControls);
-    }
-
-    private bindCBTInteractiveLayers(
-        wrapper: HTMLDivElement,
-        member: PageViewerMember,
-        svg: SVGSVGElement,
-        overlayMode: 'fixed' | 'page',
-        showTopRightControls: boolean,
-    ): void {
-        if (isCBTMekForceMember(member)) {
-            const interactive = this.pageViewerMekRuntime.bind(member, svg);
-            if (!interactive) return;
-        } else {
-            const interactive = member.recordSheets()
-                .every(page => this.pageViewerEntityRuntime.bind(member, page));
-            if (!interactive) return;
+        for (const member of sheetMembers(sheet)) {
+            const interactive = isCBTMekForceMember(member)
+                ? this.pageViewerMekRuntime.bind(member, svg)
+                : member.recordSheets().every(page => this.pageViewerEntityRuntime.bind(member, page));
+            if (!interactive) continue;
+            if (!this.readOnly()) this.getOrCreateCanvasOverlay(wrapper, member);
         }
-        if (!this.readOnly()) this.getOrCreateCanvasOverlay(wrapper, member);
-        this.getOrCreateInteractionOverlay(wrapper, member, overlayMode, showTopRightControls);
+        if (sheet instanceof SharedRecordSheet) {
+            this.pageViewerPresentation.updateSelectedPageHighlight([wrapper], this.unit()?.id ?? null);
+        }
+        this.getOrCreateInteractionOverlay(wrapper, sheet, overlayMode, showTopRightControls);
     }
 
-    protected onRecordSheetPageFlip(event: Event): void {
+    protected onRecordSheetPageAction(event: Event): void {
         if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
         if (!(event.target instanceof Element)) return;
-        const control = event.target.closest('.record-sheet-page-flip-control');
+        const control = event.target.closest('.record-sheet-page-flip-control, .shared-reference-table');
         const wrapper = control?.closest<HTMLDivElement>('.page-wrapper[data-page-role="active"]');
         const svg = control?.closest<SVGSVGElement>('svg');
         const unitId = wrapper?.dataset['unitId'];
@@ -1135,6 +1124,13 @@ export class PageViewerComponent implements AfterViewInit {
 
         event.preventDefault();
         event.stopPropagation();
+        if (member instanceof SharedRecordSheet) {
+            const selected = this.unit();
+            const owner = selected && member.members.includes(selected) ? selected : member.members[0];
+            if (selected !== owner) this.forceWorkspace.selectUnit(owner);
+            this.pageViewerOverlay.openReferenceTable(owner);
+            return;
+        }
         const next = member.showNextRecordSheet();
         if (!next || next === svg) return;
 
@@ -1357,13 +1353,13 @@ export class PageViewerComponent implements AfterViewInit {
 
         if (committedTargetUnit) {
             this.pageViewerNavigation.suppressNextSelectionRedisplay();
-            this.forceWorkspace.selectUnit(committedTargetUnit);
+            this.forceWorkspace.selectUnit(entryMember(committedTargetUnit, nextDirection));
             this.pageViewerNavigation.finishTransition(this.viewStartIndex(), committedTargetUnit.id);
         } else {
             this.pageViewerNavigation.cancelTransition();
         }
 
-        this.displayUnit({ fromSwipe: true });
+        this.displayUnit();
     }
 
     private finalizeSwipeSlotVisibility(options: {
@@ -1438,7 +1434,7 @@ export class PageViewerComponent implements AfterViewInit {
             translateX,
             lastTranslateX: this.lastSwipeTranslateX,
             currentDirection: this.swipeDirection,
-            selectedUnitId: this.unit()?.id ?? null
+            selectedUnitId: this.selectedSheet()?.id ?? null
         });
 
         this.swipeDirection = renderUpdate.nextDirection;
@@ -1514,13 +1510,31 @@ export class PageViewerComponent implements AfterViewInit {
     }
 
     private getOrCreateCanvasOverlay(pageWrapper: HTMLDivElement, unit: PageViewerMember): void {
-        this.pageViewerOverlay.getOrCreateCanvasOverlay({
+        const ref = this.pageViewerOverlay.getOrCreateCanvasOverlay({
             appRef: this.appRef,
             injector: this.injector,
             pageWrapper,
             unit,
             onDrawingStarted: (drawnUnit) => this.forceWorkspace.selectUnit(drawnUnit)
         });
+        // Drawings are saved per member in the coordinates of its standalone sheet. Move that
+        // same drawing surface with its block and clip it so neighbouring canvases cannot intercept input.
+        const canvas = ref.location.nativeElement as HTMLElement;
+        const block = unit.recordSheet();
+        const group = block?.parentElement;
+        if (!(group instanceof SVGGElement) || !group.dataset['memberId']) {
+            canvas.style.removeProperty('translate');
+            canvas.style.removeProperty('clip-path');
+            return;
+        }
+        const page = recordSheetPageProfile(this.pageFormat());
+        const top = recordSheetLayoutProfile(unit.entity, page.format).pageContentY ?? page.compactContentY;
+        const y = group.transform.baseVal.getItem(0).matrix.f;
+        const hit = group.querySelector<SVGRectElement>('.sheet-unit-select')!;
+        const right = page.width - page.margin - hit.x.baseVal.value - hit.width.baseVal.value;
+        const bottom = page.height - top - hit.height.baseVal.value;
+        canvas.style.translate = `0 ${100 * (y - top) / page.height}%`;
+        canvas.style.clipPath = `inset(${100 * top / page.height}% ${100 * right / page.width}% ${100 * bottom / page.height}% 0)`;
     }
 
     /**
@@ -1543,25 +1557,28 @@ export class PageViewerComponent implements AfterViewInit {
      * Reuses existing overlay if one already exists for the unit to prevent flickering.
      * 
      * @param pageWrapper The page wrapper element (used in 'page' mode)
-     * @param unit The unit to create the overlay for
+     * @param sheet The sheet whose members own the overlays
      * @param mode 'fixed' places overlay in container (stable during zoom), 'page' places in page-wrapper
      */
     private getOrCreateInteractionOverlay(
         pageWrapper: HTMLDivElement,
-        unit: PageViewerMember,
+        sheet: PageViewerSheet,
         mode: 'fixed' | 'page',
         showTopRightControls: boolean
     ): void {
-        this.pageViewerOverlay.getOrCreateInteractionOverlay({
-            appRef: this.appRef,
-            injector: this.injector,
-            pageWrapper,
-            fixedOverlayContainer: this.fixedOverlayContainerRef().nativeElement,
-            unit,
-            force: this.force(),
-            mode,
-            showTopRightControls
-        });
+        for (const unit of sheetMembers(sheet)) {
+            this.pageViewerOverlay.getOrCreateInteractionOverlay({
+                appRef: this.appRef,
+                injector: this.injector,
+                pageWrapper,
+                fixedOverlayContainer: this.fixedOverlayContainerRef().nativeElement,
+                unit,
+                force: this.force(),
+                mode,
+                sharedPage: sheet instanceof SharedRecordSheet,
+                showTopRightControls
+            });
+        }
     }
 
     /**
@@ -1607,18 +1624,10 @@ export class PageViewerComponent implements AfterViewInit {
         );
     }
 
-    private captureCurrentViewState(): ViewportTransform {
-        const { scale, translateX, translateY } = this.zoomPanService.viewState();
-        this.lastViewState = { scale, translateX, translateY };
-
-        return this.lastViewState;
-    }
-
     private handleResize(): void {
         const previousVisibleCount = this.effectiveVisiblePageCount();
         this.updateDimensions();
         this.zoomPanService.handleResize();
-        this.pageViewerViewState.saveSharedViewState(this.captureCurrentViewState());
 
         const newVisibleCount = this.effectiveVisiblePageCount();
         const resizePlan = buildViewerResizePlan({
@@ -1632,7 +1641,7 @@ export class PageViewerComponent implements AfterViewInit {
         });
 
         if (resizePlan.shouldRedisplay) {
-            this.displayUnit({ fromSwipe: true });
+            this.displayUnit();
             return;
         }
 
@@ -1641,7 +1650,7 @@ export class PageViewerComponent implements AfterViewInit {
         }
     }
 
-    private loadUnits(units: readonly PageViewerMember[]): Promise<void> {
+    private loadUnits(units: readonly PageViewerSheet[]): Promise<void> {
         return Promise.all(units.map(unit => this.pageViewerSheetSource.load(unit))).then(() => undefined);
     }
 
@@ -1683,7 +1692,7 @@ export class PageViewerComponent implements AfterViewInit {
         if (totalUnits === 0) return;
         
         // Find the index of the current selected unit within displayed units
-        const displayedUnits = this.displayedUnits();
+        const displayedUnits = this.displayedMembers();
         const selectedIndex = displayedUnits.findIndex(u => u.id === currentUnit.id);
         
         if (direction === 'left') {
@@ -1747,13 +1756,13 @@ export class PageViewerComponent implements AfterViewInit {
         if (this.performanceMode()) {
             this.closeInteractionOverlays();
             this.pageViewerNavigation.suppressNextSelectionRedisplay();
-            this.forceWorkspace.selectUnit(targetUnit);
+            this.forceWorkspace.selectUnit(entryMember(targetUnit, direction));
             this.pageViewerNavigation.startTransition(
                 this.pageViewerNavigation.buildRequest(direction, 'keyboard'),
                 targetUnit.id
             );
             this.pageViewerNavigation.finishTransition(currentStartIndex + pagesToMove, targetUnit.id);
-            this.displayUnit({ fromSwipe: true });
+            this.displayUnit();
             return;
         }
         
@@ -1798,13 +1807,13 @@ export class PageViewerComponent implements AfterViewInit {
             if (!svg) {
                 // Fallback to instant navigation if no SVG
                 this.pageViewerNavigation.suppressNextSelectionRedisplay();
-                this.forceWorkspace.selectUnit(targetUnit);
+                this.forceWorkspace.selectUnit(entryMember(targetUnit, direction));
                 this.pageViewerNavigation.startTransition(
                     this.pageViewerNavigation.buildRequest(direction, 'keyboard'),
                     targetUnit.id
                 );
                 this.pageViewerNavigation.finishTransition(currentStartIndex + pagesToMove, targetUnit.id);
-                this.displayUnit({ fromSwipe: true });
+                this.displayUnit();
                 return;
             }
             
@@ -1849,14 +1858,13 @@ export class PageViewerComponent implements AfterViewInit {
 
     // ========== Unit Display ==========
 
-    private displayUnit(options: { fromSwipe?: boolean; preserveView?: boolean } = {}): void {
+    private displayUnit(options: { preserveView?: boolean } = {}): void {
         this.asyncNavigationVersion++;
         // Even an empty/loading display supersedes outstanding loads and render callbacks.
         const currentVersion = ++this.displayVersion;
 
         const currentUnit = this.unit();
         const content = this.contentRef().nativeElement;
-        const fromSwipe = options.fromSwipe ?? false;
         const allUnits = this.forceUnits();
         const visiblePages = this.effectiveVisiblePageCount();
         this.viewStartIndex.set(resolveDisplayStartIndex(allUnits.length, visiblePages, this.viewStartIndex()));
@@ -1903,7 +1911,7 @@ export class PageViewerComponent implements AfterViewInit {
             if (this.displayVersion !== currentVersion) {
                 return;
             }
-            this.renderPages({ fromSwipe, applyCurrentTransform: options.preserveView });
+            this.renderPages({ applyCurrentTransform: options.preserveView });
         }).catch((error) => {
             if (this.displayVersion !== currentVersion) {
                 return;
@@ -1917,27 +1925,23 @@ export class PageViewerComponent implements AfterViewInit {
 
     private applySelectionChange(previousUnit: PageViewerMember | null, currentUnit: PageViewerMember | null): void {
         const suppressed = this.pageViewerNavigation.consumeSelectionRedisplaySuppression(previousUnit?.id ?? null, currentUnit?.id ?? null);
-        if (previousUnit && previousUnit !== currentUnit) {
-            this.saveViewState(previousUnit);
-        }
         if (suppressed) {
             return;
         }
 
-        if (currentUnit && this.displayedUnits().includes(currentUnit)) {
+        if (currentUnit && this.displayedUnits().some(sheet => sheetMembers(sheet).includes(currentUnit))) {
             this.pageViewerPresentation.updateSelectedPageHighlight(this.pageElements, currentUnit.id);
             return;
         }
 
-        const index = currentUnit ? this.forceUnits().indexOf(currentUnit) : -1;
+        const index = currentUnit ? this.forceUnits().indexOf(sheetForMember(this.forceUnits(), currentUnit)) : -1;
         if (index >= 0) {
             this.viewStartIndex.set(index);
         }
-        this.displayUnit({ fromSwipe: previousUnit === null });
+        this.displayUnit();
     }
 
-    private renderPages(options: { fromSwipe?: boolean; applyCurrentTransform?: boolean } = {}): void {
-        const fromSwipe = options.fromSwipe ?? false;
+    private renderPages(options: { applyCurrentTransform?: boolean } = {}): void {
         const renderVersion = this.displayVersion;
 
         afterNextRender(() => {
@@ -1961,7 +1965,7 @@ export class PageViewerComponent implements AfterViewInit {
                     return;
                 }
 
-                displayedUnitIds.add(unit.id);
+                for (const member of sheetMembers(unit)) displayedUnitIds.add(member.id);
                 const descriptor = activeDescriptors[index];
                 this.bindActivePageWrapper({
                     unit,
@@ -1970,14 +1974,12 @@ export class PageViewerComponent implements AfterViewInit {
                     descriptor
                 });
             });
-            this.finalizeActivePageRender(displayedUnitIds, options.applyCurrentTransform
-                ? { applyCurrentTransform: true }
-                : { fromSwipe });
+            this.finalizeActivePageRender(displayedUnitIds, options);
         }, { injector: this.injector });
     }
 
     private bindActivePageWrapper(options: {
-        unit: PageViewerMember;
+        unit: PageViewerSheet;
         wrapper: HTMLDivElement;
         slotIndex: number;
         descriptor: PageViewerPageDescriptor | undefined;
@@ -2013,7 +2015,6 @@ export class PageViewerComponent implements AfterViewInit {
     private finalizeActivePageRender(
         displayedUnitIds: Set<string>,
         options: {
-            fromSwipe?: boolean;
             applyCurrentTransform?: boolean;
         } = {}
     ): void {
@@ -2029,7 +2030,7 @@ export class PageViewerComponent implements AfterViewInit {
         } else {
             this.updateDimensions();
             if (this.initialRenderComplete) {
-                this.restoreViewState({ fromSwipe: options.fromSwipe ?? false });
+                this.zoomPanService.handleResize();
             } else {
                 this.zoomPanService.resetView();
             }
@@ -2111,7 +2112,7 @@ export class PageViewerComponent implements AfterViewInit {
         }
         
         // Pre-load shadow units to ensure SVGs are available
-        const shadowUnits = desiredShadows.map(s => allUnits[s.unitIndex]).filter((unit): unit is PageViewerMember => !!unit);
+        const shadowUnits = desiredShadows.map(s => allUnits[s.unitIndex]).filter((unit): unit is PageViewerSheet => !!unit);
         try {
             await this.loadUnits(shadowUnits);
         } catch {
@@ -2139,7 +2140,7 @@ export class PageViewerComponent implements AfterViewInit {
      *                      incorrect lookups when the same unit appears on multiple sides)
      */
     private navigateToShadowPage(
-        unit: PageViewerMember,
+        unit: PageViewerSheet,
         targetIndex: number,
         clickedShadow: HTMLDivElement,
         source: 'keyboard' | 'shadow' = 'shadow'
@@ -2148,7 +2149,7 @@ export class PageViewerComponent implements AfterViewInit {
         if (this.pageViewerSwipeAnimation.hasActiveAnimation()) {
             this.cancelSwipeAnimation({ applyPendingMove: true, resetTransform: true });
             this.pageViewerNavigation.cancelTransition();
-            this.displayUnit({ fromSwipe: true });
+            this.displayUnit();
             return;
         }
 
@@ -2177,7 +2178,6 @@ export class PageViewerComponent implements AfterViewInit {
         this.pageElements.forEach(el => this.renderer.removeClass(el, 'leaving-page'));
 
         if (rawDirection === 'left' || rawDirection === 'right') {
-            this.pageViewerViewState.saveSharedViewState(this.captureCurrentViewState());
             this.pageViewerNavigation.startTransition(this.pageViewerNavigation.buildRequest(direction, source), unit.id);
         }
         
@@ -2245,11 +2245,11 @@ export class PageViewerComponent implements AfterViewInit {
                 
                 // Select the clicked shadow page's unit (after animation to prevent early re-render)
                 this.pageViewerNavigation.suppressNextSelectionRedisplay();
-                this.forceWorkspace.selectUnit(unit);
+                this.forceWorkspace.selectUnit(entryMember(unit, direction));
                 this.pageViewerState.transientShadowPages.set([]);
                 
                 // Re-render with new position
-                this.displayUnit({ fromSwipe: true });
+                this.displayUnit();
             }
         });
     }
@@ -2265,7 +2265,7 @@ export class PageViewerComponent implements AfterViewInit {
         pagesToMove: number,
         scale: number,
         showFluff: boolean,
-        allUnits: PageViewerMember[],
+        allUnits: PageViewerSheet[],
         animationVersion: number
     ): void {
         this.pageViewerShadowRender.createIncomingShadowPages({
@@ -2335,27 +2335,6 @@ export class PageViewerComponent implements AfterViewInit {
         return Math.max(1, this.forceUnits().length);
     }
 
-    // ========== View State Management ==========
-
-    private saveViewState(unit: PageViewerMember): void {
-        this.pageViewerViewState.saveUnitViewState(unit, this.captureCurrentViewState());
-    }
-
-    private restoreViewState(options: { fromSwipe?: boolean } = {}): void {
-        const syncZoom = this.optionsService.options().syncZoomBetweenSheets;
-        const isMultiPageMode = this.effectiveVisiblePageCount() > 1;
-        const isSwipe = options.fromSwipe ?? false;
-
-        const restoredViewState = this.pageViewerViewState.resolveRestoredViewState({
-            unit: this.unit(),
-            syncZoomBetweenSheets: syncZoom,
-            isMultiPageMode,
-            fromSwipe: isSwipe
-        }) ?? this.lastViewState;
-
-        this.zoomPanService.restoreViewState(restoredViewState);
-    }
-
     /**
      * Sets the visibility of fluff images vs reference tables in all displayed SVGs.
      * Controlled by the recordSheetCenterPanelContent option.
@@ -2376,28 +2355,30 @@ export class PageViewerComponent implements AfterViewInit {
         const container = this.containerRef().nativeElement;
 
         const handlePageSelection = (event: Event) => {
-            if (this.readOnly()) return;
+            const keyboard = event instanceof KeyboardEvent;
+            if (keyboard && event.key !== 'Enter' && event.key !== ' ') return;
             const clickedUnit = resolvePageSelectionUnit({
                 eventTarget: event.target,
-                pointerMoved: this.zoomPanService.pointerMoved,
+                pointerMoved: event.type === 'click' && this.zoomPanService.pointerMoved,
                 isPanning: this.zoomPanService.isPanning,
                 isSwiping: this.isSwiping,
-                displayedUnits: this.displayedUnits(),
+                displayedUnits: this.displayedMembers(),
                 currentUnitId: this.unit()?.id ?? null
             });
 
             if (clickedUnit) {
+                this.closeInteractionOverlays();
                 this.forceWorkspace.selectUnit(clickedUnit);
+            }
+            if (keyboard && event.target instanceof Element && event.target.matches('.sheet-unit-select')) {
+                event.preventDefault();
             }
         };
 
-        // Use capture phase to intercept clicks before stopPropagation
-        container.addEventListener('click', handlePageSelection, { capture: true });
-
-        // Store cleanup functions for event listeners
-        this.eventListenerCleanups.push(
-            () => container.removeEventListener('click', handlePageSelection, { capture: true })
-        );
+        for (const type of ['click', 'contextmenu', 'keydown']) {
+            container.addEventListener(type, handlePageSelection, { capture: true });
+            this.eventListenerCleanups.push(() => container.removeEventListener(type, handlePageSelection, { capture: true }));
+        }
     }
 
     // ========== Public Methods ==========
@@ -2406,7 +2387,7 @@ export class PageViewerComponent implements AfterViewInit {
         const currentUnit = this.unit();
         if (currentUnit) {
             const requestVersion = ++this.asyncNavigationVersion;
-            this.pageViewerSheetSource.load(currentUnit).then(() => {
+            this.pageViewerSheetSource.load(sheetForMember(this.forceUnits(), currentUnit)).then(() => {
                 if (requestVersion !== this.asyncNavigationVersion || currentUnit !== this.unit()) return;
                 this.loadError.set(null);
                 this.displayUnit();
@@ -2434,7 +2415,7 @@ export class PageViewerComponent implements AfterViewInit {
                 return;
             }
 
-            const unitIds = this.forceUnits()
+            const unitIds = currentForce.getCBTMembers()
                 .map(unit => unit.id);
 
             unitIds.forEach(id => this.canvasService.clearCanvas(`canvas-${id}`));
@@ -2498,7 +2479,6 @@ export class PageViewerComponent implements AfterViewInit {
     private cleanup(): void {
         this.pendingDirectionalNavigation = 0;
         this.pageViewerState.reset();
-        this.pageViewerViewState.clearAll();
 
         // Cancel any pending swipe animation
         if (this.pageViewerSwipeAnimation.hasActiveAnimation()) {
@@ -2519,7 +2499,7 @@ export class PageViewerComponent implements AfterViewInit {
         this.cleanupInteractionOverlays();
         this.cleanupSwipeState();
         this.clearPages();
-        this.lastViewState = null;
+
         this.heatDiffMarkers.set(new Map());
     }
 }

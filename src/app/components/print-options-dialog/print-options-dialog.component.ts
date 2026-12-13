@@ -8,6 +8,7 @@ import { GameSystem } from '../../models/common.model';
 import type { RecordSheetGroupWeapons } from '../../models/options.model';
 import type { PRINT_OPTION_VALUES, PrintAllOptions } from '../../models/print-options.model';
 import { OptionsService } from '../../services/options.service';
+import { RecordSheetPageLayoutSelectComponent } from './record-sheet-page-layout-select.component';
 
 
 export interface PrintOptionsDialogData {
@@ -18,6 +19,7 @@ export interface PrintOptionsDialogData {
 
 @Component({
     selector: 'print-options-dialog',
+    imports: [RecordSheetPageLayoutSelectComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     host: {
         class: 'fullscreen-dialog-host glass'
@@ -59,20 +61,10 @@ export interface PrintOptionsDialogData {
                 <div class="option-col">
                     <div class="option-row">
                         <label for="recordSheetPageLayout">Sheet layout:</label>
-                        <select id="recordSheetPageLayout" class="bt-select option-select"
-                            [value]="printOptions().recordSheetPageLayout"
-                            (change)="onSelectChange('recordSheetPageLayout', $event)">
-                            <option value="single">One unit per page</option>
-                            <option value="grouped">Group by unit type</option>
-                            <option value="mixed">Mix unit types</option>
-                        </select>
+                        <select recordSheetPageLayout #sheetLayout id="recordSheetPageLayout" class="bt-select option-select"></select>
                     </div>
                     <div class="description">
-                        @switch (printOptions().recordSheetPageLayout) {
-                            @case ('single') { <p>Each unit starts on a new page in force order.</p> }
-                            @case ('grouped') { <p>Units of the same type print together and share a page when they fit.</p> }
-                            @case ('mixed') { <p>Units print in force order and share a page whenever they fit.</p> }
-                        }
+                        <p>{{ sheetLayout.description }}</p>
                     </div>
                 </div>
 

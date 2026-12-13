@@ -55,6 +55,7 @@ import { CatalogStorage } from '../../services/catalogs/catalog-storage.service'
 import { deleteUnitCatalogDatabase } from '../../services/unit-catalog/unit-catalog-database';
 import { DisplayNameService } from '../../services/display-name.service';
 import { ModeSwitchComponent } from '../mode-switch/mode-switch.component';
+import { RecordSheetPageLayoutSelectComponent } from '../print-options-dialog/record-sheet-page-layout-select.component';
 import { copyTextToClipboard } from '../../utils/clipboard.util';
 import { CustomUnitLibraryComponent } from '../custom-unit-library/custom-unit-library.component';
 import { SubscriberCountComponent } from '../subscriber-count/subscriber-count.component';
@@ -180,7 +181,7 @@ const CBT_AUTOMATION_OPTIONS: readonly CBTAutomationOptionDefinition[] = [
 @Component({
     selector: 'options-dialog',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [DatePipe, NgTemplateOutlet, BaseDialogComponent, RangeSliderComponent, ModeSwitchComponent, CustomUnitLibraryComponent, SubscriberCountComponent, TagIconComponent],
+    imports: [DatePipe, NgTemplateOutlet, BaseDialogComponent, RangeSliderComponent, ModeSwitchComponent, CustomUnitLibraryComponent, SubscriberCountComponent, TagIconComponent, RecordSheetPageLayoutSelectComponent],
     templateUrl: './options-dialog.component.html',
     styleUrl: './options-dialog.component.scss'
 })
@@ -453,11 +454,6 @@ export class OptionsDialogComponent {
     onRecordSheetGroupWeaponsChange(event: Event) {
         const value = (event.target as HTMLSelectElement).value as RecordSheetGroupWeapons;
         this.optionsService.setOption('recordSheetGroupWeapons', value);
-    }
-
-    onSyncZoomBetweenSheetsChange(event: Event) {
-        const value = (event.target as HTMLSelectElement).value === 'true';
-        this.optionsService.setOption('syncZoomBetweenSheets', value);
     }
 
     onAllowMultipleActiveSheetsChange(event: Event) {

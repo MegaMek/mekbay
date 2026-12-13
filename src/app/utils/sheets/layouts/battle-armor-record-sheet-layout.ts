@@ -27,7 +27,7 @@ import {
 import { hasStealthFlag } from '../../../models/stealth-equipment.model';
 import { isJumpBoosterEquipment, isJumpJetEquipment, isUmuEquipment } from '../../../models/jump-equipment.model';
 import { appendRecordSheetAmmoProfile, measureRecordSheetAmmoProfile } from '../record-sheet-ammo-rendering';
-import { COMPACT_FOOTER_SPACE, type RecordSheetPageProfile } from '../record-sheet-layout';
+import { COMPACT_FOOTER_SPACE, RECORD_SHEET_MARGIN, type RecordSheetPageProfile } from '../record-sheet-layout';
 import {
     type Box,
     addFrame,
@@ -46,7 +46,6 @@ import {
     formatWholeNumber,
     recordSheetAmmoProfile,
     recordSheetInventoryWeapons,
-    scaleCompactBox,
     scalePageBox,
     setAttributes,
     setCompactClusterRacks,
@@ -70,6 +69,10 @@ import {
 const MASTHEAD_ART_ID = 'mekbay-battle-armor-masthead-art';
 /** Inventory names start where the Mek and vehicle names do (only bays print a quantity) and keep their right edge. */
 const BA_NAME_RIGHT = 91.1;
+const REFERENCE_X = 405;
+const TRANSPORT_TABLE = { x: REFERENCE_X, y: 597.726, width: 184, height: 157.274 };
+const FRAME_GAP = 10;
+const UNIT_WIDTH = REFERENCE_X - RECORD_SHEET_MARGIN - FRAME_GAP;
 
 export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
     public constructor() {
@@ -77,9 +80,13 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
             'battle-armor',
             'battle-armor',
             'BATTLE ARMOR RECORD SHEET',
-            page => page.format === 'a4'
-                ? { height: 146.2, stride: 147.428 }
-                : { height: 136.2, stride: 137.129 },
+            page => {
+                // Five units span exactly the height of the reference column on either paper size.
+                const lastTable = scalePageBox(page, TRANSPORT_TABLE);
+                const gap = FRAME_GAP * page.horizontalScale;
+                const height = (lastTable.y + lastTable.height - page.compactContentY - 4 * gap) / 5;
+                return { height, stride: height + gap };
+            },
         );
     }
 
@@ -105,9 +112,10 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
         nextY: number,
     ): void {
         page.setAttribute('data-mekbay-reference-family', 'battle-armor');
+        const clusterTop = nextY - profile.compactGap + FRAME_GAP * profile.horizontalScale;
         drawCompactPageClusterTable(page, blocks, scalePageBox(profile, {
-            x: 18.9, y: 221.486, width: 382.1, height: 180,
-        }), nextY, profile.height - profile.margin - COMPACT_FOOTER_SPACE);
+            x: RECORD_SHEET_MARGIN, y: RECORD_SHEET_MARGIN, width: UNIT_WIDTH, height: 180,
+        }), clusterTop, profile.height - profile.margin - COMPACT_FOOTER_SPACE);
         drawBattleArmorReferenceTables(page, profile);
         const catalyst = scalePageBox(profile, { x: 541.535, y: 698.166, width: 0, height: 0 });
         drawGeneratedFooter(page, profile, {
@@ -121,19 +129,18 @@ export class BattleArmorRecordSheetLayout extends CompactRecordSheetLayout {
         if (!isBattleArmorEntity(entity)) throw new Error('Battle Armor layout requires a Battle Armor entity');
         await appendEmbeddedSvgDefinition(svg, '/images/record-sheet-art/battle-armor.svg', MASTHEAD_ART_ID);
         setCompactClusterRacks(svg, battleArmorClusterRacks(entity));
-        const at = (box: Box): Box => scaleCompactBox(svg, box, 136.2);
-        const frameBox = at({ x: 0, y: 0, width: 384, height: 136.2 });
+        const frameBox = { x: 0, y: 0, width: UNIT_WIDTH * request.page.horizontalScale, height: request.profile.height };
+        const sx = frameBox.width / 384;
+        const sy = frameBox.height / 136.2;
+        const fontScale = sx;
+        const x = (value: number): number => value * sx;
+        const y = (value: number): number => value * sy;
+        const font = (value: number): number => value * fontScale;
         const formation = ({ 1: 'SUIT', 3: 'UN', 5: 'POINT', 6: 'LEVEL I' } as Record<number, string>)[entity.trooperCount()] ?? 'SQUAD';
         svg.setAttribute('data-mekbay-numbered-title-prefix', `BATTLE ARMOR: ${formation} `);
-        const frameOptions = { bottomLeftNotchWidth: 145, cornerAngleDegrees: { topRight: 45, bottomLeft: 45 } };
+        const frameOptions = { bottomLeftNotchWidth: x(145), cornerAngleDegrees: { topRight: 45, bottomLeft: 45 } };
         const group = addFrame(svg, `BATTLE ARMOR: ${formation} 1`, frameBox, frameOptions);
-    group.setAttribute('class', `${group.getAttribute('class') ?? ''} compact-battle-armor-frame`.trim());
-    const sx = frameBox.width / 384;
-    const sy = frameBox.height / 136.2;
-    const fontScale = frameBox.width / 384;
-    const x = (value: number): number => value * sx;
-    const y = (value: number): number => value * sy;
-    const font = (value: number): number => value * fontScale;
+        group.classList.add('compact-battle-armor-frame');
 
     addText(group, 'Type:', x(3.97), y(27.8), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
     const type = addText(group, entity.displayName(), x(22.3), y(27.8), {
@@ -232,21 +239,21 @@ function battleArmorClusterRacks(entity: BattleArmorEntity): readonly number[] {
 }
 
 function drawBattleArmorReferenceTables(page: SVGSVGElement, profile: RecordSheetPageProfile): void {
-    drawBattleArmorLegAttacks(page, scalePageBox(profile, {
-        x: 405, y: 74.357, width: 184, height: 81.524,
-    }));
+    const legs = scalePageBox(profile, { x: REFERENCE_X, y: 74.357, width: 184, height: 81.524 });
+    // A4's masthead has its own height. Align both columns to its lower edge.
+    drawBattleArmorLegAttacks(page, {
+        ...legs, y: profile.compactContentY, height: legs.y + legs.height - profile.compactContentY,
+    });
     drawBattleArmorSwarmAttacks(page, scalePageBox(profile, {
-        x: 405, y: 163.881, width: 184, height: 67.751,
+        x: REFERENCE_X, y: 163.881, width: 184, height: 67.751,
     }));
     drawBattleArmorSwarmModifiers(page, scalePageBox(profile, {
-        x: 405, y: 239.631, width: 184, height: 198.593,
+        x: REFERENCE_X, y: 239.631, width: 184, height: 198.593,
     }));
     drawBattleArmorHitLocations(page, scalePageBox(profile, {
-        x: 405, y: 446.224, width: 184, height: 143.501,
+        x: REFERENCE_X, y: 446.224, width: 184, height: 143.501,
     }));
-    drawBattleArmorTransportPositions(page, scalePageBox(profile, {
-        x: 405, y: 597.726, width: 184, height: 157.274,
-    }));
+    drawBattleArmorTransportPositions(page, scalePageBox(profile, TRANSPORT_TABLE));
 }
 
 function drawBattleArmorLegAttacks(svg: SVGSVGElement, box: Box): void {

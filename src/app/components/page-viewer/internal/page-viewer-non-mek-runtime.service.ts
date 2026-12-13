@@ -74,7 +74,9 @@ export class PageViewerNonMekRuntimeService {
     bind(member: CBTForceMember, svg: SVGSVGElement): boolean {
         if (isCBTMekForceMember(member)) return false;
         let current = this.bound.get(member.id);
-        if (current?.member !== member) {
+        // A layout change replaces this member's sheets. Keep other pages only within the same set.
+        if (current && (current.member !== member || [...current.pages.keys()].some(page =>
+            !member.recordSheets().includes(page) || page.classList.contains('read-only') !== member.force.readOnly()))) {
             this.destroyBinding(member.id);
             current = undefined;
         }

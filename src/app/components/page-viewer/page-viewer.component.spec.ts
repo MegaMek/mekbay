@@ -17,7 +17,7 @@ describe('PageViewerComponent rendering', () => {
         Object.assign(viewer, {
             pageElements: [],
             initialRenderComplete: false,
-            zoomPanService: Object.assign(jasmine.createSpyObj('zoomPan', ['setDisplayedPages', 'applyCurrentTransform', 'resetView']), { pageWidth: () => 612, pageHeight: () => 792 }),
+            zoomPanService: Object.assign(jasmine.createSpyObj('zoomPan', ['setDisplayedPages', 'applyCurrentTransform', 'resetView', 'handleResize']), { pageWidth: () => 612, pageHeight: () => 792 }),
             pageViewerNavigation: jasmine.createSpyObj('navigation', ['consumeSelectionRedisplaySuppression']),
             pageViewerPresentation: jasmine.createSpyObj('presentation', ['updateSelectedPageHighlight']),
             displayedUnits: signal([]),
@@ -30,8 +30,8 @@ describe('PageViewerComponent rendering', () => {
             'removeShadowPageElement', 'setWrapperSelectedState', 'applyWrapperLayout',
             'attachSvgToWrapper', 'bindWrapperInteractiveLayers', 'cleanupUnusedInteractionServices',
             'cleanupUnusedCanvasOverlays', 'cleanupUnusedInteractionOverlays', 'syncZoomPanTransformTargets',
-            'updateDimensions', 'restoreViewState', 'setFluffImageVisibility', 'scheduleRenderShadowPages',
-            'flushQueuedDirectionalNavigation', 'saveViewState', 'displayUnit',
+            'updateDimensions', 'setFluffImageVisibility', 'scheduleRenderShadowPages',
+            'flushQueuedDirectionalNavigation', 'displayUnit',
             'clearPages', 'closeInteractionOverlays',
         ] as const) {
             spyOn(viewer as never, method);
@@ -105,22 +105,22 @@ describe('PageViewerComponent rendering', () => {
 
         expect(viewer['zoomPanService'].applyCurrentTransform).toHaveBeenCalled();
         expect(viewer['zoomPanService'].resetView).not.toHaveBeenCalled();
-        expect(viewer['restoreViewState']).not.toHaveBeenCalled();
+        expect(viewer['zoomPanService'].handleResize).not.toHaveBeenCalled();
         expect(viewer['updateDimensions']).not.toHaveBeenCalled();
         expect(viewer['flushQueuedDirectionalNavigation']).not.toHaveBeenCalled();
     });
 
-    it('resets the initial view, then restores subsequent views with swipe context', () => {
+    it('resets the initial view, then keeps the current zoom and pan for subsequent sheets', () => {
         viewer['finalizeActivePageRender'](new Set());
 
         expect(viewer['zoomPanService'].resetView).toHaveBeenCalledTimes(1);
-        expect(viewer['restoreViewState']).not.toHaveBeenCalled();
+        expect(viewer['zoomPanService'].handleResize).not.toHaveBeenCalled();
         expect(viewer['initialRenderComplete']).toBeTrue();
 
-        viewer['finalizeActivePageRender'](new Set(), { fromSwipe: true });
+        viewer['finalizeActivePageRender'](new Set());
 
         expect(viewer['zoomPanService'].resetView).toHaveBeenCalledTimes(1);
-        expect(viewer['restoreViewState']).toHaveBeenCalledOnceWith({ fromSwipe: true });
+        expect(viewer['zoomPanService'].handleResize).toHaveBeenCalledTimes(1);
         expect(viewer['flushQueuedDirectionalNavigation']).toHaveBeenCalledTimes(2);
     });
 
@@ -131,7 +131,6 @@ describe('PageViewerComponent rendering', () => {
 
         viewer['applySelectionChange'](previousUnit, currentUnit);
 
-        expect(viewer['saveViewState']).toHaveBeenCalledOnceWith(previousUnit);
         expect(viewer['pageViewerPresentation'].updateSelectedPageHighlight).toHaveBeenCalledOnceWith([], 'unit-b');
         expect(viewer['displayUnit']).not.toHaveBeenCalled();
     });
@@ -143,7 +142,7 @@ describe('PageViewerComponent rendering', () => {
         viewer['applySelectionChange'](null, currentUnit);
 
         expect(viewer['viewStartIndex']()).toBe(1);
-        expect(viewer['displayUnit']).toHaveBeenCalledOnceWith({ fromSwipe: true });
+        expect(viewer['displayUnit']).toHaveBeenCalledTimes(1);
     });
 
     it('regenerates a visible sheet when construction replaces the member under the same roster ID', () => {
@@ -152,18 +151,17 @@ describe('PageViewerComponent rendering', () => {
         viewer['displayedUnits'].set([previousUnit]);
         Object.assign(viewer, { forceUnits: signal([currentUnit]) });
         viewer['applySelectionChange'](previousUnit, currentUnit);
-        expect(viewer['displayUnit']).toHaveBeenCalledOnceWith({ fromSwipe: false });
+        expect(viewer['displayUnit']).toHaveBeenCalledTimes(1);
         expect(viewer['pageViewerPresentation'].updateSelectedPageHighlight).not.toHaveBeenCalled();
     });
 
-    it('saves the old viewport without redisplaying a selection consumed by navigation', () => {
+    it('does not redisplay a selection consumed by navigation', () => {
         const previousUnit = { id: 'unit-a' } as PageViewerMember;
         const currentUnit = { id: 'unit-b' } as PageViewerMember;
         (viewer['pageViewerNavigation'].consumeSelectionRedisplaySuppression as jasmine.Spy).and.returnValue(true);
 
         viewer['applySelectionChange'](previousUnit, currentUnit);
 
-        expect(viewer['saveViewState']).toHaveBeenCalledOnceWith(previousUnit);
         expect(viewer['displayUnit']).not.toHaveBeenCalled();
         expect(viewer['pageViewerPresentation'].updateSelectedPageHighlight).not.toHaveBeenCalled();
     });
@@ -229,7 +227,7 @@ describe('PageViewerComponent rendering', () => {
         viewer['onSwipeEnd'](100, 0);
 
         expect(viewer['cleanupSwipeState']).toHaveBeenCalledTimes(1);
-        expect(viewer['displayUnit']).toHaveBeenCalledOnceWith({ fromSwipe: true });
+        expect(viewer['displayUnit']).toHaveBeenCalledTimes(1);
     });
 
     it('ignores a swipe-end event after its session was already cancelled', () => {
@@ -247,7 +245,7 @@ describe('PageViewerComponent rendering', () => {
             Object.assign(viewer, {
                 pageViewerSwipeAnimation: jasmine.createSpyObj('animation', ['hasActiveAnimation', 'setPendingPagesToMove', 'clearPendingPagesToMove']),
                 pageViewerNavigation: jasmine.createSpyObj('navigation', ['buildRequest', 'startTransition', 'finishTransition', 'suppressNextSelectionRedisplay']),
-                pageViewerViewState: jasmine.createSpyObj('viewState', ['saveSharedViewState']),
+
                 pageViewerState: { transientShadowPages: signal([]) },
                 forceWorkspace: jasmine.createSpyObj('workspace', ['selectUnit']),
                 optionsService: { options: () => ({ printAllOptions: { recordSheetCenterPanelContent: 'referenceTables' } }) },
@@ -255,7 +253,7 @@ describe('PageViewerComponent rendering', () => {
                 swipeWrapperRef: () => ({ nativeElement: document.createElement('div') }),
                 swipeVersion: 0,
             });
-            spyOn(viewer as never, 'captureCurrentViewState');
+
             spyOn(viewer as never, 'createIncomingShadowPages');
             spyOn(viewer as never, 'startSwipeAnimation');
         });

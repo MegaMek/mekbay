@@ -58,6 +58,41 @@ describe('record-sheet physical paper formats', () => {
             expect(triple.querySelector('[data-mekbay-reference="cluster-hits"]')).toBeNull();
         });
 
+        it(`removes the reference logo but keeps the footer for a fourth platoon on ${format}`, async () => {
+            const blocks = await Promise.all(Array.from({ length: 4 }, () =>
+                RecordSheetSvgGenerator.generate(new TestInfantryEntity(), {
+                    ruleset: 'total-warfare', format: 'compact', pageFormat: format,
+                })));
+            for (const mode of ['print', 'interactive'] as const) {
+                const three = RecordSheetSvgGenerator.composeCompactPage(blocks.slice(0, 3), format, mode);
+                expect(three.querySelector('.record-sheet-catalyst-mark')).withContext(mode).not.toBeNull();
+                const four = RecordSheetSvgGenerator.composeCompactPage(blocks, format, mode);
+                expect(four.querySelector('.record-sheet-catalyst-mark')).withContext(mode).toBeNull();
+                expect(four.querySelector('#footer')?.textContent).withContext(mode).toContain('©');
+            }
+        });
+
+        it(`aligns five Battle Armor frames with the reference column on ${format}`, async () => {
+            const armor = await RecordSheetSvgGenerator.generate(new TestBattleArmorEntity(), {
+                ruleset: 'total-warfare', format: 'compact', pageFormat: format,
+            });
+            const page = RecordSheetSvgGenerator.composeCompactPage(Array(5).fill(armor), format);
+            const units = [...page.querySelectorAll<SVGGElement>('.compact-sheet-block')];
+            const tables = [...page.querySelectorAll<SVGGElement>(':scope > g[data-mekbay-frame-width]')];
+            const first = tables.find(table => table.querySelector('.svg-frame-title')?.textContent === 'LEG ATTACKS TABLE')!;
+            const last = tables.find(table => table.querySelector('.svg-frame-title')?.textContent === 'TRANSPORT POSITIONS TABLE')!;
+            const position = (group: SVGGElement) => group.transform.baseVal.getItem(0).matrix;
+            const frame = units[0].querySelector<SVGGElement>('.compact-battle-armor-frame')!;
+            const height = Number(frame.dataset['mekbayFrameHeight']);
+            expect(position(units[0]).f).toBeCloseTo(position(first).f, 2);
+            expect(position(units[4]).f + height).toBeCloseTo(position(last).f + Number(last.dataset['mekbayFrameHeight']), 2);
+            const gap = position(first).e - position(units[0]).e - Number(frame.dataset['mekbayFrameWidth']);
+            expect(gap).toBeGreaterThan(9);
+            for (let i = 1; i < units.length; i++) {
+                expect(position(units[i]).f - position(units[i - 1]).f - height).toBeCloseTo(gap, 2);
+            }
+        });
+
         it(`fits a cluster table beside the battle armor references with four units on ${format}`, async () => {
             const armor = await RecordSheetSvgGenerator.generate(new TestBattleArmorEntity(), {
                 ruleset: 'total-warfare', format: 'compact', pageFormat: format,

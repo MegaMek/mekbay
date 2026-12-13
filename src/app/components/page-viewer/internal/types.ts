@@ -4,12 +4,7 @@
 
 import type { CBTForceMember } from '../../../models/force-member.model';
 import type { ASForceUnit } from '../../../models/as-force-unit.model';
-
-export interface ViewportTransform {
-    scale: number;
-    translateX: number;
-    translateY: number;
-}
+import type { PageViewerSheet } from './page-viewer-sheets';
 
 /** A CBT record-sheet owner. V2 members expose Entity + runtime through CBTForce. */
 export type PageViewerMember = CBTForceMember;
@@ -36,7 +31,7 @@ export interface PageViewerTransitionState {
 }
 
 export interface PageViewerPageDescriptor {
-    unit: PageViewerMember;
+    unit: PageViewerSheet;
     unitId: string;
     unitIndex: number;
     slotIndex: number;
@@ -51,7 +46,7 @@ export interface PageViewerPageDescriptor {
 
 export interface PageViewerShadowDescriptor {
     key: string;
-    unit: PageViewerMember;
+    unit: PageViewerSheet;
     unitId: string;
     unitIndex: number;
     direction: PageViewerDirection;
@@ -60,15 +55,9 @@ export interface PageViewerShadowDescriptor {
     isDimmed: boolean;
 }
 
-export interface PageViewerViewStateRecord {
-    unitId: string;
-    viewState: ViewportTransform;
-    updatedAt: number;
-}
-
 export interface PageViewerDisplayWindow {
     startIndex: number;
-    units: PageViewerMember[];
+    units: PageViewerSheet[];
 }
 
 export interface PageViewerForceChangePlan {
