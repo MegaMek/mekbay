@@ -213,6 +213,7 @@ export class PageViewerOverlayService {
         unit: PageViewerMember;
         force: CBTForce | null;
         mode: 'fixed' | 'page';
+        sharedPage?: boolean;
         showTopRightControls: boolean;
     }): ComponentRef<PageInteractionOverlayComponent> {
         const { appRef, injector, pageWrapper, fixedOverlayContainer, unit, force, mode, showTopRightControls } = options;
@@ -223,6 +224,7 @@ export class PageViewerOverlayService {
         if (existingRef) {
             existingRef.setInput('member', unit);
             existingRef.setInput('force', force);
+            existingRef.setInput('sharedPage', options.sharedPage === true);
             existingRef.setInput('showTopRightControls', showTopRightControls);
             if (existingMode !== mode) {
                 existingRef.setInput('mode', mode);
@@ -241,6 +243,7 @@ export class PageViewerOverlayService {
 
         componentRef.setInput('member', unit);
         componentRef.setInput('force', force);
+        componentRef.setInput('sharedPage', options.sharedPage === true);
         componentRef.setInput('mode', mode);
         componentRef.setInput('showTopRightControls', showTopRightControls);
 

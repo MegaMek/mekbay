@@ -60,7 +60,11 @@ export function resolvePageSelectionUnit(options: {
 
     const target = eventTarget instanceof Element ? eventTarget : null;
     const pageWrapper = target?.closest('.page-wrapper') as HTMLElement | null;
-    const clickedUnitId = pageWrapper?.dataset['unitId'];
+    if (!pageWrapper || pageWrapper.classList.contains('shadow-page') || pageWrapper.inert) return null;
+    const block = target?.closest<SVGElement>('.compact-sheet-block[data-member-id]');
+    // The shared masthead, reference tables and toolbar belong to the page, not its first unit.
+    if (!block && pageWrapper.querySelector(':scope > .shared-record-sheet')) return null;
+    const clickedUnitId = block?.dataset['memberId'] ?? pageWrapper.dataset['unitId'];
     if (!clickedUnitId || clickedUnitId === currentUnitId) {
         return null;
     }

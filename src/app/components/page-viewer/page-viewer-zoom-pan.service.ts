@@ -43,12 +43,6 @@ const WHEEL_PAGE_THRESHOLD_PX = 80;
 const WHEEL_GESTURE_IDLE_MS = 180;
 const TRANSFORM_IDLE_MS = 200;
 
-export interface ViewState {
-    scale: number;
-    translateX: number;
-    translateY: number;
-}
-
 export interface PageDimensions {
     width: number;
     height: number;
@@ -100,13 +94,6 @@ export class PageViewerZoomPanService {
     
     // Actual number of pages currently displayed (may be less than visiblePageCount)
     private actualDisplayedPages = signal(1);
-
-    // Computed view state for external consumers
-    readonly viewState = computed<ViewState>(() => ({
-        scale: this.scale(),
-        translateX: this.translate().x,
-        translateY: this.translate().y
-    }));
 
     // Computed: whether the content is fully visible (at min zoom)
     readonly isFullyVisible = computed(() => this.scale() <= this.minScale() * 1.001);
@@ -355,21 +342,6 @@ export class PageViewerZoomPanService {
     resetView(): void {
         this.scale.set(this.minScale());
         this.centerContent();
-        this.applyTransform();
-    }
-
-    /**
-     * Restore a previously saved view state
-     */
-    restoreViewState(viewState: ViewState | null): void {
-        if (viewState && viewState.scale > 0) {
-            const clampedScale = Math.max(this.minScale(), Math.min(this.maxScale, viewState.scale));
-            this.scale.set(clampedScale);
-            this.translate.set({ x: viewState.translateX, y: viewState.translateY });
-            this.clampPan();
-        } else {
-            this.resetView();
-        }
         this.applyTransform();
     }
 

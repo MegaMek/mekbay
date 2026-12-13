@@ -4,10 +4,11 @@
 
 import { Injectable, inject } from '@angular/core';
 
+import { sheetMembers, type PageViewerSheet } from './page-viewer-sheets';
 import { showCenterPanelArtwork } from '../../../utils/record-sheet-center-panel.util';
 import { PAGE_GAP, PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import type { PageViewerSwipeSlotExtensionPlan } from './page-viewer-swipe-slot';
-import type { PageViewerMember, PageViewerOverlayMode } from './types';
+import type { PageViewerOverlayMode } from './types';
 import type { PageViewerSwipeRendererInstruction, PageViewerSwipeRendererSlotState, PageViewerSwipeRendererUpdate } from './page-viewer-swipe-renderer';
 
 @Injectable()
@@ -212,18 +213,18 @@ export class PageViewerSwipeDomService {
         slotStates: PageViewerSwipeRendererSlotState[];
         swipeSlotSvgs: (SVGSVGElement | null)[];
         renderUpdate: Pick<PageViewerSwipeRendererUpdate, 'clearSlotIndices' | 'attachedUnitToSlotMap' | 'slotInstructions'>;
-        resolveUnit: (unitIndex: number) => PageViewerMember | undefined;
+        resolveUnit: (unitIndex: number) => PageViewerSheet | undefined;
         scale: number;
         showFluff: boolean;
         performanceMode: boolean;
         setPageWrapperContentState: (wrapper: HTMLDivElement, hasSvg: boolean) => void;
-        setSwipePlaceholderContent: (wrapper: HTMLDivElement, unit: PageViewerMember) => void;
+        setSwipePlaceholderContent: (wrapper: HTMLDivElement, unit: PageViewerSheet) => void;
         clearSwipePlaceholderContent: (wrapper: HTMLDivElement) => void;
         setWrapperSelectedState: (wrapper: HTMLDivElement, isSelected: boolean) => void;
         setSwipeNeighborVisibilityState: (wrapper: HTMLDivElement, isVisible: boolean) => void;
         attachSvgToWrapper: (options: { wrapper: HTMLDivElement; svg: SVGSVGElement; scale?: number; setAsCurrent?: boolean }) => void;
-        bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerMember, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
-        getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerMember, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
+        bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerSheet, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
+        getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerSheet, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
     }): Set<string> {
         const {
             addOnly,
@@ -342,19 +343,19 @@ export class PageViewerSwipeDomService {
     applyInstructions(options: {
         slotStates: PageViewerSwipeRendererSlotState[];
         slotInstructions: readonly PageViewerSwipeRendererInstruction[];
-        resolveUnit: (unitIndex: number) => PageViewerMember | undefined;
+        resolveUnit: (unitIndex: number) => PageViewerSheet | undefined;
         attachedUnitToSlotMap: Map<number, number>;
         scale: number;
         showFluff: boolean;
         performanceMode: boolean;
         setPageWrapperContentState: (wrapper: HTMLDivElement, hasSvg: boolean) => void;
-        setSwipePlaceholderContent: (wrapper: HTMLDivElement, unit: PageViewerMember) => void;
+        setSwipePlaceholderContent: (wrapper: HTMLDivElement, unit: PageViewerSheet) => void;
         clearSwipePlaceholderContent: (wrapper: HTMLDivElement) => void;
         setWrapperSelectedState: (wrapper: HTMLDivElement, isSelected: boolean) => void;
         setSwipeNeighborVisibilityState: (wrapper: HTMLDivElement, isVisible: boolean) => void;
         attachSvgToWrapper: (options: { wrapper: HTMLDivElement; svg: SVGSVGElement; scale?: number; setAsCurrent?: boolean }) => void;
-        bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerMember, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
-        getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerMember, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
+        bindWrapperInteractiveLayers: (wrapper: HTMLDivElement, unit: PageViewerSheet, svg: SVGSVGElement, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => void;
+        getOrCreateInteractionOverlay: (wrapper: HTMLDivElement, unit: PageViewerSheet, overlayMode: PageViewerOverlayMode, showTopRightControls: boolean) => unknown;
     }): Set<string> {
         const displayedUnitIds = new Set<string>();
         const {
@@ -383,7 +384,7 @@ export class PageViewerSwipeDomService {
                 continue;
             }
 
-            displayedUnitIds.add(unit.id);
+            for (const member of sheetMembers(unit)) displayedUnitIds.add(member.id);
 
             if (performanceMode && instruction.decision.showNeighborVisible) {
                 if (slotState.attachedSvg?.parentElement === slotState.element) {
@@ -436,8 +437,8 @@ export class PageViewerSwipeDomService {
     resolveDisplayedUnits(options: {
         addOnly: boolean;
         winningUnitIndices: Iterable<number>;
-        units: readonly PageViewerMember[];
-    }): PageViewerMember[] | null {
+        units: readonly PageViewerSheet[];
+    }): PageViewerSheet[] | null {
         const { addOnly, winningUnitIndices, units } = options;
         if (addOnly) {
             return null;
@@ -445,7 +446,7 @@ export class PageViewerSwipeDomService {
 
         return Array.from(new Set(winningUnitIndices))
             .map((unitIndex) => units[unitIndex])
-            .filter((unit): unit is PageViewerMember => !!unit);
+            .filter((unit): unit is PageViewerSheet => !!unit);
     }
 
     private createSlotElement(options: {

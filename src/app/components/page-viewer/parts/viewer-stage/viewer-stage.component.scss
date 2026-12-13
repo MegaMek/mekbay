@@ -15,10 +15,28 @@
 @media screen {
     .page-viewer-container.multiple-visible {
         // Both projected Angular pages and imperative swipe wrappers live here.
-        ::ng-deep .page-wrapper.selected > svg.mekbay-sheet {
+        ::ng-deep .page-wrapper.selected > svg.mekbay-sheet:not(.shared-record-sheet) {
             outline: 4px solid var(--bt-yellow);
             outline-offset: -4px;
         }
+    }
+
+    :host ::ng-deep .page-wrapper:not(.shadow-page) .shared-record-sheet {
+        .compact-sheet-block[data-member-id] {
+            cursor: pointer;
+        }
+        .sheet-unit-select {
+            pointer-events: all;
+        }
+        svg.mekbay-sheet {
+            background-color: transparent;
+        }
+    }
+
+    :host ::ng-deep .page-wrapper.selected:not(.shadow-page) .shared-record-sheet > .sheet-unit-highlight {
+        stroke: var(--bt-yellow);
+        stroke-width: 3px;
+        vector-effect: non-scaling-stroke;
     }
 }
 

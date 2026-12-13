@@ -17,6 +17,7 @@ import {
 } from './layouts/record-sheet-layout-resolver';
 import {
     composeMixedCompactRecordSheetPage,
+    type CompactPageMode,
     type RecordSheetSvgFormat,
 } from './layouts/record-sheet-layout';
 import { optimizeGeneratedSvg } from './record-sheet-svg-rendering';
@@ -83,16 +84,17 @@ export class RecordSheetSvgGenerator {
         }));
     }
 
-    /** Composes already-generated compact blocks into one printable page. */
+    /** The viewer keeps each unit's SVG live, using the same page geometry and supplements as print. */
     public static composeCompactPage(
         blocks: readonly SVGSVGElement[],
         pageFormat: RecordSheetPageFormat = 'letter',
+        mode: CompactPageMode = 'print',
     ): SVGSVGElement {
         const profile = recordSheetPageProfile(pageFormat);
         const compactLayout = resolveCompactRecordSheetLayout(blocks);
         const page = compactLayout === null
-            ? composeMixedCompactRecordSheetPage(blocks, profile)
-            : compactLayout.composePage(blocks, profile);
-        return optimizeGeneratedSvg(page);
+            ? composeMixedCompactRecordSheetPage(blocks, profile, mode)
+            : compactLayout.composePage(blocks, profile, undefined, mode);
+        return mode === 'interactive' ? page : optimizeGeneratedSvg(page);
     }
 }

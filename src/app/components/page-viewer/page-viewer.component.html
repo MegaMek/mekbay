@@ -2,8 +2,8 @@
               [swiping]="stageSwiping()"
               [multipleVisible]="effectiveVisiblePageCount() > 1"
               [atMinZoom]="isFullyVisible()"
-              (click)="onRecordSheetPageFlip($event)"
-              (keydown)="onRecordSheetPageFlip($event)">
+              (click)="onRecordSheetPageAction($event)"
+              (keydown)="onRecordSheetPageAction($event)">
     <!-- Swipe wrapper handles X translation during swipe (separate from zoom) -->
     <div #swipeWrapper class="swipe-wrapper">
         <!-- Content wrapper receives zoom/pan transforms, contains all pages -->

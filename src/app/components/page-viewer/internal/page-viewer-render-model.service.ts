@@ -4,11 +4,12 @@
 
 import { Injectable, computed, inject } from '@angular/core';
 
+import type { PageViewerSheet } from './page-viewer-sheets';
 import { PAGE_GAP, PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { PageViewerStateService } from './page-viewer-state.service';
 import { pageViewerShadowKey } from './page-viewer-shadow-render.service';
 import { resolveDisplayedUnits } from './page-viewer-display-window';
-import type { PageViewerMember, PageViewerOverlayMode, PageViewerPageDescriptor, PageViewerShadowDescriptor } from './types';
+import type { PageViewerOverlayMode, PageViewerPageDescriptor, PageViewerShadowDescriptor } from './types';
 
 @Injectable()
 export class PageViewerRenderModelService {
@@ -70,7 +71,7 @@ export class PageViewerRenderModelService {
     });
 
     buildSteadyStateShadowPages(options: {
-        units: readonly PageViewerMember[];
+        units: readonly PageViewerSheet[];
         startIndex: number;
         visibleCount: number;
         scale: number;

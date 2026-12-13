@@ -221,7 +221,7 @@ describe('PageViewerNonMekRuntimeService sheet interactivity', () => {
             ] });
             const service = TestBed.inject(PageViewerNonMekRuntimeService);
             const member = {
-                kind: 'cbt', id: 'tank', entity, nonMekRecordSheetSnapshot: () => snapshot,
+                kind: 'cbt', id: 'tank', entity, nonMekRecordSheetSnapshot: () => snapshot, recordSheets: () => pages,
                 force: { readOnly: () => readOnly, getEquipmentPanelSnapshot: () => null,
                     changed: new Subject(), sessionChanged: new Subject() },
             } as unknown as CBTForceMember;

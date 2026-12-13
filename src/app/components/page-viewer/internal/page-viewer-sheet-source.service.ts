@@ -7,6 +7,7 @@ import { RecordSheetSourceService } from '../../../services/record-sheet-source.
 import { OptionsService } from '../../../services/options.service';
 import { UnitFluffImageService } from '../../../services/catalogs/unit-fluff-image.service';
 import type { PageViewerMember } from './types';
+import { SharedRecordSheet, type PageViewerSheet } from './page-viewer-sheets';
 import { addRecordSheetPageFlipControls } from './record-sheet-page-flip';
 
 /** Lazily generates a member-owned sheet. Runtime state is bound separately. */
@@ -16,7 +17,15 @@ export class PageViewerSheetSourceService {
     private readonly fluffImages = inject(UnitFluffImageService);
     private readonly options = inject(OptionsService);
 
-    async load(member: PageViewerMember): Promise<void> {
+    async load(sheet: PageViewerSheet): Promise<void> {
+        if (sheet instanceof SharedRecordSheet) {
+            await Promise.all(sheet.members.map(member => this.loadMember(member, true)));
+        } else {
+            await this.loadMember(sheet, false);
+        }
+    }
+
+    private async loadMember(member: PageViewerMember, compact: boolean): Promise<void> {
         await this.fluffImages.initialize();
         const fluffImageUrl = await this.fluffImages.loadEntityUrl(member.entity);
         const pipLayout = this.options.options().recordSheetPipLayout;
@@ -28,7 +37,8 @@ export class PageViewerSheetSourceService {
         const unit = member.force.getUnitSnapshot(member.id);
         if (!unit) throw new Error('The selected CBT unit is no longer admitted');
         const pages = await member.loadRecordSheets(async () => {
-            const result = await this.source.load(unit.entity, { pipLayout, showQuirks, groupWeapons, format: pageFormat, pageFormat, fluffImageUrl, ruleset: unit.ruleset });
+            const result = await this.source.load(unit.entity, { pipLayout, showQuirks, groupWeapons,
+                format: compact ? 'compact' : pageFormat, pageFormat, fluffImageUrl, ruleset: unit.ruleset });
             if (result.svgs.length === 0) {
                 throw new Error(`No record sheet is available for ${member.entity.displayName()}`);
             }
@@ -38,7 +48,7 @@ export class PageViewerSheetSourceService {
                 return svg;
             });
             return svgs;
-        }, pipLayout, pageFormat, showQuirks, fluffImageUrl, unit.ruleset, groupWeapons, extremeRange);
+        }, pipLayout, pageFormat, showQuirks, fluffImageUrl, unit.ruleset, groupWeapons, extremeRange, compact);
         addRecordSheetPageFlipControls(pages);
     }
 }

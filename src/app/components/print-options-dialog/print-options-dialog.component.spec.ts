@@ -41,8 +41,12 @@ describe('PrintOptionsDialogComponent', () => {
         const layout = fixture.nativeElement.querySelector('#recordSheetPageLayout') as HTMLSelectElement;
         expect(Array.from(layout.options, option => option.value)).toEqual(['single', 'grouped', 'mixed']);
         expect(layout.value).toBe('mixed');
+        const description = layout.closest('.option-col')!.querySelector('.description')!;
+        const initialDescription = description.textContent;
         layout.value = 'single';
         layout.dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        expect(description.textContent).toBe(initialDescription);
         const expected = jasmine.objectContaining({ recordSheetPageLayout: 'single' });
         expect(dbService.saveOptions).toHaveBeenCalledOnceWith(jasmine.objectContaining({ printAllOptions: expected }));
         actionButtons(fixture.nativeElement)[0].click();

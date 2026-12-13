@@ -51,7 +51,6 @@ const DEFAULT_OPTIONS: Options = {
   recordSheetDoubleTapZoomReset: 'contextual',
   recordSheetPipLayout: 'classic',
   recordSheetGroupWeapons: 'previews',
-  syncZoomBetweenSheets: true,
   trackPhaseAndTurn: true,
   realPhases: false,
   attackResolution: false,
@@ -291,7 +290,6 @@ export class OptionsService {
     canvasInput: DEFAULT_OPTIONS.canvasInput,
     mouseWheelAction: DEFAULT_OPTIONS.mouseWheelAction,
     swipeToNextSheet: DEFAULT_OPTIONS.swipeToNextSheet,
-    syncZoomBetweenSheets: DEFAULT_OPTIONS.syncZoomBetweenSheets,
     unitDisplayName: DEFAULT_OPTIONS.unitDisplayName,
     displayUnitNameFormat: DEFAULT_OPTIONS.displayUnitNameFormat,
     gameSystem: DEFAULT_OPTIONS.gameSystem,
@@ -354,7 +352,6 @@ export class OptionsService {
         OPTION_VALUES.mouseWheelAction,
       ),
       swipeToNextSheet: saved?.swipeToNextSheet ?? DEFAULT_OPTIONS.swipeToNextSheet,
-      syncZoomBetweenSheets: saved?.syncZoomBetweenSheets ?? DEFAULT_OPTIONS.syncZoomBetweenSheets,
       unitDisplayName: saved?.unitDisplayName ?? DEFAULT_OPTIONS.unitDisplayName,
       displayUnitNameFormat: resolveSavedValue(
         saved?.displayUnitNameFormat,

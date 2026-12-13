@@ -27,6 +27,7 @@ import {
 } from '../record-sheet-svg-rendering';
 
 export type RecordSheetSvgFormat = RecordSheetPageFormat | 'compact' | 'auto';
+export type CompactPageMode = 'print' | 'interactive';
 
 export interface RecordSheetLayoutRequest {
     readonly ruleset: CBTRuleset;
@@ -159,6 +160,7 @@ export abstract class CompactRecordSheetLayout implements RecordSheetLayout {
         blocks: readonly SVGSVGElement[],
         profile: RecordSheetPageProfile,
         entity?: BaseEntity,
+        mode: CompactPageMode = 'print',
     ): SVGSVGElement {
         const kind = entity === undefined
             ? `${this.id}-${profile.format}`
@@ -166,7 +168,7 @@ export abstract class CompactRecordSheetLayout implements RecordSheetLayout {
         const page = createRoot(profile.width, profile.height, kind);
         page.setAttribute('data-mekbay-page-format', profile.format);
         this.drawPrintablePageChrome(page, profile, blocks, entity);
-        const nextY = appendCompactBlocks(page, blocks, profile, this.printablePageContentY(profile), false);
+        const nextY = appendCompactBlocks(page, blocks, profile, this.printablePageContentY(profile), false, mode);
         this.drawCompactPageSupplement(page, profile, blocks, nextY);
         page.setAttribute('data-mekbay-unit-count', String(blocks.length));
         return page;
@@ -177,13 +179,14 @@ export abstract class CompactRecordSheetLayout implements RecordSheetLayout {
 export function composeMixedCompactRecordSheetPage(
     blocks: readonly SVGSVGElement[],
     profile: RecordSheetPageProfile,
+    mode: CompactPageMode = 'print',
 ): SVGSVGElement {
     const page = createRoot(profile.width, profile.height, 'compact-page');
     page.setAttribute('data-mekbay-page-format', profile.format);
     drawPageChrome(page, compactPageTitle(blocks), profile, true, {
         titleLines: ['CLASSIC BATTLETECH', 'RECORD SHEET'],
     });
-    const nextY = appendCompactBlocks(page, blocks, profile, profile.compactContentY, true);
+    const nextY = appendCompactBlocks(page, blocks, profile, profile.compactContentY, true, mode);
     drawCompactPageClusterTable(page, blocks, scalePageBox(profile, {
         x: 18, y: 18, width: 576, height: 148.504,
     }), nextY, profile.height - profile.margin - COMPACT_FOOTER_SPACE);
@@ -198,6 +201,7 @@ function appendCompactBlocks(
     profile: RecordSheetPageProfile,
     startY: number,
     omitVehicleChrome: boolean,
+    mode: CompactPageMode,
 ): number {
     let y = startY;
     let previousY = y;
@@ -218,12 +222,16 @@ function appendCompactBlocks(
         group.setAttribute('class', 'compact-sheet-block');
         group.setAttribute('data-sheet-index', String(index));
         group.setAttribute('transform', `translate(${formatNumber(profile.margin)} ${formatNumber(y)})`);
-        appendSheetContent(group, block, {
-            omitVehicleChrome,
-            definitionsTarget: page,
-        });
-        // Shared page definitions stay outside the block and retain their IDs.
-        if (blocks.length > 1) namespaceRecordSheetIds(group, `unit${index + 1}`);
+        if (mode === 'interactive') {
+            // Keep the live SVG as the scope for this unit's IDs, listeners and runtime updates.
+            const chrome = block.querySelector<SVGGElement>(':scope > .compact-vehicle-unit-chrome');
+            if (chrome) chrome.style.display = omitVehicleChrome ? 'none' : '';
+            group.appendChild(block);
+        } else {
+            appendSheetContent(group, block, { omitVehicleChrome, definitionsTarget: page });
+            // Shared page definitions stay outside the block and retain their IDs.
+            if (blocks.length > 1) namespaceRecordSheetIds(group, `unit${index + 1}`);
+        }
         const titlePrefix = block.getAttribute('data-mekbay-numbered-title-prefix');
         if (kind && titlePrefix) {
             const number = (titleCounts.get(kind) ?? 0) + 1;

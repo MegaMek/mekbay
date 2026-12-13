@@ -1033,6 +1033,23 @@ describe('MTF weapon rows', () => {
     expect(entity.equipment().filter((mount) => mount.equipment?.id === 'Medium Laser').length).toBe(2);
   });
 
+  it('keeps the Uni Thumper together across all three torsos on reload (XTRO: Caveat Emptor, p. 7)', () => {
+    const source = minimalMtf().replace('Config:Biped', 'Config:Quad')
+      + 'Weapons:1\nThumper, Center Torso\n\n'
+      + rows('Left Torso', Array(7).fill('ISThumper#1'))
+      + rows('Right Torso', [...Array(7).fill('ISThumper#1'), 'ISThumperAmmo'])
+      + rows('Center Torso', ['ISThumper#1']);
+    const original = parseMtf(source, new ParseContext('uni.mtf', catalog));
+    const reloaded = parseMtf(writeMtf(original), new ParseContext('again.mtf', catalog));
+    for (const entity of [original, reloaded]) {
+      const weapons = entity.equipment().filter(mount => mount.equipment instanceof WeaponEquipment);
+      expect(weapons.map(mount => mount.location)).toEqual(['CT']);
+      expect(weapons[0].placements!.map(p => p.location)).toEqual([
+        ...Array(7).fill('LT'), ...Array(7).fill('RT'), 'CT',
+      ]);
+    }
+  });
+
   for (const splitRowsOnTop of [true, false]) {
     it(`keeps a split gun apart from a whole one in the torso with its rows ${splitRowsOnTop ? 'on top' : 'below'}`, () => {
       const split = [...Array(2).fill('Autocannon/20#1')];

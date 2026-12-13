@@ -35,7 +35,6 @@ import {
   drawElevationTracker,
   drawGeneratedFooter,
   formatNumber,
-  scaleCompactBox,
   scalePageBox,
   setCompactClusterRacks,
   setInventoryComponentIds,
@@ -43,21 +42,17 @@ import {
 } from '../record-sheet-svg-rendering';
 import { appendEmbeddedSvgDefinition, appendMastheadArt } from '../record-sheet-embedded-art';
 import { CompactRecordSheetLayout, type RecordSheetLayoutRequest } from './record-sheet-layout';
-import {
-  canonicalReferenceContent,
-} from './record-sheet-reference-table-components';
+import { canonicalReferenceContent } from './record-sheet-reference-table-components';
 
-/**
- * The block's Letter height. ISO A4 scales the whole block with its narrower page: stretching it to the taller page
- * only opened gaps between its rows. The next block's title tab nests under its notch.
- */
-const BLOCK_HEIGHT = 169.4;
+// Leave space between complete frames, including their title tabs and the selection rectangle.
+// Letter has less vertical room for four platoons, so use less space below the range rows.
+const PLATOON_GAP = 4;
 
 export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLayout {
   public constructor() {
     super('conventional-infantry', 'infantry', 'CONVENTIONAL INFANTRY RECORD SHEET', (page) => {
-      const height = BLOCK_HEIGHT * page.horizontalScale;
-      return { height, stride: height - (page.format === 'a4' ? 6.215 : 6.589) };
+      const height = (page.format === 'a4' ? 169.4 : 159.4) * page.horizontalScale;
+      return { height, stride: height + PLATOON_GAP * page.horizontalScale };
     });
   }
 
@@ -80,12 +75,26 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
     nextY: number,
   ): void {
     page.setAttribute('data-mekbay-reference-family', 'infantry');
-    const catalyst = scalePageBox(profile, { x: 533.966, y: 719.587, width: 0, height: 0 });
-    const limitY = blocks.length <= 3 ? drawInfantryReferenceTables(page, profile) : catalyst.y;
+    // The fourth platoon replaces the reference tables, including the logo in their lower-right corner.
+    if (blocks.length > 3) {
+      drawGeneratedFooter(page, profile);
+      return;
+    }
+    const limitY = drawInfantryReferenceTables(page, profile);
     // The table follows the last block.
-    drawCompactPageClusterTable(page, blocks, scalePageBox(profile, {
-      x: 18.9, y: 18, width: 576.149, height: 180,
-    }), nextY, limitY - profile.compactGap);
+    drawCompactPageClusterTable(
+      page,
+      blocks,
+      scalePageBox(profile, {
+        x: 18.9,
+        y: 18,
+        width: 576.149,
+        height: 180,
+      }),
+      nextY,
+      limitY - profile.compactGap,
+    );
+    const catalyst = scalePageBox(profile, { x: 533.966, y: 719.587, width: 0, height: 0 });
     drawGeneratedFooter(page, profile, {
       catalystX: catalyst.x,
       catalystY: catalyst.y,
@@ -93,11 +102,15 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
     });
   }
 
-  protected async drawCompact(svg: SVGSVGElement, entity: BaseEntity, request: RecordSheetLayoutRequest): Promise<void> {
+  protected async drawCompact(
+    svg: SVGSVGElement,
+    entity: BaseEntity,
+    request: RecordSheetLayoutRequest,
+  ): Promise<void> {
     if (!isInfantryEntity(entity)) throw new Error('Infantry layout requires a conventional Infantry entity');
     await appendEmbeddedSvgDefinition(svg, '/images/record-sheet-art/infantry.svg', 'mekbay-infantry-masthead-art');
-    const at = (box: Box): Box => scaleCompactBox(svg, box, BLOCK_HEIGHT);
-    const frameBox = at({ x: 0, y: 0, width: 576, height: BLOCK_HEIGHT });
+    const { width, height } = request.profile;
+    const frameBox = { x: 0, y: 0, width, height };
     const group = addFrame(svg, entity.displayName(), frameBox, {
       // Leave room for the Armor Type label to the right of the title lip.
       maxHeaderWidth: (270 * frameBox.width) / 576,
@@ -105,32 +118,35 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
       cornerAngleDegrees: { topRight: 45, bottomLeft: 45, bottomRight: 60 },
     });
     group.setAttribute('class', `${group.getAttribute('class') ?? ''} compact-infantry-frame`.trim());
-    const sx = frameBox.width / 576;
-    const sy = frameBox.height / BLOCK_HEIGHT;
-    const fontScale = Math.min(sx, sy);
-    const x = (value: number): number => value * sx;
-    const y = (value: number): number => value * sy;
-    const font = (value: number): number => value * fontScale;
+    const fontScale = request.page.horizontalScale;
+    const blockHeight = height / fontScale;
+    const scale = (value: number): number => value * fontScale;
 
     const armorName = entity.armorKit()?.name ?? entity.uniformArmor()?.armor.name ?? 'Standard Infantry Kit';
     const ARMOR_Y = 20;
-    addText(group, 'Armor Type:', x(287), y(ARMOR_Y), { size: font(8.6), weight: 700 });
-    addText(group, armorName, x(336.657), y(ARMOR_Y), { size: font(8.6), maxWidth: x(139) });
-    addText(group, 'Damage Divisor:', x(479), y(ARMOR_Y), { size: font(8.6), weight: 700 });
+    addText(group, 'Armor Type:', scale(287), scale(ARMOR_Y), { size: scale(8.6), weight: 700 });
+    addText(group, armorName, scale(336.657), scale(ARMOR_Y), { size: scale(8.6), maxWidth: scale(139) });
+    addText(group, 'Damage Divisor:', scale(479), scale(ARMOR_Y), { size: scale(8.6), weight: 700 });
     addText(
       group,
       infantryDamageDivisor(entity).toFixed(1) + (entity.effectiveEncumberingArmor() ? 'E' : ''),
-      x(543.987),
-      y(ARMOR_Y),
-      { size: font(8.6), maxWidth: x(26) },
+      scale(543.987),
+      scale(ARMOR_Y),
+      { size: scale(8.6), maxWidth: scale(26) },
     );
 
     const caption = (label: string, baseline: number) =>
-      addText(group, label, x(3), y(baseline), { size: font(7.2), weight: 700 });
-    addCrewNameField(group, caption('Commander:', 29.777), x(46.03), x(114.077), fontScale);
-    addInfantrySkills(group, entity, caption('Gunnery Skill:', 41.555), caption("Anti-'Mech Skill:", 53.332), fontScale);
+      addText(group, label, scale(3), scale(baseline), { size: scale(7.2), weight: 700 });
+    addCrewNameField(group, caption('Commander:', 29.777), scale(46.03), scale(114.077), fontScale);
+    addInfantrySkills(
+      group,
+      entity,
+      caption('Gunnery Skill:', 41.555),
+      caption("Anti-'Mech Skill:", 53.332),
+      fontScale,
+    );
     caption('Role:', 65.109);
-    addText(group, entity.role() || '—', x(21.702), y(65.109), { size: font(7.2), maxWidth: x(58) });
+    addText(group, entity.role() || '—', scale(21.702), scale(65.109), { size: scale(7.2), maxWidth: scale(58) });
     caption('Max Weapon Damage*', 76.887);
     caption('Notes:', 88.664);
     // TO:AuE's infantry record sheet names the one-shot weapon every trooper carries (TO:AuE p. 116).
@@ -142,39 +158,39 @@ export class ConventionalInfantryRecordSheetLayout extends CompactRecordSheetLay
         ? { text: `Disposable Weapon: ${disposable.name}.`, componentIds: [disposableMount.mountId] }
         : null,
       infantryNotes(entity),
-      { x: x(3.46), y: y(100.441), width: x(108), height: y(59.4) },
+      { x: scale(3.46), y: scale(100.441), width: scale(108), height: scale(blockHeight - 110) },
       fontScale,
-      sy,
+      fontScale,
     );
 
-    drawCompactInfantryTrack(svg, group, entity, { x, y, font }, request.ruleset);
+    drawCompactInfantryTrack(svg, group, entity, fontScale, request.ruleset, blockHeight);
     // The closing line right under the trooper box, in the Armor Type line's size.
-    const size = font(8.6);
-    const rowY = 150;
+    const size = scale(8.6);
+    const rowY = blockHeight - 19.4;
     appendBattleValue(group, adjustEntityBattleValueForSkills(entity, entity.battleValue(request.ruleset), 4, 5), {
-      x: x(116.6),
-      valueX: x(133.5),
-      y: y(rowY),
+      x: scale(116.6),
+      valueX: scale(133.5),
+      y: scale(rowY),
       size,
     });
-    addText(group, 'Transport Wt:', x(178), y(rowY), { size, weight: 700 });
-    addText(group, `${entity.tonnage().toFixed(1)} tons`, x(235.5), y(rowY), { size });
+    addText(group, 'Transport Wt:', scale(178), scale(rowY), { size, weight: 700 });
+    addText(group, `${entity.tonnage().toFixed(1)} tons`, scale(235.5), scale(rowY), { size });
     // The runtime "Stationary" mode opens the first movement row. The movement points sit beside their types, so a
     // second row and its modifier badge stay clear of the frame's raised notch.
-    addText(group, '', x(292), y(rowY), { size, weight: 700 }).id = 'movementPointsLabel';
+    addText(group, '', scale(292), scale(rowY), { size, weight: 700 }).id = 'movementPointsLabel';
     group.setAttribute('data-mekbay-movement-badge-scale', formatNumber(fontScale));
     infantryMovementRows(entity).forEach((movement, index) => {
       const baseline = rowY + index * 12;
-      addText(group, 'Movement MP:', x(350), y(baseline), { size, weight: 700 });
-      const mp = addText(group, String(movement.value), x(410.6), y(baseline), { size });
+      addText(group, 'Movement MP:', scale(350), scale(baseline), { size, weight: 700 });
+      const mp = addText(group, String(movement.value), scale(410.6), scale(baseline), { size });
       mp.id = movement.id;
-      addText(group, 'Type:', x(427), y(baseline), { size, weight: 700 });
-      addText(group, movement.label, x(450.3), y(baseline), { size, maxWidth: x(115.7) });
+      addText(group, 'Type:', scale(427), scale(baseline), { size, weight: 700 });
+      addText(group, movement.label, scale(450.3), scale(baseline), { size, maxWidth: scale(115.7) });
     });
     // VTOL infantry's Elevation tracker, beside its movement type under the trooper box, clear of the frame's corner.
-    drawElevationTracker(group, entity, x(551), y(141.6), { width: 34, height: 20 });
+    drawElevationTracker(group, entity, scale(551), scale(rowY - 8.4), { width: 34, height: 20 });
     // The frame's lower right corner, level with a second movement row; left of an Elevation tracker.
-    addIssuesNote(group, entity, x(nonMekFliesAtElevation(entity) ? 528 : 566), y(rowY + 12), font(5.7));
+    addIssuesNote(group, entity, scale(nonMekFliesAtElevation(entity) ? 528 : 566), scale(rowY + 12), scale(5.7));
   }
 }
 
@@ -262,7 +278,10 @@ function drawInfantryNonInfantryWeaponReference(svg: SVGSVGElement, box: Box): v
     addInfantryReferenceText(content, weapon, 11.08, y, true, 'start');
     addInfantryReferenceText(content, effect, 207.75, y);
   });
-  addText(content, '*See Combat, p. 113 in Total Warfare, for weapon terminology.', 6, 93.47, { size: 5.7, textLength: 153.054 });
+  addText(content, '*See Combat, p. 113 in Total Warfare, for weapon terminology.', 6, 93.47, {
+    size: 5.7,
+    textLength: 153.054,
+  });
   addInfantryReferenceText(
     content,
     '**Except for Small and Micro Pulse Lasers, which are treated as Burst-Fire Weapons.',
@@ -271,12 +290,33 @@ function drawInfantryNonInfantryWeaponReference(svg: SVGSVGElement, box: Box): v
     false,
     'start',
   );
-  addText(content, '†This equals the number of conventional infantry troopers hit and eliminated, regardless of armor protection.', 6, 107.47, { size: 5.7, textLength: 268 });
-  addText(content, 'Attacks by non-infantry weapons against mechanized infantry double the number of troopers eliminated;', 6, 114.47, { size: 5.7, textLength: 268 });
+  addText(
+    content,
+    '†This equals the number of conventional infantry troopers hit and eliminated, regardless of armor protection.',
+    6,
+    107.47,
+    { size: 5.7, textLength: 268 },
+  );
+  addText(
+    content,
+    'Attacks by non-infantry weapons against mechanized infantry double the number of troopers eliminated;',
+    6,
+    114.47,
+    { size: 5.7, textLength: 268 },
+  );
   addInfantryReferenceText(content, 'round fractions up.', 6, 121.47, false, 'start');
-  addText(content, '‡Each Heat-Effect Weapon has specific damage against conventional infantry,', 6, 128.47, { size: 5.7, textLength: 198.75 });
-  addText(content, 'as noted on either the appropriate Weapon and Equipment Tables or in Other', 6, 135.47, { size: 5.7, textLength: 203.795 });
-  addText(content, 'Combat Weapons and Equipment (see p. 129 in Total Warfare).', 6, 142.47, { size: 5.7, textLength: 159.619 });
+  addText(content, '‡Each Heat-Effect Weapon has specific damage against conventional infantry,', 6, 128.47, {
+    size: 5.7,
+    textLength: 198.75,
+  });
+  addText(content, 'as noted on either the appropriate Weapon and Equipment Tables or in Other', 6, 135.47, {
+    size: 5.7,
+    textLength: 203.795,
+  });
+  addText(content, 'Combat Weapons and Equipment (see p. 129 in Total Warfare).', 6, 142.47, {
+    size: 5.7,
+    textLength: 159.619,
+  });
 }
 
 function addInfantryReferenceText(
@@ -456,22 +496,21 @@ function drawCompactInfantryTrack(
   svg: SVGSVGElement,
   group: SVGGElement,
   entity: InfantryEntity,
-  scale: {
-    readonly x: (value: number) => number;
-    readonly y: (value: number) => number;
-    readonly font: (value: number) => number;
-  },
+  scale: number,
   ruleset: CBTRuleset,
+  blockHeight: number,
 ): void {
-  const { x, y, font } = scale;
   const combat = projectConventionalInfantryCombat(entity);
-  setCompactClusterRacks(svg, Array.from({ length: combat.maximumStrength - 1 }, (_, index) => index + 2));
+  setCompactClusterRacks(
+    svg,
+    Array.from({ length: combat.maximumStrength - 1 }, (_, index) => index + 2),
+  );
   const columns = INFANTRY_STRENGTH_CELL_COUNT;
   const left = 116.6;
   const top = 25.139;
   const width = 451.4;
   const cellWidth = width / columns;
-  const track = SvgFrameUtil.createSVGFrame('', width, 114.229, {
+  const track = SvgFrameUtil.createSVGFrame('', width, blockHeight - top - 30, {
     variant: 'nested',
     showHeader: false,
     cornerAngleDegrees: { topLeft: 0, topRight: 0, bottomLeft: 45, bottomRight: 45 },
@@ -479,7 +518,7 @@ function drawCompactInfantryTrack(
   track.setAttribute('class', 'infantry-strength-track');
   track.setAttribute(
     'transform',
-    `translate(${formatNumber(x(left))} ${formatNumber(y(top))}) ` + `scale(${formatNumber(Math.min(x(1), y(1)))})`,
+    `translate(${formatNumber(left * scale)} ${formatNumber(top * scale)}) ` + `scale(${formatNumber(scale)})`,
   );
   addLine(track, 0, 39.98, width, 39.98, '#000', 0.966);
   addLine(track, 0, 57.114, width, 57.114, '#000', 0.966);
@@ -546,7 +585,13 @@ function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity, rules
     ['qty', 'Qty', String(guns.length), 6, 12],
     ['type', 'Field Gun Type', weapon.name, 20.816, 64],
     ['dmg', 'Dmg', damage, 87.626, 33],
-    ['min_range', 'Min', weapon.artilleryRange?.minimumText ?? (weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—'), 123.258, 12],
+    [
+      'min_range',
+      'Min',
+      weapon.artilleryRange?.minimumText ?? (weapon.minimumRange > 0 ? String(weapon.minimumRange) : '—'),
+      123.258,
+      12,
+    ],
     ['short', 'S', ranges[0], 136.62, 12],
     ['med', 'M', ranges[1], 149.982, 12],
     ['long', 'L', ranges[2], 163.344, 12],
@@ -554,16 +599,16 @@ function drawInfantryFieldGuns(track: SVGGElement, entity: InfantryEntity, rules
     ['crew', 'Crew', String(Math.ceil(gun.getTonnage(entity) ?? 0)), 203.43, 20],
   ];
   for (const [id, label, value, x, width] of columns) {
-    addText(group, label, x, 92.811, { size: 6.2, weight: 700, maxWidth: width });
-    const text = addText(group, value, x, 99.95, { size: 6.2, maxWidth: width });
+    addText(group, label, x, 86.8, { size: 6.2, weight: 700, maxWidth: width });
+    const text = addText(group, value, x, 93.94, { size: 6.2, maxWidth: width });
     text.id = `field_gun_${id}`;
   }
   if (damageNotes) {
-    const notes = addText(group, damageNotes, 87.626, 107.09, { size: 6.2, maxWidth: 33 });
+    const notes = addText(group, damageNotes, 87.626, 101.08, { size: 6.2, maxWidth: 33 });
     notes.id = 'field_gun_dmg_2';
   }
   if (isMapsheetRange(ranges[2])) {
-    addText(group, mapsheetRangeFootnote(ruleset), 6, 107.09, { size: 6.2, class: 'mapsheetRangeFootnote' });
+    addText(group, mapsheetRangeFootnote(ruleset), 6, 101.08, { size: 6.2, class: 'mapsheetRangeFootnote' });
   }
   track.appendChild(group);
 }

@@ -4,10 +4,11 @@
 
 import { Injectable, inject } from '@angular/core';
 
+import type { PageViewerSheet } from './page-viewer-sheets';
 import { showCenterPanelArtwork } from '../../../utils/record-sheet-center-panel.util';
 import { PAGE_GAP, PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { PageViewerSheetSourceService } from './page-viewer-sheet-source.service';
-import type { PageViewerMember, PageViewerShadowDescriptor } from './types';
+import type { PageViewerShadowDescriptor } from './types';
 
 export function pageViewerShadowKey(unitIndex: number, direction: 'left' | 'right'): string {
     return `${direction}:${unitIndex}`;
@@ -169,7 +170,7 @@ export class PageViewerShadowRenderService {
         pagesToMove: number;
         scale: number;
         showFluff: boolean;
-        allUnits: PageViewerMember[];
+        allUnits: PageViewerSheet[];
         shadowPageElements: readonly HTMLDivElement[];
         activeUnitIds: ReadonlySet<string>;
         getShadowKey: (unitIndex: number, direction: 'left' | 'right') => string;

@@ -4,16 +4,16 @@
 
 import { Injectable, computed, signal } from '@angular/core';
 
+import type { PageViewerSheet } from './page-viewer-sheets';
 import type {
     PageViewerPageDescriptor,
     PageViewerShadowDescriptor,
     PageViewerTransitionState
 } from './types';
-import type { PageViewerMember } from './types';
 
 @Injectable()
 export class PageViewerStateService {
-    readonly forceUnits = signal<PageViewerMember[]>([]);
+    readonly forceUnits = signal<PageViewerSheet[]>([]);
     readonly selectedUnitId = signal<string | null>(null);
     readonly suppressSelectionRedisplay = signal(false);
     readonly viewStartIndex = signal(0);
@@ -41,7 +41,7 @@ export class PageViewerStateService {
         return Math.max(1, Math.min(this.visiblePageCount(), this.maxVisiblePageCount()));
     });
 
-    setForceUnits(units: PageViewerMember[]): void {
+    setForceUnits(units: PageViewerSheet[]): void {
         this.forceUnits.set(units);
         this.viewStartIndex.update((currentIndex) => this.normalizeIndex(currentIndex));
     }

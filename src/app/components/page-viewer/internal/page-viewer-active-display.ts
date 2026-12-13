@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import type { PageViewerSheet } from './page-viewer-sheets';
 import { resolveDisplayedUnits } from './page-viewer-display-window';
-import type { PageViewerMember } from './types';
 
 export interface PageViewerActiveDisplayPreparation {
     canRender: boolean;
-    displayedUnits: PageViewerMember[];
+    displayedUnits: PageViewerSheet[];
     loadError: string | null;
 }
 
@@ -23,8 +23,8 @@ export function clearActivePageElements(content: HTMLDivElement, pageElements: r
 }
 
 export function prepareActiveDisplay(options: {
-    currentUnit: PageViewerMember | null | undefined;
-    allUnits: readonly PageViewerMember[];
+    currentUnit: PageViewerSheet | null | undefined;
+    allUnits: readonly PageViewerSheet[];
     visiblePages: number;
     viewStartIndex: number;
 }): PageViewerActiveDisplayPreparation {
