@@ -48,7 +48,7 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         applied: true,
     }];
 
-    function setup(history: () => readonly unknown[], undoState = { canUndo: true, canRedo: false }) {
+    function setup(history: () => readonly unknown[], undoState = { canUndo: true, canRedo: false }, readOnly = false) {
         const changed = new Subject<void>();
         const choose = jasmine.createSpy('choose').and.resolveTo(false);
         const overlays = jasmine.createSpyObj<OverlayManagerService>('overlays', ['blockCloseUntil', 'unblockClose']);
@@ -59,8 +59,8 @@ describe('PageRuntimeHistoryPanelComponent', () => {
             changed,
             instanceId: () => 'force-1',
             displayName: () => 'First Lance',
-            readOnly: () => false,
-            canClearRuntimeHistory: () => history().length > 0,
+            readOnly: () => readOnly,
+            canClearRuntimeHistory: () => !readOnly && history().length > 0,
             clearRuntimeHistory: jasmine.createSpy('clearHistory').and.resolveTo(true),
             getRuntimeHistory: history,
             getRuntimeUndoState: () => undoState,
@@ -174,8 +174,18 @@ describe('PageRuntimeHistoryPanelComponent', () => {
         fixture.detectChanges();
         expect(force.clearRuntimeHistory).toHaveBeenCalledTimes(1);
         expect(element.textContent).toContain('No actions in the log yet.');
-        expect(button('CLEAR').disabled).toBeTrue();
+        expect(button('CLEAR')).toBeUndefined();
         expect(close).not.toHaveBeenCalled();
+
+        rows = [turnOneRows[0]];
+        changed.next();
+        fixture.detectChanges();
+        expect(button('CLEAR')).toBeDefined();
+    });
+
+    it('hides Clear for a read-only force with history', () => {
+        const { button } = setup(() => turnOneRows, { canUndo: false, canRedo: false }, true);
+        expect(button('CLEAR')).toBeUndefined();
     });
 
     it('shows one turn at a time, opening on the latest and following it until an older turn is picked', () => {

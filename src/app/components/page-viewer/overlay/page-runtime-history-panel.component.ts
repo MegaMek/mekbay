@@ -112,6 +112,12 @@ export function toggleRuntimeHistoryOverlay(
                     >Force-wide</button>
                 </nav>
                 <!-- Both tabs act on the entire force. -->
+                @if (canClear()) {
+                    <button type="button" class="bt-button tiny warning" (click)="clearHistory()"
+                        title="Clear the entire force's log and undo/redo history" aria-label="Clear force history">
+                        CLEAR
+                    </button>
+                }
                 <button type="button" class="bt-button tiny" [disabled]="!undoState().canUndo" (click)="undo()"
                     title="Undo the force's last action">
                     UNDO
@@ -119,10 +125,6 @@ export function toggleRuntimeHistoryOverlay(
                 <button type="button" class="bt-button tiny" [disabled]="!undoState().canRedo" (click)="redo()"
                     title="Redo the force's next action">
                     REDO
-                </button>
-                <button type="button" class="bt-button tiny warning" [disabled]="!canClear()" (click)="clearHistory()"
-                    title="Clear the entire force's log and undo/redo history" aria-label="Clear force history">
-                    CLEAR
                 </button>
                 <button type="button" class="close-button" (click)="close()()" aria-label="Close log" title="Close log"></button>
             </header>
