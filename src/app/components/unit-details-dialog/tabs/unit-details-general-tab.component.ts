@@ -21,7 +21,7 @@ import type { TooltipLine } from '../../tooltip/tooltip.component';
 import { getUnitSourceFilterValues } from '../../../utils/unit-search-shared.util';
 import { isJumpJetEquipment } from '../../../models/jump-equipment.model';
 import { isHeatSinkEquipment } from '../../../models/heat-equipment.model';
-import { caseRecordSheetLabel, isCaseEquipment } from '../../../models/case-equipment.model';
+import { caseRecordSheetLabel } from '../../../models/case-equipment.model';
 import {
     SourcebookInfoDialogComponent,
     type SourcebookInfoDialogData,
@@ -324,6 +324,24 @@ export class UnitDetailsGeneralTabComponent {
         return snapshot ? buildUnitComponentMetadata(snapshot.entity, snapshot.query) : this.unit().comp;
     });
 
+    /** Resolve catalog equipment before counting or splitting the loadout into display rows. */
+    private readonly loadout = computed(() => {
+        const components: UnitComponent[] = [];
+        const caseByLocation = new Map<string, string>();
+        for (const comp of this.conditionComponents()) {
+            if (comp.t === 'HIDDEN' || comp.t === 'S') continue;
+            if (comp.t === 'C' && comp.p < 0) continue;
+            const eq = comp.eq ?? this.dataService.findEquipment(comp.id);
+            const label = comp.t === 'C' ? caseRecordSheetLabel(eq) : null;
+            if (label) {
+                if (comp.l) caseByLocation.set(normalizeComponentLocation(comp.l), label);
+                continue;
+            }
+            components.push({ ...comp, eq });
+        }
+        return { components, caseByLocation };
+    });
+
     private readonly collapsedLoadIssuesUnit = signal<UnitSummary | null>(null);
     readonly loadIssuesOpen = computed(() => this.collapsedLoadIssuesUnit() !== this.unit());
     readonly issuesAccepted = computed(() => hasAcceptedIssues(this.unit().quirks.map(name => this.getQuirk(name))));
@@ -361,7 +379,8 @@ export class UnitDetailsGeneralTabComponent {
     additionalComponentEntries = computed(() => this.getAdditionalComponentEntries());
     additionalComponentSummary = computed(() => this.getAdditionalComponentSummary());
     additionalComponentSummaryInteractive = computed(() => !this.showFilteredComponents());
-    componentViewModeAvailable = computed(() => this.hasDetailOnlyComponents());
+    componentViewModeAvailable = computed(() => this.loadout().components.some(comp =>
+        comp.t === 'X' || (comp.t === 'C' && !this.isWeaponModeMiscComponent(comp))));
     rulesRefBadgeGroups = computed(() => getRulesRefBadgeGroups(this.unit().rulesRefs));
     private expandedRulesRefUnit = signal<UnitSummary | null>(null);
     rulesRefBadgeGroupsExpanded = computed(() => this.expandedRulesRefUnit() === this.unit());
@@ -428,20 +447,7 @@ export class UnitDetailsGeneralTabComponent {
     });
 
     gridAreas = computed(() => this.matrixData().gridAreas);
-    matrixAreas = computed<ComponentMatrixAreaView[]>(() => createComponentMatrixAreas(this.matrixData(), this.caseByLocation()));
-
-    /** Map of normalized location code -> '[CASE]' or '[CASE II]' for locations that have CASE equipment */
-    caseByLocation = computed<Map<string, string>>(() => {
-        const u = this.unit();
-        const result = new Map<string, string>();
-        if (!u?.comp) return result;
-        for (const comp of u.comp) {
-            if (!comp.eq || !comp.l) continue;
-            const label = caseRecordSheetLabel(comp.eq) ?? undefined;
-            if (label) result.set(normalizeComponentLocation(comp.l), label);
-        }
-        return result;
-    });
+    matrixAreas = computed<ComponentMatrixAreaView[]>(() => createComponentMatrixAreas(this.matrixData(), this.loadout().caseByLocation));
 
     /** Force packs that contain the current unit's variants */
     forcePacks = computed<string[]>(() => {
@@ -486,19 +492,11 @@ export class UnitDetailsGeneralTabComponent {
     });
 
     typeSummary = computed(() => {
-        const u = this.unit();
         const counts: Record<string, number> = {};
-        if (u?.comp) {
-            for (const comp of u.comp) {
-                let code = comp.t;
-                if (code === 'C'
-                    && !isHeatSinkEquipment(comp.eq)
-                    && !isCaseEquipment(comp.eq)
-                    && !isJumpJetEquipment(comp.eq)) {
-                    code = 'O';
-                }
-                counts[code] = (counts[code] || 0) + (comp.q || 1);
-            }
+        for (const comp of this.loadout().components) {
+            if (comp.t === 'X' || this.isAdditionalComponent(comp)) continue;
+            const code = comp.t === 'C' ? 'O' : comp.t;
+            counts[code] = (counts[code] ?? 0) + (comp.q || 1);
         }
         return weaponTypes.map(wt => ({ ...wt, count: counts[wt.code] ?? 0 }));
     });
@@ -581,25 +579,13 @@ export class UnitDetailsGeneralTabComponent {
 
     private isWeaponModeSummaryComponent(comp: UnitComponent | null | undefined): boolean {
         return comp?.t === 'C'
-            && (comp.p ?? -1) >= 0
-            && !isCaseEquipment(comp.eq)
             && !this.isAdditionalComponent(comp)
             && !this.isWeaponModeMiscComponent(comp);
     }
 
-    private hasDetailOnlyComponents(): boolean {
-        for (const component of this.getHydratedComponents()) {
-            if (component.t === 'X') return true;
-            if (component.t !== 'C' || component.p < 0) continue;
-            if (isCaseEquipment(component.eq)) continue;
-            if (!this.isWeaponModeMiscComponent(component)) return true;
-        }
-        return false;
-    }
-
     /** Returns the CASE label for a raw location string */
     getCaseLabel(loc: string): string {
-        return this.caseByLocation().get(normalizeComponentLocation(loc)) ?? '';
+        return this.loadout().caseByLocation.get(normalizeComponentLocation(loc)) ?? '';
     }
 
     features = computed<string[]>(() => {
@@ -613,15 +599,9 @@ export class UnitDetailsGeneralTabComponent {
     private getComponents(options: ComponentListOptions): UnitComponent[] {
         const expanded: UnitComponent[] = [];
         const showFilteredComponents = this.showFilteredComponents();
-        for (const component of this.getHydratedComponents()) {
+        for (const component of this.loadout().components) {
             if (component.t === 'X' && !options.includeAmmo) continue;
-            if (component.t === 'HIDDEN') continue;
-            if (component.t === 'S') continue;
-            if (component.t === 'C') {
-                if (component.p < 0) continue; // Hide non-weapon components that are not in valid location (like HS in engine)
-                if (isCaseEquipment(component.eq)) continue; // Hide CASE components
-                if (!showFilteredComponents && !this.isWeaponModeMiscComponent(component)) continue;
-            };
+            if (component.t === 'C' && !showFilteredComponents && !this.isWeaponModeMiscComponent(component)) continue;
 
             // A building location is one hex/level label (0101/G), not a list of locations.
             if (options.splitMultiLocation && this.unit().type !== 'Building' && component.l && component.l.includes('/')) {
@@ -634,7 +614,7 @@ export class UnitDetailsGeneralTabComponent {
                     });
                 }
             } else {
-                expanded.push({ ...component });
+                expanded.push(component);
             }
         }
         return expanded.sort((a, b) => {
@@ -695,21 +675,12 @@ export class UnitDetailsGeneralTabComponent {
 
     private getAdditionalComponentEntries(): UnitComponent[] {
         const showFilteredComponents = this.showFilteredComponents();
-        return this.getHydratedComponents()
+        return this.loadout().components
             .filter(comp => showFilteredComponents
-                ? comp.p >= 0 && this.isAdditionalComponent(comp)
+                ? this.isAdditionalComponent(comp)
                 : this.isWeaponModeSummaryComponent(comp)
             )
             .sort((a, b) => (a.n ?? '').localeCompare(b.n ?? ''));
-    }
-
-    private getHydratedComponents(): UnitComponent[] {
-        const u = this.unit();
-        if (!u?.comp) return [];
-        return this.conditionComponents().map(component => ({
-            ...component,
-            eq: component.eq ?? this.dataService.findEquipment(component.id)
-        }));
     }
 
     private getAdditionalComponentSummary(): UnitComponent[] {

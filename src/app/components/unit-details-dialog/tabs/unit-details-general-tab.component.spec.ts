@@ -7,7 +7,7 @@ import {
     getRulesRefBadgeGroups,
     getRulesRefBuckets,
 } from './unit-details-general-tab.component';
-import { TestBed } from '@angular/core/testing';
+import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { CBTForceMember } from '../../../models/force-member.model';
 import type { CBTForce } from '../../../models/cbt-force.model';
 import type { UnitSummary } from '../../../models/unit-summary.model';
@@ -23,6 +23,7 @@ import { GameService } from '../../../services/game.service';
 import { CustomUnitsService } from '../../../services/custom-units.service';
 import { PlayerNamesService } from '../../../services/player-names.service';
 import { TaggingService } from '../../../services/tagging.service';
+import { createEmptyUnit } from '../../../testing/unit-test-helpers';
 import { nextAnimationFrames } from '../../../utils/print-overlay.util';
 
 describe('UnitDetailsGeneralTabComponent', () => {
@@ -65,6 +66,45 @@ describe('UnitDetailsGeneralTabComponent', () => {
         expect(panel.scrollHeight).toBe(panel.clientHeight);
         const loadout = tab.querySelector<HTMLElement>('.rail-main')!;
         expect(getComputedStyle(loadout).top).toBe(getComputedStyle(tab).paddingTop);
+    });
+
+    describe('loadout summary', () => {
+        let fixture: ComponentFixture<UnitDetailsGeneralTabComponent>;
+
+        beforeEach(() => {
+            fixture = createTab('');
+            const { equipment } = createDirectMekRuntimeFixture();
+            TestBed.inject(DataService).findEquipment = id => equipment.findEquipment(id) ?? undefined;
+            Object.assign(TestBed.inject(OptionsService), { options: () => ({ showFilteredComponents: true }) });
+        });
+
+        it('shows mounted heat sinks in Details but excludes all heat sinks from Other', () => {
+            fixture.componentRef.setInput('unit', createEmptyUnit({ comp: [
+                { id: 'ISMediumLaser', n: 'Medium Laser', t: 'E', q: 4, p: 1, l: 'CT' },
+                { id: 'Heat Sink', n: 'Heat Sink', t: 'C', q: 6, p: 3, l: 'LT' },
+                { id: 'Heat Sink', n: 'Heat Sink', t: 'C', q: 10, p: -1, l: '' },
+            ] }));
+
+            const tab = fixture.componentInstance;
+            const summary = tab.typeSummary();
+            expect(summary.find(type => type.code === 'E')?.count).toBe(4);
+            expect(summary.find(type => type.code === 'O')?.count).toBe(0);
+            expect(tab.groupedLayoutComponents().filter(comp => comp.id === 'Heat Sink').map(comp => comp.q)).toEqual([6]);
+        });
+
+        it('counts miscellaneous gear and Other weapons, excluding unplaced gear, jump jets and CASE', () => {
+            fixture.componentRef.setInput('unit', createEmptyUnit({ comp: [
+                { id: 'Test Jump Jet', n: 'Jump Jet', t: 'C', q: 3, p: 1, l: 'CT' },
+                { id: 'Test CASE', n: 'CASE', t: 'C', q: 1, p: 2, l: 'RT' },
+                { id: 'Test ECM', n: 'ECM', t: 'C', q: 2, p: 2, l: 'RT' },
+                { id: 'Test Inert Misc', n: 'Inert Misc', t: 'C', q: 1, p: -1, l: '' },
+                { id: 'ISTAG', n: 'TAG', t: 'O', q: 1, p: 4, l: 'RA' },
+            ] }));
+
+            const tab = fixture.componentInstance;
+            expect(tab.typeSummary().find(type => type.code === 'O')?.count).toBe(3);
+            expect(tab.getCaseLabel('RT')).toBe('[CASE]');
+        });
     });
 
     describe('equipment condition', () => {
