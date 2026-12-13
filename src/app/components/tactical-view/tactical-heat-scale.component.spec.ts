@@ -43,6 +43,47 @@ describe('TacticalHeatScaleComponent', () => {
         expect(fixture.componentInstance.preview()).toBeNull();
     });
 
+    it('separates a current heat correction, a resolved result and a cancelled preview', () => {
+        const { fixture, changed } = setup();
+        const applied = jasmine.createSpy('applyHeat');
+        fixture.componentInstance.applyHeat.subscribe(applied);
+        const root = fixture.nativeElement as HTMLElement;
+        expect(root.querySelector<HTMLButtonElement>('.apply-heat')!.disabled).toBeTrue();
+        fixture.componentRef.setInput('entity', { entityUuid: 'heat-test', heat: {
+            current: 4, pending: 0, previous: 3, projection: null, dissipation: 10, tracked: true,
+        } } as unknown as NonMekRecordSheetSnapshot);
+        fixture.detectChanges();
+        expect(root.querySelector('[data-marker="pending"]')!.textContent).toContain('EDIT 0');
+        expect(applied).not.toHaveBeenCalled();
+        root.querySelector<HTMLButtonElement>('.apply-heat')!.click();
+        const [resolve, cancel] = root.querySelectorAll<HTMLButtonElement>('.heat-edit button');
+        resolve.click();
+        expect(applied.calls.allArgs()).toEqual([['current'], ['resolve']]);
+        cancel.click();
+        expect(changed).toHaveBeenCalledOnceWith(null);
+    });
+
+    it('lets vertical scroll and multi-touch cancel edits and accepts a deliberate horizontal drag', () => {
+        const { track, cells, changed } = setup();
+        const touch = (type: string, x: number, y: number, pointerId = 1) => cells[4].dispatchEvent(
+            new PointerEvent(type, { bubbles: true, pointerType: 'touch', pointerId, isPrimary: pointerId === 1,
+                button: 0, clientX: x, clientY: y }));
+        touch('pointerdown', 90, 16);
+        touch('pointermove', 100, 60);
+        touch('pointerup', 100, 60);
+        touch('pointerdown', 90, 16);
+        touch('pointerup', 90, 80);
+        touch('pointerdown', 90, 16);
+        touch('pointerdown', 150, 16, 2);
+        touch('pointerup', 90, 16);
+        expect(changed).not.toHaveBeenCalled();
+        touch('pointerdown', 90, 16);
+        touch('pointermove', 170, 18);
+        touch('pointerup', 170, 18);
+        expect(changed).toHaveBeenCalledOnceWith(8);
+        expect(track.setPointerCapture).toHaveBeenCalled();
+    });
+
     it('prints the effect that starts at each threshold on its scale cell', () => {
         const { cells } = setup();
         const marks = (heat: number) => [...cells[heat].querySelectorAll('.heat-mark')]

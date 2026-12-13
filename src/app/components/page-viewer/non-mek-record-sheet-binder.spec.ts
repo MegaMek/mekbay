@@ -1067,6 +1067,13 @@ describe('bindNonMekRecordSheet', () => {
         controls.forEach(control => control.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true })));
         expect(interactions.length).toBe(4);
 
+        svg.querySelector('#resolveHeatButton')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        svg.querySelector('#cancelHeatButton')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(interactions.slice(-2)).toEqual([
+            jasmine.objectContaining({ kind: 'apply-heat', settle: true }),
+            jasmine.objectContaining({ kind: 'heat', heat: null }),
+        ]);
+
         // Heat past the top of the scale lights the overflow frame and writes the total.
         binding.render({ ...heatSnapshot(), heat: { ...heatSnapshot().heat, pending: 33 } });
         expect(svg.querySelector('#heatScale .overflowFrame')?.classList.contains('hot')).toBeTrue();
@@ -1088,6 +1095,35 @@ describe('bindNonMekRecordSheet', () => {
         expect(svg.querySelector('#heatProfile')?.textContent).toBe('Selected Heat (Dissipation): 10 (16)');
         binding.render(heatSnapshot(), null);
         expect(svg.querySelector('#heatProfile')?.textContent).toBe(maximum);
+        binding.destroy();
+    });
+
+    it('passes touch gestures to the page and drops clicks following pans or pinches on the heat controls', () => {
+        const svg = heatSheet();
+        const cell = svg.querySelector<SVGElement>('#heatScale .heat[heat="5"]')!;
+        const apply = svg.querySelector<SVGElement>('#applyHeatButton')!;
+        const clicks: RecordSheetInteraction[] = [];
+        const binding = bindNonMekRecordSheet(svg, heatSnapshot(), interaction => clicks.push(interaction));
+        const outside = jasmine.createSpy('pan');
+        svg.parentElement!.addEventListener('pointerdown', outside);
+        const down = (target: SVGElement) => target.dispatchEvent(new PointerEvent('pointerdown', {
+            bubbles: true, pointerType: 'touch', pointerId: 1, isPrimary: true, clientY: 12,
+        }));
+        const up = (target: SVGElement) => {
+            window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientY: 12 }));
+            target.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+        };
+        down(cell);
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientY: 60 }));
+        up(cell);
+        down(apply);
+        window.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, pointerType: 'touch' }));
+        up(apply);
+        expect(outside).toHaveBeenCalledTimes(2);
+        expect(clicks).toEqual([]);
+        down(cell);
+        up(cell);
+        expect(clicks).toEqual([jasmine.objectContaining({ kind: 'heat', heat: 5 })]);
         binding.destroy();
     });
 
@@ -1113,7 +1149,7 @@ describe('bindNonMekRecordSheet', () => {
         second.destroy();
     });
 
-    it('draws a bar to where End Turn puts aerospace heat, and marks the calculation apart when that is NEXT', () => {
+    it('draws a bar to where End Turn puts aerospace heat, and keeps the edit separate', () => {
         const svg = heatSheet();
         const projection = Object.freeze({ current: 5, calculated: 9, projected: 9, generated: 12, dissipated: 8,
             dissipationBalance: 0, sources: [] });
@@ -1128,7 +1164,7 @@ describe('bindNonMekRecordSheet', () => {
         expect(svg.querySelector('#heat-projection-path')).not.toBeNull();
         expect(svg.querySelector('#heat-projection-target-marker')).toBeNull();
 
-        // With NEXT set, the bar runs to NEXT and the calculation keeps its marker.
+        // While editing, the calculation keeps its bar and moves its marker across the scale.
         binding.render(projected(true, 12));
         expect(svg.querySelector('#heat-projection-path')).not.toBeNull();
         expect(svg.querySelector('#heat-projection-target-marker')).not.toBeNull();

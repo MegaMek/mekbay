@@ -15,7 +15,7 @@ const HEAT_PROJECTION_ORIGINAL_STROKE = 'data-mekbay-original-projection-stroke'
 
 /**
  * Heat scale presentation shared by every heat-tracking record sheet: hot cells, effect highlights, the overflow
- * box, the heat panel's pending state, the NOW/NEXT/previous/projection arrows and the projection bar.
+ * box, the heat panel's pending state, the current, edit, previous and projection arrows and the projection bar.
  */
 export function renderRecordSheetHeatScale(
     svg: SVGSVGElement,
@@ -48,18 +48,50 @@ export function renderRecordSheetHeatScale(
     renderHeatProjectionGraphics(svg, scale, highestHeat);
 }
 
-/**
- * The heat panel's controls: the overflow box asks for a heat, APPLY HEAT applies the arrow, and the heat-sink count
- * and pips pick how many heat sinks are active.
- */
+/** Bind the overflow prompt, heat editing controls and active heat sink picker. */
 export function bindRecordSheetHeatControls(svg: SVGSVGElement, bind: RecordSheetBind, context: () => UnitEditContext): void {
     const control = (kind: 'heat-overflow' | 'apply-heat' | 'heat-sinks-off') => () => Object.freeze({ kind, context: context() });
     // The frame is painted over the transparent button, so both take the click.
     svg.querySelectorAll<SVGElement>('#heatScale .overflowButton, #heatScale .overflowFrame')
         .forEach(element => bind(element, control('heat-overflow'), 'control'));
     svg.querySelectorAll<SVGElement>('#applyHeatButton').forEach(element => bind(element, control('apply-heat'), 'control'));
+    svg.querySelectorAll<SVGElement>('#resolveHeatButton').forEach(element =>
+        bind(element, () => ({ kind: 'apply-heat', settle: true, context: context() }), 'control'));
+    svg.querySelectorAll<SVGElement>('#cancelHeatButton').forEach(element =>
+        bind(element, () => ({ kind: 'heat', heat: null, context: context() }), 'control'));
     svg.querySelectorAll<SVGElement>('#hsCount, .hsPips, [data-mekbay-field="heat-sinks"]')
         .forEach(element => bind(element, control('heat-sinks-off'), 'control'));
+}
+
+/**
+ * The vertical scale shares its axis with page panning. Let touch pointers reach the page's pan/zoom
+ * handler and ignore the click some browsers synthesize after a swipe or a second finger.
+ */
+export function bindHeatTouchGestures(svg: SVGSVGElement, signal: AbortSignal): void {
+    let suppress = false;
+    svg.addEventListener('pointerdown', event => {
+        if (!(event.target as Element).closest('#heatScale, #heatDataPanel')) return;
+        suppress = false;
+        if (event.pointerType !== 'touch') return;
+        if (!event.isPrimary) { suppress = true; return; }
+        const drag = new AbortController();
+        const options = { capture: true, signal: AbortSignal.any([signal, drag.signal]) };
+        const check = (other: PointerEvent) => {
+            if (other.pointerId !== event.pointerId || other.type === 'pointercancel'
+                || Math.hypot(other.clientX - event.clientX, other.clientY - event.clientY) > 8) suppress = true;
+            if (suppress || other.type === 'pointerup') drag.abort();
+        };
+        window.addEventListener('pointerdown', check, options);
+        window.addEventListener('pointermove', check, options);
+        window.addEventListener('pointerup', check, options);
+        window.addEventListener('pointercancel', check, options);
+    }, { capture: true, signal });
+    svg.addEventListener('click', event => {
+        if (suppress && event.detail !== 0 && (event.target as Element).closest('#heatScale, #heatDataPanel')) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+        }
+    }, { capture: true, signal });
 }
 
 export interface HeatCellBinding {
@@ -73,7 +105,7 @@ export interface HeatCellBinding {
 
 /**
  * Binds one heat cell until the binding's signal aborts: a click sets its heat, and dragging along the scale previews a
- * heat before setting it. Its events stay on the sheet, so a drag never pans the page.
+ * heat before setting it. On touch, only a tap edits heat so a vertical swipe can pan the page.
  */
 export function bindRecordSheetHeatCell(element: SVGElement, heat: number, binding: HeatCellBinding): void {
     if (element.dataset['mekbayHeatBound'] === '1') return;
@@ -118,6 +150,8 @@ export function bindRecordSheetHeatCell(element: SVGElement, heat: number, bindi
     }, { signal: binding.signal });
     element.addEventListener('pointerdown', event => {
         if (!(event instanceof PointerEvent) || event.button !== 0) return;
+        suppressClick = false;
+        if (event.pointerType === 'touch') return;
         let selected = heat;
         let moved = false;
         let selectedElement = element;
@@ -180,16 +214,14 @@ function renderHeatArrows(
     highestHeat: number,
 ): void {
     updateHeatArrow(svg, highestHeat, 'now-arrow', scale.current, 'current', 'NOW');
-    // NEXT shows the player's adjustment from the calculated heat it follows.
     updateHeatArrow(svg, highestHeat, 'next-arrow', scale.pending,
-        scale.pending !== undefined && scale.pending >= scale.current ? 'hot' : 'cold',
-        scale.adjustment === undefined ? undefined : `${scale.adjustment > 0 ? '+' : ''}${scale.adjustment}`);
+        scale.pending !== undefined && scale.pending >= scale.current ? 'hot' : 'cold', 'EDIT');
     updateHeatArrow(svg, highestHeat, 'faded-arrow', scale.previous, 'previous');
     updateHeatArrow(svg, highestHeat, 'projection-arrow', barEndsOnProjection(scale) ? scale.projection : undefined,
         (scale.projection ?? scale.current) > scale.current ? 'projection-hot' : 'projection-cold');
 }
 
-/** The bar ends on the calculated heat: no NEXT is set and End Turn applies the calculation. */
+/** The right side is free to show the end-turn result while no edit is active. */
 function barEndsOnProjection(scale: RecordSheetHeatScale): boolean {
     return scale.pending === undefined && scale.outcome !== undefined;
 }
@@ -263,7 +295,7 @@ function renderHeatProjectionGraphics(
 ): void {
     const heatScale = svg.querySelector<SVGGElement>('#heatScale');
     if (!heatScale) return;
-    // The bar runs from NOW to where End Turn puts the heat; the calculation keeps its own marker when that is NEXT.
+    // While the player edits, keep the calculated marker on the opposite side of the scale.
     if (scale.outcome !== undefined) renderHeatProjectionBar(svg, heatScale, scale.current, scale.outcome, highestHeat);
     else clearHeatProjectionPreview(heatScale);
     updateHeatTargetMarker(svg, heatScale, barEndsOnProjection(scale) ? undefined : scale.projection, highestHeat,

@@ -2340,7 +2340,7 @@ describe('NonMekUnitInstance', () => {
         expect(restoreNonMekRuntimeForTest(saved, fighter, CORE_2026_RULESET).snapshot().heat).toEqual(saved.heat!);
     });
 
-    it('preserves an explicit current-heat override and clears it only with null', () => {
+    it('discards a saved zero preview on automatic resolution or explicit cancellation', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(0);
@@ -2352,13 +2352,14 @@ describe('NonMekUnitInstance', () => {
         expect(saved.heat?.pendingOverride).toBe(0);
         const restored = restoreNonMekRuntimeForTest(saved, fighter, CORE_2026_RULESET);
         restored.dispatch({ type: 'end-turn', policy: 'automatic' });
-        expect(restored.snapshot().heat.current).toBe(0);
+        expect(restored.snapshot().heat.current).toBe(2);
+        expect(restored.snapshot().heat.pendingOverride).toBeUndefined();
 
         restored.dispatch({ type: 'set-pending-heat', heat: 0 });
         expect(restored.dispatch({ type: 'set-pending-heat', heat: null }).changed).toBeTrue();
         expect(restored.snapshot().heat.pendingOverride).toBeUndefined();
         restored.dispatch({ type: 'end-turn', policy: 'automatic' });
-        expect(restored.snapshot().heat.current).toBe(2);
+        expect(restored.snapshot().heat.current).toBe(4);
     });
 
     it('holds outside heat and inferno missiles with their pending attack, capping the heat where it is read', () => {
@@ -2394,7 +2395,7 @@ describe('NonMekUnitInstance', () => {
         expect(held()).toEqual([15, 0, 2, 0]);
     });
 
-    it('settles pending outside heat with the aerospace arrow on APPLY HEAT, and not again at End Turn', () => {
+    it('settles pending outside heat with the aerospace arrow on Resolve, and not again at End Turn', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
@@ -2406,7 +2407,7 @@ describe('NonMekUnitInstance', () => {
         // 14 fired and 6 outside, less 10 dissipated.
         expect(projection().calculated).toBe(10);
         runtime.dispatch({ type: 'set-pending-heat', heat: 10 });
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBe(true);
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBe(true);
         expect(runtime.snapshot().heat.current).toBe(10);
         expect(projection().generated).toBe(0);
         // Committing the attack adds nothing the arrow already holds, and End Turn settles nothing again.
@@ -2425,12 +2426,12 @@ describe('NonMekUnitInstance', () => {
 
         // 2 fired against 10 sinks calculates to 0; the player's arrow says 5.
         runtime.dispatch({ type: 'set-pending-heat', heat: 5 });
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBeTrue();
         runtime.dispatch({ type: 'end-turn', policy: 'automatic' });
         expect(runtime.snapshot().heat.current).toBe(5);
     });
 
-    it('keeps the aerospace heat of a pending attack once APPLY HEAT applied it, even when the attack is cancelled', () => {
+    it('keeps the aerospace heat of a pending attack once Resolve applied it, even when the attack is cancelled', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
@@ -2441,12 +2442,12 @@ describe('NonMekUnitInstance', () => {
         // 15 outside heat against 10 sinks: 5.
         runtime.dispatch({ type: 'add-outside-heat', amount: 15, target: 'pending' });
         runtime.dispatch({ type: 'set-pending-heat', heat: 5 });
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBeTrue();
         expect(runtime.dispatch({ type: 'cancel-pending' }).changed).toBeTrue();
         expect([runtime.snapshot().heat.current, calculated()]).toEqual([5, 5]);
     });
 
-    it('ends an aerospace turn on the arrow once, keeping the heat it started from as PREV, as a Mek does', () => {
+    it('uses calculated aerospace heat despite a preview and keeps the previous heat', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
@@ -2456,33 +2457,26 @@ describe('NonMekUnitInstance', () => {
 
         runtime.dispatch({ type: 'set-pending-heat', heat: 5 });
         runtime.dispatch({ type: 'end-turn', policy: 'automatic' });
-        expect([runtime.snapshot().heat.current, runtime.snapshot().heat.previous]).toEqual([5, 3]);
+        expect([runtime.snapshot().heat.current, runtime.snapshot().heat.previous]).toEqual([0, 3]);
     });
 
-    it('moves an aerospace NEXT by heat that arrives after it was set, as a Mek does', () => {
+    it('corrects aerospace heat without consuming cooling and discards previews in manual mode', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
-        const runtime = createNonMekRuntimeForTest('unit:aero-next-follows', baseline(), fighter, CORE_2026_RULESET);
-
-        // Nothing generated yet, so NEXT at 8 is the player's +8; 15 outside heat against 10 sinks calculates to 5.
-        runtime.dispatch({ type: 'set-pending-heat', heat: 8, follow: true });
+        const runtime = createNonMekRuntimeForTest('unit:aero-heat-edit', baseline(), fighter, CORE_2026_RULESET);
+        runtime.dispatch({ type: 'set-pending-heat', heat: 8 });
         runtime.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' });
-        expect(runtime.snapshot().heat).toEqual(jasmine.objectContaining({ pendingOverride: 13, pendingOffset: 8 }));
-        const saved = restoreNonMekRuntimeForTest(runtime.serialize(), fighter, CORE_2026_RULESET);
-        expect(saved.snapshot().heat).toEqual(runtime.snapshot().heat);
-        // A unit rebuilt from a NEXT stored before the calculation moved (other rules, a refit) puts it where it stands.
-        const stale = restoreNonMekRuntimeForTest({ ...runtime.serialize(),
-            heat: { ...runtime.serialize().heat!, pendingOverride: 8 } }, fighter, CORE_2026_RULESET);
-        expect(stale.snapshot().heat.pendingOverride).toBe(13);
-        // APPLY HEAT settles NEXT where it stands, as End Turn does.
-        saved.dispatch({ type: 'apply-heat' });
-        expect(saved.snapshot().heat.current).toBe(13);
-        runtime.dispatch({ type: 'end-turn', policy: 'automatic' });
-        expect(runtime.snapshot().heat.current).toBe(13);
+        expect(runtime.snapshot().heat.pendingOverride).toBe(8);
+        runtime.dispatch({ type: 'apply-heat' });
+        expect(runtime.snapshot().heat.current).toBe(8);
+        expect(projectNonMekEndTurnHeat(fighter, runtime.getIndex(), runtime.snapshot(), CORE_2026_RULESET)!.calculated).toBe(13);
+        runtime.dispatch({ type: 'set-pending-heat', heat: 0 });
+        runtime.dispatch({ type: 'end-turn', policy: 'manual' });
+        expect(runtime.snapshot().heat).toEqual({ current: 8, previous: 0, heatsinksOff: 0 });
     });
 
-    it('keeps the aerospace heat sinks APPLY HEAT booked cooling until the End Phase switches them off', () => {
+    it('keeps the aerospace heat sinks Resolve booked cooling until the End Phase switches them off', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
@@ -2493,7 +2487,7 @@ describe('NonMekUnitInstance', () => {
 
         // 14 fired against 10 sinks: 4 heat, every sink used.
         runtime.dispatch({ type: 'set-pending-heat', heat: 4 });
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBeTrue();
         // Sinks switch off in the End Phase (TW, Shutting Off Heat Sinks; Core p. 103), so this turn's 10 still cool.
         expect(runtime.dispatch({ type: 'set-heatsinks-off', heatsinksOff: 3 }).changed).toBeTrue();
         runtime.dispatch({ type: 'end-turn', policy: 'automatic' });
@@ -2537,7 +2531,7 @@ describe('NonMekUnitInstance', () => {
 
         // The arrow is the turn's final heat: 14 fired less 10 dissipated.
         expect(runtime.dispatch({ type: 'set-pending-heat', heat: 4 }).changed).toBeTrue();
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBeTrue();
         expect(runtime.snapshot().heat.current).toBe(4);
         expect(runtime.snapshot().turn.heatDissipationConsumed).toBe(10);
 
@@ -2551,7 +2545,7 @@ describe('NonMekUnitInstance', () => {
         expect(later.snapshot().turn.heatDissipationConsumed).toBeUndefined();
     });
 
-    it('dissipates aerospace heat generated after APPLY HEAT with the sinks left over, as a Mek does', () => {
+    it('dissipates aerospace heat generated after Resolve with the sinks left over, as a Mek does', () => {
         const fighter = new TestAeroSpaceFighterEntity();
         fighter.uuid.set(UUID);
         fighter.heatSinkCount.set(10);
@@ -2560,7 +2554,7 @@ describe('NonMekUnitInstance', () => {
 
         // 6 fired against 10 sinks: no heat, and 4 sinks left for the rest of the turn; 7 more fired meet those 4.
         runtime.dispatch({ type: 'set-pending-heat', heat: 0 });
-        expect(runtime.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+        expect(runtime.dispatch({ type: 'apply-heat', settle: true }).changed).toBeTrue();
         expect(runtime.snapshot().turn.heatDissipationConsumed).toBe(6);
         const later = restoreNonMekRuntimeForTest({
             ...runtime.serialize(),

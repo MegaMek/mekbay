@@ -445,9 +445,7 @@ export class DirectMekAutomationService {
         const effects = prepared.heatEffects;
         if (prepared.command.type !== 'end-turn' || !effects || (!effects.staged.checks.length && !mekLifeSupportHits(effects.staged))) return null;
         const heatAmmo = reviewedMekHeatEffects(effects);
-        return snapshot.state.heat.pendingOverride === undefined
-            ? { type: 'set-heat' as const, heat: this.endTurnHeat.reviewedHeat(snapshot, prepared.command, effects.staged.heat), heatAmmo }
-            : { type: 'apply-heat' as const, heatAmmo };
+        return { type: 'set-heat' as const, heat: this.endTurnHeat.reviewedHeat(snapshot, prepared.command, effects.staged.heat), heatAmmo };
     }
 
     /** Applies the reviewed heat/consequence chain before the turn reset. */
@@ -513,7 +511,7 @@ export class DirectMekAutomationService {
         }
         // Save the accepted heat effects with the heat edit, before their first review can pause End Turn.
         return this.endTurnHeat.settle(this.endTurnHeatAdapter, force, instanceId, prepared, (command, automate) =>
-            dispatch(command.type === 'set-heat' || command.type === 'apply-heat' ? { ...command, heatAmmo: receipt } : command, automate));
+            dispatch(command.type === 'set-heat' ? { ...command, heatAmmo: receipt } : command, automate));
     }
 
     async afterCommand(

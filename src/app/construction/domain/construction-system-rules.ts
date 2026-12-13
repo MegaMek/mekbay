@@ -21,6 +21,7 @@ import {
 } from '../../models/entity/components';
 import type { GyroType } from '../../models/entity/components/gyro-data';
 import { TECH_RATINGS, type CockpitType, type EngineType, type EntityMountedEquipment, type EntityTechBase, type MekSystemType, type MotiveType } from '../../models/entity/types';
+import { isTargetingComputerEquipment } from '../../models/entity/utils/targeting-computer';
 import { mekLocationId, mekSystemComponentId } from '../../models/entity/mek-entity-conventions';
 import { constructionEngineTechnology, constructionTechnologyEligibility } from './construction-technology-rules';
 import { WeaponEquipment, type Equipment } from '../../models/equipment.model';
@@ -110,16 +111,47 @@ export function reconcileConstructionSystemSlots(entity: BaseEntity, previous: R
 }
 
 /**
+ * The computer's size follows the design's applicable weapons (TM p. 238). Try its new block in the same
+ * position in the packing order. If the location overflows, release only the computer, never its neighbours.
+ */
+function resizeTargetingComputer(entity: MekEntity): string | undefined {
+  const computer = entity.equipment().find(mount =>
+    mount.allocation.kind === 'location' && isTargetingComputerEquipment(mount.equipment));
+  if (!computer) return;
+  const required = computer.getNumCriticalSlots(entity);
+  if (required === undefined || required === computer.placedCriticalSlotCount) return;
+  const location = computer.location;
+  if (entity.validLocations.has(location) && required <= entity.criticalSlotCapacity(location)) {
+    const start = computer.placements?.[0]?.slotIndex ?? 0;
+    const placements = Array.from({ length: required }, (_, index) => ({ location, slotIndex: start + index }));
+    const resized = computer.clone({ allocation: { kind: 'location', location, placements } });
+    const candidates = entity.equipment().map(mount => mount === computer ? resized : mount);
+    const overflow: EntityMountedEquipment[] = [];
+    entity.planEquipmentOrder(location, undefined, candidates, overflow);
+    if (!overflow.length) {
+      entity.setEquipment(candidates);
+      return;
+    }
+  }
+  entity.updateEquipment(mounts => mounts.map(mount =>
+    mount === computer ? mount.clone({ allocation: { kind: 'unallocated' } }) : mount));
+  return `Targeting Computer moved to Unallocated. It needs ${required} contiguous critical slots`
+    + (location === 'None' ? '.' : ` in ${location}.`);
+}
+
+/**
  * Pack each Mek location from the first free slot, with non-hittable blocks last and split parts in MTF read order.
  * Leave a draft location as it is if its blocks do not fit.
  */
-export function packConstructionMekLocations(entity: BaseEntity): void {
+export function packConstructionMekLocations(entity: BaseEntity): string | undefined {
   if (!(entity instanceof MekEntity)) return;
+  const notice = resizeTargetingComputer(entity);
   for (const location of entity.locationOrder) {
     const overflow: EntityMountedEquipment[] = [];
     entity.planEquipmentOrder(location, undefined, entity.equipment(), overflow);
     if (!overflow.length) entity.arrangeEquipment(location);
   }
+  return notice;
 }
 
 /** TechManual p. 19; MML also excludes primitive fighters, primitive Meks and LAMs. */

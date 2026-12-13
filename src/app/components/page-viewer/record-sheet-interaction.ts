@@ -62,7 +62,7 @@ export type RecordSheetInteractionPayload =
     }>
     | Readonly<{
         kind: 'heat';
-        heat: number;
+        heat: number | null;
     }>
     | Readonly<{
         kind: 'heat-preview';
@@ -78,6 +78,7 @@ export type RecordSheetInteractionPayload =
     }>
     | Readonly<{
         kind: 'apply-heat';
+        settle?: true;
     }>
     | Readonly<{
         kind: 'fire-selected-weapons';

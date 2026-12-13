@@ -2232,10 +2232,11 @@ export class UnitConstructionComponent {
       const chassis = entity.chassis();
       const clanName = entity.clanName();
       const previousMountIds = new Set(entity.equipment().map((mount) => mount.mountId));
+      let slotNotice: string | undefined;
       withWeaponQuirkReconciliation(entity, () => {
         action();
         reconcileConstructionSystemSlots(entity, systemSlots);
-        packConstructionMekLocations(entity);
+        slotNotice = packConstructionMekLocations(entity);
         ensureConstructionMaterialEquipment(entity);
         syncBattleArmorPropulsionEquipment(entity);
         reconcileConstructionEquipmentRelationships(entity);
@@ -2268,6 +2269,10 @@ export class UnitConstructionComponent {
       this.mountOrigins.update((origins) => new Map([...origins].filter(([id]) => survivingIds.has(id))));
       this.recordChange(previous);
       this.status.set('');
+      if (slotNotice) {
+        this.unallocatedOpen.set(true);
+        this.toast.showToast(slotNotice, 'info');
+      }
     } catch (error) {
       if (previous !== undefined) {
         const restored = this.parseHistoryEntity(previous);

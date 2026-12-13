@@ -5,7 +5,7 @@ import { ImmutableIndex } from '../entity/immutable-collections';
 import { compareText } from '../../utils/string.util';
 
 /**
- * The heat ledger every heat-tracking unit keeps through a turn, 'Mek and aerospace alike. APPLY HEAT settles the turn
+ * The heat ledger every heat-tracking unit keeps through a turn, 'Mek and aerospace alike. Resolve settles the turn
  * so far: the heat each source has produced is recorded as settled and the dissipation used is booked. Afterwards a
  * source counts only the heat it adds beyond what was settled, that heat meets only the heat sinks left over, and sinks
  * lost since give back the heat they had dissipated.
@@ -13,7 +13,7 @@ import { compareText } from '../../utils/string.util';
 export interface TurnHeatLedger {
     /** Heat settled per source id. */
     readonly settledHeat: ReadonlyMap<string, number>;
-    /** Dissipation the settled heat used; absent until APPLY HEAT first settles the turn. */
+    /** Dissipation the settled heat used; absent until Resolve first settles the turn. */
     readonly heatDissipationConsumed?: number;
 }
 
@@ -23,7 +23,7 @@ export interface TurnHeatSource {
     readonly value: number;
 }
 
-/** The heat source the sinks lost since APPLY HEAT give back. */
+/** The heat source the sinks lost since Resolve give back. */
 export const HEAT_DISSIPATION_DEFICIT_ID = 'heat-dissipation-deficit';
 
 /** Bounds for a saved ledger: far beyond any unit's heat, yet small enough that a damaged save stays harmless. */

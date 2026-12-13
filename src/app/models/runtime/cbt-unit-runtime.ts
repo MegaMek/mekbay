@@ -81,7 +81,7 @@ export function isHeatValue(value: unknown): value is number {
         && !Object.is(value, -0);
 }
 
-/** How far the player set NEXT from the calculated heat: a whole number within the heat bound either way. */
+/** Older saves store the signed distance from the projected heat alongside the preview. */
 export function isHeatOffset(value: unknown): value is number {
     return typeof value === 'number' && Number.isSafeInteger(value) && Math.abs(value) <= MAX_HEAT_VALUE
         && !Object.is(value, -0);
@@ -91,12 +91,9 @@ export function isHeatOffset(value: unknown): value is number {
 export interface CBTUnitHeatState {
     readonly current: number;
     readonly previous: number;
-    /** NEXT, the player's arrow, where it stands: the value saved, sent and shown everywhere. */
+    /** Fixed preview awaiting Apply or Resolve. End Turn discards it. */
     readonly pendingOverride?: number;
-    /**
-     * How far from the calculated heat the player set NEXT while heat resolution calculated the turn's heat; NEXT keeps
-     * this offset as heat arrives (`followCalculatedHeat`). Absent when they set NEXT as their own number.
-     */
+    /** Only present in previously saved heat edits. */
     readonly pendingOffset?: number;
     readonly heatsinksOff: number;
     /**
@@ -142,60 +139,22 @@ export function settleHeat(heat: CBTUnitHeatState, current: number): CBTUnitHeat
     return Object.freeze({ current, previous: heat.current, ...heatSinkSwitch(heat) });
 }
 
-/** The heat a unit is headed for: the player's arrow (NEXT) when one is set, otherwise its current heat. */
+/** The heat being edited on the scale, or current heat when there is no preview. */
 export function nextHeat(heat: Readonly<{ current: number; pendingOverride?: number }>): number {
     return heat.pendingOverride ?? heat.current;
 }
 
-/** Sets or clears the pending arrow, and its offset from the calculated heat; the committed track is unchanged. */
+/** A preview leaves current heat and all of this turn's cooling untouched. */
 export function withPendingHeat(
     heat: CBTUnitHeatState,
     pendingOverride: number | undefined,
-    pendingOffset?: number,
 ): CBTUnitHeatState {
     return Object.freeze({
         current: heat.current,
         previous: heat.previous,
         ...(pendingOverride === undefined ? {} : { pendingOverride }),
-        ...(pendingOverride === undefined || pendingOffset === undefined ? {} : { pendingOffset }),
         ...heatSinkSwitch(heat),
     });
-}
-
-/**
- * The player sets NEXT. Given the `calculated` heat (heat resolution on), NEXT keeps its offset from it; without, NEXT
- * is the player's own number.
- */
-export function withNextHeat(heat: CBTUnitHeatState, next: number | undefined, calculated?: number): CBTUnitHeatState {
-    return withPendingHeat(heat, next, next === undefined || calculated === undefined ? undefined : next - calculated);
-}
-
-/**
- * NEXT moved to keep the player's offset from the `calculated` heat, within the heat bound: heat that arrives after they
- * set it moves it too. A NEXT set as the player's own number (no offset) stays where it is.
- */
-export function followCalculatedHeat(heat: CBTUnitHeatState, calculated: number): CBTUnitHeatState {
-    if (heat.pendingOverride === undefined || heat.pendingOffset === undefined) return heat;
-    const next = Math.min(MAX_HEAT_VALUE, Math.max(0, calculated + heat.pendingOffset));
-    return next === heat.pendingOverride ? heat : withPendingHeat(heat, next, heat.pendingOffset);
-}
-
-/**
- * How far a NEXT that follows the `calculated` heat stands from it: the offset the player keeps, unless the heat
- * bounds hold NEXT; then the distance it still makes. Undefined when NEXT is not set or is the player's own number.
- */
-export function nextHeatAdjustment(
-    heat: Readonly<{ pendingOverride?: number; pendingOffset?: number }>,
-    calculated: number,
-): number | undefined {
-    const next = heat.pendingOverride;
-    if (next === undefined || heat.pendingOffset === undefined) return undefined;
-    return next > 0 && next < MAX_HEAT_VALUE ? heat.pendingOffset : next - calculated;
-}
-
-/** NEXT stands where it stood and follows the calculation as it did. */
-export function sameNextHeat(a: CBTUnitHeatState, b: CBTUnitHeatState): boolean {
-    return a.pendingOverride === b.pendingOverride && a.pendingOffset === b.pendingOffset;
 }
 
 /** A manual edit settles a new value; re-entering the current value only drops a pending arrow. */
@@ -265,7 +224,7 @@ export function readFiredWeapons(
     return Object.freeze(ids);
 }
 
-/** The turn facts every family shares, the heat ledger APPLY HEAT keeps (`TurnHeatLedger`) among them. */
+/** The turn facts every family shares, the heat ledger Resolve keeps (`TurnHeatLedger`) among them. */
 export interface CBTTurnRuntimeState extends TurnHeatLedger {
     readonly turnCounter: number;
     readonly airborne: boolean | null;

@@ -189,7 +189,7 @@ export class PageViewerNonMekRuntimeService {
             return;
         }
         if (interaction.kind === 'apply-heat') {
-            void this.applyHeat(member, snapshot);
+            void this.applyHeat(member, snapshot, interaction.settle);
             return;
         }
         if (interaction.kind === 'fire-selected-weapons') {
@@ -414,17 +414,17 @@ export class PageViewerNonMekRuntimeService {
         });
     }
 
-    private async setHeat(member: CBTForceMember, heat: number, context: UnitEditContext): Promise<void> {
+    private async setHeat(member: CBTForceMember, heat: number | null, context: UnitEditContext): Promise<void> {
         if (!this.snapshot(member, context)?.heat.tracked) return;
         await this.overlays.dispatch(member, {
-            type: this.options.options().trackPhaseAndTurn ? 'set-pending-heat' : 'set-heat',
-            heat: Math.max(0, Math.trunc(heat)),
+            type: 'set-pending-heat',
+            heat: heat === null ? null : Math.max(0, Math.trunc(heat)),
         }, context);
     }
 
-    private async applyHeat(member: CBTForceMember, snapshot: NonMekRecordSheetSnapshot): Promise<void> {
+    private async applyHeat(member: CBTForceMember, snapshot: NonMekRecordSheetSnapshot, settle?: true): Promise<void> {
         if (!snapshot.heat.tracked || snapshot.heat.pending === null) return;
-        await this.overlays.dispatch(member, { type: 'apply-heat' }, snapshot.editContext);
+        await this.overlays.dispatch(member, { type: 'apply-heat', settle }, snapshot.editContext);
     }
 
     private async promptHeat(member: CBTForceMember, snapshot: NonMekRecordSheetSnapshot): Promise<void> {

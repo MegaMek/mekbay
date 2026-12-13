@@ -70,6 +70,7 @@ type RecordSheetBind,
 } from './record-sheet-dom';
 import {
 bindRecordSheetHeatCell,
+bindHeatTouchGestures,
 bindRecordSheetHeatControls,
 renderRecordSheetHeatScale,
 } from './record-sheet-heat-scale-rendering';
@@ -142,6 +143,7 @@ export function bindMekRecordSheet(
             .map(row => [row, readRecordSheetComponentIds(row)] as const),
     );
     let inventoryLayout = readInventoryLayout();
+    if (onInteraction) bindHeatTouchGestures(svg, abort.signal);
     const bind = createRecordSheetBind(abort.signal, onInteraction);
     const bindPresentation = createRecordSheetBind(abort.signal, onPresentationInteraction);
 

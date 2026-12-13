@@ -814,21 +814,22 @@ export class TacticalViewComponent {
         }, delta);
     }
 
-    protected async setHeat(heat: number): Promise<void> {
+    protected async setHeat(heat: number | null): Promise<void> {
         const mek = this.mekSnapshot();
         if (mek) {
             await this.dispatchMekInteraction({ kind: 'heat', heat, context: mek.editContext });
         } else if (this.nonMekSnapshot()?.heat.tracked) {
             await this.sendNonMekCommand({
-                type: this.pendingDamage() ? 'set-pending-heat' : 'set-heat', heat,
+                type: 'set-pending-heat', heat,
             });
         }
     }
 
-    protected async applyHeat(): Promise<void> {
+    protected async applyHeat(action: 'current' | 'resolve'): Promise<void> {
+        const settle = action === 'resolve' ? true : undefined;
         const mek = this.mekSnapshot();
-        if (mek) await this.dispatchMekInteraction({ kind: 'apply-heat', context: mek.editContext });
-        else await this.sendNonMekCommand({ type: 'apply-heat' });
+        if (mek) await this.dispatchMekInteraction({ kind: 'apply-heat', settle, context: mek.editContext });
+        else await this.sendNonMekCommand({ type: 'apply-heat', settle });
     }
 
     protected setCrewWounds(position: TacticalCrewPosition, wounds: number): void {

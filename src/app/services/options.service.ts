@@ -472,10 +472,7 @@ export function heatAutomationPolicy(options: Pick<OptionsService, 'cbtAutomatio
   return options.cbtAutomationMode('heatAndDissipationResolution') === 'yes' ? 'automatic' : 'manual';
 }
 
-/**
- * End Turn calculates the turn's heat (Yes or Ask): the heat scale shows where it lands, and a NEXT set meanwhile follows
- * the calculation. With heat resolution off, the heat changes only where the player sets NEXT.
- */
+/** Both automatic and reviewed resolution show the calculated end-turn result. */
 export function endTurnCalculatesHeat(options: Pick<OptionsService, 'cbtAutomationMode'>): boolean {
   return options.cbtAutomationMode('heatAndDissipationResolution') !== 'no';
 }

@@ -15,7 +15,6 @@ import {
 import type { CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
 import { getMekLocationLabel, type EntityMountedEquipment } from '../models/entity/types';
 import type { AeroHeatAutomationCheck } from '../models/runtime/aero-heat-automation-rules';
-import { nextHeatAdjustment } from '../models/runtime/cbt-unit-runtime';
 import { endTurnHeat, endTurnHeatStep, endTurnHeatStepForPolicy } from '../models/runtime/end-turn-heat-selection';
 import { twoD6Total, type HeatAmmoExplosionCandidate } from '../models/runtime/mek-automation-rules';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
@@ -74,7 +73,7 @@ export interface EndTurnHeatRequest {
 /** A family's end-turn heat projection, in the terms of the heat summary. */
 export interface EndTurnHeatProjection {
     readonly current: number;
-    /** The calculated end-turn heat, ignoring the arrow: `endTurnHeat` weighs that. */
+    /** The calculated end-turn heat before review. */
     readonly projected: number;
     readonly sources: readonly HeatSummarySource[];
     readonly dissipationBalance: number;
@@ -306,21 +305,15 @@ export class EndTurnHeatAutomationService {
         const automaticHeat = command.policy === 'automatic';
         // The reviewed heat was staged by the same rule; without a review the rule applies here.
         const finalHeat = this.reviewedHeat(initial, command, prepared.heatEffects?.staged.heat);
-        // End Turn applies a NEXT the player set exactly as APPLY HEAT does.
         if (!appliedBatchHeat) {
-            const heat = await dispatch(initial.state.heat.pendingOverride === undefined
-                ? { type: 'set-heat', heat: finalHeat }
-                : { type: 'apply-heat' }, false);
+            const heat = await dispatch({ type: 'set-heat', heat: finalHeat }, false);
             if (!heat.accepted) return null;
         }
-        if (heatMode === 'yes' && (automaticHeat || initial.state.heat.pendingOverride !== undefined)) {
-            const calculated = adapter.projectHeat(initial)?.projected ?? finalHeat;
-            const adjustment = nextHeatAdjustment(initial.state.heat, calculated) ?? 0;
+        if (heatMode === 'yes' && automaticHeat) {
             this.automationToasts.show(
                 String(initial.instanceId),
                 this.subject(initial),
-                `Heat and dissipation: Heat ${initial.state.heat.current} → ${finalHeat}`
-                    + (adjustment === 0 ? '' : ` (adjustment ${adjustment > 0 ? '+' : ''}${adjustment})`),
+                `Heat and dissipation: Heat ${initial.state.heat.current} → ${finalHeat}`,
                 'info',
             );
         }
@@ -414,8 +407,6 @@ export class EndTurnHeatAutomationService {
         projection: EndTurnHeatProjection,
         staged: Staged,
     ): HeatEvent | null {
-        // End Turn applies a NEXT the player set, as APPLY HEAT does: only the calculated heat is up for review.
-        if (snapshot.state.heat.pendingOverride !== undefined) return null;
         const hasHeatWork = projection.projected !== projection.current
             || projection.sources.some(source => source.value !== 0);
         if (!hasHeatWork) return null;

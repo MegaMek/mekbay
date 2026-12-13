@@ -238,7 +238,7 @@ export function setComponentPpcCapacitorCharge(
     }));
 }
 
-/** The heat a charged capacitor adds when its PPC fires: none once APPLY HEAT settled the charge this turn. */
+/** The heat a charged capacitor adds when its PPC fires: none once Resolve settled the charge this turn. */
 export function ppcCapacitorFiringHeat(turn: TurnHeatLedger, weaponId: ComponentId): number {
     return (turn.settledHeat.get(componentHeatSourceId('ppc-capacitor', weaponId)) ?? 0) >= PPC_CAPACITOR_HEAT_BONUS ? 0 : PPC_CAPACITOR_HEAT_BONUS;
 }

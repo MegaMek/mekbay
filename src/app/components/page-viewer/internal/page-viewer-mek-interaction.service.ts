@@ -580,12 +580,9 @@ export class PageViewerMekInteractionService {
         member: CBTMekForceMember,
         interaction: Extract<RecordSheetInteraction, { readonly kind: 'heat-overflow' }>,
     ): Promise<void> {
-        // The sheet's heat, with NEXT where it stands.
         const heat = this.currentSnapshot(member, interaction.context)?.heat;
         if (!heat) return;
-        const heatValue = await this.overlays.promptWholeNumber('Heat', this.options.options().trackPhaseAndTurn
-            ? nextHeat(heat)
-            : heat.current);
+        const heatValue = await this.overlays.promptWholeNumber('Heat', nextHeat(heat));
         if (heatValue === null || !this.currentMekUnit(member, interaction.context)) return;
         await this.dispatchDirect(member, { kind: 'heat', heat: heatValue, context: interaction.context });
     }

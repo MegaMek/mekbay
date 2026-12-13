@@ -281,6 +281,15 @@ describe('PageViewerMekInteractionService', () => {
             .toHaveBeenCalledWith(jasmine.stringMatching(/^\+5 armor hits in CT/), 'error', jasmine.any(String));
     });
 
+    it('keeps a scale tap pending with tracking off until Apply', async () => {
+        const options = TestBed.inject(OptionsService);
+        const disabled = { ...options.options(), trackPhaseAndTurn: false };
+        spyOn(options, 'options').and.returnValue(disabled);
+        service.handle(member, { kind: 'heat', heat: 12, context: editContext(1) }, anchoredMouseEvent());
+        await settleAsyncHandlers();
+        expect(force.dispatchUnitCommand).toHaveBeenCalledOnceWith('unit-1', { type: 'set-pending-heat', heat: 12 }, editContext(1));
+    });
+
     it('sets a whole heat from the overflow prompt', async () => {
         const closed = new Subject<number | null>();
         dialogs.createDialog.and.returnValue({ closed } as never);

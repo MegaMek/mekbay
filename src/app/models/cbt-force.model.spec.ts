@@ -268,25 +268,17 @@ async function readyCloneForce(): Promise<{
     return { force, armorFaceId, createTargetForce, reload };
 }
 
-describe('CBTForce NEXT heat', () => {
+describe('CBTForce heat previews', () => {
     for (const mode of ['yes', 'ask', 'no'] as const) {
-        it(`sets NEXT ${mode === 'no' ? 'as the player’s own number' : 'to follow the calculated heat'} with heat resolution ${
-            mode}`, async () => {
+        it(`keeps the selected value fixed until Apply with heat resolution ${mode}`, async () => {
             spyOn(optionsService, 'cbtAutomationMode').and.returnValue(mode);
             const { force } = await readyCloneForce();
             const [first] = force.getCBTMembers();
-            const projection = mekRuntimeSnapshot(force, first.id).query.heatProjection();
-            const calculated = projection.kind === 'supported' ? projection.projection.projected : NaN;
-
             expect((await force.dispatchUnitCommand(first.id, { type: 'set-pending-heat', heat: 6 })).changed).toBeTrue();
-
-            expect(mekRuntimeSnapshot(force, first.id).state.heat.pendingOffset).toBe(mode === 'no' ? undefined : 6 - calculated);
-            // APPLY HEAT after outside heat moved the calculation settles NEXT where the mode puts it.
             await force.dispatchUnitCommand(first.id, { type: 'add-outside-heat', amount: 15, target: 'committed' });
-            const moved = mekRuntimeSnapshot(force, first.id).query.heatProjection();
-            const after = moved.kind === 'supported' ? moved.projection.projected : NaN;
+            expect(mekRuntimeSnapshot(force, first.id).state.heat.pendingOverride).toBe(6);
             expect((await force.dispatchUnitCommand(first.id, { type: 'apply-heat' })).changed).toBeTrue();
-            expect(mekRuntimeSnapshot(force, first.id).state.heat.current).toBe(mode === 'no' ? 6 : 6 + after - calculated);
+            expect(mekRuntimeSnapshot(force, first.id).state.heat.current).toBe(6);
         });
     }
 });
@@ -3324,19 +3316,18 @@ describe('CBTForce V2 encounter persistence', () => {
             : null).toBe(1);
     });
 
-    it('logs each unit\'s settled heat when End Turn ends the turn for all units', async () => {
+    it('discards previews for the entire force without logging them as committed heat', async () => {
         const { force } = await readyCloneForce();
         const first = force.members()[0];
         expect((await force.dispatchUnitCommand(first.id, { type: 'set-pending-heat', heat: 6 })).changed).toBeTrue();
 
         expect((await force.endTurnForAllUnits()).accepted).toBeTrue();
-        expect(force.getUnitSnapshot(first.id)!.state.heat.current).toBe(6);
+        expect(force.getUnitSnapshot(first.id)!.state.heat.current).toBe(0);
+        expect(force.getUnitSnapshot(first.id)!.state.heat.pendingOverride).toBeUndefined();
         const ended = force.getRuntimeHistory().filter(row => row.event.message[0] === RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED
             || row.event.message[0] === RUNTIME_HISTORY_MESSAGE.TURN_ENDED);
-        // NEXT set, then the heat End Turn settled; the turn ending is logged on each unit it changed.
         expect(JSON.stringify(ended.map(row => [...row.event.message]))).toBe(JSON.stringify([
             [RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, first.id, 1, 0, 6],
-            [RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, first.id, 0, 0, 6],
             [RUNTIME_HISTORY_MESSAGE.TURN_ENDED, first.id],
             [RUNTIME_HISTORY_MESSAGE.TURN_ENDED, force.members()[1].id],
         ]));

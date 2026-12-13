@@ -57,6 +57,7 @@ type RecordSheetBind,
 } from './record-sheet-dom';
 import {
 bindRecordSheetHeatCell,
+bindHeatTouchGestures,
 bindRecordSheetHeatControls,
 renderRecordSheetHeatScale,
 } from './record-sheet-heat-scale-rendering';
@@ -103,6 +104,7 @@ export function bindNonMekRecordSheet(
         () => current.editContext, abort.signal, onInteraction);
     let infantryDisplay: InfantryStrengthDisplay | undefined;
 
+    if (onInteraction) bindHeatTouchGestures(svg, abort.signal);
     const bind = createRecordSheetBind(abort.signal, onInteraction);
     const bindPresentation = createRecordSheetBind(abort.signal, onPresentationInteraction);
     const context = (): UnitEditContext => current.editContext;

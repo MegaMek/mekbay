@@ -4,7 +4,7 @@
         <div class="heat-legend" aria-label="Heat markers">
             @for (marker of markers(); track marker.id) {
                 <span class="legend-item" [attr.data-tone]="marker.tone" [attr.data-marker]="marker.id">
-                    <span class="legend-symbol" aria-hidden="true"></span>{{ marker.label }} <strong>{{ marker.value }}</strong>@if (marker.detail) { <span class="legend-detail">({{ marker.detail }})</span> }
+                    <span class="legend-symbol" aria-hidden="true"></span>{{ marker.label }} <strong>{{ marker.value }}</strong>
                 </span>
             }
         </div>
@@ -13,7 +13,7 @@
         <!-- Always present so editing the level never moves the controls under the pointer. -->
         <button class="bt-button apply-heat" type="button" [disabled]="readOnly() || state().pending === undefined"
             [attr.aria-label]="state().pending === undefined ? 'No pending heat to apply' : 'Apply heat ' + state().pending"
-            (click)="applyHeat.emit()">Apply @if (state().pending !== undefined) { {{ state().pending }} }</button>
+            title="Set current heat without using this turn’s cooling" (click)="applyHeat.emit('current')">Apply @if (state().pending !== undefined) { {{ state().pending }} }</button>
     </div>
     <div class="heat-track" role="slider" tabindex="0" aria-label="Heat scale" aria-valuemin="0" aria-valuemax="1000000" [attr.aria-valuenow]="displayedHeat()" [attr.aria-disabled]="readOnly()"
         [style.--projection-color]="state().outcome! > state().current ? '#e35845' : '#5bb7e5'"
@@ -53,6 +53,13 @@
             </div>
         }
     </div>
+    @if (state().pending !== undefined && !readOnly()) {
+        <div class="heat-edit">
+            <span><strong>Apply</strong> sets current heat. <strong>Resolve</strong> saves the result after heat and cooling so far.</span>
+            <button class="bt-button" type="button" (click)="applyHeat.emit('resolve')">Resolve {{ state().pending }}</button>
+            <button class="bt-button" type="button" (click)="heatChange.emit(null)">Cancel</button>
+        </div>
+    }
     <div class="heat-footer">
         <div class="heat-effects" aria-live="polite">
             @for (effect of effects(); track effect.label) { <span class="heat-effect" [attr.data-kind]="effect.kind">{{ effect.label }}{{ effect.secondaryLabel }}</span> }

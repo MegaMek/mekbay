@@ -228,7 +228,8 @@ $outlined-controls: '.crewNameButton, .velocityCell, .elevationTrackCell';
       }
     }
 
-    .heatApplicationAvailable #applyHeatButton.interactive {
+    .heatApplicationAvailable #applyHeatButton.interactive,
+    .heatApplicationAvailable .heatEditButton.interactive {
       path {
         transition: filter 0.2s;
       }

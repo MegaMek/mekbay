@@ -20,14 +20,11 @@ export function endTurnHeatStepForPolicy(policy: HeatAutomationPolicy): EndTurnH
     return policy === 'automatic' ? 'calculated' : 'player';
 }
 
-/**
- * The heat End Turn settles, one rule for every unit that tracks heat: End Turn applies NEXT whenever the player set
- * one, as APPLY HEAT does. Without one, the calculated heat when the automation applies it, otherwise the current heat.
- */
+/** A scale preview never overrides a reviewed result or the player's current heat. */
 export function endTurnHeat(
     step: EndTurnHeatStep,
-    heat: Readonly<{ current: number; pendingOverride?: number }>,
+    heat: Readonly<{ current: number }>,
     calculated: number,
 ): number {
-    return heat.pendingOverride ?? (step === 'calculated' ? calculated : heat.current);
+    return step === 'calculated' ? calculated : heat.current;
 }

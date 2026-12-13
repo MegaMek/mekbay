@@ -424,11 +424,12 @@
       }
     }
 
-    #applyHeatButton {
+    #applyHeatButton, .heatEditButton {
       display: none;
     }
 
-    .heatApplicationAvailable #applyHeatButton.interactive {
+    .heatApplicationAvailable #applyHeatButton.interactive,
+    .heatApplicationAvailable .heatEditButton.interactive {
       display: block;
     }
   }

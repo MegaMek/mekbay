@@ -358,11 +358,11 @@ describe('PageViewerNonMekRuntimeService async heat edits', () => {
         expect(dispatch).toHaveBeenCalledOnceWith('aero-1', { type: 'set-pending-heat', heat: 40 }, context);
     });
 
-    it('uses committed heat when phase tracking is disabled', async () => {
+    it('still requires Apply when phase tracking is disabled', async () => {
         const { closed, dispatch, context } = setup(false);
         closed.next(40);
         await new Promise(resolve => setTimeout(resolve));
-        expect(dispatch).toHaveBeenCalledOnceWith('aero-1', { type: 'set-heat', heat: 40 }, context);
+        expect(dispatch).toHaveBeenCalledOnceWith('aero-1', { type: 'set-pending-heat', heat: 40 }, context);
     });
 
     it('discards a dialog result after same-revision owner replacement', async () => {

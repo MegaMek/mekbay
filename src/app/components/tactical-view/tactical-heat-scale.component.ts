@@ -27,14 +27,15 @@ export class TacticalHeatScaleComponent {
     readonly readOnly = input(false);
     readonly selectedHeat = input<number | null>(null);
     readonly summaryRows = input<readonly TurnSummaryHeatRow[]>([]);
-    readonly heatChange = output<number>();
-    readonly applyHeat = output<void>();
+    readonly heatChange = output<number | null>();
+    readonly applyHeat = output<'current' | 'resolve'>();
     readonly levels = Array.from({ length: 31 }, (_, index) => index);
     readonly heatInput = viewChild<ElementRef<HTMLInputElement>>('heatInput');
     readonly preview = signal<number | null>(null);
     readonly previewX = signal(0);
     private pointerId: number | null = null;
     private baseline = 0;
+    private touchStart: { x: number; y: number } | null = null;
 
     readonly state = computed<RecordSheetHeatScale>(() => {
         const mek = this.mek();
@@ -49,7 +50,7 @@ export class TacticalHeatScaleComponent {
         const projection = this.mek()?.heatProjection;
         return projection?.kind === 'supported' ? projection.projection : null;
     });
-    /** The cooling left this turn, after what APPLY HEAT booked, for every heat-tracking family. */
+    /** The cooling left this turn, after any manual resolution, for every heat-tracking family. */
     readonly cooling = computed(() => {
         const entityHeat = this.entity()?.heat;
         if (entityHeat) return entityHeat.projection ? Math.max(0, entityHeat.projection.dissipationBalance) : entityHeat.dissipation;
@@ -74,8 +75,7 @@ export class TacticalHeatScaleComponent {
         const state = this.state();
         return [
             { id: 'current', label: 'NOW', value: state.current, tone: 'current' },
-            { id: 'pending', label: 'NEXT', value: state.pending, tone: (state.pending ?? 0) >= state.current ? 'hot' : 'cold',
-                detail: state.adjustment === undefined ? undefined : `${state.adjustment > 0 ? '+' : ''}${state.adjustment}` },
+            { id: 'pending', label: 'EDIT', value: state.pending, tone: (state.pending ?? 0) >= state.current ? 'hot' : 'cold' },
             { id: 'previous', label: 'PREV', value: state.previous, tone: 'previous' },
             { id: 'projection', label: 'PROJECTED', value: state.projection, tone: (state.projection ?? 0) > state.current ? 'hot' : 'cold' },
             { id: 'selected', label: 'SELECTED', value: this.selectedHeat() ?? undefined, tone: 'selected' },
@@ -127,8 +127,13 @@ export class TacticalHeatScaleComponent {
     }
 
     startDrag(event: PointerEvent): void {
+        if (event.pointerType === 'touch' && !event.isPrimary) {
+            this.cancelDrag();
+            return;
+        }
         if (this.readOnly() || event.button !== 0 || this.pointerId !== null
             || !(event.target as Element).closest('[data-heat]')) return;
+        this.touchStart = event.pointerType === 'touch' ? { x: event.clientX, y: event.clientY } : null;
         const track = event.currentTarget as HTMLElement;
         this.pointerId = event.pointerId;
         this.baseline = this.displayedHeat();
@@ -140,11 +145,21 @@ export class TacticalHeatScaleComponent {
 
     moveDrag(event: PointerEvent): void {
         if (this.pointerId !== event.pointerId) return;
+        if (this.touchStart) {
+            const dx = Math.abs(event.clientX - this.touchStart.x);
+            const dy = Math.abs(event.clientY - this.touchStart.y);
+            if (dy > 8 && dy > dx) {
+                this.cancelDrag();
+                return;
+            }
+        }
         this.updatePreview(event, event.currentTarget as HTMLElement);
     }
 
     finishDrag(event: PointerEvent): void {
         if (this.pointerId !== event.pointerId) return;
+        // Quick swipes may deliver only the down and up samples.
+        if (this.touchStart) this.moveDrag(event);
         const value = this.preview();
         this.cancelDrag();
         if (value !== null) this.setHeat(value);
@@ -152,6 +167,7 @@ export class TacticalHeatScaleComponent {
 
     cancelDrag(): void {
         this.pointerId = null;
+        this.touchStart = null;
         this.preview.set(null);
     }
 
@@ -166,7 +182,10 @@ export class TacticalHeatScaleComponent {
             : event.key === 'ArrowRight' || event.key === 'ArrowUp' ? value + 1
             : event.key === 'ArrowLeft' || event.key === 'ArrowDown' ? Math.max(0, value - 1)
             : event.key === 'PageUp' ? value + 5 : event.key === 'PageDown' ? Math.max(0, value - 5) : null;
-        if (event.key === 'Escape') this.cancelDrag();
+        if (event.key === 'Escape') {
+            if (this.pointerId === null && !this.readOnly() && this.state().pending !== undefined) this.heatChange.emit(null);
+            this.cancelDrag();
+        }
         if (next === null) return;
         event.preventDefault();
         this.setHeat(next);

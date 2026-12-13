@@ -26,12 +26,10 @@ describe('unit command history', () => {
 
     it('logs switching heat sinks as such, and leaves this turn\'s calculation to the sinks still on', () => {
         const unit = createDirectMekRuntimeFixture('core-2026', 'history-mek-sinks').instance;
-        // 15 outside heat against 10 sinks calculates to 5; NEXT at 6 is +1. Once a move is assigned, sinks switched
-        // off now stop dissipating from the next Heat Phase (Core p. 103), so NEXT stays where it is.
         expect(unit.dispatch({ type: 'declare-mek-movement',
             declaration: { mode: 'stationary', distance: 0, boosterComponentIds: [] } }).changed).toBeTrue();
         expect(unit.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).changed).toBeTrue();
-        expect(unit.dispatch({ type: 'set-pending-heat', heat: 6, follow: true }).changed).toBeTrue();
+        expect(unit.dispatch({ type: 'set-pending-heat', heat: 6 }).changed).toBeTrue();
         const before = snapshot(unit);
         const command: CBTUnitCommand = { type: 'set-heatsinks-off', heatsinksOff: 2 };
         expect(unit.dispatch(command).changed).toBeTrue();
@@ -44,12 +42,13 @@ describe('unit command history', () => {
 
     it('logs the heat End Turn settled beside the turn ending, for Meks and aerospace units', () => {
         for (const unit of [createDirectMekRuntimeFixture('core-2026', 'history-mek-end').instance, fighter()]) {
+            expect(unit.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).changed).toBeTrue();
             expect(unit.dispatch({ type: 'set-pending-heat', heat: 7 }).changed).toBeTrue();
             const before = snapshot(unit);
             const command: CBTUnitCommand = { type: 'end-turn', policy: 'automatic' };
             expect(unit.dispatch(command).changed).toBeTrue();
             expect<unknown>(unitCommandHistory(unit.instanceId, unit, command, before, snapshot(unit))).toEqual([
-                { messageId: RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, data: [unit.instanceId, 0, 0, 7] },
+                { messageId: RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, data: [unit.instanceId, 0, 0, 5] },
                 { messageId: RUNTIME_HISTORY_MESSAGE.TURN_ENDED, data: [unit.instanceId] },
             ]);
         }
@@ -89,6 +88,7 @@ function fighter() {
     const entity = new TestAeroSpaceFighterEntity();
     entity.uuid.set(asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e2'));
     entity.structuralIntegrity.set(8);
+    entity.heatSinkCount.set(10);
     return createNonMekRuntimeForTest('history-aero', { entity: entity.uuid(), ruleset: 'core-2026',
         initialStateProfile: { profileId: 'pristine-non-mek' } }, entity, 'core-2026');
 }

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { endTurnCalculatesHeat, realPhasesEnabled, type OptionsService } from '../../services/options.service';
+import { realPhasesEnabled, type OptionsService } from '../../services/options.service';
 import type { CBTUnitSnapshot } from '../cbt-unit-snapshot';
 import { isAntiMekAttack } from '../rules/anti-mek-attack-rules';
 import { attackDeclarationOpen } from '../rules/turn-sequence';
@@ -19,10 +19,6 @@ export class CBTForceTurnPolicy {
             case 'replace-turn-state': {
                 const options = this.getOptions();
                 return options && realPhasesEnabled(options) ? { ...command, realPhases: true } : command;
-            }
-            case 'set-pending-heat': {
-                const options = this.getOptions();
-                return options && endTurnCalculatesHeat(options) ? { ...command, follow: true } : command;
             }
             default: return command;
         }

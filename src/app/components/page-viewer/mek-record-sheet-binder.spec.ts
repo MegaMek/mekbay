@@ -1453,11 +1453,11 @@ describe('Mek record-sheet binder', () => {
         });
         expect(svg.querySelector('#next-arrow')).not.toBeNull();
         expect(svg.querySelector('#projection-arrow')).toBeNull();
-        // The bar now ends at NEXT, where End Turn puts the heat; the calculation keeps a marker of its own.
+        // The edit moves the marker to the other side but leaves the end-turn projection untouched.
         expect(svg.querySelector('#heat-projection-path')).not.toBeNull();
         expect(svg.querySelector('#heat-projection-target-marker')).not.toBeNull();
-        expect(svg.querySelector('#heat-projection-overflow-text')).toBeNull();
-        expect(svg.querySelector('.overflowFrame')?.getAttribute('stroke')).toBe('#000');
+        expect(svg.querySelector('#heat-projection-overflow-text')?.textContent).toBe('17');
+        expect(svg.querySelector('.overflowFrame')?.getAttribute('stroke')).toBe('#d12020');
         expect(svg.querySelector('#heatDataPanel')?.classList.contains('heatApplicationAvailable')).toBeTrue();
         expect(svg.querySelector('#heatDataPanel')?.classList.contains('hot')).toBeTrue();
 

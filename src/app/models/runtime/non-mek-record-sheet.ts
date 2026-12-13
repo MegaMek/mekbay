@@ -161,8 +161,6 @@ export interface NonMekRecordSheetSnapshot {
     /** End Turn calculates the turn's heat (heat resolution Yes or Ask). */
     readonly endTurnCalculatesHeat: boolean;
     readonly heat: AeroRuntimeRulesProjection['heat'] & Readonly<{
-        /** NEXT's offset from the calculated heat, while it follows the calculation (`followCalculatedHeat`). */
-        readonly pendingOffset?: number;
         /** End-turn heat for aerospace units that track heat. */
         readonly projection: NonMekEndTurnHeatProjection | null;
     }>;
@@ -379,8 +377,6 @@ export function projectNonMekRecordSheet(
         endTurnCalculatesHeat,
         heat: aeroRules ? Object.freeze({
             ...aeroRules.heat,
-            ...(aeroRules.heat.tracked && state.heat.pendingOffset !== undefined
-                ? { pendingOffset: state.heat.pendingOffset } : {}),
             projection: aeroRules.heat.tracked ? projectNonMekEndTurnHeat(entity, index, state, ruleset) : null,
         }) : Object.freeze({
             tracked: false,

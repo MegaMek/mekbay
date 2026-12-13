@@ -183,13 +183,11 @@ export function recordSheetCommand(
             };
         }
         case 'heat':
-            return trackPhaseAndTurn
-                ? { type: 'set-pending-heat', heat: interaction.heat }
-                : { type: 'set-heat', heat: interaction.heat };
+            return { type: 'set-pending-heat', heat: interaction.heat };
         case 'heat-sinks-off':
             return { type: 'set-heatsinks-off', heatsinksOff: Math.max(0, Math.min(source.heatSinkCount, Math.trunc(delta ?? 0))) };
         case 'apply-heat':
-            return { type: 'apply-heat' };
+            return { type: 'apply-heat', settle: interaction.settle };
         case 'condition':
             return { type: 'set-condition', condition: interaction.condition, active: !source.query.hasCondition(interaction.condition) };
         case 'shutdown':

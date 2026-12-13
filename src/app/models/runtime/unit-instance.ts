@@ -75,7 +75,7 @@ import type { MekEntity } from '../entity/entities/mek/mek-entity';
 import type { MekSystemType } from '../entity/types';
 import { isModularArmorEquipment,MODULAR_ARMOR_POINTS_PER_MOUNT } from '../modular-armor.model';
 import { missileDefenseSystems, fireMissileDefense } from './anti-missile-defense';
-import { heatSinkSwitchIsImmediate,isHeatValue,sameNextHeat,settleHeatSinkSwitch,withEditedHeat,withHeatSinkSwitch,withFiredWeapons,withNextHeat,withPendingCombatDelta,withPendingHeat,type CBTUnitCommandResult,type CBTUnitQueryPort,type RuntimeStatePerspective } from './cbt-unit-runtime';
+import { heatSinkSwitchIsImmediate,isHeatValue,settleHeatSinkSwitch,withEditedHeat,withHeatSinkSwitch,withFiredWeapons,withPendingCombatDelta,withPendingHeat,type CBTUnitCommandResult,type CBTUnitQueryPort,type RuntimeStatePerspective } from './cbt-unit-runtime';
 import type { MekCombatModifierProjectionResult } from './mek-combat-modifiers';
 import { projectMekBlowOffV2,projectMekCriticalChanceV2,projectMekCriticalRollProfileV2,projectMekCriticalRollV2,projectPendingMekCriticalExplosionV2,type MekBlowOffPlanV2,type MekCriticalChanceProfileV2,type MekCriticalRollPlanV2,type MekCriticalRollProfileV2,type MekCriticalRuntimeViewV2,type MekEquipmentExplosionPlanV2 } from './mek-critical-hit-v2';
 import { mekCriticalSlotDirectHitThreshold,mekCriticalSlotHittable,mekCriticalSlotMaximumHits } from './mek-critical-slot-rules';
@@ -1835,12 +1835,22 @@ function reduce(
             prototypeHeat = planned.plan.prototypeHeat;
             break;
         }
-        case 'set-heat': {
+        case 'set-heat':
+        case 'apply-heat': {
             if (mekHeatCapabilityV2(heatContext, entity).kind === 'unsupported') {
                 return unchanged(state);
             }
-            if (!isHeatValue(command.heat)) return unchanged(state);
-            const heat = withEditedHeat(state.heat, command.heat);
+            if (command.type === 'apply-heat' && command.settle) {
+                const applied = applyPendingMekHeatContextV2(
+                    heatContext, entity, buildHeatKernelInput(unit, state, statusTopology),
+                );
+                if (applied.kind === 'unsupported') return unchanged(state);
+                changed = applied.application.changed ? withSettledHeat(state, applied.application) : null;
+                break;
+            }
+            const value = command.type === 'set-heat' ? command.heat : state.heat.pendingOverride;
+            if (!isHeatValue(value)) return unchanged(state);
+            const heat = withEditedHeat(state.heat, value);
             changed = heat === null ? null : { ...state, heat };
             break;
         }
@@ -1851,9 +1861,8 @@ function reduce(
             if (command.heat !== null && !isHeatValue(command.heat)) {
                 return unchanged(state);
             }
-            const heat = withNextHeat(state.heat, command.heat ?? undefined,
-                command.follow ? nextHeatBasis(heatContext, unit, state, statusTopology) : undefined);
-            changed = sameNextHeat(heat, state.heat) ? null : { ...state, heat };
+            const preview = command.heat ?? undefined;
+            changed = preview === state.heat.pendingOverride ? null : { ...state, heat: withPendingHeat(state.heat, preview) };
             break;
         }
         case 'add-outside-heat': {
@@ -1868,7 +1877,7 @@ function reduce(
                 face => face.maximumPoints - armorDamage(state, face.id, perspective),
                 locationId => runtimeLocationStatus(unit, state, locationId, perspective) === 'destroyed', command.source);
             if (heat === 0) break;
-            // Heat from a pending attack waits with its damage: committed with it, cancelled with it until APPLY HEAT
+            // Heat from a pending attack waits with its damage: committed with it, cancelled with it until Resolve
             // applies it; the player applied and confirmed that heat, so it stays.
             if (command.target === 'pending') {
                 const outsideHeat = addOutsideHeat(state.pendingCombat.outsideHeat ?? 0, heat);
@@ -1898,17 +1907,6 @@ function reduce(
                 ? null
                 : { ...state, heat: canonicalizeMekHeatStateV2(withHeatSinkSwitch(state.heat, command.heatsinksOff,
                     heatSinkSwitchIsImmediate(state.turn, state.movementPsr.movement != null))) };
-            break;
-        }
-        case 'apply-heat': {
-            if (mekHeatCapabilityV2(heatContext, entity).kind === 'unsupported') {
-                return unchanged(state);
-            }
-            const applied = applyPendingMekHeatContextV2(
-                heatContext, entity, buildHeatKernelInput(unit, state, statusTopology),
-            );
-            if (applied.kind === 'unsupported') return unchanged(state);
-            changed = applied.application.changed ? withSettledHeat(state, applied.application) : null;
             break;
         }
         case 'set-condition': {
@@ -2421,7 +2419,7 @@ function reduce(
     // without damage to commit. Movement reconciliation still blocks pending
     // checks and settles resolved evidence atomically.
     if (!changed && movementBoundaryNeedsEvaluation(state, command.type)) changed = state;
-    if ((command.type === 'set-heat' || command.type === 'apply-heat') && command.heatAmmo) {
+    if (command.type === 'set-heat' && command.heatAmmo) {
         const current = changed ?? state;
         changed = { ...current, turn: { ...current.turn, heatAmmo: command.heatAmmo } };
     }
@@ -2467,21 +2465,6 @@ function reduce(
         state: nextState,
         ...(prototypeHeat === undefined ? {} : { prototypeHeat }),
     });
-}
-
-/**
- * The calculated heat a NEXT that follows the calculation keeps its offset from (`followCalculatedHeat`). Heat reads
- * only saved facts: the session's weapon selection is neither saved nor sent.
- */
-export function mekNextHeatBasis(binding: MekRuntimeBinding, state: MekUnitRuntimeState): number | undefined {
-    return nextHeatBasis(binding.heatContext, binding.source, state, binding.source.statusTopology);
-}
-
-function nextHeatBasis(heatContext: MekHeatRuntimeContextV2, unit: MekRuntimeSource, state: MekUnitRuntimeState,
-    statusTopology: RuntimeEquipmentStatusTopology): number | undefined {
-    const projection = projectMekHeatContextV2(heatContext, unit.entity,
-        buildHeatKernelInput(unit, state, statusTopology));
-    return projection.kind === 'supported' ? projection.projection.projected : undefined;
 }
 
 /** Under the full phase system the checks a unit raises in its Movement step are rolled at once (TW p.59; Core p.113). */

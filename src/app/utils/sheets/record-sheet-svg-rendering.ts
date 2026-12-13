@@ -1206,7 +1206,7 @@ export function heatSinkCaption(type: HeatSinkType): string {
 }
 
 /**
- * Live controls shared by heat data panels: an APPLY HEAT tab cloned from the panel header, the frame that colours
+ * Live controls shared by heat data panels: current heat and turn resolution, the frame that colours
  * with pending heat, and a hit area over the heat sink pips when the panel draws them.
  */
 export function appendHeatPanelControls(group: SVGGElement, heatSinkArea?: Box): void {
@@ -1218,7 +1218,27 @@ export function appendHeatPanelControls(group: SVGGElement, heatSinkArea?: Box):
     apply.setAttribute('class', 'screen-only no-autocolor');
     const label = apply.querySelector('text');
     if (label) label.textContent = 'APPLY HEAT';
+    apply.setAttribute('aria-label', 'Apply to current heat without using this turn’s cooling');
+    const title = svgElement('title');
+    title.textContent = apply.getAttribute('aria-label');
+    apply.appendChild(title);
     group.appendChild(apply);
+    for (const [id, text, description, offset, width] of [
+      ['resolveHeatButton', 'RESOLVE', 'Set heat after accounting for heat and cooling so far this turn', 70, 48],
+      ['cancelHeatButton', '×', 'Cancel heat edit', 119, 22],
+    ] as const) {
+      const tab = SvgFrameUtil.createSVGFrameHeader(text, width, {
+        headerHeight: 10, headerFontSize: RECORD_SHEET_FONT.caption, headerAngleDegrees: 56.31, headerFill: '#454545',
+      });
+      tab.id = id;
+      tab.setAttribute('class', 'screen-only no-autocolor heatEditButton');
+      tab.setAttribute('transform', `translate(${offset} 0) ${tab.getAttribute('transform')}`);
+      tab.setAttribute('aria-label', description);
+      const hint = svgElement('title');
+      hint.textContent = description;
+      tab.appendChild(hint);
+      group.appendChild(tab);
+    }
   }
   const framePaths = Array.from(group.children)
     .filter((child): child is SVGPathElement => child.tagName.toLowerCase() === 'path');

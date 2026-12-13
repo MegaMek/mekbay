@@ -195,7 +195,6 @@ export function heatHistory(
     if (before.current !== after.current) {
         return unitHistory(RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, instanceId, 0, before.current, after.current);
     }
-    // Switching heat sinks moves a NEXT that follows the calculated heat; the switch is what the player did.
     const switchOf = (heat: typeof before) => heat.heatsinksOffNext ?? heat.heatsinksOff;
     if (switchOf(before) !== switchOf(after)) {
         return unitHistory(RUNTIME_HISTORY_MESSAGE.HEAT_CHANGED, instanceId, 2, switchOf(before), switchOf(after));

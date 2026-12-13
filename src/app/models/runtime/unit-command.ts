@@ -57,7 +57,7 @@ interface MekWeaponAttackStep {
     readonly breach?: MekPendingBreachV2;
 }
 
-export type ReviewedTurnCommand = Extract<CBTUnitCommand, { type: 'set-heat' | 'apply-heat' | 'end-turn' }>;
+export type ReviewedTurnCommand = Extract<CBTUnitCommand, { type: 'set-heat' | 'end-turn' }>;
 
 export type CBTUnitCommand =
     | { readonly type: 'resolve-mek-heat-malfunction'; readonly slots: readonly CriticalSlotId[]; readonly roll: readonly [number, number] }
@@ -330,17 +330,15 @@ export type CBTUnitCommand =
     | {
         readonly type: 'set-pending-heat';
         readonly heat: number | null;
-        /** Heat resolution calculates the turn's heat, so NEXT follows the calculation (`withNextHeat`). */
-        readonly follow?: boolean;
     }
     | {
         readonly type: 'set-heatsinks-off';
         readonly heatsinksOff: number;
     }
     | {
-        /** APPLY HEAT: the player's arrow (NEXT) becomes the unit's heat and settles the turn so far. */
+        /** Apply edits current heat. Only Resolve also accounts for the turn's sources and cooling. */
         readonly type: 'apply-heat';
-        readonly heatAmmo?: import('./mek-turn-state-v2').MekHeatAmmoProgress;
+        readonly settle?: true;
     }
     | {
         /** Heat from outside sources such as inferno missiles (TW p. 159), capped per turn. */

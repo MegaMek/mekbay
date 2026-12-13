@@ -610,7 +610,7 @@ describe('CBTUnitInstance with a direct MekEntity', () => {
         expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 8, target: 'pending' }).accepted)
             .toBeTrue();
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 23 }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
 
         // The arrow holds everything so far: the laser, the pending outside heat and the dissipation.
         expect(fixture.instance.query().heatState()).toEqual(jasmine.objectContaining({ current: 23, previous: 10 }));
@@ -632,7 +632,7 @@ describe('CBTUnitInstance with a direct MekEntity', () => {
         expect(fixture.instance.query().heatState().current).toBe(26);
     });
 
-    it('settles an unapplied arrow as the heat of the turn at End Turn', () => {
+    it('uses calculated heat and discards an unapplied preview at End Turn', () => {
         const fixture = createDirectMekRuntimeFixture();
         const laser = fixture.equipmentComponent('ISMediumLaser');
 
@@ -642,7 +642,7 @@ describe('CBTUnitInstance with a direct MekEntity', () => {
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 25 }).accepted).toBeTrue();
 
         expect(fixture.instance.dispatch({ type: 'end-turn', policy: 'automatic' }).accepted).toBeTrue();
-        expect(fixture.instance.query().heatState().current).toBe(25);
+        expect(fixture.instance.query().heatState().current).toBe(3);
         expect(fixture.instance.query().heatState().pendingOverride).toBeUndefined();
     });
 

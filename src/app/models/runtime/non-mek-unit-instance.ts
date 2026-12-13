@@ -14,7 +14,7 @@ import { prototypeCaseFails } from '../case-equipment.model';
 import type { CBTUnitAttackerTargetingReconciliationPlan } from './attacker-targeting-state';
 import type { CBTUnitAttackerTargetingCommand,CBTUnitSelectedWeaponFireCommand } from './unit-command';
 
-import { heatSinkSwitchIsImmediate,freezeCommonUnitRuntimeState,isHeatOffset,isHeatValue,readFiredWeapons,sameNextHeat,withFiredWeapons,settleHeat,settleHeatSinkSwitch,withEditedHeat,withHeatSinkSwitch,withNextHeat,withPendingCombatDelta,withPendingHeat,type CBTUnitHeatState,type CBTUnitPendingCombatState } from './cbt-unit-runtime';
+import { heatSinkSwitchIsImmediate,freezeCommonUnitRuntimeState,isHeatOffset,isHeatValue,readFiredWeapons,withFiredWeapons,settleHeat,settleHeatSinkSwitch,withEditedHeat,withHeatSinkSwitch,withPendingCombatDelta,withPendingHeat,type CBTUnitHeatState,type CBTUnitPendingCombatState } from './cbt-unit-runtime';
 import { assignedCrewRuntimeState,canonicalizeCrewAssignment,commitCrewDeaths,createDefaultCrewAssignment,type CrewAssignment } from './crew-assignment';
 import type { CBTUnitCommand } from './unit-command';
 
@@ -84,7 +84,6 @@ import { laserInsulatorWeakened, laserInsulatorAdjustedHeat } from '../laser-ins
 import { prototypeLaserHeatForRoll,prototypeLaserHeatRollMap,prototypeLaserMaximumExtraHeat,type PrototypeLaserHeatResult } from '../prototype-laser-heat.model';
 import { rapidFireAutocannonComponentModes } from '../rapid-fire-autocannon-mode.model';
 import { type CBTRuntimeLocation,type CBTUnitCommandResult,type CBTUnitQueryPort,type CBTUnitRuntimeState,type HeatAutomationPolicy,type RuntimeStatePerspective } from './cbt-unit-runtime';
-import { endTurnHeat, endTurnHeatStepForPolicy } from './end-turn-heat-selection';
 import { BOOBY_TRAP_ARMED_MODE,BOOBY_TRAP_DETONATED_MODE,boobyTrapComponentModes,isBoobyTrapDetonated } from './component-booby-trap';
 import { effectiveEcmMode,electronicClaims,electronicComponentModes,electronicRuntimeModes,isNovaCewsEquipment,isPowerControlledEquipment,planElectronicModeRequest,planElectronicSettlement,type ElectronicComponentFact } from './component-electronic-suite';
 import { componentEscalatingFailureChoices,componentEscalatingFailureProfile,createComponentEscalatingFailureDefinition,isMascEquipment,movementBoosterUsableWhile,editEscalatingFailureComponentState,settleEscalatingFailureComponentState,type ComponentEscalatingFailureDefinition } from './component-escalating-failure';
@@ -241,7 +240,7 @@ export interface NonMekEndTurnHeatProjection {
     readonly calculated: number;
     readonly generated: number;
     readonly dissipated: number;
-    /** Dissipation left after what APPLY HEAT used; negative by the heat sinks lost since give back. */
+    /** Dissipation left after what Resolve used; negative by the heat sinks lost since give back. */
     readonly dissipationBalance: number;
     readonly sources: readonly Readonly<{ readonly id: string; readonly label: string; readonly value: number }>[];
 }
@@ -2004,16 +2003,21 @@ function reduceNonMekUnitState(
         }
         case 'set-pending-heat': {
             if (!entity.tracksHeat()) throw new Error('Unit does not track heat');
-            const heat = withNextHeat(state.heat, command.heat === null ? undefined : boundedHeat(command.heat),
-                command.follow ? projectNonMekEndTurnHeat(entity, index, state, ruleset)?.calculated : undefined);
-            // NEXT set where it already stands changes nothing.
-            if (sameNextHeat(heat, state.heat)) return null;
-            candidate = { ...state, heat };
+            const preview = command.heat === null ? undefined : boundedHeat(command.heat);
+            if (state.heat.pendingOverride === preview) return null;
+            candidate = { ...state, heat: withPendingHeat(state.heat, preview) };
             break;
         }
-        case 'set-heat': {
+        case 'set-heat':
+        case 'apply-heat': {
             if (!entity.tracksHeat()) throw new Error('Non-Mek unit does not track heat');
-            const heat = withEditedHeat(state.heat, boundedHeat(command.heat));
+            const value = command.type === 'set-heat' ? boundedHeat(command.heat) : state.heat.pendingOverride;
+            if (value === undefined) return null;
+            if (command.type === 'apply-heat' && command.settle) {
+                candidate = commitPendingHeat(entity, index, state, ruleset);
+                break;
+            }
+            const heat = withEditedHeat(state.heat, value);
             if (heat === null) return null;
             candidate = { ...state, heat };
             break;
@@ -2024,7 +2028,7 @@ function reduceNonMekUnitState(
                 throw new Error('Outside heat must be a positive integer');
             }
             requireDamageTarget(command.target);
-            // Heat from a pending attack waits with its damage: committed with it, cancelled with it until APPLY HEAT
+            // Heat from a pending attack waits with its damage: committed with it, cancelled with it until Resolve
             // applies it; the player applied and confirmed that heat, so it stays.
             if (command.target === 'pending') {
                 const outsideHeat = addOutsideHeat(state.pendingCombat.outsideHeat ?? 0, command.amount);
@@ -2060,11 +2064,6 @@ function reduceNonMekUnitState(
             candidate = { ...state, heat: Object.freeze(withHeatSinkSwitch(state.heat, heatsinksOff, heatSinkSwitchIsImmediate(state.turn, state.turn.movement != null))) };
             break;
         }
-        case 'apply-heat':
-            if (!entity.tracksHeat()) throw new Error('Non-Mek unit does not track heat');
-            if (state.heat.pendingOverride === undefined) return null;
-            candidate = commitPendingHeat(entity, index, state, ruleset);
-            break;
         case 'set-airborne': {
             if (!canSwitchNonMekAirGroundState(entity)
                 || (command.airborne !== null && typeof command.airborne !== 'boolean')) {
@@ -2315,10 +2314,7 @@ function reduceNonMekUnitState(
     return freezeNonMekUnitState({ ...candidate, stateRevision: nextRevision(state.stateRevision) });
 }
 
-/**
- * End Turn's heat step (`endTurnHeat`, the same for every unit): the player's arrow whenever one is set; without one,
- * automatic resolution settles the calculated heat and manual resolution leaves it alone.
- */
+/** Discard any unconfirmed edit and settle only the chosen end-turn result. */
 function settleNonMekEndTurnHeat(
     entity: BaseEntity,
     index: NonMekRuntimeIndex,
@@ -2329,9 +2325,10 @@ function settleNonMekEndTurnHeat(
     const projection = projectNonMekEndTurnHeat(entity, index, state, ruleset);
     const pendingResolution = projection !== null
         && (projection.generated > 0 || projection.calculated !== state.heat.current);
-    if (state.heat.pendingOverride === undefined && (policy === 'manual' || !pendingResolution)) return state;
-    const heat = endTurnHeat(endTurnHeatStepForPolicy(policy), state.heat, projection?.calculated ?? state.heat.current);
-    return { ...state, heat: settleHeat(state.heat, heat) };
+    if (policy === 'manual' || !pendingResolution) {
+        return state.heat.pendingOverride === undefined ? state : { ...state, heat: withPendingHeat(state.heat, undefined) };
+    }
+    return { ...state, heat: settleHeat(state.heat, projection.calculated) };
 }
 
 /** One shared aerospace heat calculation for reducers, review UI, and tests. */
@@ -2487,7 +2484,7 @@ function buildNonMekAttackerTargetingContext(
 }
 
 /**
- * APPLY HEAT: the player's arrow (NEXT) becomes the unit's heat and settles the turn so far, a pending attack's outside
+ * Resolve: the preview becomes the unit's heat and settles the turn so far, a pending attack's outside
  * heat included (`settleTurnHeatLedger`); heat generated afterwards meets only the dissipation left and adds at End
  * Turn. 'Meks apply it the same way (`applyPendingMekHeatV2`).
  */

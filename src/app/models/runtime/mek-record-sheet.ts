@@ -3,7 +3,6 @@
 
 import { mekMovesOnTracks } from '../chassis-equipment.model';
 import { mekConversionModes, mekConvertedMotiveModes } from '../mek-conversion-mode';
-import { nextHeat } from './cbt-unit-runtime';
 import type { OptionalRules } from '../options.model';
 
 import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
@@ -549,7 +548,7 @@ export function projectMekRecordSheet(
         index,
         ruleset,
         query,
-        Math.max(0, nextHeat(heat)),
+        heat.current,
     );
 
     return Object.freeze({

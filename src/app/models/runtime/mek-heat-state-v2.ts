@@ -3,7 +3,6 @@
 
 import type { MekConvertedMode } from '../mek-conversion-mode';
 import type { HeatAutomationPolicy } from './cbt-unit-runtime';
-import { endTurnHeat, endTurnHeatStepForPolicy } from './end-turn-heat-selection';
 
 import { isObjectLiteralRecord } from '../../utils/json-value.util';
 import type { CBTRuleset } from '../cbt-ruleset.model';
@@ -13,7 +12,7 @@ import { ImmutableSet } from '../entity/immutable-collections';
 import { MAX_OUTSIDE_HEAT_PER_TURN } from '../rules/inferno-rules';
 import type { UnitWaterState } from '../unit-cover.model';
 import { mekJumpHeat, wholeJumpJetMp } from '../jump-equipment.model';
-import { isHeatOffset,isHeatValue,settleHeat,type CBTUnitHeatState } from './cbt-unit-runtime';
+import { isHeatOffset,isHeatValue,settleHeat,withPendingHeat,type CBTUnitHeatState } from './cbt-unit-runtime';
 import { compileMekHeatProfile,evaluateMekHeatScenarioSupport,type MekHeatProfile,type MekHeatScenarioInput } from './mek-heat-profile';
 import { MAX_MEK_MOVEMENT_MP_V2,type MekMovementHeatInputV2 } from './mek-movement-psr-v2';
 import type { MekRuntimeIndex } from './mek-runtime-index';
@@ -57,7 +56,7 @@ export interface MekHeatProjectionV2 {
     readonly disabledSinkUnits: number;
     /** The turn's settled heat and booked dissipation this projection counts from. */
     readonly ledger: TurnHeatLedger;
-    /** Cooling left this turn; negative by the heat sinks lost after APPLY HEAT booked them. */
+    /** Cooling left this turn; negative by the heat sinks lost after Resolve booked them. */
     readonly dissipationBalance: number;
     readonly remainingDissipation: number;
     readonly generated: number;
@@ -497,7 +496,7 @@ export function projectMekHeatV2(
     const committedSources = buildCommittedHeatSources(profile, { ...input, heat, turn });
     const cooling = committedCoolingCapacity(profile, input, heat.heatsinksOff);
     const capacity = cooling.capacity;
-    // Heat settled earlier this turn (APPLY HEAT) never counts again; sources count only what they add since.
+    // Heat settled earlier this turn (Resolve) never counts again; sources count only what they add since.
     const ledger = projectTurnHeat(heat.current, committedSources, capacity, turn);
     const sources = [...ledger.sources];
     if (ledger.deficit > 0) sources.push(Object.freeze({
@@ -533,7 +532,7 @@ export function projectMekHeatV2(
 }
 
 /**
- * APPLY HEAT: the player's arrow (NEXT) is their heat for the turn, so it becomes the unit's heat and settles the turn
+ * Resolve: the preview is their heat for the turn, so it becomes the unit's heat and settles the turn
  * so far; heat generated afterwards adds at End Turn. Aerospace units apply it the same way.
  */
 export function applyPendingMekHeatV2(
@@ -548,10 +547,7 @@ export function applyPendingMekHeatV2(
     return settleMekTurnHeat(input, projection, heat.pendingOverride);
 }
 
-/**
- * End Turn's heat step (`endTurnHeat`, the same for every unit): the player's arrow whenever one is set; without one,
- * automatic resolution settles the calculated heat and manual resolution leaves it alone.
- */
+/** Discard any unconfirmed edit and settle only the chosen end-turn result. */
 export function resolveEndTurnMekHeatV2(
     profile: MekHeatProfile,
     input: MekHeatKernelInputV2,
@@ -559,10 +555,11 @@ export function resolveEndTurnMekHeatV2(
 ): MekHeatApplicationV2 {
     const projection = projectMekHeatV2(profile, input);
     const heat = canonicalizeMekHeatStateV2(input.heat);
-    if (heat.pendingOverride === undefined && (policy === 'manual' || !projection.hasPendingSettlement)) {
-        return Object.freeze({ changed: false, heat, turn: input.turn, projection });
+    if (policy === 'manual' || !projection.hasPendingResolution) {
+        const changed = heat.pendingOverride !== undefined;
+        return Object.freeze({ changed, heat: changed ? withPendingHeat(heat, undefined) : heat, turn: input.turn, projection });
     }
-    return settleMekTurnHeat(input, projection, endTurnHeat(endTurnHeatStepForPolicy(policy), heat, projection.projected));
+    return settleMekTurnHeat(input, projection, projection.projected);
 }
 
 /**

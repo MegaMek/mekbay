@@ -307,8 +307,8 @@ describe('DirectNonMekAutomationService', () => {
 
     it('reports automatically resolved aerospace heat through the shared notifier', async () => {
         const harness = createHarness();
-        // Under heat resolution Yes the force sets NEXT to follow the calculation.
-        expect(harness.runtime.dispatch({ type: 'set-pending-heat', heat: 10, follow: true }).accepted).toBeTrue();
+        harness.runtime.dispatch({ type: 'add-outside-heat', amount: 5, target: 'committed' });
+        setHeat(harness.runtime, 10, 'pending');
         const prepared = await service.prepareCommand(harness.force, harness.instanceId, {
             type: 'end-turn',
 
@@ -324,7 +324,7 @@ describe('DirectNonMekAutomationService', () => {
         expect(showAutomationToast).toHaveBeenCalledOnceWith(
             String(harness.instanceId),
             jasmine.any(String),
-            'Heat and dissipation: Heat 0 → 10 (adjustment +10)',
+            'Heat and dissipation: Heat 0 → 5',
             'info',
         );
     });
@@ -354,10 +354,11 @@ describe('DirectNonMekAutomationService', () => {
         }));
     });
 
-    it('applies NEXT at End Turn whether the heat review is skipped or heat automation is off', async () => {
+    it('discards unapplied heat when the player declines the calculation or turns automation off', async () => {
         automationModes['heatAndDissipationResolution'] = 'ask';
         resolveAutomation.and.resolveTo(new Set<string>());
         const skippedHarness = createHarness();
+        skippedHarness.runtime.dispatch({ type: 'add-outside-heat', amount: 5, target: 'committed' });
         setHeat(skippedHarness.runtime, 10, 'pending');
         const skipped = await service.prepareCommand(skippedHarness.force, skippedHarness.instanceId, {
             type: 'end-turn',
@@ -371,11 +372,12 @@ describe('DirectNonMekAutomationService', () => {
             skipped,
             skippedHarness.dispatch,
         )).not.toBeNull();
-        expect(skippedHarness.runtime.snapshot().heat.current).toBe(10);
+        expect(skippedHarness.runtime.snapshot().heat.current).toBe(0);
         expect(skippedHarness.runtime.snapshot().heat.pendingOverride).toBeUndefined();
 
         automationModes['heatAndDissipationResolution'] = 'no';
         const manualHarness = createHarness();
+        manualHarness.runtime.dispatch({ type: 'add-outside-heat', amount: 5, target: 'committed' });
         setHeat(manualHarness.runtime, 10, 'pending');
         const manual = await service.prepareCommand(manualHarness.force, manualHarness.instanceId, {
             type: 'end-turn',
@@ -389,7 +391,7 @@ describe('DirectNonMekAutomationService', () => {
             manual,
             manualHarness.dispatch,
         )).not.toBeNull();
-        expect(manualHarness.runtime.snapshot().heat.current).toBe(10);
+        expect(manualHarness.runtime.snapshot().heat.current).toBe(0);
         expect(manualHarness.runtime.snapshot().heat.pendingOverride).toBeUndefined();
     });
 

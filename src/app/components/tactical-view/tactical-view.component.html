@@ -163,7 +163,7 @@
                 <tactical-heat-scale [mek]="mekSnapshot()" [entity]="nonMekSnapshot()" [readOnly]="readOnly()"
                     [summaryRows]="turnTracker()?.heatRows() ?? []"
                     [selectedHeat]="equipmentRuntime()?.hasSelections() ? equipmentRuntime()?.selectedHeatProjection()?.final ?? null : null"
-                    (heatChange)="setHeat($event)" (applyHeat)="applyHeat()" />
+                    (heatChange)="setHeat($event)" (applyHeat)="applyHeat($event)" />
             }
             </div>
 

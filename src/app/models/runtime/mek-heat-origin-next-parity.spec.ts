@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { projectTurnHeatIfFired } from './turn-heat-ledger';
 import { restoreMekUnit } from './cbt-mek-unit';
 import { asComponentId } from '../entity/entity-identifiers';
 import {
@@ -303,7 +304,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
 
         expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 1, target: 'elsewhere' as never }).changed)
             .toBeFalse();
-        // A pending attack's heat counts now, and cancelling the attack before APPLY HEAT takes it back.
+        // A pending attack's heat counts now, and cancelling the attack before Resolve takes it back.
         expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 10, target: 'pending' }).accepted).toBeTrue();
         expect(outside()).toBe(10);
         expect(fixture.instance.dispatch({ type: 'cancel-pending' }).accepted).toBeTrue();
@@ -318,9 +319,9 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 10, target: 'pending' }).accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'commit-pending' }).accepted).toBeTrue();
         expect(outside()).toBe(15);
-        // APPLY HEAT keeps the turn's outside heat at the cap: another volley adds nothing.
+        // Resolve keeps the turn's outside heat at the cap: another volley adds nothing.
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 20 }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).changed).toBeFalse();
         expect(projection().generated).toBe(0);
         const turn = canonicalizeMekTurnStateV2({ ...createPristineMekTurnStateV2(), outsideHeat: 15 });
@@ -341,7 +342,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(projection().capacity).toBe(10);
         expect(fire().accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 5 }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
         expect(projection().projected).toBe(5);
         expect(projection().hasPendingSettlement).toBeFalse();
         // 3 more heat arriving afterwards meets the 7 sinks left.
@@ -366,7 +367,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         });
     }
 
-    it('gives back the dissipation APPLY HEAT booked on a heat sink destroyed afterwards', () => {
+    it('gives back the dissipation Resolve booked on a heat sink destroyed afterwards', () => {
         const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:lost-sink');
         const laser = fixture.equipmentComponent('ISMediumLaser');
         const sink = fixture.equipmentComponent('Heat Sink');
@@ -378,7 +379,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(fixture.instance.dispatch({ type: 'fire-weapons', selections: [{ weaponId: laser.id }] }).accepted).toBeTrue();
         expect(projection().projected).toBe(8);
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 8 }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
         // The destroyed sink cools nothing this turn, so the 1 heat it was booked for comes back.
         expect(fixture.instance.dispatch({ type: 'hit-critical', slotId: slot.id, hits: 1, target: 'committed' }).accepted)
             .toBeTrue();
@@ -387,80 +388,50 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(fixture.instance.query().heatState().current).toBe(9);
     });
 
-    for (const follow of [true, false]) {
-        it(`${follow ? 'moves NEXT by heat that arrives after it was set' : 'keeps NEXT the player’s own number'} ${
-            follow ? 'while heat resolution calculates' : 'with heat resolution off'}`, () => {
-            const fixture = createDirectMekRuntimeFixture('core-2026', `unit:heat:next-${follow}`);
+    for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+        it(`corrects heat before firing without consuming the run or the sinks under ${ruleset}`, () => {
+            const fixture = createDirectMekRuntimeFixture(ruleset);
+            const unit = fixture.instance;
             const projection = mekProjection(fixture);
-            const next = () => fixture.instance.query().heatState().pendingOverride;
-
-            // Nothing generated yet, so the calculation is 0 and NEXT at 8 is the player's +8.
-            expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 8, follow }).accepted).toBeTrue();
-            // 15 outside heat against 10 sinks calculates to 5.
-            expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).accepted)
-                .toBeTrue();
-            expect(projection().projected).toBe(5);
-            expect(next()).toBe(follow ? 13 : 8);
-            // Once a move is assigned, heat sinks switched off wait for the End Phase (Core p. 103); a 3-heat laser moves
-            // NEXT with the calculation.
-            expect(fixture.instance.dispatch({ type: 'declare-mek-movement',
-                declaration: { mode: 'stationary', distance: 0, boosterComponentIds: [] } }).accepted).toBeTrue();
-            expect(fixture.instance.dispatch({ type: 'set-heatsinks-off', heatsinksOff: 2 }).accepted).toBeTrue();
-            expect(next()).toBe(follow ? 13 : 8);
-            const laser = fixture.equipmentComponent('ISMediumLaser');
-            expect(fixture.instance.dispatch({ type: 'fire-weapons', selections: [{ weaponId: laser.id }] }).accepted).toBeTrue();
-            expect(next()).toBe(follow ? 16 : 8);
-            // A NEXT tapped onto the calculation drops the adjustment.
-            expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: projection().projected, follow }).accepted)
-                .toBeTrue();
-            expect(fixture.instance.query().heatState().pendingOffset).toBe(follow ? 0 : undefined);
+            // Same +6 net as the CRB-20, using the fixture's 10 sinks and a 14-heat selection.
+            const selected = () => projectTurnHeatIfFired(projection(), 14, new Set()).projected;
+            unit.dispatch({ type: 'set-pending-heat', heat: 6 });
+            unit.dispatch({ type: 'apply-heat' });
+            unit.dispatch({ type: 'end-turn', policy: 'manual' });
+            unit.dispatch({ type: 'declare-mek-movement', declaration: { mode: 'run', distance: 1, boosterComponentIds: [] } });
+            expect(selected()).toBe(12);
+            unit.dispatch({ type: 'set-pending-heat', heat: 4 });
+            expect(selected()).toBe(12);
+            expect(unit.dispatch({ type: 'apply-heat' }).changed).toBeTrue();
+            expect(unit.query().heatState()).toEqual({ current: 4, previous: 6, heatsinksOff: 0 });
+            expect([projection().generated, projection().remainingDissipation, selected()]).toEqual([2, 10, 10]);
+            unit.dispatch({ type: 'set-pending-heat', heat: 28 });
+            unit.dispatch({ type: 'end-turn', policy: 'manual' });
+            expect(unit.query().heatState()).toEqual({ current: 4, previous: 6, heatsinksOff: 0 });
         });
     }
 
-    it('stores a following NEXT where it stands, so the sheet, a reload and APPLY HEAT all see the same value', () => {
-        const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:next-apply-moved');
-        expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 8, follow: true }).accepted).toBeTrue();
-        // 15 outside heat against 10 sinks calculates to 5, so NEXT stands at 13: +8.
-        expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).accepted)
-            .toBeTrue();
-        expect(fixture.instance.snapshot().heat).toEqual(jasmine.objectContaining({ pendingOverride: 13, pendingOffset: 8 }));
-        const sheet = projectMekRecordSheet(fixture.entity, fixture.index, fixture.instance.ruleset(),
-            fixture.instance.snapshot(), fixture.instance.query(), emptyCBTEncounterSnapshot(), null, true, {});
-        expect(sheet.heat.pendingOverride).toBe(13);
-        // Setting NEXT where it already stands changes nothing.
-        expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 13, follow: true }).changed).toBeFalse();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
-        expect(fixture.instance.query().heatState().current).toBe(13);
+    it('keeps an edit fixed when heat arrives and leaves those sources for automatic resolution', () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const unit = fixture.instance;
+        unit.dispatch({ type: 'set-pending-heat', heat: 8 });
+        unit.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' });
+        const sheet = projectMekRecordSheet(fixture.entity, fixture.index, unit.ruleset(),
+            unit.snapshot(), unit.query(), emptyCBTEncounterSnapshot(), null, true, {});
+        expect(sheet.heat.pendingOverride).toBe(8);
+        expect(unit.dispatch({ type: 'set-pending-heat', heat: 8 }).changed).toBeFalse();
+        unit.dispatch({ type: 'apply-heat' });
+        expect(unit.query().heatState().current).toBe(8);
+        expect(unit.query().turnState().heatDissipationConsumed).toBeUndefined();
+        unit.dispatch({ type: 'end-turn', policy: 'automatic' });
+        expect(unit.query().heatState().current).toBe(13);
     });
 
-    it('keeps a NEXT held at 0 where the player set it when they set it there again', () => {
-        const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:next-clamped');
-        // 15 outside heat against 10 sinks calculates to 5; NEXT at 0 is the player's -5.
-        expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).accepted)
-            .toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 0, follow: true }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 0, follow: true }).changed).toBeFalse();
-        expect(fixture.instance.query().heatState()).toEqual(jasmine.objectContaining({ pendingOverride: 0, pendingOffset: -5 }));
-    });
-
-    it('treats clearing a NEXT that is not set as no change', () => {
+    it('treats clearing an absent preview as no change', () => {
         const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:next-clear-absent');
         const revision = fixture.instance.snapshot().stateRevision;
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: null }).changed).toBeFalse();
         expect(fixture.instance.snapshot().stateRevision).toBe(revision);
-    });
-
-    it('ends the turn on a following NEXT exactly where APPLY HEAT at the time would have', () => {
-        const ending = (applyFirst: boolean) => {
-            const fixture = createDirectMekRuntimeFixture('core-2026', `unit:heat:next-apply-${applyFirst}`);
-            expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 8, follow: true }).accepted).toBeTrue();
-            if (applyFirst) expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
-            expect(fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).accepted)
-                .toBeTrue();
-            expect(fixture.instance.dispatch({ type: 'end-turn', policy: 'automatic' }).accepted).toBeTrue();
-            return fixture.instance.query().heatState().current;
-        };
-        expect([ending(false), ending(true)]).toEqual([13, 13]);
     });
 
     it('counts only the heat a settled source adds afterwards', () => {
@@ -474,7 +445,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
 
         expect(hit(first!.id).accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: projection().projected }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
         // A second engine hit makes the engine 10 heat, 5 of it settled already.
         expect(hit(second!.id).accepted).toBeTrue();
         const engineHeat = (sources: readonly { id: string; value: number }[]) =>
@@ -486,7 +457,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
     it('gives back booked dissipation the unit can no longer cool, keeping heat tracking', () => {
         const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:over-booked');
         const state = fixture.instance.snapshot();
-        // APPLY HEAT booked 30 before a refit left the unit 10 sinks.
+        // Resolve booked 30 before a refit left the unit 10 sinks.
         const turn = canonicalizeMekTurnStateV2({ ...state.turn, heatDissipationConsumed: 30 });
         const scenario = { id: 'megamek' };
         const prepared = createMekRuntimeBinding(fixture.entity, fixture.index, 'core-2026', { ...state, turn }, undefined,
@@ -496,7 +467,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(result.kind === 'supported' && [result.projection.capacity, result.projection.projected]).toEqual([10, 20]);
     });
 
-    it('keeps the heat of a pending attack once APPLY HEAT applied it, even when the attack is cancelled', () => {
+    it('keeps the heat of a pending attack once Resolve applied it, even when the attack is cancelled', () => {
         const fixture = createDirectMekRuntimeFixture('core-2026', 'unit:heat:applied-pending');
         const projection = mekProjection(fixture);
         const attack = () => fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'pending' });
@@ -504,7 +475,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         // 15 outside heat against 10 sinks: 5.
         expect(attack().accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: 5 }).accepted).toBeTrue();
-        expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+        expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
         expect(fixture.instance.dispatch({ type: 'cancel-pending' }).accepted).toBeTrue();
         expect([fixture.instance.query().heatState().current, projection().projected]).toEqual([5, 5]);
         // The attack entered again adds nothing the player already applied.
@@ -512,7 +483,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(projection().projected).toBe(5);
     });
 
-    it('adds the heat of a charged capacitor once when its PPC fires after APPLY HEAT settled the charge', () => {
+    it('adds the heat of a charged capacitor once when its PPC fires after Resolve settled the charge', () => {
         const fire = (applyFirst: boolean) => {
             const fixture = createDirectMekRuntimeFixture('core-2026', `unit:heat:ppc-${applyFirst}`);
             const weapon = fixture.equipmentComponent('Test PPC');
@@ -524,7 +495,7 @@ describe('origin/next Mek movement and engine heat parity', () => {
             if (applyFirst) {
                 expect(fixture.instance.dispatch({ type: 'set-pending-heat', heat: mekProjection(fixture)().projected })
                     .accepted).toBeTrue();
-                expect(fixture.instance.dispatch({ type: 'apply-heat' }).accepted).toBeTrue();
+                expect(fixture.instance.dispatch({ type: 'apply-heat', settle: true }).accepted).toBeTrue();
             }
             // The panel and the fire plan add what `ppcCapacitorFiringHeat` says.
             const capacitorHeat = ppcCapacitorFiringHeat(turn(), weapon.id);

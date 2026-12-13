@@ -196,6 +196,11 @@ describe('construction equipment warehouse', () => {
     flags: ['F_MEK_EQUIPMENT', 'F_JUMP_JET'],
     stats: { tonnage: 'variable', criticalSlots: 1 },
   });
+  const directLaser = new WeaponEquipment({
+    id: 'Direct laser', name: 'Direct laser', type: 'weapon', tech,
+    flags: ['F_MEK_WEAPON', 'F_ENERGY', 'F_DIRECT_FIRE'],
+    stats: { tonnage: 5, criticalSlots: 2 },
+  });
   const massEquipment = [isTargetingComputer, clanTargetingComputer, variableJet];
   const registry = createTestEquipmentRegistry(
     Object.fromEntries(
@@ -206,6 +211,7 @@ describe('construction equipment warehouse', () => {
         ...fascamAmmo,
         ammoSortControl,
         ...massEquipment,
+        directLaser,
         autocannon,
         tankEquipment,
         buildingLaser,
@@ -1063,6 +1069,55 @@ describe('construction equipment warehouse', () => {
         .toEqual([fascamBv, fascamBv]);
       expect(editor.filteredEquipment()).toEqual(tw ? [ammoSortControl, ...fascamAmmo] : [...fascamAmmo, ammoSortControl]);
     }
+  });
+
+  it('resizes a mounted targeting computer in place, repacking adjacent equipment on growth and shrink', () => {
+    const mounts = () => editor.entity().equipment();
+    const computer = () => mounts().find(m => m.equipmentId === isTargetingComputer.id)!;
+    const rows = () => computer().placements?.map(p => p.slotIndex);
+    const neighbour = () => mounts().find(m => m.equipmentId === weapons[0].id)!.placements![0].slotIndex;
+    editor.install(directLaser, 'RA');
+    editor.install(isTargetingComputer, 'RT');
+    editor.install(weapons[0], 'RT');
+    const id = computer().mountId;
+    expect([rows(), neighbour()]).toEqual([[0, 1], 2]);
+    editor.install(directLaser, 'LA');
+    expect([computer().mountId, computer().location, rows(), neighbour()]).toEqual([id, 'RT', [0, 1, 2], 3]);
+    editor.remove(mounts().find(m => m.equipmentId === directLaser.id && m.location === 'LA')!);
+    expect([rows(), neighbour()]).toEqual([[0, 1], 2]);
+    editor.remove(mounts().find(m => m.equipmentId === directLaser.id)!);
+    expect([computer().placedCriticalSlotCount, neighbour()]).toEqual([0, 0]);
+    editor.undo();
+    expect(computer().placedCriticalSlotCount).toBe(2);
+    editor.redo();
+    expect([computer().location, computer().placedCriticalSlotCount]).toEqual(['RT', 0]);
+    editor.install(directLaser, 'LA');
+    expect(computer().placedCriticalSlotCount).toBe(2);
+    expect(editor.validation().messages.some(m => m.code === 'CRIT_ALLOCATION_COUNT')).toBeFalse();
+  });
+
+  it('sizes an installed Clan targeting computer by its own tech base on a mixed-tech chassis', () => {
+    editor.entity().mixedTech.set(true);
+    editor.install(directLaser, 'RA');
+    editor.install(clanTargetingComputer, 'RT');
+    const slots = () => editor.entity().equipment().find(m => m.equipmentId === clanTargetingComputer.id)?.placedCriticalSlotCount;
+    expect(slots()).toBe(1);
+    editor.install(directLaser, 'LA');
+    expect(slots()).toBe(2);
+  });
+
+  it('moves only an oversized targeting computer to Unallocated and warns the player', () => {
+    editor.install(directLaser, 'RA');
+    editor.install(isTargetingComputer, 'CT');
+    const computer = editor.entity().equipment().find(m => m.equipmentId === isTargetingComputer.id)!;
+    expect(computer.placedCriticalSlotCount).toBe(2);
+    editor.install(directLaser, 'LA');
+    expect(editor.unallocated().map(m => m.mountId)).toEqual([computer.mountId]);
+    expect(editor.unallocatedOpen()).toBeTrue();
+    expect(TestBed.inject(ToastService).showToast).toHaveBeenCalledWith(jasmine.stringMatching(/Targeting Computer.*3.*CT/), 'info');
+    editor.undo();
+    expect(editor.unallocated()).toEqual([]);
+    expect(editor.entity().equipment().find(m => m.equipmentId === isTargetingComputer.id)?.placedCriticalSlotCount).toBe(2);
   });
 
   it('recalculates targeting-computer palette mass, inspector mass and Tons sorting as weapons are installed and removed', async () => {

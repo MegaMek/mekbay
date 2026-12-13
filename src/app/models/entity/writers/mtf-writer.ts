@@ -15,6 +15,7 @@ import {
   formatCriticalSlotEquipment,
   MEK_SLOTS_PER_LOCATION,
 } from '../types';
+import { isTargetingComputerEquipment } from '../utils/targeting-computer';
 import { isStandardCaseEquipment } from '../../case-equipment.model';
 import { isJumpJetEquipment } from '../../jump-equipment.model';
 import {
@@ -249,6 +250,8 @@ function writeMovement(entity: MekEntity, lines: string[]): void {
     const eq = m.equipment;
     if (!eq) return false;
     if (eq.type !== 'misc') return false;
+    // A computer can temporarily occupy no rows while the player replaces the last applicable weapon.
+    if (isTargetingComputerEquipment(eq)) return !m.placedCriticalSlotCount && m.getNumCriticalSlots(entity) === 0;
     if (eq.critSlots !== 0) return false;
     if (isStandardCaseEquipment(eq) && entity.techBase() === 'Clan' && entity.supportsAutomaticClanCaseAt(m.location))
       return false;

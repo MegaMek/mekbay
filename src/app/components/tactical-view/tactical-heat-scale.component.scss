@@ -12,6 +12,9 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; }
 .heat-value input { width: 56px; height: 26px; padding: 2px 6px; border: 1px solid var(--border-color); background: var(--background-color); color: var(--text-color); font: inherit; font-size: .9rem; font-weight: 700; }
 .cooling strong { color: var(--text-color); font-size: .9rem; }
 .apply-heat { min-width: 78px; min-height: 26px; padding: 2px 10px; font-size: .75rem; font-variant-numeric: tabular-nums; }
+.heat-edit { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding: 6px 8px; font-size: .75rem; color: var(--text-color-secondary); }
+.heat-edit span { flex: 1 1 140px; }
+.heat-edit .bt-button { min-height: 32px; padding: 4px 8px; font-size: inherit; white-space: nowrap; }
 .apply-heat:disabled { opacity: .4; cursor: default; }
 
 [data-tone='current'] { --marker-color: var(--text-color); }
@@ -34,7 +37,7 @@ h2 { margin: 0; font-size: 14px; font-weight: 600; }
 [data-kind='pilot-damage'] { --mark-color: #ff83b4; }
 
 /* The scale: one cell per heat level, printing the effect that starts there, like the paper sheet. */
-.heat-track { position: relative; display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 30px 1px; padding: 22px 8px 20px; touch-action: none; user-select: none; }
+.heat-track { position: relative; display: grid; grid-template-columns: repeat(32, minmax(0, 1fr)); gap: 30px 1px; padding: 22px 8px 20px; touch-action: pan-y pinch-zoom; user-select: none; }
 .heat-track:focus-visible { outline: 2px solid var(--primary-focus-color); outline-offset: -2px; }
 .heat-slot {
     @include heat.colors;

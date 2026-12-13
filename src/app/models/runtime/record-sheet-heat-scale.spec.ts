@@ -27,19 +27,19 @@ describe('recordSheetHeatScale', () => {
         });
     });
 
-    it('ends the bar on NEXT, keeps the calculated projection beside it, and hides a coincident previous', () => {
+    it('keeps the calculated bar while editing and hides a coincident previous marker', () => {
         const source = snapshot();
         expect(recordSheetHeatScale({ ...source, heat: { ...source.heat, pendingOverride: 4 } })).toEqual({
             current: 10, pending: 4, previous: undefined, projection: 0,
-            selectedWeapons: undefined, outcome: 4,
+            selectedWeapons: undefined, outcome: 0,
         });
     });
 
-    it('draws no bar with heat resolution off until NEXT is set', () => {
+    it('draws no bar with heat resolution off, even with a preview', () => {
         const source = { ...snapshot('manual'), endTurnCalculatesHeat: false };
         expect(recordSheetHeatScale(source).outcome).toBeUndefined();
         expect(recordSheetHeatScale(source).projection).toBe(0);
-        expect(recordSheetHeatScale({ ...source, heat: { ...source.heat, pendingOverride: 6 } }).outcome).toBe(6);
+        expect(recordSheetHeatScale({ ...source, heat: { ...source.heat, pendingOverride: 6 } }).outcome).toBeUndefined();
     });
 
     it('ends the bar on the calculated heat under Ask as under Yes', () => {
@@ -109,24 +109,7 @@ describe('recordSheetHeatScale', () => {
         expect(fewer.selectedWeapons).toBe(13);
     });
 
-    it('shows how far a following NEXT stands from the calculated heat, and nothing when it sits on it', () => {
-        const source = snapshot();
-        // The stored heat holds NEXT where it stands (`followCalculatedHeat`).
-        const scale = (projected: number, next: number, pendingOffset: number) => recordSheetHeatScale({
-            ...source,
-            heat: { ...source.heat, pendingOverride: next, pendingOffset },
-            heatProjection: { kind: 'supported', projection: { ...source.heatProjection.projection, projected } },
-        });
-        expect(scale(5, 8, 3).adjustment).toBe(3);
-        expect(scale(5, 3, -2).adjustment).toBe(-2);
-        expect(scale(5, 5, 0).adjustment).toBeUndefined();
-        // NEXT held at 0 shows the adjustment it makes, not the offset it was set with.
-        expect(scale(2, 0, -5).adjustment).toBe(-2);
-        // A selected weapon's coolant heat moves the projection, not the offset NEXT keeps from the saved facts.
-        expect(scale(6, 8, 3).adjustment).toBe(3);
-    });
-
-    it('previews selected weapons after APPLY HEAT without cooling the settled heat again', () => {
+    it('previews selected weapons after Resolve without cooling the settled heat again', () => {
         const source = snapshot('manual');
         const id = 'laser' as ComponentId;
         // A 3-heat laser and an arrow of 5 were applied against 10 sinks, booking 3 of them.
@@ -154,6 +137,6 @@ describe('recordSheetHeatScale', () => {
         expect(scale.current).toBe(44);
         expect(scale.pending).toBe(52);
         expect(scale.projection).toBeUndefined();
-        expect(scale.outcome).toBe(52);
+        expect(scale.outcome).toBeUndefined();
     });
 });

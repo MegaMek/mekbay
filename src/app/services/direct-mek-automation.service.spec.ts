@@ -625,10 +625,8 @@ describe('DirectMekAutomationService', () => {
 
     it('reports automatically resolved heat through the shared automation notifier', async () => {
         const harness = createHarness();
-        // The player's arrow is the turn's heat, so the automation settles it and names the player's adjustment. Under
-        // heat resolution Yes the force sets NEXT to follow the calculation.
-        expect(harness.fixture.instance.dispatch({ type: 'set-pending-heat', heat: 10, follow: true }).accepted)
-            .toBeTrue();
+        generateHeat(harness);
+        setPendingHeat(harness, 10);
         const prepared = await service.prepareCommand(harness.force, harness.instanceId, {
             type: 'end-turn',
             policy: 'manual',
@@ -643,7 +641,7 @@ describe('DirectMekAutomationService', () => {
         expect(showAutomationToast).toHaveBeenCalledOnceWith(
             String(harness.instanceId),
             jasmine.any(String),
-            'Heat and dissipation: Heat 0 → 10 (adjustment +10)',
+            'Heat and dissipation: Heat 0 → 5',
             'info',
         );
     });
@@ -679,10 +677,11 @@ describe('DirectMekAutomationService', () => {
         }));
     });
 
-    it('applies NEXT at End Turn whether the heat review is skipped or heat automation is off', async () => {
+    it('discards unapplied heat when the player declines the calculation or turns automation off', async () => {
         automationModes['heatAndDissipationResolution'] = 'ask';
         resolveAutomation.and.resolveTo(new Set<string>());
         const skippedHarness = createHarness();
+        generateHeat(skippedHarness);
         setPendingHeat(skippedHarness, 10);
         const skipped = await service.prepareCommand(skippedHarness.force, skippedHarness.instanceId, {
             type: 'end-turn',
@@ -696,11 +695,12 @@ describe('DirectMekAutomationService', () => {
             skipped,
             skippedHarness.dispatch,
         )).not.toBeNull();
-        expect(skippedHarness.fixture.instance.query().heatState().current).toBe(10);
+        expect(skippedHarness.fixture.instance.query().heatState().current).toBe(0);
         expect(skippedHarness.fixture.instance.query().heatState().pendingOverride).toBeUndefined();
 
         automationModes['heatAndDissipationResolution'] = 'no';
         const manualHarness = createHarness();
+        generateHeat(manualHarness);
         setPendingHeat(manualHarness, 10);
         const manual = await service.prepareCommand(manualHarness.force, manualHarness.instanceId, {
             type: 'end-turn',
@@ -714,7 +714,7 @@ describe('DirectMekAutomationService', () => {
             manual,
             manualHarness.dispatch,
         )).not.toBeNull();
-        expect(manualHarness.fixture.instance.query().heatState().current).toBe(10);
+        expect(manualHarness.fixture.instance.query().heatState().current).toBe(0);
         expect(manualHarness.fixture.instance.query().heatState().pendingOverride).toBeUndefined();
     });
 
@@ -1321,20 +1321,17 @@ describe('DirectMekAutomationService', () => {
         expect(event.breakdown.map(row => row.label)).not.toContain('Dissipation');
     });
 
-    it('ends the turn on a NEXT the player set without putting it up for review', async () => {
+    it('reviews calculated heat even with an unconfirmed scale edit', async () => {
         automationModes['heatAndDissipationResolution'] = 'ask';
         const harness = createHarness();
-        expect(harness.fixture.instance.dispatch({ type: 'set-pending-heat', heat: 8, follow: true }).accepted).toBeTrue();
-        expect(harness.fixture.instance.dispatch({ type: 'add-outside-heat', amount: 15, target: 'committed' }).accepted)
-            .toBeTrue();
-        const next = harness.fixture.instance.query().heatState().pendingOverride!;
-
+        generateHeat(harness);
+        setPendingHeat(harness, 8);
         const prepared = await service.prepareCommand(harness.force, harness.instanceId, { type: 'end-turn', policy: 'manual' });
-        // No heat calculation is offered for review: End Turn applies NEXT as APPLY HEAT does.
         const reviewed = resolveAutomation.calls.allArgs().flatMap(args => args[1] as readonly { readonly breakdown?: unknown }[]);
-        expect(reviewed.every(event => event.breakdown === undefined)).toBeTrue();
+        expect(reviewed.some(event => event.breakdown !== undefined)).toBeTrue();
         expect(await service.settleBeforeCommand(harness.force, harness.instanceId, prepared, harness.dispatch)).not.toBeNull();
-        expect(harness.fixture.instance.query().heatState().current).toBe(next);
+        expect(harness.fixture.instance.query().heatState().current).toBe(5);
+        expect(harness.fixture.instance.query().heatState().pendingOverride).toBeUndefined();
     });
 
     it('reviews every Mek in one end-turn heat batch before committing any turn', async () => {
