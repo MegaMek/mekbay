@@ -46,7 +46,11 @@
                 <!-- Each missile attack that hits gets its own answer, in its own row (TW p. 129, Core p. 206). -->
                 <ng-template #defense let-w>
                     <div class="defense-prompt">
-                        <span class="defense-label">Defending AMS</span>
+                        @if (row.target.profiles[w].apolloSaturation) {
+                            <p>Any unit in the hex may engage with one eligible AMS. Choose only one for this attack.</p>
+                        } @else {
+                            <span class="defense-label">Defending AMS</span>
+                        }
                         @if (row.target.profiles[w].aerospace) {
                             <label>Systems engaging <input #mounts type="number" min="0" max="128" step="1" value="0" /></label>
                             <button type="button" class="bt-button" (click)="confirmManualDefense(t,w,mounts.valueAsNumber)">Confirm</button>

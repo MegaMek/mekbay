@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { NgTemplateOutlet } from '@angular/common';
+import { apolloSaturationDamage } from '../../models/apollo-mode.model';
 import { battleArmorMissileColumns } from '../../utils/cluster-hit-table';
 import { physicalAttackTroopersHit } from '../../models/rules/physical-attack-rules';
 import { isInfantryEntity } from '../../models/entity/utils/entity-type-guards';
@@ -155,6 +156,7 @@ export class AttackReportComponent {
 
     protected readonly clusterModifiers = CLUSTER_MODIFIERS;
     protected readonly missileColumns = battleArmorMissileColumns;
+    protected readonly saturationDamage = apolloSaturationDamage;
     protected readonly infernoLabel = INFERNO_LABEL;
 
     /** The totals a roll of this many dice can show: 1D6 (punch and kick tables), 2D6, or 3D6 (plasma). */

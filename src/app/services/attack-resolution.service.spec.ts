@@ -219,6 +219,41 @@ describe('AttackResolutionService hit locations', () => {
         expect(service.artilleryArrival(member)).toEqual(jasmine.objectContaining({ due: true, waitingForPhase: null }));
     });
 
+    it('resolves the catalog MRM 30 in both Apollo modes against an immobile target under Core', async () => {
+        const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
+        const entity = new TestTankEntity(catalog);
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e1');
+        entity.uuid.set(uuid);
+        const mount = addTestEquipment(entity, catalog.findEquipment('ISMRM30')!, { location: 'Front' });
+        entity.linkEquipment(addTestEquipment(entity, catalog.findEquipment('ISApollo')!, { location: 'Front' }), mount);
+        addTestEquipment(entity, catalog.findEquipment('IS MRM 30 Ammo')!, { location: 'Body', shotsCount: 8 });
+        const componentId = componentIdForMount(mount);
+        const unit = createNonMekUnit(entity, { instanceId: 'apollo', uuid, deployment: { id: 'default' },
+            scenario: { id: 'megamek', ruleset: 'core-2026' }, initialStateProfileId: 'pristine' });
+        const targetId = asEncounterTargetId('target');
+        const registry = { revision: 0, targets: [{ id: targetId, letter: 'A', color: '#abc', name: 'Target',
+            unitType: 'mek-biped', tnCalculator: { immobile: true } }] } as const;
+        for (const edit of [{ kind: 'set-target-facts', targetId, facts: { distance: 5 } },
+            { kind: 'set-component-selection', componentId, selection: { kind: 'target', targetId } }] as const) {
+            expect(unit.dispatchAttackerTargeting({ type: 'edit-attacker-targeting', edit }, registry, false).accepted).toBeTrue();
+        }
+        const member = { entity, id: unit.instanceId, force: { getUnitSnapshot: () => null } } as unknown as CBTForceMember;
+        const attack = () => {
+            const panel = projectNonMekEquipmentPanel(entity, unit.getIndex(), 'core-2026', unit.snapshot(), unit.query(), registry, {});
+            return TestBed.inject(AttackResolutionService)['attackTargets'](member, panel, {
+                gunnery: 5, pilotingSkill: 5, movementMode: 'stationary', allowExtremeRange: false, missingMovementModifier: false,
+                attackModifierBreakdown: [], c3Available: false, c3DegradationSource: 'none',
+            })[0].profiles[0];
+        };
+        const standard = attack();
+        expect(resolveWeaponAttack(standard, [6, 6], [2, 3]).groups).toEqual([5, 5, 5, 3]);
+        expect(unit.dispatch({ type: 'set-component-mode', componentId, mode: 'Saturation' }).changed).toBeTrue();
+        const saturation = attack();
+        expect(saturation.targetNumber).toBe(standard.targetNumber + 4);
+        expect(resolveWeaponAttack(saturation, [6, 6], [2, 3]).groups).toEqual([5, 1]);
+        expect(resolveWeaponAttack(saturation, [6, 6], [2, 3], 0, [], 5).groups).toEqual([]);
+    });
+
     it('resolves an Arrow IV against the entered hex distance through the last mapsheet', async () => {
         const catalog = buildEquipmentRegistry(await (await fetch('/online-assets/static/equipment.json')).json());
         const entity = new TestTankEntity(catalog);
@@ -580,6 +615,38 @@ describe('AttackResolutionService hit locations', () => {
 });
 
 describe('incoming floating criticals', () => {
+    it('asks about one same-hex AMS before revealing saturation to a defender without its own system', async () => {
+        const force = Object.assign(Object.create(CBTForce.prototype), {
+            instanceId: () => 'force', readOnly: () => false, getCBTMembers: () => [member],
+            getUnitSnapshot: () => null, dispatchUnitCommand: jasmine.createSpy('dispatchUnitCommand'),
+            runAsOneUndoStep: (apply: () => Promise<boolean>) => apply(),
+        });
+        const member = new CBTForceMember('target', force, createDirectMekRuntimeFixture().entity);
+        const shown = jasmine.createSpy('createDialog').and.callFake((_component, { data }) => {
+            if (data.choosingDefenses) return { closed: of({ defenses: [{ weapon: 0, componentId: null }] }) };
+            expect(data.defenseDice.get(0)).toEqual([3]);
+            expect(data.event.weapons[0].cluster.hits).toBe(18);
+            expect(data.event.weapons[0].groups.map((g: { damage: number }) => g.damage)).toEqual([5, 1]);
+            return { closed: of(false) };
+        });
+        TestBed.configureTestingModule({ providers: [
+            { provide: OptionsService, useValue: { options: () => ({ CBTOptionalRules: {} }) } },
+            { provide: GameEventsService, useValue: { received: EMPTY } }, { provide: DialogsService, useValue: { createDialog: shown } },
+            { provide: InventoryControlOpforService, useValue: {} }, { provide: ForceWorkspaceCommandsService, useValue: { selectUnit: () => {} } },
+            { provide: ForceWorkspaceStateService, useValue: { loadedForces: () => [{ force }] } }, { provide: UnitNameService, useValue: { name: () => 'Target' } },
+            { provide: ToastService, useValue: { showToast: () => {} } },
+        ] });
+        await TestBed.inject(AttackResolutionService)['receive']('force', { kind: 'attack', id: 'sat', fromForce: 'other',
+            fromUnit: 'attacker', attacker: 'Templar', toUnit: 'target', turn: 0, arc: 'front', weapons: [{
+                name: 'MRM 30 · Saturation', types: ['M', 'C', 'AE'], targetNumber: 4, toHit: [3, 3],
+                cluster: { apolloSaturation: true, projectiles: 30, hits: 24, dice: [4, 5], modifier: 0 },
+                groups: [5, 3].map(damage => ({ location: [3, 3], aux: 1, damage })),
+                ams: { die: 3, damage: [5, 1], hits: 18, heat: 0 },
+            }] }, null);
+        expect(shown).toHaveBeenCalledTimes(2);
+        expect(force.dispatchUnitCommand).not.toHaveBeenCalled();
+    });
+
     it('spends two bearing AMS on confirmation before revealing AV; ignoring the damage cannot refund them', async () => {
         const gun = new WeaponEquipment({ id: 'ams', name: 'AMS', type: 'weapon', flags: ['F_AMS', 'F_BALLISTIC'],
             weapon: { heat: 1, rackSize: 2, ammoType: 'AMS' } });

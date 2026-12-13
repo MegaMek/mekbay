@@ -107,7 +107,7 @@ export class ClusterTableDialogComponent {
         : clusterTableForUnit(this.data.unit);
     readonly tableGroups = REFERENCE_TABLE_GROUPS;
     readonly physicalRows = mekPhysicalLocationTableRows(this.table.hitLocationTable ?? 'biped', this.gameRules.id);
-    private readonly allNotes = referenceTableNotes(this.table.hitLocationTable, this.table.equipment);
+    private readonly allNotes = referenceTableNotes(this.table, this.gameRules.id);
     readonly clusterNotes = this.allNotes.filter(note => note.id !== 'tripodLeg');
 
     readonly selectedOptionId = signal<ReferenceTableOptionId>(defaultReferenceTableOption(

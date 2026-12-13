@@ -5,7 +5,7 @@
 import { AmmoEquipment, findIntrinsicAmmoForWeapon, precisionAmmoMovementModifier, weaponTypesWithAmmo, type WeaponEquipment } from '../models/equipment.model';
 import { resolveAmmoWeaponProfile } from '../models/ammo-weapon-profile.model';
 import { artemisClusterBonus, artemisKind, firesArtemisAmmo, isArtemisCompatibleWeapon, isArtemisEquipment, type ArtemisKind } from '../models/artemis-equipment.model';
-import { isApolloCompatibleWeapon, isApolloLink } from '../models/apollo-mode.model';
+import { isApolloCompatibleWeapon, isApolloLink, mrmClusterModifier } from '../models/apollo-mode.model';
 import { BOMBAST_LASER_DAMAGE_12_MODE, bombastLaserEquipmentProfile } from '../models/bombast-laser-mode.model';
 import { riscLaserPulseHeat, riscLaserPulseToHitAdjustment } from '../models/risc-laser-mode.model';
 import { CORE_2026_GAME_RULES as rules, type ToHitAdjustment } from '../models/rules/game-rules';
@@ -178,7 +178,7 @@ function groundDamage(
   });
   if (locksOnTarget(weapon)) return { damage: maximum };
   if (weapon.rackSize > 0 && (damage === 'cluster' || isFusilladeLauncher(weapon))) {
-    const bonus = isApolloCompatibleWeapon(weapon) && !apollo ? -1
+    const bonus = isApolloCompatibleWeapon(weapon) ? mrmClusterModifier(rules.id, apollo)
       : isHagEquipment(weapon) ? HAG_SHORT_RANGE_CLUSTER_BONUS : artemisClusterBonus(weapon, artemis);
     return { damage: maximum / weapon.rackSize, cluster: { size: weapon.rackSize, bonus } };
   }

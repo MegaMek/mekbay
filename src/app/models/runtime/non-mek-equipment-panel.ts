@@ -11,7 +11,7 @@ effectiveAerospaceMaximumBracket,
 import { compareText } from '../../utils/string.util';
 import { resolveAmmoWeaponProfile } from '../ammo-weapon-profile.model';
 import { activeArtemisKind, artemisVToHitAdjustment, type ArtemisKind } from '../artemis-equipment.model';
-import { apolloToHitAdjustment } from '../apollo-mode.model';
+import { APOLLO_SATURATION_MODE, APOLLO_STANDARD_MODE, apolloToHitAdjustment } from '../apollo-mode.model';
 import { bombastLaserEquipmentProfile } from '../bombast-laser-mode.model';
 import type { CBTRuleset } from '../cbt-ruleset.model';
 import type { BaseEntity } from '../entity/base-entity';
@@ -480,7 +480,7 @@ function projectComponent(
     const rules = gameRulesFor(ruleset);
     const attachments = entity.getLinkingMounts(mount);
     const statusOf = (source: EntityMountedEquipment) => query.componentStatus(asComponentId(source.mountId), 'committed');
-    const { modifiers, fireControl, fireControlStatus } = equipmentPanelAttachments(attachments, statusOf);
+    const { modifiers, fireControl, fireControlStatus, apollo } = equipmentPanelAttachments(attachments, statusOf);
     const insulationWeakened = laserInsulatorWeakened(attachments, source => statusOf(source) === 'available');
     const pulseModule = attachments.find(source => isRiscLaserPulseModule(source.equipment));
     const pulsed = !!pulseModule && statusOf(pulseModule) === 'available'
@@ -528,6 +528,7 @@ function projectComponent(
         ? new Set(weaponTypesWithAmmo(equipment, selectedAmmo))
         : new Set<WeaponType>();
     if (pulsed) weaponTypes.add('P');
+    if (apollo && mode === APOLLO_SATURATION_MODE && rules.supportsApolloSaturationMode) weaponTypes.add('AE');
     const effectiveWeaponTypes = equipment instanceof WeaponEquipment
         ? Object.freeze([...new Set([
             ...(heatOrDamageWeapon
@@ -588,6 +589,7 @@ function projectComponent(
                 : Object.freeze([...hit!.default.profile]),
             hitModifierBreakdown: Object.freeze([...hit!.default.modifierBreakdown]),
             ...(artemis === null ? {} : { artemis }),
+            ...(apollo ? { apollo: true as const } : {}),
             ...(artemisVToHit === null ? {} : { artemisVModifier: artemisVToHit.modifier }),
             ...(targetSubject?.maximumRange === undefined ? {} : { mediumRangeLimit: true as const }),
             artilleryRange: targetSubject?.artilleryRange,
@@ -624,7 +626,7 @@ function projectComponent(
         ...(previewStatus !== 'destroyed' && componentAutocannonHit(state, componentId, 'preview') ? { autocannonHit: true as const } : {}),
         modes: aerospaceShots > 1 ? [] : mode === 'Jettisoned' ? [mode] : modeDefinition.modes,
         ...(modeDefinition.defaultMode === undefined ? {} : { defaultMode: modeDefinition.defaultMode }),
-        ...(mode === undefined ? {} : { mode }),
+        ...(mode === undefined ? {} : { mode: !apollo && mode === APOLLO_SATURATION_MODE ? APOLLO_STANDARD_MODE : mode }),
         jammed: componentState?.jammed === true,
         ...(insulationWeakened === undefined ? {} : { heatWeakened: insulationWeakened }),
         ...(modifiers.length === 0 ? {} : { modifiers }),

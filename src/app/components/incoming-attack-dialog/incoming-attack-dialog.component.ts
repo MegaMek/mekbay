@@ -32,7 +32,7 @@ import {
     type AttackReportWeapon,
 } from '../attack-report/attack-report.component';
 
-export type IncomingAttackChoice = boolean | Readonly<{ buildingLocation?: string; defenses: readonly Readonly<{ weapon: number; componentId: ComponentId }>[] }>;
+export type IncomingAttackChoice = boolean | Readonly<{ buildingLocation?: string; defenses: readonly DefenseAssignment[] }>;
 
 export interface IncomingAttackDialogData {
     readonly event: AttackEvent;
@@ -76,13 +76,16 @@ export class IncomingAttackDialogComponent {
     protected defenseChoices(weapon: number) {
         return availableMissileDefenses(this.data.member, this.data.event, weapon, []);
     }
-    protected selected(weapon: number, id: ComponentId): boolean {
+    protected selected(weapon: number, id: ComponentId | null): boolean {
         return this.defenses().some(a => a.weapon === weapon && a.componentId === id);
     }
-    protected canAssign(weapon: number, id: ComponentId): boolean {
-        return this.selected(weapon, id) || availableMissileDefenses(this.data.member, this.data.event, weapon, this.defenses()).some(s => s.id === id);
+    protected canAssign(weapon: number, id: ComponentId | null): boolean {
+        if (this.selected(weapon, id)) return true;
+        if (id === null) return !!this.data.event.weapons[weapon].cluster?.apolloSaturation
+            && !this.defenses().some(a => a.weapon === weapon);
+        return availableMissileDefenses(this.data.member, this.data.event, weapon, this.defenses()).some(s => s.id === id);
     }
-    protected toggle(weapon: number, componentId: ComponentId): void {
+    protected toggle(weapon: number, componentId: ComponentId | null): void {
         if (this.selected(weapon, componentId)) this.defenses.update(rows => rows.filter(a => a.weapon !== weapon || a.componentId !== componentId));
         else if (this.canAssign(weapon, componentId)) this.defenses.update(rows => [...rows, { weapon, componentId }]);
     }

@@ -84,7 +84,11 @@ export interface AttackWeaponReport {
     readonly partialCover?: true;
     readonly targetNumber: number;
     readonly toHit: TwoDice;
-    readonly cluster?: Readonly<{ dice: TwoDice; additionalDice?: readonly TwoDice[]; modifier: number; projectiles: number; hits: number }>;
+    readonly cluster?: Readonly<{
+        dice: TwoDice; additionalDice?: readonly TwoDice[]; modifier: number; projectiles: number; hits: number;
+        /** Core p. 197. All occupants share this roll and one AMS decision. */
+        apolloSaturation?: true;
+    }>;
     /** The table an attack's groups are read on (`hitTableDice`); otherwise the standard 2D6 table. */
     readonly table?: Exclude<HitTable, 'standard'>;
     /** A hit also rolls on the Determining Critical Hits Table: a leg attack, battle armor's swarm damage. */
@@ -317,12 +321,15 @@ function parseWeaponReport(value: unknown): AttackWeaponReport | null {
     const diceCount = hitTableDice((table ?? 'standard') as HitTable);
     let parsedCluster: AttackWeaponReport['cluster'];
     if (cluster !== undefined) {
-        const { dice, additionalDice, modifier, projectiles, hits } = (cluster ?? {}) as Record<string, unknown>;
+        const { dice, additionalDice, modifier, projectiles, hits, apolloSaturation } = (cluster ?? {}) as Record<string, unknown>;
         if (!isTwoDice(dice) || !isInteger(modifier, -100, 100)
             || !isInteger(projectiles, 1, MAX_DAMAGE) || !isInteger(hits, 0, MAX_DAMAGE)) return null;
         if (additionalDice !== undefined && (!Array.isArray(additionalDice)
             || additionalDice.length !== battleArmorMissileColumns(projectiles).length - 1 || !additionalDice.every(isTwoDice))) return null;
+        if (apolloSaturation !== undefined && (apolloSaturation !== true || !types.includes('AE') || !types.includes('M')
+            || intercepted?.aerospace || additionalDice !== undefined || table !== undefined)) return null;
         parsedCluster = Object.freeze({ dice, modifier, projectiles, hits,
+            ...(apolloSaturation ? { apolloSaturation: true as const } : {}),
             ...(Array.isArray(additionalDice) ? { additionalDice: Object.freeze([...additionalDice]) } : {}) });
     }
     const parsedGroups = groups.map(group => {

@@ -164,6 +164,7 @@ export class MekRecordSheetLayout implements RecordSheetLayout {
                 svg,
                 entity,
                 at({ x: 249.366, y: 202.857, width: 145.6, height: 114 }),
+                request.ruleset,
             );
             drawAdvancedMovementCompass(svg, at({ x: 249.366, y: 322, width: 145.6, height: 70 }),
                 'lam-advanced-movement-compass',
@@ -173,6 +174,7 @@ export class MekRecordSheetLayout implements RecordSheetLayout {
                 svg,
                 entity,
                 at({ x: 249.366, y: 178.857, width: 145.6, height: 123 }),
+                request.ruleset,
             );
             drawMekPunchKickPanel(
                 svg,
@@ -191,6 +193,7 @@ export class MekRecordSheetLayout implements RecordSheetLayout {
                     width: 145.6,
                     height: 389.312 - referenceY,
                 }),
+                request.ruleset,
             );
         }
         await drawMekPaperdolls(svg, entity, at({ x: 402.966, y: 18, width: 173, height: 543 }), request.pipLayout);
@@ -2207,6 +2210,7 @@ export function drawMekHitLocationAndClusterPanel(
     svg: SVGSVGElement,
     entity: MekEntity,
     box: Box,
+    ruleset: CBTRuleset,
 ): void {
     const data = clusterTableForMekEntity(entity);
     const table = data.hitLocationTable ?? 'biped';
@@ -2231,7 +2235,7 @@ export function drawMekHitLocationAndClusterPanel(
         ...(table === 'tripod'
             ? ['†Roll 1d6 and apply modifier: 0-2: RL, 3-4: CL, 5-7: LL']
             : []),
-        ...recordSheetClusterNotes(data.equipment),
+        ...recordSheetClusterNotes(data, ruleset),
     ];
     drawMmlReferenceTableBody(body, {
         bodyWidth: box.width - 3,

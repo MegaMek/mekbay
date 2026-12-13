@@ -12,6 +12,7 @@ import type { TargetingTarget } from '../runtime/targeting-target';
 import { resolveAmmoWeaponProfile } from '../ammo-weapon-profile.model';
 import type { TnTargetUnitType } from '../target-number-calculator.model';
 import type { WeaponType } from '../weapon-types.model';
+import { isApolloCompatibleWeapon } from '../apollo-mode.model';
 import { isHagEquipment } from '../hag-mode.model';
 import { isFlamerEquipment } from '../flamer-mode.model';
 import {
@@ -635,7 +636,7 @@ export class GameRules extends CBTGameRules {
         if (isClawFlags(equipment.flags)) {
             return [0];
         }
-        if (equipment instanceof WeaponEquipment && equipment.hasFlag('F_MRM')) {
+        if (equipment instanceof WeaponEquipment && isApolloCompatibleWeapon(equipment)) {
             return [0];
         }
         return super.getRulesProfile(equipment);
@@ -799,7 +800,7 @@ export class TWGameRules extends CBTGameRules {
         if (isClawFlags(equipment.flags)) {
             return [1];
         }
-        if (equipment instanceof WeaponEquipment && equipment.hasFlag('F_MRM')) {
+        if (equipment instanceof WeaponEquipment && isApolloCompatibleWeapon(equipment)) {
             return [1];
         }
         return super.getRulesProfile(equipment);

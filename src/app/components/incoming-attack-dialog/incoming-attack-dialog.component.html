@@ -4,8 +4,14 @@
         <div class="body incoming-body">
             <strong>{{ data.event.attacker }} → {{ data.unitName }}</strong>
             @for (weapon of data.event.weapons; track $index; let w = $index) {
-                @if (defenseChoices(w).length) {
+                @let hexDefense = weapon.ams && weapon.cluster?.apolloSaturation;
+                @if (hexDefense || defenseChoices(w).length) {
                     <p>{{ weapon.name }} hit ({{ weapon.toHit[0] + weapon.toHit[1] }} against {{ weapon.targetNumber }})</p>
+                    @if (hexDefense) {
+                        <p>Choose at most one eligible AMS in the hex for this attack.</p>
+                        <label><input type="checkbox" [checked]="selected(w, null)" [disabled]="!canAssign(w, null)"
+                            (change)="toggle(w, null)" /> Another unit in this hex · record the use, heat and any ammo on its sheet</label>
+                    }
                     @for (system of defenseChoices(w); track system.id) {
                         <label><input type="checkbox" [checked]="selected(w, system.id)" [disabled]="!canAssign(w, system.id)"
                             (change)="toggle(w, system.id)" /> {{ system.label }}</label>

@@ -534,10 +534,10 @@ export function drawCompactVehicleCrewPanel(
  * The panel under Critical Damage: the Cluster Hits Table, or Notes for a unit without cluster weapons. It is the
  * sheet's center panel, which the unit's artwork replaces when the reader prefers artwork.
  */
-export function drawCompactVehicleCenterPanel(svg: SVGSVGElement, entity: BaseEntity, box: Box): void {
+export function drawCompactVehicleCenterPanel(svg: SVGSVGElement, entity: BaseEntity, box: Box, ruleset: CBTRuleset): void {
     const cluster = clusterTableForEntity(entity);
     const panel = cluster.clusterSizes.length > 0
-        ? drawClusterHitsReference(svg, box, cluster.clusterSizes, 'auto', recordSheetClusterNotes(cluster.equipment))
+        ? drawClusterHitsReference(svg, box, cluster.clusterSizes, 'auto', recordSheetClusterNotes(cluster, ruleset))
         : addFrame(svg, 'NOTES', box);
     panel.classList.add('referenceTable');
     panel.setAttribute('data-mekbay-region', 'center-panel');

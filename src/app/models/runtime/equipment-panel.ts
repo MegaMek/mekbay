@@ -208,6 +208,7 @@ export interface EquipmentPanelWeapon {
     /** Target-independent Artemis V modifier; indirect fire removes it per target. */
     readonly artemisVModifier?: number;
     readonly artemis?: ArtemisKind;
+    readonly apollo?: true;
     readonly mediumRangeLimit?: true;
     readonly ranges: readonly number[];
     readonly minimumRange: number;
@@ -254,7 +255,7 @@ export function equipmentPanelAttachments(
     mounts: readonly EntityMountedEquipment[],
     statusOf: (mount: EntityMountedEquipment) => EquipmentStatus,
 ) {
-    // Any Artemis guides its own missiles' attack values; Artemis V and Apollo also adjust the to-hit roll
+    // Keep the installed system for to-hit explanations, even when it can no longer guide the cluster roll.
     const fireControl = mounts.find(mount =>
         isArtemisEquipment(mount.equipment) || isApolloEquipment(mount.equipment));
     const modifiers = mounts.flatMap(mount => {
@@ -266,8 +267,9 @@ export function equipmentPanelAttachments(
             ...(status === 'available' ? {} : { status }),
         })];
     });
-    return { modifiers: Object.freeze(modifiers), fireControl: fireControl?.equipment,
-        fireControlStatus: fireControl ? statusOf(fireControl) : 'available' as const };
+    const fireControlStatus = fireControl ? statusOf(fireControl) : 'available';
+    return { modifiers: Object.freeze(modifiers), fireControl: fireControl?.equipment, fireControlStatus,
+        apollo: fireControlStatus === 'available' && isApolloEquipment(fireControl?.equipment) };
 }
 
 export interface EquipmentPanelWeaponDamage {
@@ -1610,7 +1612,7 @@ function projectMekEquipmentComponents(
             const bombastToHit = bombast === null
                 ? undefined
                 : bombastCharged ? 0 : bombast.toHitModifier;
-            const { modifiers, fireControl, fireControlStatus } = equipmentPanelAttachments(
+            const { modifiers, fireControl, fireControlStatus, apollo } = equipmentPanelAttachments(
                 component.kind === 'equipment' ? entity.getLinkingMounts(component.mount) : [],
                 mount => query.componentStatus(asComponentId(mount.mountId)),
             );
@@ -1737,6 +1739,7 @@ function projectMekEquipmentComponents(
                         : Object.freeze([...hit!.default.profile]),
                     hitModifierBreakdown: Object.freeze([...hit!.default.modifierBreakdown]),
                     ...(artemis === null ? {} : { artemis }),
+                    ...(apollo ? { apollo: true as const } : {}),
                     ...(artemisVToHit === null
                         ? {}
                         : { artemisVModifier: artemisVToHit.modifier }),

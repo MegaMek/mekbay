@@ -16,7 +16,10 @@ EquipmentInteractionKind,
 EquipmentInteractionQueryContext,
 } from './equipment-interaction';
 import { canPerformMekAction } from './mek-action-availability';
-import { nonMekComponentModes, nonMekHeatOrDamageWeapon, projectNonMekEscalatingFailureInteractions } from './non-mek-unit-instance';
+import { APOLLO_SATURATION_MODE } from '../apollo-mode.model';
+import { APOLLO_HANDLER_ID, apolloModeChoice } from './component-apollo';
+import { componentIdForMount } from './unit-runtime-index';
+import { nonMekApolloSource, nonMekComponentModes, nonMekHeatOrDamageWeapon, projectNonMekEscalatingFailureInteractions } from './non-mek-unit-instance';
 import { declaresHeatOrDamage, hasFlamerModes, isFlamerEquipment } from '../flamer-mode.model';
 import { FLAMER_HANDLER_ID, flamerModeChoice } from './component-flamer';
 
@@ -153,19 +156,25 @@ function nonMekEquipmentChoiceBindings(
             }));
     });
     const entity = unit.getUnit();
-    const flamerModes = [...index.components.values()].flatMap(component => {
+    const weaponModes = [...index.components.values()].flatMap(component => {
         const { modes } = nonMekComponentModes(entity, component.mount, unit.ruleset());
-        if (!hasFlamerModes(modes) || unit.query().componentStatus(component.id) !== 'available') return [];
-        // A platoon declares for the flame-based weapon of its one attack.
-        const weapon = nonMekHeatOrDamageWeapon(entity, component.mount.equipment);
-        if (!declaresHeatOrDamage(isFlamerEquipment(weapon), unit.ruleset(), context.optionalRules ?? {})) return [];
+        const apollo = modes.includes(APOLLO_SATURATION_MODE);
+        if ((!apollo && !hasFlamerModes(modes)) || unit.query().componentStatus(component.id) !== 'available') return [];
+        if (apollo) {
+            const source = nonMekApolloSource(entity, component.mount);
+            if (!source || unit.query().componentStatus(componentIdForMount(source)) !== 'available') return [];
+        } else {
+            // A platoon declares for the flame-based weapon of its one attack.
+            const weapon = nonMekHeatOrDamageWeapon(entity, component.mount.equipment);
+            if (!declaresHeatOrDamage(isFlamerEquipment(weapon), unit.ruleset(), context.optionalRules ?? {})) return [];
+        }
         const current = unit.query().componentMode(component.id);
         return expandEquipmentDropdownBinding({
             componentId: component.id,
             componentLabel: component.mount.displayName(),
-            handlerId: FLAMER_HANDLER_ID,
-            kind: 'component-mode' as const,
-            choice: flamerModeChoice(current, modes),
+            handlerId: apollo ? APOLLO_HANDLER_ID : FLAMER_HANDLER_ID,
+            kind: apollo ? 'apollo' as const : 'component-mode' as const,
+            choice: apollo ? apolloModeChoice(current) : flamerModeChoice(current, modes),
         }).map((option): NonMekEquipmentChoiceBinding => Object.freeze({
             ...option,
             select: () => option.choice.value === current || unit.dispatch({
@@ -173,7 +182,7 @@ function nonMekEquipmentChoiceBindings(
             }).accepted,
         }));
     });
-    return Object.freeze([...escalatingFailures, ...jams, ...flamerModes]);
+    return Object.freeze([...escalatingFailures, ...jams, ...weaponModes]);
 }
 
 export function projectNonMekEquipmentInteractions(

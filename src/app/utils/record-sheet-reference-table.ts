@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { UnitSummary } from '../models/unit-summary.model';
+import { flattenComponents, type UnitSummary } from '../models/unit-summary.model';
 import { WeaponEquipment, type Equipment } from '../models/equipment.model';
 import type { EquipmentFlag } from '../models/equipment-flags.type';
 import type { MekEntity } from '../models/entity/entities/mek/mek-entity';
@@ -12,7 +12,7 @@ import { gameRulesFor, type PhysicalLocationRow } from '../models/rules/game-rul
 import { getMekLocationAbbreviation } from '../models/entity/types/mek';
 import { clusterHits } from './cluster-hit-table';
 import { isHagEquipment } from '../models/hag-mode.model';
-import { isApolloEquipment } from '../models/apollo-mode.model';
+import { isApolloCompatibleWeapon, isApolloEquipment, isApolloLink, mrmClusterModifier, supportsApolloSaturationModeForRuleset } from '../models/apollo-mode.model';
 import { artemisReferenceNoteFromFlags } from '../models/artemis-equipment.model';
 
 export type MekHitLocationTable = 'biped' | 'quad' | 'tripod';
@@ -21,11 +21,9 @@ export type MekHitArc = 'front' | 'rear' | 'left' | 'right';
 export interface ClusterTableData {
     readonly hitLocationTable?: MekHitLocationTable;
     readonly clusterSizes: readonly number[];
-    readonly equipment: readonly ReferenceTableEquipmentFlags[];
-}
-
-export interface ReferenceTableEquipmentFlags {
-    readonly flags: ReadonlySet<EquipmentFlag>;
+    readonly equipment: readonly Equipment[];
+    readonly mrmCount: number;
+    readonly apolloCount: number;
 }
 
 export interface HitLocationRow {
@@ -65,7 +63,7 @@ export interface ReferenceTableNote {
     readonly text: string;
 }
 
-export type ReferenceTableNoteId = 'artemisIV' | 'artemisV' | 'artemisProto' | 'apollo' | 'hag';
+export type ReferenceTableNoteId = 'artemisIV' | 'artemisV' | 'artemisProto' | 'mrm' | 'mrmWithoutApollo' | 'apollo' | 'apolloSaturation' | 'hag';
 
 const HIT_LOCATION_CELLS = {
     LA: locationCell('LA', 'LA'), RA: locationCell('RA', 'RA'),
@@ -136,7 +134,10 @@ const NOTE_TEXT: Readonly<Record<string, string>> = {
     artemisIV: 'Artemis IV ammunition modifies the cluster-hit roll as described by the rules.',
     artemisV: 'Artemis V ammunition modifies the cluster-hit roll as described by the rules.',
     artemisProto: 'Prototype Artemis ammunition modifies the cluster-hit roll as described by the rules.',
-    apollo: 'Apollo fire control modifies the cluster-hit roll as described by the rules.',
+    mrm: 'MRMs apply -1 to the Cluster Hits roll.',
+    mrmWithoutApollo: 'MRMs without working Apollo apply -1 to the Cluster Hits roll.',
+    apollo: 'MRMs with working Apollo apply -1 to the Cluster Hits roll.',
+    apolloSaturation: 'Apollo saturation uses one roll for the hex. One eligible AMS can apply -4. Divide the hits by 3 and round to the nearest whole number for AE damage.',
     hag: 'HAG cluster hits use the HAG rules.',
     atm: 'ATM cluster hits use the ATM/Artemis rules.',
 };
@@ -243,38 +244,50 @@ export function tripodLegLocation(modifiedRoll: number): 'RL' | 'CL' | 'LL' {
 }
 
 export function referenceTableNotes(
-    table: MekHitLocationTable | undefined,
-    equipment: readonly ReferenceTableEquipmentFlags[] = [],
+    table: ClusterTableData,
+    ruleset: CBTRuleset,
 ): readonly ReferenceTableNote[] {
-    const ids: string[] = [...referenceTableNoteIds(equipment)];
-    if (table === 'tripod') ids.push('tripodLeg');
+    const ids: string[] = [...referenceTableNoteIds(table, ruleset)];
+    if (table.hitLocationTable === 'tripod') ids.push('tripodLeg');
     return [...new Set(ids)].map(id => ({ id, text: NOTE_TEXT[id] ?? id }));
 }
 
-/** How record sheets print the equipment notes under a cluster table, as MegaMekLab words them. */
-const RECORD_SHEET_NOTE_TEXT: Readonly<Record<string, string>> = {
+/** Short labels for the space below a printed cluster table. */
+const RECORD_SHEET_NOTE_TEXT: Readonly<Record<ReferenceTableNoteId, string>> = {
     artemisIV: 'Artemis IV FCS: +2',
     artemisV: 'Artemis V FCS: +3',
     artemisProto: 'Prototype Artemis FCS: +1',
+    mrm: 'MRM: -1',
+    mrmWithoutApollo: 'MRM without Apollo: -1',
     apollo: 'Apollo MRM FCS: -1',
+    apolloSaturation: 'Apollo SAT: AE = round(hits ÷ 3)',
     hag: 'HAG: short range +2, long range -2',
 };
 
 /** The equipment notes a record sheet prints under its cluster table. */
-export function recordSheetClusterNotes(equipment: readonly ReferenceTableEquipmentFlags[]): readonly string[] {
-    return referenceTableNotes(undefined, equipment).map(note => RECORD_SHEET_NOTE_TEXT[note.id] ?? note.text);
+export function recordSheetClusterNotes(table: ClusterTableData, ruleset: CBTRuleset): readonly string[] {
+    return referenceTableNoteIds(table, ruleset).map(id => RECORD_SHEET_NOTE_TEXT[id]);
 }
 
 /**
  * Derives the reference-table data from the unit's native component records.
  */
 export function clusterTableForUnit(unit: Pick<UnitSummary, 'type' | 'subtype' | 'comp'>): ClusterTableData {
-    const equipment = unit.comp.flatMap(collectComponentEquipment);
+    // Summaries group identical mounts and retain quantities, but not individual links.
+    const equipment: Equipment[] = [];
+    let mrmCount = 0;
+    let apolloCount = 0;
+    for (const { eq, q } of flattenComponents(unit.comp)) {
+        if (!eq) continue;
+        equipment.push(eq);
+        if (eq instanceof WeaponEquipment && isApolloCompatibleWeapon(eq)) mrmCount += q;
+        if (isApolloEquipment(eq)) apolloCount += q;
+    }
     const hitLocationTable = unit.type === 'Mek'
         ? unit.subtype.startsWith('Tripod') ? 'tripod'
             : unit.subtype.startsWith('Quad') ? 'quad' : 'biped'
         : undefined;
-    return clusterTableForEquipment(hitLocationTable, equipment);
+    return clusterTableForEquipment(hitLocationTable, equipment, mrmCount, Math.min(mrmCount, apolloCount));
 }
 
 /** The hit-location table a live Mek is struck on. */
@@ -285,27 +298,30 @@ export function mekHitLocationTable(entity: Pick<MekEntity, 'chassisConfig'>): M
 
 /** Derives the printed hit-location and cluster columns directly from a live Mek. */
 export function clusterTableForMekEntity(entity: MekEntity): ClusterTableData {
-    return clusterTableForEquipment(
-        mekHitLocationTable(entity),
-        entity.equipment()
-            .map(mount => mount.equipment)
-            .filter((equipment): equipment is Equipment => equipment !== undefined),
-    );
+    return Object.freeze({ ...clusterTableForEntity(entity), hitLocationTable: mekHitLocationTable(entity) });
 }
 
 /** Derives cluster columns for any live entity without family-specific projections. */
 export function clusterTableForEntity(entity: BaseEntity): ClusterTableData {
-    return clusterTableForEquipment(
-        undefined,
-        entity.equipment()
-            .map(mount => mount.equipment)
-            .filter((equipment): equipment is Equipment => equipment !== undefined),
-    );
+    const equipment: Equipment[] = [];
+    let mrmCount = 0;
+    let apolloCount = 0;
+    for (const mount of entity.equipment()) {
+        const item = mount.equipment;
+        if (!item) continue;
+        equipment.push(item);
+        if (!(item instanceof WeaponEquipment) || !isApolloCompatibleWeapon(item)) continue;
+        mrmCount++;
+        if (entity.getLinkingMounts(mount).some(source => isApolloLink(source.equipment, item))) apolloCount++;
+    }
+    return clusterTableForEquipment(undefined, equipment, mrmCount, apolloCount);
 }
 
 function clusterTableForEquipment(
     hitLocationTable: MekHitLocationTable | undefined,
     equipment: readonly Equipment[],
+    mrmCount: number,
+    apolloCount: number,
 ): ClusterTableData {
     const sizes = new Set<number>();
 
@@ -354,19 +370,15 @@ function clusterTableForEquipment(
         ...(hitLocationTable === undefined ? {} : { hitLocationTable }),
         clusterSizes: Object.freeze([...sizes].sort((left, right) => left - right)),
         equipment,
+        mrmCount,
+        apolloCount,
     });
 }
 
-function collectComponentEquipment(component: UnitSummary['comp'][number]): Equipment[] {
-    return [
-        ...(component.eq ? [component.eq] : []),
-        ...(component.bay?.flatMap(collectComponentEquipment) ?? []),
-    ];
-}
-
-/** Resolves reference-table notes from the native flags on installed equipment. */
-export function referenceTableNoteIds(
-    equipment: readonly ReferenceTableEquipmentFlags[],
+/** The cluster penalties depend on the ruleset and on each launcher's own Apollo link. */
+function referenceTableNoteIds(
+    { equipment, mrmCount, apolloCount }: ClusterTableData,
+    ruleset: CBTRuleset,
 ): readonly ReferenceTableNoteId[] {
     const flags = new Set<EquipmentFlag>(equipment.flatMap(item => [...item.flags]));
     const equipmentView = Object.freeze({
@@ -376,7 +388,13 @@ export function referenceTableNoteIds(
 
     const artemisNote = artemisReferenceNoteFromFlags(flags);
     if (artemisNote !== null) noteIds.push(artemisNote);
-    if (isApolloEquipment(equipmentView)) noteIds.push('apollo');
+    if (mrmCount > apolloCount && mrmClusterModifier(ruleset, false) !== 0) {
+        noteIds.push(apolloCount > 0 ? 'mrmWithoutApollo' : 'mrm');
+    }
+    if (apolloCount > 0) {
+        if (mrmClusterModifier(ruleset, true) !== 0) noteIds.push('apollo');
+        if (supportsApolloSaturationModeForRuleset(ruleset)) noteIds.push('apolloSaturation');
+    }
     if (isHagEquipment(equipmentView)) noteIds.push('hag');
 
     return noteIds;

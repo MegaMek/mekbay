@@ -115,7 +115,7 @@ export class CombatVehicleRecordSheetLayout extends CompactRecordSheetLayout {
             airborne,
         );
         // As wide as the panels above it, and ending level with the data panel.
-        drawCompactVehicleCenterPanel(svg, entity, at({ x: 230.4, y: 260, width: 145.6, height: 93 }));
+        drawCompactVehicleCenterPanel(svg, entity, at({ x: 230.4, y: 260, width: 145.6, height: 93 }), request.ruleset);
         const diagramBox = { x: Number(svg.getAttribute('width')) - 189, y: 3, width: 189, height: 350 };
         const diagram = await drawCompactVehicleDiagram(
             svg,

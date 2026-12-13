@@ -2,10 +2,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { TestBipedMekEntity, TestQuadMekEntity } from '../../models/entity/testing/test-entities';
+import { addTestEquipment, addTestEquipmentWithFlags } from '../../models/entity/testing/test-mounted-equipment';
+import { WeaponEquipment } from '../../models/equipment.model';
 import { gameRulesFor } from '../../models/rules/game-rules';
 import { RecordSheetSvgGenerator } from './record-sheet-svg-generator';
 
 describe('printed Mek reference tables per ruleset', () => {
+    it('prints the MRM penalty only for the launchers affected by the selected ruleset', async () => {
+        const mek = new TestBipedMekEntity();
+        const mrm = new WeaponEquipment({
+            id: 'MRM30', name: 'MRM 30', type: 'weapon', flags: ['F_MRM', 'F_MISSILE'],
+            weapon: { ammoType: 'MRM', rackSize: 30, damage: 'cluster' },
+        });
+        const first = addTestEquipment(mek, mrm, { location: 'LA' });
+        const notes = async (ruleset: 'total-warfare' | 'core-2026') => {
+            const svg = await RecordSheetSvgGenerator.generate(mek, { ruleset });
+            const panel = svg.querySelector('[data-mekbay-reference="mek-hit-location-cluster"]')!;
+            return Array.from(panel.querySelectorAll('.reference-table-note'), node => node.textContent)
+                .filter(text => text.includes('MRM') || text.includes('Apollo'));
+        };
+
+        expect(await notes('core-2026')).toEqual(['MRM: -1']);
+        expect(await notes('total-warfare')).toEqual([]);
+        const apollo = addTestEquipmentWithFlags(mek, ['F_APOLLO', 'F_WEAPON_ENHANCEMENT'], { location: 'LA' });
+        mek.linkEquipment(apollo, first);
+        expect(await notes('core-2026')).toEqual(['Apollo SAT: AE = round(hits ÷ 3)']);
+        expect(await notes('total-warfare')).toEqual(['Apollo MRM FCS: -1']);
+
+        addTestEquipment(mek, mrm, { location: 'RA' });
+        expect(await notes('core-2026')).toEqual(['MRM without Apollo: -1', 'Apollo SAT: AE = round(hits ÷ 3)']);
+        expect(await notes('total-warfare')).toEqual(['Apollo MRM FCS: -1']);
+    });
+
     // The sheet must print the table the runtime reads for a biped punch or kick (attack-hit-location.ts).
     // Front/rear punch roll 1: TW Left Arm, Core Right Arm (Core p.81 Punch Location Table).
     for (const ruleset of ['total-warfare', 'core-2026'] as const) {

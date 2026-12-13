@@ -9,6 +9,7 @@ import {
     WeaponDamage,
     WeaponEquipment,
 } from '../models/equipment.model';
+import { apolloSaturationDamage, isApolloCompatibleWeapon } from '../models/apollo-mode.model';
 import { isGaussEquipment } from '../models/gauss-equipment.model';
 import { isHagEquipment } from '../models/hag-mode.model';
 import { WEAPON_TYPES, type WeaponType } from '../models/weapon-types.model';
@@ -120,7 +121,8 @@ export function resolveInventoryControlWeaponDamage(
         ? applyExtremeRangeDamageRules(weapon, modifiedDamage, damageTypes)
         : modifiedDamage;
     return {
-        damage,
+        damage: isApolloCompatibleWeapon(weapon) && damageTypes.includes('AE')
+            ? { ...damage, maximum: apolloSaturationDamage(weapon.rackSize) } : damage,
         damageTypes,
         text: formatDamageWithTypes(
             damage,
@@ -176,10 +178,9 @@ function formatDamageWithTypes(
     ammo: AmmoEquipment | null,
     ammoProfile?: AmmoWeaponProfile | null
 ): string {
-    const damageValue = weapon.damage === '' ? '' : formatWeaponDamage(damage, {
-        shotSuffix: '/Sht',
-    });
     const typeSet = new Set(damageTypes);
+    const damageValue = isApolloCompatibleWeapon(weapon) && typeSet.has('AE') ? 'Hits÷3'
+        : weapon.damage === '' ? '' : formatWeaponDamage(damage, { shotSuffix: '/Sht' });
     const labels = WEAPON_TYPES
         .filter(type => typeSet.has(type))
         .map(type => formatWeaponTypeLabel(type, weapon, ammo, ammoProfile));

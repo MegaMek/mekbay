@@ -4,7 +4,7 @@
 
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
-import { WeaponEquipment } from '../../models/equipment.model';
+import { createEquipment, WeaponEquipment } from '../../models/equipment.model';
 import type { UnitSummary } from '../../models/unit-summary.model';
 import { CBTGameRules, CORE_2026_GAME_RULES, TW_GAME_RULES } from '../../models/rules/game-rules';
 import { DiceRollerComponent } from '../dice-roller/dice-roller.component';
@@ -66,6 +66,22 @@ describe('ClusterTableDialogComponent', () => {
         option?.click();
         fixture.detectChanges();
     }
+
+    it('distinguishes grouped MRMs with and without Apollo in the selected ruleset', () => {
+        const mrm = new WeaponEquipment({
+            id: 'mrm-30', name: 'MRM 30', type: 'weapon', weapon: { ammoType: 'MRM', rackSize: 30 },
+        });
+        const apollo = createEquipment({ id: 'apollo', name: 'Apollo', type: 'misc', flags: ['F_APOLLO'] });
+        const mixed = unit({ comp: [
+            { id: mrm.id, q: 2, n: mrm.name, t: 'M', p: 0, l: 'RA', eq: mrm },
+            { id: apollo.id, q: 1, n: apollo.name, t: 'E', p: 0, l: 'RA', eq: apollo },
+        ] });
+
+        expect(createFixture(mixed, CORE_2026_GAME_RULES).componentInstance.clusterNotes.map(note => note.id))
+            .toEqual(['mrmWithoutApollo', 'apolloSaturation']);
+        expect(createFixture(mixed, TW_GAME_RULES).componentInstance.clusterNotes.map(note => note.id))
+            .toEqual(['apollo']);
+    });
 
     it('starts on the current unit table and renders one flat control per group', () => {
         const fixture = createFixture(unit({ subtype: 'Tripod BattleMek' }));

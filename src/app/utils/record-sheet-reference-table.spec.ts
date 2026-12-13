@@ -24,11 +24,18 @@ describe('record-sheet-reference-table', () => {
   it('derives notes from equipment flags and adds tripod notes once', () => {
     const equipment = [
       createEquipment({ id: 'atm', name: 'ATM', type: 'weapon', flags: ['F_ATM'] }),
+      new WeaponEquipment({ id: 'mrm', name: 'MRM 10', type: 'weapon', flags: ['F_MRM'],
+        weapon: { ammoType: 'MRM', rackSize: 10 } }),
       createEquipment({ id: 'apollo', name: 'Apollo', type: 'misc', flags: ['F_APOLLO'] }),
       createEquipment({ id: 'hag', name: 'HAG', type: 'weapon', flags: ['F_HAG'] }),
     ];
 
-    expect(referenceTableNotes('tripod', equipment)).toEqual([
+    const table = clusterTableForUnit({
+      type: 'Mek', subtype: 'Tripod BattleMek',
+      comp: equipment.map(eq => ({ id: eq.id, q: 1, n: eq.name, t: 'M' as const, p: 0, l: 'RA', eq })),
+    });
+    expect(referenceTableNotes(table, 'core-2026').map(note => note.id)).toEqual(['artemisIV', 'apolloSaturation', 'hag', 'tripodLeg']);
+    expect(referenceTableNotes(table, 'total-warfare')).toEqual([
       { id: 'artemisIV', text: jasmine.any(String) },
       { id: 'apollo', text: jasmine.any(String) },
       { id: 'hag', text: jasmine.any(String) },
@@ -38,7 +45,11 @@ describe('record-sheet-reference-table', () => {
 
   it('does not require a Mek location table for equipment notes', () => {
     const hag = createEquipment({ id: 'hag', name: 'HAG', type: 'weapon', flags: ['F_HAG'] });
-    expect(referenceTableNotes(undefined, [hag]).map(note => note.id)).toEqual(['hag']);
+    const table = clusterTableForUnit({
+      type: 'Tank', subtype: 'Combat Vehicle',
+      comp: [{ id: 'hag', q: 1, n: 'HAG', t: 'B', p: 0, l: 'FR', eq: hag }],
+    });
+    expect(referenceTableNotes(table, 'core-2026').map(note => note.id)).toEqual(['hag']);
   });
 
   it('derives rapid-fire columns from the native weapon records', () => {

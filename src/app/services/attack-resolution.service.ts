@@ -640,6 +640,7 @@ export class AttackResolutionService {
                     scale: weapon.aerospace!.capital && !['WarShip', 'JumpShip', 'SpaceStation'].includes(
                         this.opfor.resolveOpforTarget(target.targetId)?.member.entity.entityType ?? '') ? 10 : 1 } } : {}),
                 artemis: weapon.artemis,
+                apollo: weapon.apollo,
                 narcGuided: ammo?.hasMunitionType('M_NARC_CAPABLE') && resolveTargetGuidance(targeting.tnCalculator,
                     targeting.unitType, { semiGuided: false, narcCapableAboveWater: !weapon.underwater,
                         narcCapableUnderwater: weapon.underwater === true }, gameRulesFor(fired.ruleset)).narc,
@@ -647,7 +648,7 @@ export class AttackResolutionService {
                 buildingCf: protectedCf,
                 ...(heatWeapon === undefined ? {} : { heatWeapon }),
                 ammo,
-                types: resolveEffectiveWeaponTypes(row, ammo),
+                types,
                 name: row.label,
                 targetNumber,
                 // Aiming ignores the TN modifier but rerolls covered leg hits (Core p. 70).
@@ -670,7 +671,7 @@ export class AttackResolutionService {
                 ...absorption, infantryInOpen,
                 ...(adjacentShelter ? { adjacentShelter: (targeting.unitType ?? 'mek-biped').startsWith('mek-')
                     ? 'all-misses' as const : 'missed-attack' as const } : {}),
-                ...(adjacentBuilding ? { automaticBuildingHit: true as const, targetNumber: 2, allHit: true } : {}),
+                ...(adjacentBuilding ? { automaticBuildingHit: true as const, targetNumber: 2, allHit: !profile.apolloSaturation } : {}),
                 ...(targeting.tnCalculator?.buildingCover && (partialCover || protectedCf || adjacentShelter)
                     ? { buildingCover: true as const, shelteringBuilding: shelter } : {}),
                 ...infantryBuildingFacts(targeting, fired.ruleset, this.opfor.resolveOpforTarget(target.targetId)?.member),
@@ -783,7 +784,8 @@ export class AttackResolutionService {
                 : weapon.groups.map(group => group.floating ? { ...group, floating: undefined } : group),
         })) };
         const defenseDice = new Map<number, readonly number[]>();
-        if (event.weapons.some((_, w) => availableMissileDefenses(member, event, w, []).length > 0)) {
+        if (event.weapons.some((weapon, w) => (weapon.ams && weapon.cluster?.apolloSaturation)
+            || availableMissileDefenses(member, event, w, []).length > 0)) {
             const ref = this.dialogs.createDialog<IncomingAttackChoice, IncomingAttackDialogComponent, IncomingAttackDialogData>(
                 IncomingAttackDialogComponent, { data: { event, member, unitName: this.unitNames.name(member.entity),
                     fromDisplayName, pending: false, choosingDefenses: true }, disableClose: true });
@@ -799,7 +801,13 @@ export class AttackResolutionService {
                         const used = new Set<string>();
                         let laser = false;
                         for (const { componentId } of choice.defenses.filter(a => a.weapon === w)) {
-                            if (used.has(componentId) || (dice.length && !weapon.ams.aerospace)) continue;
+                            if (dice.length && !weapon.ams.aerospace) break;
+                            if (componentId === null) {
+                                // Only the players know the other units in the hex. Their sheets account for their own AMS.
+                                if (weapon.cluster?.apolloSaturation) dice.push(weapon.ams.die);
+                                continue;
+                            }
+                            if (used.has(componentId)) continue;
                             const system = availableMissileDefenses(member, event, w, []).find(s => s.id === componentId);
                             if (!system) continue;
                             const fired = await member.force.dispatchUnitCommand(member.id, { type: 'engage-ams', componentId,

@@ -29,6 +29,12 @@ describe('ApolloHandler', () => {
         );
         const runtime = fixture.instance;
         const baseTypes = new Set(['C', 'M'] as const);
+        const weapon = () => projectMekEquipmentPanel(
+            fixture.entity, fixture.index, runtime.ruleset(), runtime.query(), emptyCBTEncounterSnapshot(), {},
+        ).components.find(component => component.componentId === parent.id)!.weapon!;
+
+        expect(weapon().apollo).toBeTrue();
+        expect(weapon().hit.default.value).toBe(0);
 
         expect(handler.getComponentApolloChoices(runtime, definition, {} as never)[0])
             .toEqual(jasmine.objectContaining({
@@ -49,6 +55,10 @@ describe('ApolloHandler', () => {
             baseTypes,
         )]).toEqual(['C', 'M', 'AE']);
         expect([...baseTypes]).toEqual(['C', 'M']);
+        expect(weapon().damageText).toContain('Hits÷3');
+        expect(weapon().damageByRange?.short?.maximum).toBe(3);
+        expect(weapon().apollo).toBeTrue();
+        expect(weapon().hit.default.value).toBe(0);
         expect(handler.handleComponentApolloSelection(
             runtime,
             definition,
@@ -76,6 +86,11 @@ describe('ApolloHandler', () => {
             fixture.instance.ruleset(),
             baseTypes,
         )]).toEqual(['C', 'M']);
+        expect(weapon().apollo).toBeUndefined();
+        expect(weapon().damageText).not.toContain('Hits÷3');
+        expect(handler.handleComponentApolloSelection(runtime, definition,
+            { value: APOLLO_SATURATION_MODE } as never, {} as never)).toBeFalse();
+        expect(weapon().hit.default.value).toBe(0);
     });
 
     it('projects the Total Warfare passive bonus and weakens it when Apollo is unavailable', () => {

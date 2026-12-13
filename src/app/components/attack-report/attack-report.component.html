@@ -115,6 +115,16 @@
                         }
                     </span>
                 </div>
+                @if (cluster.apolloSaturation) {
+                    <div>
+                        @if (weapon.amsDice?.length) { AMS −4 · }
+                        {{ cluster.hits }} ÷ 3 rounds to <strong>{{ saturationDamage(cluster.hits) }} AE damage</strong> per affected unit.
+                        @if (cluster.hits > 0) {
+                            Apply this result to friend and foe in the hex. Roll locations separately in 5-point groups.
+                            For an interior hit, include the building and its occupants, excluding the roof.
+                        }
+                    </div>
+                }
             }
             @if ((weapon.hit || weapon.buildingDamage) && weapon.heat; as heat) {
                 <!-- Plasma dice add heat to a unit that tracks it, and damage to any other. -->
@@ -151,7 +161,7 @@
                     @if (result.troopers !== undefined) { Conventional infantry lose {{ result.troopers }} troopers ({{ result.troopers * 2 }} mechanized). }
                     Apply to each affected unit on its sheet.</div>
             }
-            @if (weapon.amsDice?.length) { <div>AMS engaged ({{ weapon.amsDice!.join(' + ') }})</div> }
+            @if (weapon.amsDice?.length && !weapon.cluster?.apolloSaturation) { <div>AMS engaged ({{ weapon.amsDice!.join(' + ') }})</div> }
             @for (group of weapon.groups; track $index; let g = $index) {
                 <div class="result-line hit-group">
                     @if (weapon.inferno) {

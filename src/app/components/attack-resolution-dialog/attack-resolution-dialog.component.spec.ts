@@ -147,6 +147,35 @@ describe('AttackResolutionDialogComponent floating criticals', () => {
         });
     }
 
+    it('keeps a single Apollo result through delivery and shows the defended area damage on the tabletop', () => {
+        const mrm: WeaponAttackProfile = { ...INSULATED_LASER, name: 'MRM 30 · Saturation', targetNumber: 2,
+            projectiles: 30, damagePerHit: 1, types: ['M', 'C', 'AE'], insulated: undefined,
+            apolloSaturation: true, missileDefense: 'core-2026' };
+        const { dialog, result, fixture } = createAttackDialog([mrm], 'core-2026');
+        dialog['setRoll'](0, { weapon: 0, roll: 'cluster', total: 9 });
+        expect(dialog['targets']()[0].awaiting).toEqual([true]);
+        dialog['send']();
+        const packet = parseGameEvent({ kind: 'attack', id: 'p', fromForce: 'a', fromUnit: 'b', attacker: 'c',
+            toUnit: 'd', turn: 0, arc: 'front', weapons: result().deliveries[0].weapons });
+        if (packet?.kind !== 'attack') return fail('Saturation report did not survive delivery');
+        const shot = packet.weapons[0];
+        expect(shot.cluster?.apolloSaturation).toBeTrue();
+        expect(shot.groups.map(group => group.damage)).toEqual([5, 3]);
+        expect(shot.projectileDamage).toBeUndefined();
+        const defended = interceptedReport(shot);
+        expect(defended.cluster?.hits).toBe(18);
+        expect(defended.groups.map(group => group.damage)).toEqual([5, 1]);
+
+        dialog['recordOnTable'](0);
+        dialog['confirmManualDefense'](0, 0, 2);
+        expect(dialog['targets']()[0].awaiting).toEqual([true]);
+        dialog['confirmManualDefense'](0, 0, 1);
+        fixture.detectChanges();
+        expect(dialog['targets']()[0].damage).toBe(6);
+        expect(fixture.nativeElement.textContent).toContain('6 AE damage');
+        expect(fixture.nativeElement.textContent).toContain('AMS −4');
+    });
+
     it('withholds missile outcomes until the defender commits, asks again after a new roll, and excludes manually resolved hits from delivery', async () => {
         const lrm: WeaponAttackProfile = { ...INSULATED_LASER, name: 'LRM 15', targetNumber: 2, projectiles: 15,
             damagePerHit: 1, groupSize: 5, types: ['M'], insulated: undefined, missileDefense: 'total-warfare' };

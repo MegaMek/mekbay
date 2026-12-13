@@ -138,7 +138,7 @@ export class NavalRecordSheetLayout extends CompactRecordSheetLayout {
     drawCompactVehicleCrewPanel(svg, at({ x: 231.366, y: 69.857, width: 145.6, height: 91 }), { airborne: false });
     drawNavalCriticalPanel(svg, entity, at({ x: 231.366, y: 165.905, width: 150.1, height: 88.548 }));
     // As wide as the Critical Damage panel above it, evenly spaced between that panel and the motive table.
-    drawCompactVehicleCenterPanel(svg, entity, at({ x: 231.366, y: 259.5, width: 150.1, height: 96.5 }));
+    drawCompactVehicleCenterPanel(svg, entity, at({ x: 231.366, y: 259.5, width: 150.1, height: 96.5 }), request.ruleset);
     // Each table gets its authored width, so its content is drawn at full size.
     drawNavalHitLocationReference(svg, at({ x: 0.965, y: 360.988, width: 225.4, height: 214.6 }));
     drawNavalMotiveReference(svg, at({ x: 231.365, y: 360.983, width: 151.6, height: 214.6 }));

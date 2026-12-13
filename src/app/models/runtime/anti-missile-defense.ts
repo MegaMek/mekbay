@@ -54,7 +54,11 @@ export function missileDefenseSystems(entity: BaseEntity, index: CBTUnitRuntimeI
     });
 }
 
-export interface DefenseAssignment { readonly weapon: number; readonly componentId: ComponentId }
+export interface DefenseAssignment {
+    readonly weapon: number;
+    /** A null mount records the one AMS another occupant engaged on its own sheet (Core p. 197). */
+    readonly componentId: ComponentId | null;
+}
 
 /** Reserve uses and ammunition shared by the missiles in this delivery. */
 export function availableMissileDefenses(member: CBTForceMember, event: AttackEvent, weapon: number,
@@ -68,6 +72,7 @@ export function availableMissileDefenses(member: CBTForceMember, event: AttackEv
     const systems = (i: number) => missileDefenseSystems(snap.entity, snap.index, snap.state, snap.query, snap.ruleset,
         event.weapons[i].arc ?? event.arc, reservedAmmo);
     for (const entry of assigned) {
+        if (entry.componentId === null) continue;
         const system = systems(entry.weapon).find(s => s.id === entry.componentId);
         if (!system) continue;
         uses.set(system.id, (uses.get(system.id) ?? 0) + 1);

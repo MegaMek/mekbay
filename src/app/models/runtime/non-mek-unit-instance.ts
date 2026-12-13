@@ -78,6 +78,10 @@ type VelocityRecordEntry,
 import { bombastLaserEquipmentModes,bombastLaserEquipmentProfile } from '../bombast-laser-mode.model';
 import { ECMMode } from '../common.model';
 import { isJumpJetEquipment,isUmuEquipment } from '../jump-equipment.model';
+import {
+    APOLLO_MODES, APOLLO_SATURATION_MODE, APOLLO_STANDARD_MODE, isApolloCompatibleWeapon, isApolloLink,
+    supportsApolloSaturationModeForRuleset,
+} from '../apollo-mode.model';
 import { isRiscLaserPulseModule, RISC_LASER_MODES, RISC_LASER_STANDARD_MODE, RISC_LASER_PULSE_MODE, RISC_LASER_PULSE_HEAT_BONUS } from '../risc-laser-mode.model';
 import type { EntityMountedEquipment } from '../entity/types/equipment';
 import { laserInsulatorWeakened, laserInsulatorAdjustedHeat } from '../laser-insulator.model';
@@ -119,6 +123,10 @@ export function nonMekComponentModes(
     return base;
 }
 
+export function nonMekApolloSource(entity: BaseEntity, mount: EntityMountedEquipment) {
+    return entity.getLinkingMounts(mount).find(source => isApolloLink(source.equipment, mount.equipment));
+}
+
 function nonMekMountedModes(entity: BaseEntity, mount: EntityMountedEquipment | undefined,
     equipment: Equipment | undefined, ruleset: CBTRuleset): NonMekComponentModeDefinition {
     const boobyTrap = boobyTrapComponentModes(equipment);
@@ -127,6 +135,10 @@ function nonMekMountedModes(entity: BaseEntity, mount: EntityMountedEquipment | 
     if (hpg !== null) return hpg;
     const electronic = electronicComponentModes(equipment, entity.entityType);
     if (electronic !== null) return electronic;
+    if (mount && equipment instanceof WeaponEquipment && isApolloCompatibleWeapon(equipment)
+        && supportsApolloSaturationModeForRuleset(ruleset) && nonMekApolloSource(entity, mount)) {
+        return { modes: APOLLO_MODES, defaultMode: APOLLO_STANDARD_MODE };
+    }
     if (mount && entity.getLinkingMounts(mount).some(source => isRiscLaserPulseModule(source.equipment))) {
         return { modes: RISC_LASER_MODES, defaultMode: RISC_LASER_STANDARD_MODE };
     }
@@ -1796,8 +1808,9 @@ function reduceNonMekUnitState(
                 command.componentId,
                 'committed',
             );
-            const module = command.mode === RISC_LASER_PULSE_MODE
-                ? entity.getLinkingMounts(component.mount).find(source => isRiscLaserPulseModule(source.equipment)) : undefined;
+            const module = command.mode === APOLLO_SATURATION_MODE ? nonMekApolloSource(entity, component.mount)
+                : command.mode === RISC_LASER_PULSE_MODE
+                    ? entity.getLinkingMounts(component.mount).find(source => isRiscLaserPulseModule(source.equipment)) : undefined;
             if (state.components.get(command.componentId)?.mode === 'Jettisoned'
                 || status !== 'available' || !modeDefinition.modes.includes(command.mode)
                 || (module && entityComponentStatus(entity, index, state, ruleset, componentIdForMount(module), 'committed') !== 'available')) {

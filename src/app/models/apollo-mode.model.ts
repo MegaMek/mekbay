@@ -45,6 +45,17 @@ export function isApolloLink(
         && isApolloCompatibleWeapon(target);
 }
 
+/** Either Apollo mode removes the MRM penalty in Core (pp. 186, 197). BMM p. 113 applies it only with Apollo. */
+export function mrmClusterModifier(ruleset: CBTRuleset, activeApollo: boolean): -1 | 0 {
+    if (ruleset === 'core-2026') return activeApollo ? 0 : -1;
+    return activeApollo ? -1 : 0;
+}
+
+/** Core p. 197. Use the surviving Cluster Hits Table result once for the whole hex. */
+export function apolloSaturationDamage(hits: number): number {
+    return Math.round(hits / 3);
+}
+
 /** Total Warfare's passive bonus for an installed Apollo-to-MRM link. */
 export function apolloToHitAdjustment(
     source: Equipment | undefined,

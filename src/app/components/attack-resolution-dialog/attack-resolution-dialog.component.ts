@@ -174,7 +174,8 @@ export class AttackResolutionDialogComponent {
         const awaiting = target.profiles.map((profile, w) => {
             const rolled = rolls[w];
             if (!rolled || !profile.missileDefense || rolled.amsDice !== undefined || !toHitSucceeds(rolled.toHit, profile.targetNumber)) return false;
-            if (!target.delivery || this.manualTargets().has(t)) return true;
+            // Even a target without AMS can share its hex with a unit that can engage (Core p. 197).
+            if (profile.apolloSaturation || !target.delivery || this.manualTargets().has(t)) return true;
             const snap = target.defender?.force.getUnitSnapshot(target.defender.id);
             return !snap || missileDefenseSystems(target.defender!.entity, snap.index, snap.state, snap.query,
                 snap.ruleset, profile.arc ?? target.arc).length > 0;
@@ -536,6 +537,7 @@ function weaponIdentity(profile: WeaponAttackProfile): Pick<AttackReportWeapon, 
 
 function clusterReport(profile: WeaponAttackProfile, rolls: WeaponRolls, hits: number): NonNullable<AttackWeaponReport['cluster']> {
     return { dice: rolls.cluster, modifier: rolls.clusterModifier, projectiles: profile.projectiles, hits,
+        ...(profile.apolloSaturation ? { apolloSaturation: true as const } : {}),
         ...(rolls.additionalClusters.length ? { additionalDice: rolls.additionalClusters } : {}) };
 }
 
@@ -579,7 +581,7 @@ function deliveredWeapon(profile: WeaponAttackProfile, rolls: WeaponRolls,
         targetNumber: profile.targetNumber,
         toHit: rolls.toHit,
         ...(profile.table === 'standard' ? {} : { table: profile.table }),
-        ...(profile.projectiles > 1 && profile.damagePerHit > 0 ? { projectileDamage: profile.damagePerHit } : {}),
+        ...(!profile.apolloSaturation && profile.projectiles > 1 && profile.damagePerHit > 0 ? { projectileDamage: profile.damagePerHit } : {}),
         ...(profile.mekPhysical ? { mekPhysical: true as const } : {}),
         ...(profile.physical === undefined ? {} : { physical: profile.physical }),
         ...(profile.critical ? { critical: true as const } : {}),

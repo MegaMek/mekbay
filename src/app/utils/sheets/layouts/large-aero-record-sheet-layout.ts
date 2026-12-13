@@ -133,7 +133,7 @@ export abstract class LargeAeroRecordSheetLayout implements RecordSheetLayout {
         if (!isAeroEntity(entity) || !this.matches(entity)) {
             throw new Error('Large-aero layout requires a large aerospace vessel');
         }
-        return this.generatePrimaryPage(entity, request, largeAeroPageContent(entity, request.showQuirks));
+        return this.generatePrimaryPage(entity, request, largeAeroPageContent(entity, request));
     }
 
     public async generatePages(
@@ -143,7 +143,7 @@ export abstract class LargeAeroRecordSheetLayout implements RecordSheetLayout {
         if (!isAeroEntity(entity) || !this.matches(entity)) {
             throw new Error('Large-aero layout requires a large aerospace vessel');
         }
-        const content = largeAeroPageContent(entity, request.showQuirks);
+        const content = largeAeroPageContent(entity, request);
         const primary = await this.generatePrimaryPage(entity, request, content);
         return content.plan.pageCount === 1
             ? Object.freeze([primary])
@@ -175,7 +175,7 @@ export abstract class LargeAeroRecordSheetLayout implements RecordSheetLayout {
             drawAeroDataPanel(svg, entity, dataPanelBox, dataPanelHeight, {
                 panelTitle: this.dataPanelTitle(entity),
                 identity: 'large-vessel',
-                inventoryRows: () => this.standardBayInventoryRows(entity),
+                inventoryRows: () => this.standardBayInventoryRows(content.standardRows),
                 flowCargoAfterInventory: true,
                 showAmmoSummary: false,
                 showQuirks: request.showQuirks,
@@ -256,8 +256,8 @@ export abstract class LargeAeroRecordSheetLayout implements RecordSheetLayout {
     }
 
     /** The single-page DropShip panel prints the same bay rows as the capital panel. */
-    private standardBayInventoryRows(entity: AeroEntity): readonly AeroDataInventoryRow[] {
-        return largeAeroBayRows(entity, 'standard').map((row, index) => ({
+    private standardBayInventoryRows(rows: readonly CapitalAeroInventoryRow[]): readonly AeroDataInventoryRow[] {
+        return rows.map((row, index) => ({
             id: `bay_${index + 1}`,
             kind: 'bay',
             nameLines: row.nameLines,
@@ -329,9 +329,9 @@ interface LargeAeroPageContent {
     readonly plan: LargeAeroRecordSheetPagePlan;
 }
 
-function largeAeroPageContent(entity: AeroEntity, showQuirks: boolean | undefined): LargeAeroPageContent {
-    const capitalRows = largeAeroBayRows(entity, 'capital');
-    const standardRows = largeAeroBayRows(entity, 'standard');
+function largeAeroPageContent(entity: AeroEntity, { ruleset, showQuirks }: RecordSheetLayoutRequest): LargeAeroPageContent {
+    const capitalRows = largeAeroBayRows(entity, 'capital', ruleset);
+    const standardRows = largeAeroBayRows(entity, 'standard', ruleset);
     const gravDecks = entity instanceof JumpShipEntity ? entity.gravDecks() : [];
     const cargoLines = aeroCargoLines(entity);
     const plan = planLargeAeroRecordSheetPages({
@@ -854,6 +854,7 @@ function appendLargeAeroReverseReferenceArt(
 function largeAeroBayRows(
     entity: AeroEntity,
     scale: 'capital' | 'standard',
+    ruleset: CBTRuleset,
 ): readonly CapitalAeroInventoryRow[] {
     const rows: CapitalAeroInventoryRow[] = [];
     const capitalScale = scale === 'capital';
@@ -875,7 +876,7 @@ function largeAeroBayRows(
                     : '';
         const footnote = marker === '*' ? '* w/Artemis IV'
             : marker === '†' ? '† w/Artemis V (-1 to hit)'
-                : marker === '‡' ? '‡ w/Apollo (ignore +1 to hit)'
+                : marker === '‡' ? (ruleset === 'core-2026' ? '‡ w/Apollo' : '‡ w/Apollo (ignore +1 to hit)')
                     : undefined;
         const rear = weapons[0].rearMounted;
         // An aerodyne's rear wing bays carry "(R)"; a spheroid's print as aft sides instead

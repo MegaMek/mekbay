@@ -130,9 +130,25 @@ export function applyComponentApolloWeaponTypes(
         : types;
 }
 
+export const APOLLO_HANDLER_ID = 'apollo-handler';
+
+export function apolloModeChoice(mode: string | undefined, disabled = false): EquipmentInteractionChoice {
+    return {
+        label: 'Mode',
+        value: mode ?? APOLLO_STANDARD_MODE,
+        displayType: 'dropdown',
+        choices: [
+            { label: 'STD', value: APOLLO_STANDARD_MODE },
+            { label: 'SAT', value: APOLLO_SATURATION_MODE },
+        ],
+        disabled,
+        keepOpen: true,
+    };
+}
+
 /** Apollo owns its authored link, mode interaction, targeting, and weapon projections. */
 export class ApolloHandler extends EquipmentInteractionHandler {
-    readonly id = 'apollo-handler';
+    readonly id = APOLLO_HANDLER_ID;
     readonly kind = 'apollo';
     readonly scope = 'link' as const;
     override readonly flags = [APOLLO_FLAG] as const;
@@ -167,17 +183,7 @@ export class ApolloHandler extends EquipmentInteractionHandler {
     ): EquipmentInteractionChoice[] {
         if (!definition.supportsSaturationMode) return [];
         const sourceStatus = runtime.query().componentStatus(definition.source.componentId);
-        return [{
-            label: 'Mode',
-            value: componentApolloMode(runtime.query(), definition),
-            displayType: 'dropdown',
-            choices: [
-                { label: 'STD', value: APOLLO_STANDARD_MODE },
-                { label: 'SAT', value: APOLLO_SATURATION_MODE },
-            ],
-            disabled: sourceStatus !== 'available',
-            keepOpen: true,
-        }];
+        return [apolloModeChoice(componentApolloMode(runtime.query(), definition), sourceStatus !== 'available')];
     }
 
     handleComponentApolloSelection(
@@ -186,7 +192,8 @@ export class ApolloHandler extends EquipmentInteractionHandler {
         choice: PickerChoice,
         _context: EquipmentInteractionCommandContext,
     ): boolean {
-        if (!definition.supportsSaturationMode || !isApolloMode(choice.value)) return false;
+        if (!definition.supportsSaturationMode || !isApolloMode(choice.value)
+            || runtime.query().componentStatus(definition.source.componentId) !== 'available') return false;
         if (componentApolloMode(runtime.query(), definition) === choice.value) return true;
         return runtime.dispatch({
             type: 'set-component-mode',

@@ -341,7 +341,7 @@ describe('Entity equipment panel projection', () => {
             }));
         });
 
-        it(`uses the linked vehicle Apollo passive bonus only in Total Warfare (${ruleset})`, () => {
+        it(`tracks vehicle Apollo status and applies its to-hit bonus only in Total Warfare (${ruleset})`, () => {
             const weapon = new WeaponEquipment({
                 id: 'GuidedMRM20', name: 'MRM 20', type: 'weapon',
                 flags: ['F_MISSILE'], stats: { toHitModifier: 1 },
@@ -358,10 +358,26 @@ describe('Entity equipment panel projection', () => {
             const row = () => projectNonMekEquipmentPanel(
                 entity, runtime.getIndex(), ruleset, runtime.snapshot(), runtime.query(), { revision: 0, targets: [] }, {},
             ).components.find(component => component.componentId === asComponentId(mount.mountId))!;
-            expect(row().weapon?.hit.default.value).toBe(ruleset === TOTAL_WARFARE_RULESET ? 0 : 1);
+            const saturation = () => projectNonMekEquipmentInteractions(runtime, {}, false)
+                .find(entry => entry.componentId === row().componentId)?.choices.find(choice => choice.label === 'SAT');
+            expect(row().weapon?.apollo).toBeTrue();
+            expect(row().weapon?.hit.default.value).toBe(0);
+            if (ruleset === CORE_2026_RULESET) {
+                expect(selectNonMekEquipmentChoice(runtime, saturation()!.command, {}, {} as never)).toBeTrue();
+                expect(row().mode).toBe('Saturation');
+                expect(row().weapon?.effectiveWeaponTypes).toContain('AE');
+                expect(row().weapon?.damageText).toContain('Hits÷3');
+                expect(row().weapon?.damageByRange?.short?.maximum).toBe(7);
+            } else {
+                expect(saturation()).toBeUndefined();
+            }
             runtime.dispatch({ type: 'set-component-status', componentId: asComponentId(enhancement.mountId),
                 status: 'destroyed', target: 'committed' });
-            expect(row().weapon?.hit.default.value).toBe(1);
+            expect(row().weapon?.apollo).toBeUndefined();
+            expect(saturation()).toBeUndefined();
+            expect(row().weapon?.effectiveWeaponTypes).not.toContain('AE');
+            expect(row().mode).not.toBe('Saturation');
+            expect(row().weapon?.hit.default.value).toBe(ruleset === TOTAL_WARFARE_RULESET ? 1 : 0);
             expect(row().weapon?.hit.default.weakened).toBe(ruleset === TOTAL_WARFARE_RULESET);
         });
     }

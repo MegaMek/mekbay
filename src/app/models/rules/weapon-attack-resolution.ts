@@ -3,6 +3,7 @@
 
 import { battleArmorMissileColumns, clusterHits } from '../../utils/cluster-hit-table';
 import { type AmmoEquipment, type WeaponDamage, WeaponEquipment } from '../equipment.model';
+import { APOLLO_SATURATION_MODE, apolloSaturationDamage, isApolloCompatibleWeapon, mrmClusterModifier } from '../apollo-mode.model';
 import { artemisClusterBonus, type ArtemisKind } from '../artemis-equipment.model';
 import type { ArtilleryImpactProfile } from './artillery-impact';
 import type { TnRangeBracket } from '../target-number-calculator.model';
@@ -42,6 +43,8 @@ export type HitLocationDice = TwoDice | readonly [number];
 export interface WeaponAttackProfile {
     /** A homing artillery round has acquired a friendly TAG designation on its arrival turn. */
     readonly homingStrike?: true;
+    /** One shared Cluster Hits Table result, converted to area damage after missile defense. */
+    readonly apolloSaturation?: true;
     readonly artilleryImpact?: ArtilleryImpactProfile;
     readonly infantryClass?: import('./infantry-hit-damage').InfantryHitClass;
     readonly infantryInOpen?: boolean;
@@ -215,6 +218,7 @@ export interface WeaponAttackFacts {
     readonly hostileEcm?: boolean;
     readonly angelEcm?: boolean;
     readonly artemis?: ArtemisKind;
+    readonly apollo?: boolean;
     readonly narcGuided?: boolean;
     readonly range?: TnRangeBracket;
     /** Phase-start CF protecting this target from the attack (TW p. 172). */
@@ -273,10 +277,14 @@ export function weaponAttackProfile(facts: WeaponAttackFacts, rules: CBTGameRule
         : artemisClusterBonus(equipment, facts.artemis);
     const hag = isHagEquipment(equipment)
         ? (facts.range === 'short' ? HAG_SHORT_RANGE_CLUSTER_BONUS : facts.range === 'long' ? -2 : 0) : 0;
-    const clusterModifier = (specialAmmo === 'acid' ? rules.acidMissileClusterModifier : 0) + guidance + hag;
+    const mrmLauncher = !facts.aerospace && isApolloCompatibleWeapon(equipment);
+    const mrm = mrmLauncher ? mrmClusterModifier(rules.id, facts.apollo === true) : 0;
+    const saturation = mrmLauncher && facts.apollo && rules.supportsApolloSaturationMode && mode === APOLLO_SATURATION_MODE;
+    const types = saturation ? [...new Set<WeaponType>([...facts.types, 'M', 'AE'])] : facts.types;
+    const clusterModifier = (specialAmmo === 'acid' ? rules.acidMissileClusterModifier : 0) + guidance + hag + mrm;
     const lockRequired = locksOnTarget(equipment) && !facts.indirect;
     // TW p. 215 uses full cluster weapon potential against a platoon. The firing-suit roll for ordinary BA guns still applies.
-    const missile = damage.unit === 'missile' || facts.types.includes('M') || equipment.hasFlag('F_MISSILE');
+    const missile = damage.unit === 'missile' || types.includes('M') || equipment.hasFlag('F_MISSILE');
     const fullCluster = (facts.targetConventionalInfantry === true || facts.adjacentBuilding === true) && (!facts.firingSuits || missile)
         && (missile || facts.types.includes('C') || isHagEquipment(equipment) || equipment.ammoType === 'SBGAUSS'
             || (equipment.ammoType === 'AC_LBX' && ammo?.hasMunitionType('M_CLUSTER')));
@@ -285,19 +293,20 @@ export function weaponAttackProfile(facts: WeaponAttackFacts, rules: CBTGameRule
             componentId: facts.componentId,
             jamRoll,
             table: 'standard' as const,
-            name: facts.name,
+            name: saturation ? `${facts.name} · Saturation` : facts.name,
+            ...(saturation ? { apolloSaturation: true as const } : {}),
             targetNumber: facts.adjacentBuilding ? 2 : facts.targetNumber,
             ...(facts.adjacentBuilding ? { automaticBuildingHit: true as const } : {}),
-            types: Object.freeze([...facts.types]),
+            types: Object.freeze([...types]),
             partialCover: facts.partialCover,
             damagePerHit,
             projectiles: Math.max(1, projectiles) * (facts.firingSuits ?? 1),
             ...(facts.firingSuits && missile ? { clusterColumns: battleArmorMissileColumns(projectiles * facts.firingSuits) } : {}),
             ...(facts.firingSuits && facts.heatWeapon?.weapon.kind === 'flamer' ? { squadFlamers: true as const } : {}),
-            allHit: facts.adjacentBuilding === true || fullCluster || (lockRequired && !facts.angelEcm),
+            allHit: !saturation && (facts.adjacentBuilding === true || fullCluster || (lockRequired && !facts.angelEcm)),
             ...(lockRequired ? { lockRequired: true as const } : {}),
             ...(equipment.ammoType === 'SRM_STREAK' || equipment.ammoType === 'LRM_STREAK' ? { streak: true as const } : {}),
-            ...((facts.types.includes('M') || equipment.getWeaponTypes().includes('M')) && !(facts.aerospace && (equipment.capital || equipment.subCapital))
+            ...((types.includes('M') || equipment.getWeaponTypes().includes('M')) && !(facts.aerospace && (equipment.capital || equipment.subCapital))
                 ? { missileDefense: rules.id } : {}),
             ...(facts.buildingCf && rules.id === 'total-warfare' ? { buildingAbsorption: Math.ceil(facts.buildingCf / 10) } : {}),
             groupSize: Math.max(damagePerHit, groupSize),
@@ -317,6 +326,8 @@ export function weaponAttackProfile(facts: WeaponAttackFacts, rules: CBTGameRule
             : Math.max(0, ...facts.aerospace.jamChecks.map(check => check.threshold)) || null;
         return { ...profile(facts.aerospace.attackValue, 1, 1, jam), aerospace: facts.aerospace };
     }
+    // Core p. 197 and p. 181 errata. Roll the rack even against a building or infantry, then group AE damage in fives.
+    if (saturation) return profile(1, equipment.rackSize, 5);
     // Each inferno missile that hits is its own group: one hit-location roll, no damage. Core p. 192 skips the roll, but
     // partial cover and heat-dissipating armor can depend on it (Xotl, Core Rulebook forum ruling, 19 Oct 2026).
     if (isInfernoAmmo(ammo)) {
@@ -423,6 +434,7 @@ export function attackEffect(
         const groups = damage > 0 ? damageGroups(damage, size).map(group => group * aero.scale) : heat > 0 ? [0] : [];
         return { groups, heat };
     }
+    if (profile.apolloSaturation) return { groups: damageGroups(apolloSaturationDamage(hits), profile.groupSize), heat: 0 };
     if (profile.narcPod) return { groups: Array.from({ length: hits }, () => 0), heat: 0 };
     const damage = profile.damageByHits === undefined
         ? hits * profile.damagePerHit

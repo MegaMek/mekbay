@@ -108,6 +108,58 @@ describe('weapon attack resolution', () => {
         }
     });
 
+    it('applies -1 to plain MRMs in Core and to Apollo MRMs in Total Warfare, even in ECM', () => {
+        const equipment = new WeaponEquipment({
+            id: 'MRM30', name: 'MRM 30', type: 'weapon', flags: ['F_MRM', 'F_MISSILE'],
+            weapon: { damage: 'cluster', ammoType: 'MRM', rackSize: 30 },
+        });
+        const hits = (rules: CBTGameRules, apollo: boolean) => resolveWeaponAttack(weaponAttackProfile({
+            ...salvo, equipment, ammo: null, apollo, hostileEcm: true,
+            damage: { values: [1], maximum: 30, unit: 'missile' },
+        }, rules)!, [4, 4], [2, 3]).hits;
+
+        // The 30 column scores 18 on a 5 and 12 on a modified 4.
+        expect(hits(CORE_2026_GAME_RULES, false)).toBe(12);
+        expect(hits(CORE_2026_GAME_RULES, true)).toBe(18);
+        expect(hits(TW_GAME_RULES, false)).toBe(18);
+        expect(hits(TW_GAME_RULES, true)).toBe(12);
+    });
+
+    it('resolves one Core Apollo saturation roll after AMS, then divides hits by three in five-point groups', () => {
+        const equipment = new WeaponEquipment({
+            id: 'MRM30', name: 'MRM 30', type: 'weapon', flags: ['F_MRM', 'F_MISSILE'],
+            weapon: { damage: 'cluster', ammoType: 'MRM', rackSize: 30 },
+        });
+        const shot = { ...salvo, equipment, ammo: null, mode: 'Saturation', apollo: true,
+            damage: { values: [1], maximum: 30, unit: 'missile' as const } };
+        const profile = weaponAttackProfile(shot, CORE_2026_GAME_RULES)!;
+        expect(profile.types).toContain('AE');
+        expect(profile.missileDefense).toBe('core-2026');
+        // Core p. 197 gives 18 missiles on a 5. The p. 181 errata groups the six AE points as 5 and 1.
+        expect(resolveWeaponAttack(profile, [4, 4], [2, 3])).toEqual(jasmine.objectContaining({ hits: 18, groups: [5, 1] }));
+        expect(resolveWeaponAttack(profile, [4, 4], [2, 3], 0, [], 1).groups).toEqual([]);
+        expect(resolveWeaponAttack(profile, [4, 4], [3, 3], 0, [], 5).groups).toEqual([3]);
+        expect(resolveWeaponAttack(profile, [4, 4], [4, 5], 0, [], 6, [], true).groups).toEqual([5, 1]);
+        expect(resolveWeaponAttack(profile, [1, 1], [6, 6]).groups).toEqual([]);
+
+        for (const target of [{ targetConventionalInfantry: true }, { adjacentBuilding: true }]) {
+            const attack = weaponAttackProfile({ ...shot, ...target }, CORE_2026_GAME_RULES)!;
+            expect(resolveWeaponAttack(attack, [4, 4], [2, 3]).groups).toEqual([5, 1]);
+        }
+        const mrm40 = new WeaponEquipment({ id: 'MRM40', name: 'MRM 40', type: 'weapon',
+            weapon: { damage: 'cluster', ammoType: 'MRM', rackSize: 40 } });
+        const forty = weaponAttackProfile({ ...shot, equipment: mrm40 }, CORE_2026_GAME_RULES)!;
+        expect(resolveWeaponAttack(forty, [4, 4], [4, 5]).groups).toEqual([5, 5, 1]); // 32 rounds up to 11.
+
+        const standard = weaponAttackProfile({ ...shot, mode: 'Standard' }, CORE_2026_GAME_RULES)!;
+        expect(resolveWeaponAttack(standard, [4, 4], [2, 3]).groups).toEqual([5, 5, 5, 3]);
+        for (const other of [weaponAttackProfile({ ...shot, apollo: false }, CORE_2026_GAME_RULES)!,
+            weaponAttackProfile(shot, TW_GAME_RULES)!]) {
+            expect(other.types).not.toContain('AE');
+            expect(resolveWeaponAttack(other, [4, 4], [2, 3]).groups).toEqual([5, 5, 2]);
+        }
+    });
+
     it('uses live direct guidance and actual HAG range in the salvo before the cluster roll', () => {
         const strikes = (facts: Partial<typeof salvo> & Partial<Parameters<typeof weaponAttackProfile>[0]>) =>
             resolveWeaponAttack(weaponAttackProfile({ ...salvo, ...facts }, TW_GAME_RULES)!, [4, 4], [3, 4]).hits;
