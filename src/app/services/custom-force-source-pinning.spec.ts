@@ -11,6 +11,7 @@ import { createConstructionEntity, type ConstructionUnitKind } from '../construc
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { encodeNativeEntity } from '../models/entity/write-entity';
 import { decodePinnedCustomUnitSource } from '../models/pinned-custom-unit-source';
+import { legacyNativeSourceHashCanary } from '../models/source-hash-canary';
 import { pinnedCustomSourceForHandle } from '../models/native-unit-source-handle';
 import { createForcePreviewUnitFromForceMember } from '../models/force-preview.model';
 import { CBTUnitStore } from '../models/cbt-unit-store';
@@ -65,7 +66,7 @@ async function setup(kind: ConstructionUnitKind, custom = true, iconPath = '') {
             CBTOptionalRules: { quirks: true, floatingCriticals: false, forcedWithdrawal: true, extremeRange: false,
                 sprinting: false, hotLoadedAmmo: false, allowMixedTechBaseAmmo: false } }) } },
         { provide: CoreUnitCatalogService, useValue: { getPublishedGeneration: () => ({
-            activationId: 'test-generation', manifest: { manifest: { units: custom ? {} : { [UUID]: { hash: current?.hash } } } },
+            activationId: custom ? 'test-generation' : current?.hash, manifest: { manifest: { units: custom ? {} : { [UUID]: { hash: current?.hash } } } },
         }) } },
         { provide: UnitsCatalogService, useValue: { hasCustomUnit: () => custom && !!current, readNativeUnitSource: read } },
         { provide: EquipmentCatalogService, useValue: { getCatalogRevision: () => 'equipment', getEquipmentRegistry: () => registry } },
@@ -118,12 +119,15 @@ describe('portable custom force source pinning', () => {
             expect(unit.dispatch({ type: 'damage-armor', faceId: face.id, amount: 3, target: 'committed' }).changed).toBeTrue();
             const saved = JSON.parse(JSON.stringify(unit.serialize()));
             expect(saved.customSource.source).toBe(new TextDecoder().decode(unit.getNativeSource()!.bytes));
+            saved.sourceHashCanary = await legacyNativeSourceHashCanary(saved.customSource.source, saved.customSource.format);
             await fixture.revise();
             const latest = await fixture.entities.load(UUID);
             expect(latest.entity.model()).toBe('New catalog revision');
             const restored = await fixture.service.restore(saved, SCENARIO);
             expect(restored.unit.getUnit().model()).toBe('Original revision');
             expect(restored.unit.query().remainingArmor(face.id)).toBe(17);
+            expect(restored.migratedSourceCanary).toBeTrue();
+            expect(restored.unit.serialize().sourceHashCanary).toBe(unit.serialize().sourceHashCanary);
             expect(restored.warnings).toEqual([]);
             expect(restored.unit.serialize().customSource).toEqual(saved.customSource);
             fixture.delete();
@@ -194,6 +198,27 @@ describe('portable custom force source pinning', () => {
         const pin = pinnedCustomSourceForHandle(target.getUnitSnapshot(moving.id)?.nativeSource)!;
         await admission.admitCBT({ force: target, uuid: moving.entity.uuid(), customSource: pin });
         expect(decompressEmbeddedCustomDesigns((encodeForceForStorage(await target.serializeForPersistence()) as any).customDesigns).length).toBe(MAX_EMBEDDED_CUSTOM_DESIGNS);
+    });
+
+    it('upgrades a core save once and detects a subsequent refit', async () => {
+        const fixture = await setup('Tank', false);
+        const unit = await fixture.service.create({ uuid: UUID, instanceId: 'unit:old', deployment: { id: 'test' }, scenario: SCENARIO });
+        const face = [...unit.getIndex().armorFaces.values()].find(candidate => candidate.maximumPoints === 20)!;
+        unit.dispatch({ type: 'damage-armor', faceId: face.id, amount: 3, target: 'committed' });
+        const current = unit.serialize();
+        const legacy = await legacyNativeSourceHashCanary(new TextDecoder().decode(unit.getNativeSource()!.bytes), 'blk');
+        const old = { ...current, sourceHashCanary: legacy };
+        const restored = await new CBTUnitStore().restore(forceEnvelope(old), fixture.service, SCENARIO);
+        expect(restored.warnings).toEqual([]);
+        expect(restored.envelope.units[0].unit).toEqual(current);
+        expect(restored.binding.units.get(unit.instanceId)!.query().remainingArmor(face.id)).toBe(17);
+        const next = await fixture.service.restore(restored.envelope.units[0].unit, SCENARIO);
+        expect(next.migratedSourceCanary).toBeUndefined();
+        expect(next.warnings).toEqual([]);
+
+        await fixture.revise();
+        const refitted = await fixture.service.restore(old, SCENARIO);
+        expect(refitted.warnings.map(w => w.code)).toContain('SOURCE_REVISION_CHANGED');
     });
 
     it('never embeds source bytes for an ordinary core unit', async () => {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { NativeUnitFormat } from '../services/unit-catalog/unit-catalog.types';
+import { nativeGameplaySource } from './native-gameplay-source';
 import { sha1Base64Url } from '../utils/sha1.util';
 import { BuildingBlock } from './entity/parsers/building-block';
 import { isMtfLocationHeader, isNativeFluffField } from './entity/parsers/entity-fluff-parser';
@@ -36,12 +37,22 @@ export function sourceHashCanary(sourceHash: string): SourceHashCanary | undefin
 export function sourceHashCanaryChanged(
     saved: SourceHashCanary | undefined,
     current: SourceHashCanary | undefined,
+    legacy?: SourceHashCanary,
 ): boolean {
-    return saved !== undefined && current !== undefined && current !== saved;
+    return saved !== undefined && current !== undefined && current !== saved && legacy !== saved;
 }
 
 /** Shared by generated summaries, runtime restores, and custom-unit saves. */
 export async function nativeSourceHashCanary(source: string, format: NativeUnitFormat): Promise<SourceHashCanary> {
+    const clean = extractNativeUnitArtwork(source, format).source;
+    return sourceHashCanary(await sha1Base64Url(new TextEncoder().encode(nativeGameplaySource(clean, format))))!;
+}
+
+/**
+ * Reconstruct the pre-MUL2 fingerprint from the loaded revision. Only the new field is absent in
+ * that format. Keep the old metadata, layout and critical-row packing rules exactly as saved.
+ */
+export async function legacyNativeSourceHashCanary(source: string, format: NativeUnitFormat): Promise<SourceHashCanary> {
     source = extractNativeUnitArtwork(source, format).source;
     const ignoredField = (key: string) => key === 'generator' || key === 'iconpath'
         || key === 'mul2_id' || isNativeFluffField(key, format);

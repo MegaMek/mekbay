@@ -107,11 +107,13 @@ export class CBTUnitStore {
     ): Promise<RestoredCBTUnits> {
         const entries = envelope.units;
         const invalidStateUnitIds = new Set<string>();
+        const migratedUnitIds = new Set<string>();
         const warnings = new Set<string>();
         const unitsByWarning = new Map<string, Set<string>>();
         const restored = await Promise.all(entries.map(async entry => {
             try {
                 const result = await cbtUnits.restore(entry.unit, scenarioRules);
+                if (result.migratedSourceCanary) migratedUnitIds.add(entry.instanceId);
                 for (const warning of result.warnings) {
                     let unitNames = unitsByWarning.get(warning.message);
                     if (!unitNames) unitsByWarning.set(warning.message, unitNames = new Set());
@@ -192,8 +194,8 @@ export class CBTUnitStore {
         });
         // A unit's changed source can renumber its mounts, which reset its equipment state (`CBTUnitService.restore`):
         // the force's C3 endpoints and history naming its components go with it, and nothing of the other units.
-        const sourceChangedUnitIds = new Set(retainedEntries.filter(entry => sourceHashCanaryChanged(
-            entry.unit.sourceHashCanary, serializedUnits.get(entry.instanceId)!.sourceHashCanary))
+        const sourceChangedUnitIds = new Set(retainedEntries.filter(entry => !migratedUnitIds.has(entry.instanceId)
+            && sourceHashCanaryChanged(entry.unit.sourceHashCanary, serializedUnits.get(entry.instanceId)!.sourceHashCanary))
             .map(entry => entry.instanceId));
         const hydratedUnits = retainedEntries.map(entry => Object.freeze({
             ...entry,

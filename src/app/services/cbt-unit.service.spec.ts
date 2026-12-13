@@ -14,7 +14,7 @@ import { asComponentId } from '../models/entity/entity-identifiers';
 import { isCBTMekUnit } from '../models/runtime/cbt-unit';
 import { createDirectMekRuntimeFixture } from '../models/runtime/testing/direct-mek-runtime-fixture';
 import type { ScenarioRules } from '../models/runtime/unit-state-initializer';
-import { nativeSourceHashCanary } from '../models/source-hash-canary';
+import { legacyNativeSourceHashCanary, nativeSourceHashCanary } from '../models/source-hash-canary';
 import { CBTUnitService } from './cbt-unit.service';
 import { NativeEntityService } from './native-entity.service';
 import {
@@ -94,8 +94,9 @@ describe('CBTUnitService restore warnings', () => {
             && component.mount.equipment instanceof WeaponEquipment)!.id;
         const weaponSlot = [...mek.index.slots.values()].find(slot => slot.componentIds.includes(weapon))!.id;
         for (const [entity, format, componentId] of [[tank, 'blk', 'm1'], [mek.entity, 'mtf', weapon]] as const) {
-            let source = format === 'blk' ? '<name>\nVedette\n</name>\n' : 'chassis:Test Mek\nMass:50\n';
-            const entities = jasmine.createSpyObj<NativeEntityService>('NativeEntityService', ['load']);
+            let source = format === 'blk' ? '<name>\nVedette\n</name>\n<year>\n2850\n</year>\n' : 'chassis:Test Mek\nera:2850\nMass:50\n';
+            const legacy = await legacyNativeSourceHashCanary(source, format);
+            const entities = jasmine.createSpyObj<NativeEntityService>('NativeEntityService', ['load', 'loadPinnedCustom']);
             entities.load.and.callFake(async () => ({
                 entity,
                 source: {
@@ -141,6 +142,33 @@ describe('CBTUnitService restore warnings', () => {
             const unchanged = await service.restore(saved, scenario);
             expect(unchanged.warnings).toEqual([]);
             expect(unchanged.unit.serialize()).toEqual(saved);
+
+            const oldSave = { ...saved, sourceHashCanary: legacy };
+            expect(saved.sourceHashCanary).not.toBe(legacy);
+            const migrated = await service.restore(oldSave, scenario);
+            expect(migrated.migratedSourceCanary).toBeTrue();
+            expect(migrated.warnings).toEqual([]);
+            expect(migrated.unit.serialize()).toEqual(saved);
+
+            const pin = { source, format, preview: ['Test', '', '', ''] as const };
+            entities.loadPinnedCustom.and.callFake(async uuid => {
+                const loaded = await entities.load(uuid);
+                return { ...loaded, source: { ...loaded.source, isCustom: true } };
+            });
+            const pinned = await service.restore({ ...oldSave, customSource: pin }, scenario);
+            expect(pinned.warnings).toEqual([]);
+            expect(pinned.unit.serialize().componentState).toEqual(saved.componentState);
+            expect(pinned.unit.serialize().sourceHashCanary).toBe(saved.sourceHashCanary);
+
+            source = source.replace('2850', '2848');
+            source += format === 'blk'
+                ? '<mul id:>\n5050\n</mul id:>\n<mul2_id>\nAM3RBV7PXH\n</mul2_id>\n'
+                : 'mul id:174\nmul2_id:RH6GF7K36W\n';
+            const relinked = await service.restore(saved, scenario);
+            expect(relinked.warnings).toEqual([]);
+            expect(relinked.unit.serialize()).toEqual(saved);
+            // The old fingerprint included the previous year. Once migrated, this correction is harmless.
+            expect((await service.restore(oldSave, scenario)).warnings.map(w => w.code)).toContain('SOURCE_REVISION_CHANGED');
 
             source += format === 'blk' ? '<armor>\n30\n</armor>\n' : 'armor:Standard(Inner Sphere)\n';
             const restored = await service.restore(saved, scenario);

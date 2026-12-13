@@ -3,7 +3,7 @@
 // Author: Drake
 
 import type { UnitSummary } from '../../models/unit-summary.model';
-import { nativeSourceHashCanary } from '../../models/source-hash-canary';
+import { legacyNativeSourceHashCanary, nativeSourceHashCanary } from '../../models/source-hash-canary';
 import { EquipmentRegistry } from '../../models/equipment-lookup';
 import { parseEntity } from '../../models/entity/parse-entity';
 import { CORE_2026_RULESET } from '../../models/cbt-ruleset.model';
@@ -76,8 +76,12 @@ export class EntityUnitSummaryProjector implements UnitSummaryProjector {
                 format: input.format,
                 ruleset: CORE_2026_RULESET,
             });
+            const [sourceHashCanary, legacySourceHashCanary] = await Promise.all([
+                nativeSourceHashCanary(raw, input.format),
+                legacyNativeSourceHashCanary(raw, input.format),
+            ]);
             return {
-                summary: { ...base, sourceHashCanary: await nativeSourceHashCanary(raw, input.format) },
+                summary: { ...base, sourceHashCanary, legacySourceHashCanary },
                 diagnostics: Object.freeze([...parsed.diagnostics]),
             };
         } catch (error) {

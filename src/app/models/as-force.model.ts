@@ -180,6 +180,7 @@ export class ASForce extends Force<ASForceUnit> {
                     if (currentSummary && sourceHashCanaryChanged(
                         serializedUnit.sourceHashCanary,
                         currentSummary.sourceHashCanary,
+                        currentSummary.legacySourceHashCanary,
                     )) {
                         warnings.add(`Unit "${formatUnitName(currentSummary)}" source file has changed since this force was last used.`);
                     }

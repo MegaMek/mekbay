@@ -61,6 +61,12 @@ describe('ASForce source hash canary', () => {
             '• Unit "Atlas AS7-D" source file has changed since this force was last used.',
             'Save Loaded with Warnings',
         );
+
+        dialogs.showNotice.calls.reset();
+        summary.legacySourceHashCanary = asSourceHashCanary('AAAA');
+        const migrated = ASForce.deserialize(saved, data, TestBed.inject(Injector));
+        expect(dialogs.showNotice).not.toHaveBeenCalled();
+        expect(migrated.units()[0].serialize().sourceHashCanary).toBe(summary.sourceHashCanary);
     });
 
     it('skips unavailable catalog units and reports the count after loading', () => {

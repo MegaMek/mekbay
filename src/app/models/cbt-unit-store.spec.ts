@@ -119,11 +119,12 @@ describe('a unit whose source changed at the unit store', () => {
         const nativeSource = { file: makeUnitFileName(uuid, 'blk'), format: 'blk' as const, sourceHashCanary: current,
             bytes: new ArrayBuffer(0) };
         const ids = ['unit:a', 'unit:b', 'unit:c', 'unit:d'];
-        // Unit A was saved against an older source.
+        // Unit A was refitted. Unit C still has its pre-migration fingerprint.
         const units = ids.map(instanceId => {
             const unit = createNonMekUnit(entity, { instanceId, uuid, deployment: { id: 'default' }, scenario,
                 initialStateProfileId: 'pristine-non-mek' }, nativeSource).serialize();
-            const saved = { ...unit, sourceHashCanary: instanceId === 'unit:a' ? asSourceHashCanary('AAAA') : current };
+            const saved = { ...unit, sourceHashCanary: instanceId === 'unit:a' ? asSourceHashCanary('AAAA')
+                : instanceId === 'unit:c' ? asSourceHashCanary('CCCC') : current };
             return { instanceId, stateRevision: unit.stateRevision, unit: saved };
         });
         const network = (id: string, first: string, second: string) => ({ id, networkType: 'c3i' as const, color: '#1565C0',
@@ -145,12 +146,14 @@ describe('a unit whose source changed at the unit store', () => {
         const cbtUnits = {
             restore: (saved: SerializedNonMekUnit, rules: typeof scenario) => Promise.resolve({
                 unit: restoreNonMekUnit(saved, entity, uuid, rules, nativeSource), warnings: [],
+                migratedSourceCanary: saved.instanceId === 'unit:c',
             }),
         } as unknown as CBTUnitService;
 
         const restored = await new CBTUnitStore().restore(envelope, cbtUnits, scenario);
 
-        // Unit A's computer may now be other equipment: its network goes, the other one stays and nothing is reported.
+        // Only A's design changed. C keeps its history and network and adopts the new fingerprint.
+        expect(restored.envelope.units.find(row => row.instanceId === 'unit:c')!.unit.sourceHashCanary).toBe(current);
         expect(restored.envelope.encounter.networks.map(candidate => candidate.id)).toEqual(['network:cd']);
         expect(restored.warnings).toEqual([]);
         const phases: unknown = restored.envelope.history[CBT_HISTORY_FIELD.turns][0]![CBT_HISTORY_TURN_FIELD.phases];

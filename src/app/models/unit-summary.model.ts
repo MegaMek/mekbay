@@ -13,7 +13,7 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 43 as const;
+export const UNIT_SUMMARY_VERSION = 46 as const;
 
 /** One distinct parse or validation issue, with how many times the unit has it. */
 export interface UnitIssue {
@@ -206,6 +206,8 @@ export interface UnitSummary {
   hash: string;
   /** Normalized native-source canary for save warnings; hash remains the byte checksum. */
   sourceHashCanary?: SourceHashCanary;
+  /** Pre-MUL2 fingerprint reconstructed for loading old forces. Never written to a force. */
+  legacySourceHashCanary?: SourceHashCanary;
   /** Projection revision used to decide whether this row must be regenerated. */
   summaryVersion: number;
   /** Distinct source parsing diagnostics and construction validation errors, exposed by the semantic issues filter. */

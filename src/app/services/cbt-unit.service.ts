@@ -28,7 +28,7 @@ DEFAULT_NON_MEK_INITIAL_STATE_PROFILE_ID,
 type DeploymentConfiguration,
 type ScenarioRules,
 } from '../models/runtime/unit-state-initializer';
-import { sourceHashCanaryChanged } from '../models/source-hash-canary';
+import { legacyNativeSourceHashCanary, sourceHashCanaryChanged } from '../models/source-hash-canary';
 import {
 NativeEntityService,
 nativeSourceHandleForLoadedEntity,
@@ -63,6 +63,8 @@ export interface CBTUnitRestoreWarning {
 export interface CBTUnitRestoreResult {
     readonly unit: CBTUnit;
     readonly warnings: readonly CBTUnitRestoreWarning[];
+    /** Keep force-level links to the same mounts when only the fingerprint algorithm changed. */
+    readonly migratedSourceCanary?: true;
 }
 
 /** Loads one native entity once, then creates or restores its CBT runtime aggregate. */
@@ -122,10 +124,17 @@ export class CBTUnitService {
         const warn = (code: CBTUnitRestoreWarningCode, message: string): void => {
             warnings.push(Object.freeze({ unitName, code, message }));
         };
-        if (sourceHashCanaryChanged(saved.sourceHashCanary, nativeSource?.sourceHashCanary)) {
-            saved = withoutEquipmentState(saved);
-            warn('SOURCE_REVISION_CHANGED',
-                'The source file has changed since this unit state was saved, so its equipment state was reset.');
+        let migratedSourceCanary = false;
+        if (nativeSource && sourceHashCanaryChanged(saved.sourceHashCanary, nativeSource.sourceHashCanary)) {
+            // Only a mismatch needs the old algorithm. Custom forces load their exact pinned bytes.
+            const legacy = await legacyNativeSourceHashCanary(new TextDecoder().decode(nativeSource.bytes), nativeSource.format);
+            if (saved.sourceHashCanary === legacy) {
+                migratedSourceCanary = true;
+            } else {
+                saved = withoutEquipmentState(saved);
+                warn('SOURCE_REVISION_CHANGED',
+                    'The source file has changed since this unit state was saved, so its equipment state was reset.');
+            }
         }
         let unit: CBTUnit;
         if (isSerializedNonMekUnit(saved)) {
@@ -147,7 +156,8 @@ export class CBTUnitService {
                 onWarning: warning => warn(warning.code, warning.message),
             });
         }
-        return Object.freeze({ unit, warnings: Object.freeze(warnings) });
+        return Object.freeze({ unit, warnings: Object.freeze(warnings),
+            ...(migratedSourceCanary ? { migratedSourceCanary: true as const } : {}) });
     }
 }
 
