@@ -2730,17 +2730,23 @@ export class UnitConstructionComponent {
   locationMounts(location: string): string[] {
     return this.locationMountBlocks(location).flat();
   }
-  private locationMountBlocks(location: string): string[][] {
-    return constructionSlotMountBlocks(this.locations().find((item) => item.id === location)?.slots ?? []);
+  private locationMountBlocks(location: string, moving?: EntityMountedEquipment): string[][] {
+    const slots = this.locations().find((item) => item.id === location)?.slots ?? [];
+    // Mek move buttons can only exchange blocks within the same hittability group.
+    return constructionSlotMountBlocks(
+      moving && this.entity() instanceof MekEntity
+        ? slots.filter((slot) => slot.mount?.hittable === moving.hittable)
+        : slots,
+    );
   }
-  /** Where the mount's block sits in its location's order; null when it occupies no slot there. */
+  /** Where the mount sits among the blocks it can move past in this location. */
   mountOrderPosition(mount: EntityMountedEquipment, location: string): { first: boolean; last: boolean } | null {
-    const blocks = this.locationMountBlocks(location);
+    const blocks = this.locationMountBlocks(location, mount);
     const index = blocks.findIndex((block) => block.includes(mount.mountId));
     return index < 0 ? null : { first: index === 0, last: index === blocks.length - 1 };
   }
   reorderMount(mount: EntityMountedEquipment, location: string, direction: -1 | 1): void {
-    const blocks = this.locationMountBlocks(location);
+    const blocks = this.locationMountBlocks(location, mount);
     const index = blocks.findIndex((block) => block.includes(mount.mountId));
     if (index < 0 || index + direction < 0 || index + direction >= blocks.length) return;
     this.change(

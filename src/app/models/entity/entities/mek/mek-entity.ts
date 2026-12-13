@@ -940,8 +940,8 @@ export abstract class MekEntity extends BaseEntity {
     return grid;
   });
 
-  /** Pack logical equipment blocks upwards, preserving the fixed system template.
-   * The optional order changes only this location, including its part of a split mount.
+  /** Pack hittable blocks first, preserving the fixed system template.
+   * Within each group keep the current or requested order for this location, including its part of a split mount.
    * Returns a plan so construction can preview exactly the same layout it commits. With `overflow`, a block that no
    * longer fits is collected there instead of failing the plan.
    */
@@ -950,16 +950,16 @@ export abstract class MekEntity extends BaseEntity {
     const capacity = this.criticalSlotCapacity(location);
     const systems = this.getSystemSlotsForLocation(location);
     let free = Array.from({ length: capacity }, (_, index) => index).filter(index => systems[index]?.type !== 'system');
+    const localSlots = (mount: EntityMountedEquipment) =>
+      mount.placements!.filter(p => p.location === location).map(p => p.slotIndex).sort((a, b) => a - b);
     const local = mounts.filter(mount => mount.placements?.some(p => p.location === location))
-      .sort((a, b) => Math.min(...a.placements!.filter(p => p.location === location).map(p => p.slotIndex))
-        - Math.min(...b.placements!.filter(p => p.location === location).map(p => p.slotIndex)));
-    if (order) local.sort((a, b) => order.indexOf(a.mountId) - order.indexOf(b.mountId));
+      .sort((a, b) => Number(b.hittable) - Number(a.hittable)
+        || (order ? order.indexOf(a.mountId) - order.indexOf(b.mountId) : 0)
+        || localSlots(a)[0] - localSlots(b)[0]);
     orderSplitPartsForReading(local, location, mtfCriticalSectionOrder(this));
     const result = new Map<string, readonly MountPlacement[]>();
     // Superheavy loads that share a slot in `mounts` move as one block.
     const shared = new Map<string, number[]>();
-    const localSlots = (mount: EntityMountedEquipment) =>
-      mount.placements!.filter(p => p.location === location).map(p => p.slotIndex).sort((a, b) => a - b);
     for (const mount of local) {
       const previous = localSlots(mount);
       const key = previous.join(',');

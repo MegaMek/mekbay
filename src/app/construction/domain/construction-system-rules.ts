@@ -98,8 +98,7 @@ export function reconcileConstructionSystemSlots(entity: BaseEntity, previous: R
     if (kept.size !== armored.size || [...kept].some(key => !armored.has(key))) entity.armoredSystemSlots.set(kept);
   }
   if (!(entity instanceof MekEntity)) return;
-  // System slots that come or go move the location's equipment down or up, keeping its order, so it stays packed from
-  // the first free slot as MegaMek reads it; what no longer fits is left unallocated.
+  // Repack around changed system slots and leave any blocks that no longer fit unallocated.
   const changed = new Set([...previous.keys(), ...current.keys()].filter(key => previous.get(key) !== current.get(key))
     .map(key => key.slice(0, key.indexOf(':'))));
   const overflow: EntityMountedEquipment[] = [];
@@ -111,9 +110,8 @@ export function reconcileConstructionSystemSlots(entity: BaseEntity, previous: R
 }
 
 /**
- * Keeps every Mek location packed from its first free slot in its current order, as MegaMek's MtfFile reads it, with
- * split weapons ordered so each row reads back as its own. A location that cannot be packed (a draft whose blocks do
- * not fit) is left as it is.
+ * Pack each Mek location from the first free slot, with non-hittable blocks last and split parts in MTF read order.
+ * Leave a draft location as it is if its blocks do not fit.
  */
 export function packConstructionMekLocations(entity: BaseEntity): void {
   if (!(entity instanceof MekEntity)) return;

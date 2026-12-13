@@ -136,6 +136,30 @@ describe('unit construction domain', () => {
     expect(loadedGun.placements?.filter(p => p.location === 'RT').length).toBe(8);
   });
 
+  it('preserves imported slots until packing, then orders by hittability even for non-spreadable equipment', () => {
+    const filler = new MiscEquipment({ id: 'Test Filler', name: 'Test Filler', type: 'misc', tech: standardTech,
+      flags: ['F_MEK_EQUIPMENT'], stats: { criticalSlots: 1, hittable: false } });
+    const catalog = createTestEquipmentRegistry({ [filler.id]: filler, [laser.id]: laser, [autocannon.id]: autocannon });
+    const original = createConstructionEntity('Biped', catalog) as MekEntity;
+    for (const eq of [filler, laser, filler, autocannon]) installConstructionEquipment(original, eq, 'LA');
+    const reload = (mek: MekEntity) => parseEntity(encodeNativeEntity(mek), 'test.mtf', catalog).entity as MekEntity;
+    const arm = (mek: MekEntity) => getConstructionLocations(mek).find(loc => loc.id === 'LA')!.slots
+      .flatMap(slot => slot.mount ? [slot.mount] : []);
+    const mek = reload(original);
+    const [first, small, second, large] = arm(mek);
+    expect(arm(mek).map(m => m.equipmentId)).toEqual([filler.id, laser.id, filler.id, ...Array(4).fill(autocannon.id)]);
+
+    mek.arrangeEquipment('LA');
+    expect(arm(mek).map(m => m.mountId)).toEqual([
+      small.mountId, ...Array(4).fill(large.mountId), first.mountId, second.mountId,
+    ]);
+    reorderConstructionEquipment(mek, 'LA', second.mountId, small.mountId);
+    expect(arm(mek).slice(-2).map(m => m.mountId)).toEqual([second.mountId, first.mountId]);
+    expect(arm(reload(mek)).map(m => m.equipmentId)).toEqual([
+      laser.id, ...Array(4).fill(autocannon.id), filler.id, filler.id,
+    ]);
+  });
+
   it('sorts whole blocks around fixed systems and compacts after removal', () => {
     const mek = createConstructionEntity('Biped', registry) as MekEntity;
     const first = installConstructionEquipment(mek, laser, 'RA');

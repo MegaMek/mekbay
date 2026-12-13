@@ -169,6 +169,11 @@ export class EntityMountedEquipment implements EntityMountedEquipmentInit {
     return this.placements?.length ?? 0;
   }
 
+  /** Treat unresolved equipment as hittable until the catalog says otherwise. */
+  get hittable(): boolean {
+    return this.equipment?.hittable !== false;
+  }
+
   /** Canonical user-facing name for this installed equipment mount. */
   displayName(includeAmmoShots = false, includeBodyMount = true): string {
     const name = this.equipment

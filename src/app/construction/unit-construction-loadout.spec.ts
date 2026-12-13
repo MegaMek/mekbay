@@ -1338,6 +1338,40 @@ describe('construction component blocks', () => {
     expect(f.root.querySelector('.workshop-header .workspace-tabs')).not.toBeNull();
   });
 
+  it('keeps non-hittable slots below hittable blocks in the preview, edited arm and move controls', async () => {
+    const f = await create({ material: 'endo', missingMaterial: true });
+    f.editor.selectMount(f.editor.unallocated()[0]);
+    f.editor.setSpreadSlots('LA', 4);
+    f.editor.setSpreadSlots('RA', 2);
+    const material = f.editor.selectedMount()!;
+    f.editor.install(laser, 'LA');
+    const first = f.editor.selectedMount()!;
+    f.editor.install(laser, 'LA');
+    const second = f.editor.selectedMount()!;
+    expect(f.editor.locationMounts('LA')).toEqual([first.mountId, second.mountId, material.mountId]);
+
+    const data = { equipmentId: srm.id };
+    f.editor.startDrag(data);
+    f.editor.dragTarget.set({ location: 'LA' });
+    expect(f.editor.dropPreview()).toEqual([{ location: 'LA', index: 6, span: 2 }]);
+    f.editor.onDrop({ item: { data }, container: { data: { location: 'LA' } } });
+    f.editor.endDrag();
+    const placed = f.editor.selectedMount()!;
+    expect(placed.placements?.map((p) => p.slotIndex)).toEqual([6, 7]);
+    const spread = f.editor
+      .entity()
+      .equipment()
+      .find((mount) => mount.mountId === material.mountId)!;
+    expect(spread.placements?.filter((p) => p.location === 'LA').map((p) => p.slotIndex)).toEqual([8, 9, 10, 11]);
+    expect(spread.placements?.filter((p) => p.location === 'RA')).toEqual(
+      material.placements?.filter((p) => p.location === 'RA'),
+    );
+    expect(f.editor.mountOrderPosition(placed, 'LA')?.last).toBeTrue();
+    expect(f.editor.mountOrderPosition(spread, 'LA')?.first).toBeTrue();
+    f.editor.reorderMount(placed, 'LA', -1);
+    expect(f.editor.locationMounts('LA')).toEqual([first.mountId, placed.mountId, second.mountId, material.mountId]);
+  });
+
   it('previews the surrounding blocks in their committed order when dragging a block downward', async () => {
     const f = await create();
     f.editor.install(ammo, 'LT');
