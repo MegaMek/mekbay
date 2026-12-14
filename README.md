@@ -64,7 +64,7 @@ To start a local development server, follow these steps:
    ```bash
    npm run prerun
    ```
-   *Note: The `mm-data` repository is required for generating compressed assets. Without it, the application will still run, but unit icons and other resources will be missing.*
+   *Note: The `mm-data` repository is required for generating all data assets.*
 
 2. **Start the Server**:
    Launch the development server. This watches for file changes and rebuilds the app in memory.
