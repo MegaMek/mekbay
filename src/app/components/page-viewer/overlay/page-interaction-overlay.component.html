@@ -68,11 +68,12 @@
         </svg>
       </button>
       @if (supportsTargeting()) {
+        @let count = targetCount();
         <button
           role="button"
           class="overlay-button overlay-round-button targets-button preventZoomReset"
           tabindex="0"
-          aria-label="Targets"
+          [attr.aria-label]="count > 0 ? 'Targets (' + count + ')' : 'Targets'"
           title="Targets"
           (click)="openTargets($event)"
         >
@@ -89,6 +90,9 @@
             <circle cx="12" cy="12" r="2"></circle>
             <path d="M12 1v5M12 18v5M1 12h5M18 12h5"></path>
           </svg>
+          @if (count > 0) {
+            <span class="target-count" aria-hidden="true">{{ count }}</span>
+          }
         </button>
       }
       <button

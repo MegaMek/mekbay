@@ -22,9 +22,10 @@ import { ToastService } from '../../services/toast.service';
 import { UnitNameService } from '../../services/unit-name.service';
 import { PageViewerMekInteractionService } from '../page-viewer/internal/page-viewer-mek-interaction.service';
 import { PageViewerNonMekRuntimeService } from '../page-viewer/internal/page-viewer-non-mek-runtime.service';
+import { PageViewerOverlayService } from '../page-viewer/internal/page-viewer-overlay.service';
 import { TacticalViewComponent } from './tactical-view.component';
 
-describe('Tactical View critical damage', () => {
+describe('Tactical View', () => {
     function setup() {
         const entity = new TestDropShipEntity();
         const bay = { kind: 'bay', omni: false, capacity: 1, doors: 1 } as const;
@@ -43,6 +44,7 @@ describe('Tactical View critical damage', () => {
         const readOnly = signal(false);
         const options = signal({ trackPhaseAndTurn: false });
         const handle = jasmine.createSpy('handle');
+        const openReferenceTable = jasmine.createSpy('openReferenceTable');
         const member = {
             entity, kind: 'cbt', id: 'czar',
             nonMekRecordSheetSnapshot: () => ({ damageTracks, locations: [], crew: [], conditions: [], conditionControlKeys: [] }),
@@ -60,7 +62,8 @@ describe('Tactical View critical damage', () => {
                 { provide: UnitNameService, useValue: { name: () => 'Czar', chassis: () => '' } },
                 { provide: AttackResolutionService, useValue: { artilleryArrival: () => null } },
                 { provide: KeyboardShortcutService, useValue: { register() {} } },
-                { provide: OverlayManagerService, useValue: { closeManagedOverlay() {} } },
+                { provide: OverlayManagerService, useValue: { closeManagedOverlay() {}, closeAllManagedOverlays() {} } },
+                { provide: PageViewerOverlayService, useValue: { openReferenceTable } },
                 { provide: CBTAutomationToastService, useValue: { setVisibleUnitIds() {}, clearVisibleUnitIds() {} } },
                 { provide: PageViewerNonMekRuntimeService, useValue: { handle, clear() {} } },
                 ...[ForceWorkspaceCommandsService, InventoryControlOpforService, ToastService, DialogsService,
@@ -73,8 +76,18 @@ describe('Tactical View critical damage', () => {
         const details = panel.querySelector('details')!;
         const summary = details.querySelector('summary')!;
         const rows = [...details.querySelectorAll('button')];
-        return { fixture, panel, details, summary, rows, options, readOnly, handle, member };
+        return { fixture, panel, details, summary, rows, options, readOnly, handle, member, openReferenceTable };
     }
+
+    it('opens reference tables for the displayed unit even in read-only mode without targeting', () => {
+        const { fixture, readOnly, member, openReferenceTable } = setup();
+        readOnly.set(true);
+        fixture.detectChanges();
+
+        fixture.nativeElement.querySelector('.tactical-toolbar button[aria-label="Reference Tables"]').click();
+
+        expect(openReferenceTable).toHaveBeenCalledOnceWith(member);
+    });
 
     it('counts individual doors, keeps ordinary systems visible and routes each cargo bay independently', () => {
         const { panel, details, summary, rows, handle, member } = setup();

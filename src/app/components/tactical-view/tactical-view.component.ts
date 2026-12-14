@@ -180,6 +180,7 @@ export class TacticalViewComponent {
     private readonly injector = inject(Injector);
     private readonly overlay = inject(Overlay);
     private readonly overlayManager = inject(OverlayManagerService);
+    private readonly pageViewerOverlay = inject(PageViewerOverlayService);
     private readonly automationToasts = inject(CBTAutomationToastService);
     private readonly automationToastVisibilityOwner = {};
     private readonly mekInteractions = inject(PageViewerMekInteractionService);
@@ -552,6 +553,11 @@ export class TacticalViewComponent {
             return;
         }
         void this.toggleNonMekCondition(key);
+    }
+
+    protected openReferenceTables(member: CBTForceMember): void {
+        this.overlayManager.closeAllManagedOverlays();
+        this.pageViewerOverlay.openReferenceTable(member);
     }
 
     protected showSheetView(): void {

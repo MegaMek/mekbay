@@ -1,15 +1,6 @@
 <div class="wide-dialog mobile-fullscreen ammo-loadout-dialog">
     <div class="wide-dialog-title ammo-loadout-dialog-title-row">
         <h2>Ammo Loadout · {{ unitTitle() }}</h2>
-        <div class="title-buttons">
-            <button class="ammo-loadout-dialog-title-button preventZoomReset" type="button" aria-label="Dismiss" title="Dismiss" (click)="close()">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
-                    stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M18 6L6 18" />
-                    <path d="M6 6L18 18" />
-                </svg>
-            </button>
-        </div>
     </div>
     <div class="wide-dialog-body loadout-swipe-body" swipe [direction]="'horizontal'" [shouldBlockSwipe]="shouldBlockSwipe" (swipestart)="onSwipeStart()" (swipemove)="onSwipeMove($event)" (swipeend)="onSwipeEnd($event)">
         <div class="loadout-swipe-container" [class.animating]="isSwipeAnimating()" [class.swiping]="isSwiping()">

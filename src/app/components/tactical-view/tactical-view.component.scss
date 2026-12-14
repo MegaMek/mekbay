@@ -1317,6 +1317,9 @@ weapons-equipment-panel {
     padding-inline: 6px;
     font-size: 12px;
   }
+  .reference-prefix {
+    display: none;
+  }
   .toolbar-button svg {
     width: 16px;
     height: 16px;
@@ -1407,6 +1410,11 @@ weapons-equipment-panel {
   }
   .crew-states .state-chip {
     padding-inline: 6px;
+  }
+}
+@container tactical-view (max-width: 350px) {
+  .toolbar-button svg {
+    display: none;
   }
 }
 @media print {

@@ -37,6 +37,7 @@ describe('PageInteractionOverlay phase controls', () => {
                 PageViewerStateService,
                 { provide: OptionsService, useValue: {
                     options: signal({ cbtUnitViewMode: 'sheet', trackPhaseAndTurn: true }),
+                    cbtAutomationMode: () => 'no',
                 } },
                 { provide: DialogsService, useValue: {} },
                 { provide: ForceWorkspaceStateService, useValue: {} },
@@ -74,6 +75,38 @@ describe('PageInteractionOverlay phase controls', () => {
         fixture.detectChanges();
         expect(element.querySelector('.top-right-controls')).toBeNull();
         expect(element.querySelector('.end-phase-button')).toBeNull();
+    });
+
+    it('shows the shared target count on the sheet only while the list is nonempty', () => {
+        const fixture = TestBed.createComponent(PageInteractionOverlayComponent);
+        const targets = signal<string[]>([]);
+        fixture.componentRef.setInput('member', {
+            kind: 'cbt', id: 'tank-1', entity: new TestTankEntity(),
+            force: {
+                changed: new Subject<void>(),
+                sessionChanged: new Subject<void>(),
+                getUnitSnapshot: () => null,
+                getAttackerTargeting: () => ({ state: { targets: new Map() } }),
+                queryInventoryControlTargetRegistry: () => ({ targets: targets() }),
+            },
+        });
+        fixture.detectChanges();
+        const button = fixture.nativeElement.querySelector('.targets-button') as HTMLButtonElement;
+        expect(button.querySelector('.target-count')).toBeNull();
+
+        targets.set(['A']);
+        fixture.detectChanges();
+        expect(button.textContent?.trim()).toBe('1');
+
+        targets.set(['A', 'B']);
+        fixture.detectChanges();
+        expect(button.textContent?.trim()).toBe('2');
+        expect(button.getAttribute('aria-label')).toBe('Targets (2)');
+
+        targets.set([]);
+        fixture.detectChanges();
+        expect(button.querySelector('.target-count')).toBeNull();
+        expect(button.getAttribute('aria-label')).toBe('Targets');
     });
 
     it('opens one ammo loadout for the sheet unit and restores the sheet controls when it closes', () => {

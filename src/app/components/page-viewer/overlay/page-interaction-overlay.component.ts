@@ -91,6 +91,8 @@ export class PageInteractionOverlayComponent {
         const member = this.member();
         return member !== null && member.force.getAttackerTargeting(member.id) !== null;
     });
+    protected readonly targetCount = computed(() =>
+        this.member()?.force.queryInventoryControlTargetRegistry().targets.length ?? 0);
     readonly turn = computed(() => {
         this.runtimeVersion();
         const member = this.member();

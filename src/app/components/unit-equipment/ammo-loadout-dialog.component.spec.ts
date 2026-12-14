@@ -118,6 +118,7 @@ describe('AmmoLoadoutDialogComponent', () => {
     it('dismisses the loadout dialog from its footer', () => {
         const { fixture, dialogRef } = createDialog({ member: createMember() });
 
+        expect(fixture.nativeElement.querySelector('.wide-dialog-title button')).toBeNull();
         const footer = fixture.nativeElement.querySelector('.ammo-loadout-dialog-footer-center') as HTMLElement;
         expect(footer.textContent).toContain('DISMISS');
         (footer.querySelector('button:last-child') as HTMLButtonElement).click();
