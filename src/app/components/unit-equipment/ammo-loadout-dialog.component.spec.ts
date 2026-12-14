@@ -149,7 +149,9 @@ describe('AmmoLoadoutDialogComponent', () => {
         const button = fixture.nativeElement.querySelector(
             '.ammo-loadout-dialog-footer-center button[aria-label="Reset ammo loadout"]',
         ) as HTMLButtonElement;
-        expect(button.classList.contains('square')).toBeTrue();
+        const dismiss = button.nextElementSibling as HTMLButtonElement;
+        expect(button.offsetWidth).toBe(button.offsetHeight);
+        expect(button.offsetHeight).toBe(dismiss.offsetHeight);
         expect(button.disabled).toBeFalse();
         button.click();
         expect(reset).toHaveBeenCalledOnceWith();
