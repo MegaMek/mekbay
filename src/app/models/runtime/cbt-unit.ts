@@ -59,8 +59,6 @@ export interface CBTUnitInitialization<F extends CBTUnitFamily> {
     readonly nativeSource?: NativeUnitSourceHandle;
 }
 export type CBTTargetingReconciliation = () => void;
-export type CBTUnitDispatchResult = CBTUnitCommandResult<CBTUnitRuntimeState>;
-export type CBTSelectedWeaponFireResult = Readonly<CBTUnitDispatchResult & { readonly prototypeHeat: readonly PrototypeLaserHeatResult[] }>;
 type OwnerResult<F extends CBTUnitFamily> = Readonly<CBTUnitCommandResult<CBTUnitStateFor<F>> & { readonly prototypeHeat?: readonly PrototypeLaserHeatResult[] }>;
 
 /** The single mutable unit owner. Family modules calculate immutable results and own no runtime. */

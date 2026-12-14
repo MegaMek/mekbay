@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { isRecord } from '../../utils/json-value.util';
 import type { CBTRuleset } from '../cbt-ruleset.model';
 
 /**
@@ -211,10 +212,6 @@ const MAX_INITIATIVE_SIDES = 64;
 
 function isSide(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0 && value.length <= 128;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function isInteger(value: unknown, min: number, max: number): boolean {

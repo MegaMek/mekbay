@@ -702,15 +702,10 @@ export class UnitSearchAvailabilityService {
     private getAllUnitIdsInContext(contextEraIds?: Set<number>): Set<string> {
         const units = this.dataService.isDataReady() ? this.dataService.getUnits() : [];
         if (!contextEraIds || contextEraIds.size === 0) {
-            if (this.unitAvailabilitySource.useMegaMekAvailability()) {
-                return new Set(
-                    units
-                        .filter(unit => this.unitAvailabilitySource.unitHasMegaMekAvailability(unit))
-                        .map(unit => this.unitAvailabilitySource.getUnitAvailabilityKey(unit)),
-                );
-            }
-
-            return new Set(units.map(unit => this.unitAvailabilitySource.getUnitAvailabilityKey(unit)));
+            const availableUnits = this.unitAvailabilitySource.useMegaMekAvailability()
+                ? units.filter(unit => this.unitAvailabilitySource.unitHasMegaMekAvailability(unit))
+                : units;
+            return new Set(availableUnits.map(unit => unit.uuid));
         }
 
         // Era filter is present. We can reuse the logic from getUnitIdsForSelectedEras

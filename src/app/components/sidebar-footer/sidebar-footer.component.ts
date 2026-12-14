@@ -18,7 +18,6 @@ import { DialogsService } from '../../services/dialogs.service';
 import { DataService } from '../../services/data.service';
 import { ForcePersistenceService } from '../../services/force-persistence.service';
 import { OrganizationStorageService } from '../../services/organization-storage.service';
-import type { ForceAlignment } from '../../models/force-slot.model';
 import { CdkMenuModule, CdkMenuTrigger } from '@angular/cdk/menu';
 import { CompactModeService } from '../../services/compact-mode.service';
 import { C3Capabilities } from '../../models/c3-network.model';
@@ -403,7 +402,7 @@ export class SidebarFooterComponent {
     }
 
     shareForce() {
-        this.forceDialogs.shareForce(this.forceWorkspace.currentForce());
+        void this.forceDialogs.shareForce(this.forceWorkspace.currentForce());
     }
 
     printAll(): void {

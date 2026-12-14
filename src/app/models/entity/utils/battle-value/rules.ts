@@ -103,11 +103,6 @@ export function unroundedMekBattleValueForSkills(base: number, gunnery: number, 
   return base * multiplier;
 }
 
-/** Final Total Warfare/Core crew-skill adjustment, rounded only at the BV boundary. */
-export function adjustMekBattleValueForSkills(base: number, gunnery: number, piloting: number): number {
-  return Math.round(unroundedMekBattleValueForSkills(base, gunnery, piloting));
-}
-
 /** Entity/search adapter result before the final BV rounding boundary. */
 export function unroundedCBTBattleValueForSkills(
   base: number,

@@ -31,7 +31,7 @@ import type {
     RecordSheetPipLayout,
 } from '../../models/options.model';
 import { CBT_OPTIONAL_RULE_CHOICES, INITIATIVE_ORDER_CHOICES } from '../../models/options.model';
-import { CBT_RULESET_LABELS, type CBTRuleset } from '../../models/cbt-ruleset.model';
+import { CBT_RULESET_LABELS } from '../../models/cbt-ruleset.model';
 import { isBoundOptionalRule } from '../../models/runtime/bound-optional-rules';
 import type { InitiativeOrderMode } from '../../models/rules/initiative-rules';
 import { LobbyService } from '../../services/lobby.service';
@@ -45,6 +45,7 @@ import { TagsService } from '../../services/tags.service';
 import { TaggingService } from '../../services/tagging.service';
 import { ToastService } from '../../services/toast.service';
 import { AccountAuthService } from '../../services/account-auth.service';
+import { OAuthProviderButtonComponent } from '../oauth-provider-picker-dialog/oauth-provider-button.component';
 import { OAuthProviderPickerDialogComponent, type OAuthProviderPickerDialogResult } from '../oauth-provider-picker-dialog/oauth-provider-picker-dialog.component';
 import type { AiContentConsent, AvailableAuthProvider, LinkedOAuthProvider, OAuthProvider } from '../../models/account-auth.model';
 import { AiContentConsentService } from '../../services/ai-content-consent.service';
@@ -181,9 +182,12 @@ const CBT_AUTOMATION_OPTIONS: readonly CBTAutomationOptionDefinition[] = [
 @Component({
     selector: 'options-dialog',
     changeDetection: ChangeDetectionStrategy.OnPush,
-    imports: [DatePipe, NgTemplateOutlet, BaseDialogComponent, RangeSliderComponent, ModeSwitchComponent, CustomUnitLibraryComponent, SubscriberCountComponent, TagIconComponent, RecordSheetPageLayoutSelectComponent],
+    imports: [DatePipe, NgTemplateOutlet, BaseDialogComponent, OAuthProviderButtonComponent, RangeSliderComponent, ModeSwitchComponent, CustomUnitLibraryComponent, SubscriberCountComponent, TagIconComponent, RecordSheetPageLayoutSelectComponent],
     templateUrl: './options-dialog.component.html',
-    styleUrl: './options-dialog.component.scss'
+    styleUrls: [
+        './options-dialog.component.scss',
+        './options-account.scss',
+    ]
 })
 export class OptionsDialogComponent {
     logger = inject(LoggerService)
@@ -1009,10 +1013,6 @@ export class OptionsDialogComponent {
 
     isProviderLinked(provider: OAuthProvider): boolean {
         return this.linkedOAuthProviders().some(linkedProvider => linkedProvider.provider === provider);
-    }
-
-    getLinkedProvider(provider: OAuthProvider): LinkedOAuthProvider | undefined {
-        return this.linkedOAuthProviders().find(linkedProvider => linkedProvider.provider === provider);
     }
 
     getProviderLabel(provider: OAuthProvider): string {

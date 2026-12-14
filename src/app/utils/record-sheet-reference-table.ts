@@ -48,14 +48,6 @@ interface HitLocationDefinitionRow {
     readonly rightSide: HitLocationCellDefinition;
 }
 
-export type PhysicalLocationColumn =
-    | 'punchLeftSide'
-    | 'punchFrontRear'
-    | 'punchRightSide'
-    | 'kickLeftSide'
-    | 'kickFrontRear'
-    | 'kickRightSide';
-
 export type { PhysicalLocationRow } from '../models/rules/game-rules';
 
 export interface ReferenceTableNote {

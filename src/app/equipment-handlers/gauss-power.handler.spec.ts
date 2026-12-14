@@ -39,7 +39,7 @@ describe('direct V2 Gauss power handler', () => {
         expect(setup.toast.showToast).toHaveBeenCalledWith('Test HAG is powering down', 'info');
         expect(setup.weaponSelectable()).toBeTrue();
 
-        endTurn(setup.runtime, 'gauss:power-down');
+        endTurn(setup.runtime);
 
         expect(setup.runtime.query().componentGaussPower(setup.component.id)).toBe(GAUSS_POWERED_DOWN);
         expect(setup.choices()[0]).toEqual(jasmine.objectContaining({
@@ -56,7 +56,7 @@ describe('direct V2 Gauss power handler', () => {
     it('remains powered down while powering up and becomes selectable after end turn', () => {
         const setup = directGaussSetup();
         setup.select();
-        endTurn(setup.runtime, 'gauss:prepare-powered-down');
+        endTurn(setup.runtime);
 
         expect(setup.select()).toBeTrue();
         expect(setup.runtime.query().componentGaussPower(setup.component.id)).toBe(GAUSS_POWERING_UP);
@@ -65,7 +65,7 @@ describe('direct V2 Gauss power handler', () => {
         }));
         expect(setup.weaponSelectable()).toBeFalse();
 
-        endTurn(setup.runtime, 'gauss:power-up');
+        endTurn(setup.runtime);
 
         expect(setup.runtime.query().componentGaussPower(setup.component.id)).toBe(GAUSS_POWERED_UP);
         expect(setup.weaponSelectable()).toBeTrue();
@@ -75,14 +75,14 @@ describe('direct V2 Gauss power handler', () => {
         const setup = directGaussSetup();
         setup.select();
         setup.select();
-        endTurn(setup.runtime, 'gauss:cancel-down');
+        endTurn(setup.runtime);
         expect(setup.runtime.query().componentGaussPower(setup.component.id)).toBe(GAUSS_POWERED_UP);
 
         setup.select();
-        endTurn(setup.runtime, 'gauss:settle-down');
+        endTurn(setup.runtime);
         setup.select();
         setup.select();
-        endTurn(setup.runtime, 'gauss:cancel-up');
+        endTurn(setup.runtime);
         expect(setup.runtime.query().componentGaussPower(setup.component.id)).toBe(GAUSS_POWERED_DOWN);
     });
 
@@ -147,7 +147,7 @@ function directGaussSetup() {
     };
 }
 
-function endTurn(runtime: CBTMekUnit, commandId: string): void {
+function endTurn(runtime: CBTMekUnit): void {
     expect(runtime.dispatch({
         type: 'end-turn',
 

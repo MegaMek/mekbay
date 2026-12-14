@@ -18,6 +18,7 @@ import type {
 } from '../entity/entity-identifiers';
 import { ImmutableIndex, ImmutableSet } from '../entity/immutable-collections';
 import {
+    emptyLocationRuntimeState,
     freezeRuntimeState,
     type AmmoRuntimeState,
     type BombastLaserRuntimeState,
@@ -983,14 +984,6 @@ function clearRestoredNarcFromPhysicallyDestroyedLocations(
             conditions: new ImmutableIndex(committed),
         }));
     }
-}
-
-function emptyLocationRuntimeState(): LocationRuntimeState {
-    return Object.freeze({
-        internalDamage: 0,
-        armorDamage: Object.freeze([]),
-        conditions: new ImmutableIndex<MekLocationConditionKey, number>([]),
-    });
 }
 
 interface MatchedInventoryComponent {

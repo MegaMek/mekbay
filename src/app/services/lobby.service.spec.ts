@@ -371,7 +371,7 @@ describe('LobbyService', () => {
         const remoteForce = createForce('remote-force', false);
         forceBuilderService.loadedForces.set([{ force: ownForce, alignment: 'friendly', changeSub: null }]);
         forcePersistence.getForce.and.resolveTo(remoteForce);
-        const service = TestBed.inject(LobbyService);
+        TestBed.inject(LobbyService);
 
         handlers.get('lobbyState')?.({
             action: 'lobbyState',

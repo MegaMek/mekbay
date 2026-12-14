@@ -24,7 +24,6 @@ import { StatBarSpecsPipe } from '../../pipes/stat-bar-specs.pipe';
 import { FilterAmmoPipe } from '../../pipes/filter-ammo.pipe';
 import { ExpandedComponentsPipe } from '../../pipes/expanded-components.pipe';
 import { TooltipDirective } from '../../directives/tooltip.directive';
-import type { ColorScheme } from '../../models/options.model';
 import { type SearchTokensGroup, highlightMatches } from '../../utils/search.util';
 import { formatASDamageValue, isASDamageFilterKey } from '../../utils/as-damage.util';
 import type { TooltipLine } from '../tooltip/tooltip.component';
@@ -43,8 +42,8 @@ import {
 import { DEFAULT_GUNNERY_SKILL, DEFAULT_PILOTING_SKILL } from '../../models/crew-member.model';
 import { getNormalizationGunnery, getNormalizationPiloting, type UnitSearchNormalizationMatch } from '../../models/unit-search-result.model';
 import { caseRecordSheetLabel } from '../../models/case-equipment.model';
-import { formatMovement, isAerospace } from '../../utils/as-common.util';
-import { AlphaStrikeCardComponent } from '../alpha-strike-card/alpha-strike-card.component';
+import { UNIT_DATA_TABLE_SORT_KEY_GROUPS, isUnitDataTableSortActive } from '../../utils/unit-data-table.util';
+import { formatASMovement, isAerospace } from '../../utils/as-common.util';
 import type { MegaMekUnitAvailabilityDetail } from '../../services/unit-availability-source.service';
 import { OptionsService } from '../../services/options.service';
 import { formatBvPv } from '../../utils/force-viewer-bv-pv-display.util';
@@ -68,7 +67,6 @@ import { CustomUnitsService } from '../../services/custom-units.service';
         UnitTagsComponent,
         UnitDataBadgesComponent,
         UnitComponentItemComponent,
-        AlphaStrikeCardComponent,
         AdjustedBV,
         AdjustedPV,
         FormatNumberPipe,
@@ -188,11 +186,6 @@ export class UnitCardExpandedComponent {
         }
         const context = this.searchResultContext();
         return context ? getNormalizationPiloting(context) : this.pilotingInput();
-    });
-
-    /** Whether the input is a ForceUnit (has pilot stats) */
-    readonly hasForceUnit = computed<boolean>(() => {
-        return this.isForceUnit(this.unit());
     });
 
     /** Pilot stats string from ForceUnit (e.g., "4/5") */
@@ -320,17 +313,11 @@ export class UnitCardExpandedComponent {
     /** Whether to show expanded view (true) or compact view (false) */
     expandedView = input(true);
 
-    /** Whether to show alpha-strike card view (renders the actual AS card) */
-    cardView = input(false);
-
     /** Whether to show the info button */
     showInfoButton = input(true);
 
     /** Whether to show a select checkbox */
     showSelectCheckbox = input(false);
-
-    /** Card style for alpha-strike card view */
-    cardStyle = input<ColorScheme>('default');
 
     /** Emitted when the info button is clicked */
     infoClick = output<void>();
@@ -346,18 +333,6 @@ export class UnitCardExpandedComponent {
 
     /** Emitted whenever visible pilot info is clicked. */
     pilotInfoClick = output<void>();
-
-    /**
-     * Keys that are grouped together in the UI display.
-     * When any key in a group is displayed, sorting by any other key in the group
-     * should highlight that display (not create a separate sort slot).
-     */
-    private static readonly SORT_KEY_GROUPS: Record<string, readonly string[]> = {
-        // AS damage displayed as S/M/L composite
-        'as.damage': ['as.dmg._dmgS', 'as.dmg._dmgM', 'as.dmg._dmgL', 'as.dmg._dmgE'],
-        // CBT movement displayed as "walk / run / jump / umu"
-        'movement': ['walk', 'run', 'jump', 'umu'],
-    };
 
     /**
      * Displayed keys/groups for view modes.
@@ -471,45 +446,10 @@ export class UnitCardExpandedComponent {
         });
     }
 
-    /**
-     * Format AS movement with optional hex conversion.
-     */
-    formatASMovement(unit: UnitSummary): string {
-        const mvm = unit.as.MVm;
-        if (!mvm) return unit.as.MV ?? '';
+    protected readonly formatASMovement = formatASMovement;
 
-        const entries = Object.entries(mvm)
-            .filter(([, value]) => typeof value === 'number' && value > 0) as Array<[string, number]>;
-
-        if (entries.length === 0) return unit.as.MV ?? '';
-
-        return entries
-            .sort((a, b) => {
-                if (a[0] === '') return -1;
-                if (b[0] === '') return 1;
-                return 0;
-            })
-            .map(([mode, inches]) => formatMovement(inches, mode, this.useHex(), unit.as.TP))
-            .join('/');
-    }
-
-    /**
-     * Check if the current sort key matches any of the provided keys or groups.
-     */
     isSortActive(...keysOrGroups: string[]): boolean {
-        const currentSort = this.sortKey();
-        if (!currentSort) return false;
-
-        for (const keyOrGroup of keysOrGroups) {
-            // Check if it's a group name
-            const group = UnitCardExpandedComponent.SORT_KEY_GROUPS[keyOrGroup];
-            if (group) {
-                if (group.includes(currentSort)) return true;
-            } else if (keyOrGroup === currentSort) {
-                return true;
-            }
-        }
-        return false;
+        return isUnitDataTableSortActive(this.sortKey(), ...keysOrGroups);
     }
 
     /**
@@ -586,7 +526,7 @@ export class UnitCardExpandedComponent {
 
         for (const keyOrGroup of viewKeys) {
             // Check if it's a group
-            const group = UnitCardExpandedComponent.SORT_KEY_GROUPS[keyOrGroup];
+            const group = UNIT_DATA_TABLE_SORT_KEY_GROUPS[keyOrGroup];
             if (group) {
                 if (group.includes(sortKey)) {
                     // Check group-level condition first, then individual key condition

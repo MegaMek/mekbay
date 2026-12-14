@@ -265,13 +265,13 @@ describe('direct Mek critical-hit rules', () => {
             );
             return plan.kind === 'applied' ? plan.explosion?.rawDamage : undefined;
         };
-        const toggle = (commandId: string) => fixture.instance.dispatch({
+        const toggle = () => fixture.instance.dispatch({
             type: 'toggle-gauss-power' as const,
 
 
             componentId: gauss.id,
         });
-        const endTurn = (commandId: string) => fixture.instance.dispatch({
+        const endTurn = () => fixture.instance.dispatch({
             type: 'end-turn' as const,
 
 
@@ -279,13 +279,13 @@ describe('direct Mek critical-hit rules', () => {
         });
 
         expect(explosionDamage()).toBeGreaterThan(0);
-        expect(toggle('critical:gauss-powering-down').accepted).toBeTrue();
+        expect(toggle().accepted).toBeTrue();
         expect(explosionDamage()).toBeGreaterThan(0);
-        expect(endTurn('critical:gauss-powered-down').accepted).toBeTrue();
+        expect(endTurn().accepted).toBeTrue();
         expect(explosionDamage()).toBeUndefined();
-        expect(toggle('critical:gauss-powering-up').accepted).toBeTrue();
+        expect(toggle().accepted).toBeTrue();
         expect(explosionDamage()).toBeUndefined();
-        expect(endTurn('critical:gauss-powered-up').accepted).toBeTrue();
+        expect(endTurn().accepted).toBeTrue();
         expect(explosionDamage()).toBeGreaterThan(0);
     });
 
@@ -422,9 +422,9 @@ describe('direct Mek critical-hit rules', () => {
         };
 
         expect(protection()).toBe('case-ii');
-        expect(setCommittedComponentStatus(fixture, caseIIEquipment.id, 'destroyed', 'critical:case-ii')).toBeTrue();
+        expect(setCommittedComponentStatus(fixture, caseIIEquipment.id, 'destroyed')).toBeTrue();
         expect(protection()).toBe('case');
-        expect(setCommittedComponentStatus(fixture, caseEquipment.id, 'destroyed', 'critical:case')).toBeTrue();
+        expect(setCommittedComponentStatus(fixture, caseEquipment.id, 'destroyed')).toBeTrue();
         expect(protection()).toBe('none');
     });
 
@@ -794,7 +794,6 @@ function setCommittedComponentStatus(
     fixture: DirectMekRuntimeFixture,
     componentId: ComponentId,
     status: 'available' | 'disabled' | 'destroyed',
-    commandId: string,
 ): boolean {
     return fixture.instance.dispatch({
         type: 'set-component-status',

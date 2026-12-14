@@ -36,7 +36,7 @@ export function isCanonicalUuid(value: string | undefined): value is string {
     return value !== undefined && UUID_PATTERN.test(value);
 }
 
-function parseYear(value: unknown): number | undefined {
+export function parseYear(value: unknown): number | undefined {
     if (value === undefined || value === null || value === '') {
         return undefined;
     }

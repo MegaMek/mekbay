@@ -5,7 +5,6 @@
 import type { UnitSummary } from '../models/unit-summary.model';
 import { getForcePacks, type ForcePack } from '../models/forcepacks.model';
 import type { DataService } from '../services/data.service';
-import { getUnitVariantGroupKey } from './unit-variant.util';
 
 export type PackUnitEntry = {
     chassis: string;

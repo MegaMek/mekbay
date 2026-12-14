@@ -7,7 +7,6 @@ import { merge } from 'rxjs';
 import type { CBTUnitCommand } from '../../../models/runtime/unit-command';
 
 import type { CBTEquipmentChoice } from '../../../models/cbt-force.types';
-import { hasMekRuntime } from '../../../models/cbt-unit-snapshot';
 import type { CBTMekForceMember } from '../../../models/force-member.model';
 import { selectedWeaponHeat } from '../../../models/runtime/equipment-panel';
 import {
@@ -88,10 +87,6 @@ export class MekTurnSummaryRuntimeController {
             subscription.unsubscribe();
             this.movementDistancePreview.set(null);
         });
-    }
-
-    public actionTitle(action: MekLegalActionProjectionV2): string {
-        return [...action.reasons, ...action.warnings].map(message => message.message).join('; ');
     }
 
     public movementMaximum(mode: MekMovementModeV2): number {
@@ -309,16 +304,6 @@ export class MekTurnSummaryRuntimeController {
                 evidence: { dice, claimedOutcome: outcome },
             })
             : Promise.resolve(false);
-    }
-
-    public async setHeatsinksOff(value: number): Promise<void> {
-        const unit = this.member.force.getUnitSnapshot(this.member.id);
-        if (!unit || !hasMekRuntime(unit)) return;
-        const maximum = unit.entity.bulkHeatSinkCount();
-        await this.dispatch({
-            type: 'set-heatsinks-off',
-            heatsinksOff: Math.max(0, Math.min(maximum, Number(value) || 0)),
-        });
     }
 
     public async applyHeat(): Promise<void> {

@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import * as fs from 'fs';
 import * as path from 'path';
 
 const {
-    writeDeterministicFile,
+    writeJsonFile,
 } = require('./lib/deterministic-output') as typeof import('./lib/deterministic-output');
 
 const APP_ROOT = path.resolve(__dirname, '..');
@@ -196,11 +195,6 @@ async function collectTitlesForCategories(categories: readonly string[]): Promis
     }
 
     return sortTitles(titles);
-}
-
-function writeJsonFile(filePath: string, data: unknown): void {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    writeDeterministicFile(filePath, `${JSON.stringify(data)}\n`, 'utf8');
 }
 
 async function run(): Promise<void> {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
 import type { SupportVehicle } from '../../entities/support-vehicle';
@@ -43,10 +44,6 @@ export interface SupportVehicleWeightBreakdown {
   readonly rounded: number;
 }
 
-export function calculateSupportVehicleEffectiveTonnage(entity: SupportVehicleEntity): number {
-  return calculateSupportVehicleWeightBreakdown(entity).rounded;
-}
-
 export function calculateSupportVehicleWeightBreakdown(entity: SupportVehicleEntity): SupportVehicleWeightBreakdown {
   const small = entity.weightClass() === 'Small Support';
   const engine = getEquipmentEngineWeight(entity);
@@ -68,16 +65,16 @@ export function calculateSupportVehicleWeightBreakdown(entity: SupportVehicleEnt
     if (!equipment) throw new Error(`Unresolved equipment ${mount.equipmentId} on ${entity.displayName()}`);
     if (equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment) continue;
     if (equipment instanceof AmmoEquipment) {
-      if (!small && mount.location !== 'None') ammo += requireTonnage(entity, mount);
+      if (!small && mount.location !== 'None') ammo += requireMountTonnage(entity, mount);
     } else if (equipment instanceof WeaponEquipment) {
-      weapons += requireTonnage(entity, mount);
+      weapons += requireMountTonnage(entity, mount);
       if (small && equipment.isInfantryWeapon() && (mount.size ?? 1) > 1) {
         ammo += ceilToKilogram(((mount.size ?? 1) - 1) * equipment.infantry.ammoWeight);
       }
     } else if (equipment instanceof MiscEquipment
       && !isConstructionSystemEquipment(equipment, 'support-vehicle')
       && !isChassisSystemEquipment(equipment)) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
 
@@ -146,15 +143,6 @@ function getBaseChassisValue(entity: SupportVehicleEntity): number {
     case 'MagLev': return small ? 0.15 : large ? 0.3 : 0.2;
     default: return 0;
   }
-}
-
-function requireTonnage(
-  entity: SupportVehicleEntity,
-  mount: { equipmentId: string; getTonnage(owner: SupportVehicleEntity): number | undefined },
-): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return tonnage;
 }
 
 function roundKg(value: number): number {

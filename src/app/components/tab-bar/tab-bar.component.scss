@@ -1,0 +1,101 @@
+:host {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: -2px;
+}
+
+.tab-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1;
+    min-width: 0;
+}
+
+.tab-button {
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-color-secondary);
+    padding: 0.5em 1em;
+    cursor: pointer;
+    font-size: 1em;
+    transition: color 0.2s, border-color 0.2s;
+    outline: none;
+    white-space: nowrap;
+
+    &:hover,
+    &:focus-visible {
+        color: var(--text-color);
+    }
+
+    &:hover {
+        border-bottom-color: silver;
+    }
+
+    &.active {
+        color: var(--text-color);
+        border-bottom-color: var(--accent-color);
+    }
+}
+
+.tab-actions {
+    display: flex;
+    align-items: center;
+    margin-left: auto;
+    margin-right: 6px;
+}
+
+:host ::ng-deep .tab-actions-button {
+    background: none;
+    border: none;
+    color: var(--text-color-secondary);
+    cursor: pointer;
+    transition: color 0.2s;
+    outline: none;
+    height: 24px;
+    pointer-events: auto;
+    padding: 0;
+
+    &:hover {
+        color: var(--text-color);
+    }
+}
+
+:host(.dialog-tabs) {
+    .tab-actions:empty {
+        display: none;
+    }
+
+    .tab-button {
+        text-transform: uppercase;
+
+        @container (max-width: 640px) {
+            padding: 0.5em;
+        }
+
+        @container (max-width: 500px) {
+            flex: 1 1 auto;
+            text-align: center;
+            padding: 0.9em 0.3em 0.5em;
+            font-size: 0.82em;
+        }
+
+        @media (max-height: 550px) {
+            padding: 0.3em 0.7em;
+            font-size: 0.9em;
+        }
+    }
+}
+
+:host(.panel-tabs) .tab-button {
+    &:focus-visible:not(.active) {
+        border-bottom-color: silver;
+    }
+
+    @container base-panel (max-width: 400px) {
+        padding: 0.5em;
+        font-size: 0.95em;
+    }
+}

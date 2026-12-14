@@ -1132,23 +1132,6 @@ export class DbService {
         });
     }
 
-    /**
-     * Clear all subscribed public tags from IndexedDB.
-     */
-    public async clearSubscribedPublicTags(): Promise<void> {
-        const db = await this.dbPromise;
-        if (!db) return; // Degraded mode
-
-        return new Promise((resolve, reject) => {
-            const transaction = db.transaction(PUBLIC_TAGS_STORE, 'readwrite');
-            const store = transaction.objectStore(PUBLIC_TAGS_STORE);
-            store.delete('subscribed');
-
-            transaction.oncomplete = () => resolve();
-            transaction.onerror = () => reject(transaction.error);
-        });
-    }
-
     /** The stored force; `onUnreadableUnitState` loads unreadable units pristine (`decodeForceFromStorage`). */
     public async getForce(
         instanceId: string,

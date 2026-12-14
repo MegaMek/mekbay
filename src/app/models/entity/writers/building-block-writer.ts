@@ -65,20 +65,6 @@ export class BuildingBlockWriter {
   }
 
   /**
-   * Add a raw line (no tags). Useful for comments or blank lines.
-   */
-  addRawLine(line: string): void {
-    this.lines.push(line);
-  }
-
-  /**
-   * Add a comment line.
-   */
-  addComment(text: string): void {
-    this.lines.push(`#${text}`);
-  }
-
-  /**
    * Serialise all accumulated blocks to a single string.
    */
   toString(trailingNewlines = 2): string {

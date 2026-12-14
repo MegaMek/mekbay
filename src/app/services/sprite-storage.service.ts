@@ -586,10 +586,9 @@ export class SpriteStorageService {
         manifest: SpriteManifest,
         descriptors: ReadonlyMap<string, RepositoryAssetDescriptor> = new Map(),
     ): Promise<void> {
-        await Promise.all(Object.entries(manifest.types)
-            .map(([type, typeInfo]) => this.loadSpriteToCache(
+        await Promise.all(Object.keys(manifest.types)
+            .map(type => this.loadSpriteToCache(
                 type,
-                typeInfo,
                 descriptors.get(this.getSpriteCacheKey(type)),
             )));
     }
@@ -605,7 +604,7 @@ export class SpriteStorageService {
         descriptors: ReadonlyMap<string, RepositoryAssetDescriptor>,
     ): Promise<string[]> {
         const required: string[] = [];
-        for (const [unitType, typeInfo] of Object.entries(manifest.types)) {
+        for (const unitType of Object.keys(manifest.types)) {
             const descriptor = descriptors.get(this.getSpriteCacheKey(unitType));
             if (!descriptor) throw new Error(`No authored descriptor for sprite type ${unitType}`);
             if (!await this.getStoredSpriteBlob(unitType, descriptor)) required.push(unitType);
@@ -710,7 +709,6 @@ export class SpriteStorageService {
      */
     private async loadSpriteToCache(
         unitType: string,
-        typeInfo: SpriteTypeInfo,
         descriptor?: RepositoryAssetDescriptor,
     ): Promise<void> {
         if (this.hasSpriteUrl(unitType)) return;
@@ -757,8 +755,8 @@ export class SpriteStorageService {
         let descriptor = typeInfo
             ? this.spriteDescriptorLookup.get(this.getSpriteCacheKey(unitType))
             : undefined;
-        if (!this.hasSpriteUrl(unitType)) {
-            if (typeInfo) await this.loadSpriteToCache(unitType, typeInfo, descriptor);
+        if (typeInfo && !this.hasSpriteUrl(unitType)) {
+            await this.loadSpriteToCache(unitType, descriptor);
         }
 
         let url = this.getSpriteUrl(unitType);

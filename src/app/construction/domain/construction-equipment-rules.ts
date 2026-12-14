@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { BaseEntity } from '../../models/entity/base-entity';
 import { MekEntity, ProtoMekEntity, VehicleEntity } from '../../models/entity/entities';
-import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
+import { MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
 import type { EquipmentFlag } from '../../models/equipment-flags.type';
 import type { EntityValidationMessage } from '../../models/entity/types';
 import { isArtemisCompatibleWeapon, isArtemisEquipment } from '../../models/artemis-equipment.model';

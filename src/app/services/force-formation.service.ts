@@ -11,12 +11,14 @@ import type { Faction } from '../models/factions.model';
 import type { Force, UnitGroup } from '../models/force.model';
 import { isCBTForceMember } from '../models/force-member.model';
 import { MULFACTION_EXTINCT, MULFACTION_MERCENARY } from '../models/mulfactions.model';
+import { formatSummaryMovement } from '../models/pilot-abilities.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import { ForceNamerUtil } from '../utils/force-namer.util';
 import { FormationAbilityAssignmentUtil } from '../utils/formation/formation-ability-assignment.util';
 import { getPositiveDropdownNamesFromFilter } from '../utils/filter-name-resolution.util';
 import { FormationAnalyzer } from '../utils/formation/formation-analysis.util';
-import type { FormationTypeDefinition } from '../utils/formation/formation-type.model';
+import { getFormationDefinition } from '../utils/formation/formation-definitions';
+import { formationInheritsParentEffects, type FormationTypeDefinition } from '../utils/formation/formation-type.model';
 import { getSelectedPositiveDropdownNames } from '../utils/unit-search-shared.util';
 import { DataService } from './data.service';
 import { DialogsService } from './dialogs.service';
@@ -107,6 +109,24 @@ export class ForceFormationService {
     reconcileASFormationAssignments(group: UnitGroup | null | undefined): void {
         if (!group || group.force.gameSystem !== GameSystem.AS) return;
         FormationAbilityAssignmentUtil.reconcileGroupFormationAssignments(group as UnitGroup<ASForceUnit>);
+    }
+
+    getFormationMismatchTitle(group: UnitGroup, useHex: boolean): string {
+        const fallback = 'Formation does not match group composition';
+        const formation = group.formation();
+        if (!formation) return fallback;
+
+        const inherited = formationInheritsParentEffects(formation) && formation.parent;
+        const parent = inherited ? getFormationDefinition(inherited, group.force.gameSystem) : undefined;
+        const parts: string[] = [];
+        if (parent?.requirements) {
+            parts.push(`<div><strong>${parent.name}:</strong> ${formatSummaryMovement(parent.requirements, useHex)}</div>`);
+        }
+        if (formation.requirements) {
+            const label = inherited ? `<strong>${formation.name}:</strong> ` : '';
+            parts.push(`<div>${label}${formatSummaryMovement(formation.requirements, useHex)}</div>`);
+        }
+        return parts.join('') || fallback;
     }
 
     showFormationInfo(group: UnitGroup): void {

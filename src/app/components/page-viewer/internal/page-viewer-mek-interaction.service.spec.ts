@@ -138,7 +138,7 @@ describe('PageViewerMekInteractionService', () => {
             era: () => null,
             getMekRecordSheetSnapshot: jasmine.createSpy().and.callFake(() => currentSnapshot),
             getEquipmentPanelSnapshot: jasmine.createSpy().and.callFake(() => panel),
-            dispatchUnitCommand: jasmine.createSpy().and.callFake(async (_unitId: string, command: any) => {
+            dispatchUnitCommand: jasmine.createSpy().and.callFake(async () => {
                 revision++;
                 currentSnapshot = { ...currentSnapshot, stateRevision: revision, editContext: editContext(revision) } as MekRecordSheetSnapshot;
                 panel = { ...panel, stateRevision: revision } as EquipmentPanelSnapshot;

@@ -8,6 +8,17 @@ import { ADVANCED_FILTERS } from '../services/unit-search-filters.model';
 import { buildUnitSearchAdvOptions } from './unit-search-adv-options-builder.util';
 
 describe('buildUnitSearchAdvOptions', () => {
+    const getUnitFilterKernelDependencies = () => ({
+        getProperty: () => undefined,
+        getAdjustedBV: () => 0,
+        getAdjustedPV: () => 0,
+        getUnitIdsForExternalFilters: () => null,
+        getPositiveFactionNames: () => [],
+        unitMatchesAvailabilityFrom: () => false,
+        unitMatchesAvailabilityRarity: () => false,
+        getForcePackLookupSet: () => undefined,
+    });
+
     it('skips membership intersections and range rescans for a full-catalog context', () => {
         const typeFilter = ADVANCED_FILTERS.find(filter => filter.key === 'type');
         const tonsFilter = ADVANCED_FILTERS.find(filter => filter.key === 'tons');
@@ -26,17 +37,7 @@ describe('buildUnitSearchAdvOptions', () => {
             totalRanges: { tons: [20, 100] },
             dynamicInternalLabel: 'Internal',
             gameSystem: GameSystem.CBT,
-            getUnitFilterKernelDependencies: () => ({
-                getProperty: () => undefined,
-                getAdjustedBV: () => 0,
-                getAdjustedPV: () => 0,
-                getUnitIdsForExternalFilters: () => null,
-                getPositiveFactionNames: () => [],
-                unitMatchesAvailabilityFrom: () => false,
-                unitMatchesAvailabilityRarity: () => false,
-                getForcePackLookupSet: () => undefined,
-                getAvailabilityLookupKey: () => '',
-            }),
+            getUnitFilterKernelDependencies,
             buildIndexedDropdownOptions: (_conf, _units, _displayName, _unitIds, availabilityMode) => {
                 availabilityModes.push(availabilityMode ?? 'indexed');
                 return [{ name: 'Mek', available: availabilityMode === 'all' }];
@@ -82,17 +83,7 @@ describe('buildUnitSearchAdvOptions', () => {
             totalRanges: {},
             dynamicInternalLabel: 'Internal',
             gameSystem: GameSystem.CBT,
-            getUnitFilterKernelDependencies: () => ({
-                getProperty: () => undefined,
-                getAdjustedBV: () => 0,
-                getAdjustedPV: () => 0,
-                getUnitIdsForExternalFilters: () => null,
-                getPositiveFactionNames: () => [],
-                unitMatchesAvailabilityFrom: () => false,
-                unitMatchesAvailabilityRarity: () => false,
-                getForcePackLookupSet: () => undefined,
-                getAvailabilityLookupKey: () => '',
-            }),
+            getUnitFilterKernelDependencies,
             buildIndexedDropdownOptions: () => [
                 { name: 'AI', displayName: 'Anti-Infantry', available: true },
             ],
@@ -134,17 +125,7 @@ describe('buildUnitSearchAdvOptions', () => {
             totalRanges: {},
             dynamicInternalLabel: 'Internal',
             gameSystem: GameSystem.CBT,
-            getUnitFilterKernelDependencies: () => ({
-                getProperty: () => undefined,
-                getAdjustedBV: () => 0,
-                getAdjustedPV: () => 0,
-                getUnitIdsForExternalFilters: () => null,
-                getPositiveFactionNames: () => [],
-                unitMatchesAvailabilityFrom: () => false,
-                unitMatchesAvailabilityRarity: () => false,
-                getForcePackLookupSet: () => undefined,
-                getAvailabilityLookupKey: () => '',
-            }),
+            getUnitFilterKernelDependencies,
             buildIndexedDropdownOptions: () => [
                 { name: 'Capellan Confederation', available: false },
             ],
@@ -185,17 +166,7 @@ describe('buildUnitSearchAdvOptions', () => {
             totalRanges: {},
             dynamicInternalLabel: 'Internal',
             gameSystem: GameSystem.CBT,
-            getUnitFilterKernelDependencies: () => ({
-                getProperty: () => undefined,
-                getAdjustedBV: () => 0,
-                getAdjustedPV: () => 0,
-                getUnitIdsForExternalFilters: () => null,
-                getPositiveFactionNames: () => [],
-                unitMatchesAvailabilityFrom: () => false,
-                unitMatchesAvailabilityRarity: () => false,
-                getForcePackLookupSet: () => undefined,
-                getAvailabilityLookupKey: () => '',
-            }),
+            getUnitFilterKernelDependencies,
             buildIndexedDropdownOptions: () => [],
             buildForcePackDropdownOptions: () => [],
             buildCustomDropdownOptions: () => [

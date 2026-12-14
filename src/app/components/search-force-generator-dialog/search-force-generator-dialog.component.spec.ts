@@ -13,7 +13,7 @@ import type { UnitSummary } from '../../models/unit-summary.model';
 import { SearchForceGeneratorDialogComponent } from './search-force-generator-dialog.component';
 import { DataService } from '../../services/data.service';
 import { ForceWorkspaceStateService } from '../../services/force-workspace-state.service';
-import { ForceGeneratorService, type ForceGenerationPreview } from '../../services/force-generator.service';
+import { ForceGeneratorService } from '../../services/force-generator.service';
 import { GameService } from '../../services/game.service';
 import { OptionsService } from '../../services/options.service';
 import { DialogsService } from '../../services/dialogs.service';

@@ -4,7 +4,6 @@
 
 import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../../../equipment.model';
 import type { Equipment } from '../../../equipment.model';
-import type { BaseEntity } from '../../base-entity';
 import type { EntityMountedEquipment } from '../../types';
 import type { AeroEntity } from '../../entities/aero/aero-entity';
 import type { BattleArmorEntity } from '../../entities/infantry/battle-armor-entity';

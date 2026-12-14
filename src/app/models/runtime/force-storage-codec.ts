@@ -148,9 +148,6 @@ type CompactForce = Readonly<{
     [CBT_FORCE_FIELD.history]?: readonly SerializedRuntimeHistoryTurn[];
     [CBT_FORCE_FIELD.encounter]?: unknown;
 }>;
-type CompactASForce = Readonly<{
-    [AS_FORCE_FIELD.networks]?: readonly CompactASNetwork[];
-}>;
 type DecodedCrewPosition = {
     positionId: ReturnType<typeof asCrewPositionId>;
     name: string;

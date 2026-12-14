@@ -95,126 +95,6 @@
         text-transform: uppercase;
         text-align: center;
     }
-
-    .tab-header {
-        display: flex;
-        flex-direction: row;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 1em;
-        margin-bottom: -2px;
-    }
-
-    .tab-buttons {
-        display: flex;
-        flex-direction: row;
-        overflow: hidden;
-        flex: 1;
-        min-width: 0;
-    }
-
-    .tab-buttons.wrap {
-        flex-wrap: wrap;
-        overflow: visible;
-        
-        @container (max-width: 500px) {
-            justify-content: flex-start;
-        }
-
-        .tab-button {
-            @container (max-width: 500px) {
-                flex: 1 1 auto;
-                text-align: center;
-            }
-        }
-    }
-
-    .tab-overflow-trigger {
-        display: flex;
-        align-items: center;
-        gap: 0.25em;
-    }
-
-    .overflow-active-label {
-        max-width: 100px;
-        overflow: hidden;
-        text-overflow: ellipsis;
-    }
-
-    .overflow-icon {
-        opacity: 0.8;
-    }
-
-    .tab-header.wrap-mode {
-        flex-wrap: wrap;
-    }
-
-    .tab-header.wrap-mode .tab-actions {
-        margin-left: auto;
-    }
-
-    .tab-actions {
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        margin-right: 6px;
-
-        &:empty {
-            display: none;
-        }
-    }
-
-    ::ng-deep .tab-actions-button {
-        background: none;
-        border: none;
-        color: var(--text-color-secondary);
-        cursor: pointer;
-        transition: color 0.2s;
-        outline: none;
-        height: 24px;
-        pointer-events: auto;
-        padding: 0px;
-    }
-    ::ng-deep .tab-actions-button:hover {
-        color: var(--text-color);
-    }
-
-    .tab-button {
-        background: none;
-        border: none;
-        color: var(--text-color-secondary);
-        padding: 0.5em 1em;
-        cursor: pointer;
-        font-size: 1em;
-        border-bottom: 2px solid transparent;
-        transition: color 0.2s, border-color 0.2s;
-        outline: none;
-        white-space: nowrap;
-        text-transform: uppercase;
-
-        @container (max-width: 640px) {
-            padding: 0.5em 0.5em;
-        }
-
-        @container (max-width: 500px) {
-            padding: 0.9em 0.3em 0.5em 0.3em;
-            font-size: 0.82em;
-        }
-    }
-
-    .tab-button:hover {
-        color: var(--text-color);
-        border-bottom-color: silver;
-    }
-
-    .tab-button:focus-visible:not(.active) {
-        color: var(--text-color);
-    }
-
-    .tab-button.active {
-        color: var(--text-color);
-        border-bottom-color: var(--accent-color);
-    }
 }
 
 .modal-body {
@@ -238,11 +118,6 @@
 /* Compact layout for low viewport height */
 @media (max-height: 550px) {
     .modal-header {
-        .tab-button {
-            padding: 0.3em 0.7em;
-            font-size: 0.9em;
-        }
-
         ::ng-deep .title {
             padding: 4px 8px;
             font-size: 1.1em;

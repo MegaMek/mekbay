@@ -176,7 +176,7 @@ export class EndTurnHeatAutomationService {
                 },
             );
             if (accepted === null) return null;
-            return this.resolveDecisions(adapter, rows.map(row => {
+            return this.resolveDecisions(rows.map(row => {
                 const selected = accepted.has(combinedHeatEventId(row.request));
                 return Object.freeze({
                     request: row.request,
@@ -269,7 +269,7 @@ export class EndTurnHeatAutomationService {
             acceptedPilotHits = new Set(decision);
         }
 
-        return this.resolveDecisions(adapter, finalRows.map(row => Object.freeze({
+        return this.resolveDecisions(finalRows.map(row => Object.freeze({
             request: row.request,
             snapshot: row.snapshot,
             staged: row.staged,
@@ -327,7 +327,6 @@ export class EndTurnHeatAutomationService {
     }
 
     private async resolveDecisions<Snapshot extends CBTUnitSnapshot, Staged extends StagedEndTurnHeat>(
-        adapter: EndTurnHeatAdapter<Snapshot, Staged>,
         decisions: readonly EndTurnHeatDecision<Snapshot, Staged>[],
         interactive?: boolean,
     ): Promise<readonly Readonly<{ instanceId: string; prepared: PreparedEndTurnHeat<Staged> }>[] | null> {

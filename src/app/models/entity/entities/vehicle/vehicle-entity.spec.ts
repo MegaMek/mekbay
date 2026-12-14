@@ -3,7 +3,6 @@
 // Author: Drake
 
 import { createEquipment } from '../../../equipment.model';
-import { EquipmentRegistry } from '../../../equipment-lookup';
 import {
   TestLargeSupportTankEntity as LargeSupportTankEntity,
   TestSupportTankEntity as SupportTankEntity,

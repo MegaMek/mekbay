@@ -155,7 +155,6 @@ export class PageViewerComponent implements AfterViewInit {
 
     readonly rewriteActivePages = this.pageViewerRenderModel.activePages;
     readonly rewriteShadowPages = this.pageViewerRenderModel.shadowPages;
-    readonly rewriteCanNavigate = this.pageViewerNavigation.canNavigate;
     readonly stageSwiping = computed(() => this.isSwiping);
     readonly performanceMode = computed(() => this.optionsService.options().performanceMode);
     private readonly unitNameFormat = computed(() => this.optionsService.options().displayUnitNameFormat);
@@ -2057,8 +2056,6 @@ export class PageViewerComponent implements AfterViewInit {
      * - Only creates new shadows for positions not already covered
      */
     private async renderShadowPages(renderVersion: number = this.shadowRenderVersion): Promise<void> {
-        const content = this.contentRef().nativeElement;
-
         if (renderVersion !== this.shadowRenderVersion || this.isSwiping) {
             return;
         }

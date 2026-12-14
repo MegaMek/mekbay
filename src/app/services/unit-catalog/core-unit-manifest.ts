@@ -143,7 +143,3 @@ export function planCoreCatalogDiff(
             : files.length <= incrementalRequestThreshold ? 'individual' : 'archive',
     });
 }
-
-export function unitCount(manifest: CoreUnitsManifest): number {
-    return Object.keys(manifest.units).length;
-}

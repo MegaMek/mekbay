@@ -131,16 +131,6 @@ export class RangeSliderComponent {
         return -this.min();
     }
 
-    private get logMin() {
-        // Always log(0 + 1) = 0
-        return 0;
-    }
-
-    private get logMax() {
-        // log(max shifted + 1)
-        return Math.log(this.max() + this.shift + 1);
-    }
-
     private getStepSize(): number {
         const stepRaw = this.stepSize() ?? 1;
         return typeof stepRaw === 'number' && stepRaw > 0 ? stepRaw : 1;

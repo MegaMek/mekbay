@@ -314,8 +314,6 @@ interface AmmoDropdownPointerHoverEvent {
     `]
 })
 class SetAmmoDropdownPanelComponent {
-    private readonly overlayManager = inject(OverlayManagerService);
-
     readonly options = input<readonly AmmoDropdownOption[]>([]);
     readonly value = input('');
     readonly label = input('Select ammo');

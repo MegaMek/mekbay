@@ -277,13 +277,6 @@ export class ASForceUnitState {
     // ===== Exhausted Ability Methods =====
 
     /**
-     * Check if an ability is committed as exhausted.
-     */
-    isAbilityExhausted(abilityKey: string): boolean {
-        return this.exhaustedAbilities().has(abilityKey);
-    }
-
-    /**
      * Check if an ability is effectively exhausted (committed or pending exhaust, not pending restore).
      */
     isAbilityEffectivelyExhausted(abilityKey: string): boolean {
@@ -328,19 +321,6 @@ export class ASForceUnitState {
             restored.add(abilityKey);
             this.pendingRestored.set(restored);
         }
-    }
-
-    /**
-     * Clear pending exhaust/restore for an ability (cancel pending change).
-     */
-    clearPendingExhaustState(abilityKey: string): void {
-        const exhausted = new Set(this.pendingExhausted());
-        exhausted.delete(abilityKey);
-        this.pendingExhausted.set(exhausted);
-        
-        const restored = new Set(this.pendingRestored());
-        restored.delete(abilityKey);
-        this.pendingRestored.set(restored);
     }
 
     /**

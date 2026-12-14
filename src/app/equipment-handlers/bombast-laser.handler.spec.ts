@@ -78,7 +78,7 @@ describe('BombastLaserHandler direct V2 runtime', () => {
             .toEqual({ chargeState: BOMBAST_LASER_CHARGING_STATE, fired: false });
         expect(canFire(setup)).toBeFalse();
 
-        endTurn(setup.runtime, 'bombast:finish-charge');
+        endTurn(setup.runtime);
 
         expect(componentBombastLaserLifecycle(setup.runtime, setup.definition))
             .toEqual({ chargeState: BOMBAST_LASER_CHARGED_STATE, fired: false });
@@ -98,7 +98,7 @@ describe('BombastLaserHandler direct V2 runtime', () => {
         expect(setComponentBombastLaserCharge(
             setup.runtime, setup.definition, BOMBAST_LASER_CHARGING_STATE,
         ).accepted).toBeTrue();
-        endTurn(setup.runtime, 'bombast:charged');
+        endTurn(setup.runtime);
 
         const fired = setup.runtime.dispatch({
             type: 'fire-weapons',
@@ -123,7 +123,7 @@ describe('BombastLaserHandler direct V2 runtime', () => {
             'error',
         );
 
-        endTurn(setup.runtime, 'bombast:clear-fired');
+        endTurn(setup.runtime);
         expect(componentBombastLaserLifecycle(setup.runtime, setup.definition))
             .toEqual({ chargeState: null, fired: false });
     });
@@ -133,7 +133,7 @@ describe('BombastLaserHandler direct V2 runtime', () => {
         expect(setComponentBombastLaserCharge(
             setup.runtime, setup.definition, BOMBAST_LASER_CHARGING_STATE,
         ).accepted).toBeTrue();
-        endTurn(setup.runtime, 'bombast:manual-discharge-ready');
+        endTurn(setup.runtime);
 
         expect(setup.handler.handleComponentBombastLaserSelection(
             setup.runtime,
@@ -203,7 +203,7 @@ function canFire(setup: DirectBombastSetup): boolean {
     );
 }
 
-function endTurn(runtime: CBTMekUnit, commandId: string): void {
+function endTurn(runtime: CBTMekUnit): void {
     expect(runtime.dispatch({
         type: 'end-turn',
 

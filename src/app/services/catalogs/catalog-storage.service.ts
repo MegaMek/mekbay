@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { isRecord } from '../../utils/json-value.util';
 import { Injectable } from '@angular/core';
 import type { UnitProviderId } from '../unit-catalog/unit-catalog.types';
 import type { RepositoryAssetsManifest } from './repository-asset-manifest.service';
@@ -202,7 +203,7 @@ function transactionComplete(transaction: IDBTransaction): Promise<void> {
 }
 
 function isStoredAssetCatalog(value: unknown, key: string): value is StoredAssetCatalog {
-  return isObject(value)
+  return isRecord(value)
     && value['key'] === key
     && typeof value['hash'] === 'string'
     && SHA1_PATTERN.test(value['hash'])
@@ -210,9 +211,9 @@ function isStoredAssetCatalog(value: unknown, key: string): value is StoredAsset
 }
 
 function isStoredAssetsManifest(value: unknown): value is StoredAssetsManifest {
-  return isObject(value)
+  return isRecord(value)
     && value['key'] === ASSETS_MANIFEST_KEY
-    && isObject(value['assets'])
+    && isRecord(value['assets'])
     && Object.entries(value['assets']).every(([path, hash]) => (
       path.length > 0 && typeof hash === 'string' && SHA1_PATTERN.test(hash)
     ));
@@ -222,7 +223,7 @@ function isStoredFluffImageCatalog(
   value: unknown,
   provider: UnitProviderId,
 ): value is StoredFluffImageCatalog {
-  return isObject(value)
+  return isRecord(value)
     && value['key'] === fluffImageCatalogKey(provider)
     && value['provider'] === provider
     && typeof value['baseUrl'] === 'string'
@@ -234,8 +235,4 @@ function isStoredFluffImageCatalog(
 
 function assertCatalogKey(key: string): void {
   if (!CATALOG_KEY_PATTERN.test(key)) throw new Error(`Invalid catalog cache key: ${key}`);
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

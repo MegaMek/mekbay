@@ -195,7 +195,6 @@ export function buildPromotedSearchText(args: BuildPromotedSearchTextArgs): { te
     const overlapText = filterStateToSemanticText(
         overlaps,
         '',
-        gameSystem,
         totalRanges,
     ).trim();
     if (!overlapText) {
@@ -210,7 +209,6 @@ export function buildPromotedSearchText(args: BuildPromotedSearchTextArgs): { te
             dependencies,
         ),
         combinedParsed.textSearch,
-        gameSystem,
         totalRanges,
     ).trim();
 

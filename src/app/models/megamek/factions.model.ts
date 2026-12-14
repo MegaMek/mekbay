@@ -45,8 +45,6 @@ export interface MegaMekFactionsData {
     factions: Record<string, MegaMekFactionRecordData>;
 }
 
-export type MegaMekFactionAffiliation = 'Clan' | 'Inner Sphere' | 'Periphery' | 'Mercenary' | 'Other';
-
 export function hydrateMegaMekFactionRecord(faction: MegaMekFactionRecordSource): MegaMekFactionRecord {
     return {
         ...faction,

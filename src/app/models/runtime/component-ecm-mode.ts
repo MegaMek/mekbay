@@ -77,7 +77,7 @@ export function componentEcmModeDefinition(
     });
 }
 
-export { ecmEquipmentModes,isEcmEquipment } from '../ecm-mode.model';
+export { isEcmEquipment } from '../ecm-mode.model';
 
 function sameModes(actual: readonly string[], expected: readonly ECMMode[]): boolean {
     return actual.length === expected.length

@@ -283,7 +283,6 @@ function convertAlphaStrikeV1State(value: JsonValue | undefined): ASSerializedSt
 export async function convertPersistedMekUnitV1(
     source: LegacyUnitSourceV1,
     fresh: CBTMekUnit,
-    scenario: ScenarioRules,
     onIssue?: (message: string) => void,
 ): Promise<SerializedCBTUnitV2> {
     const baseline = fresh.serialize();
@@ -1484,7 +1483,7 @@ async function materializeResolvedUnits(
                 message: `Unit "${legacyName}" loaded with some legacy state skipped: ${message}`,
             });
             unit = isCBTMekUnit(ready)
-                ? await convertPersistedMekUnitV1(entry.source, ready, scenario, onIssue)
+                ? await convertPersistedMekUnitV1(entry.source, ready, onIssue)
                 : isCBTNonMekUnit(ready)
                     ? convertPersistedNonMekUnitV1(entry.source, ready, onIssue)
                     : ready.serialize();

@@ -4,7 +4,7 @@
     "target": "ES2022",
     "module": "preserve",
     "moduleResolution": "bundler",
-    "types": ["node", "js-yaml"],
+    "types": ["node"],
     "esModuleInterop": true,
     "allowSyntheticDefaultImports": true,
     "noPropertyAccessFromIndexSignature": false,

@@ -293,9 +293,6 @@
     padding-block: 6px;
     gap: 6px 0;
   }
-  .loadout-actions {
-    margin-right: 6px;
-  }
 }
 @media (max-width: 900px) {
   .construction-shell {
@@ -308,24 +305,6 @@
   }
   h1 {
     font-size: 15px;
-  }
-  .workshop-title {
-    gap: 7px;
-  }
-  .workshop-title img {
-    width: 22px;
-    height: 22px;
-  }
-  .document-actions {
-    gap: 4px;
-  }
-  .document-actions .bt-button {
-    padding: 6px 7px;
-    font-size: 10px;
-  }
-  .document-actions .icon-button {
-    margin-left: 0;
-    width: 28px;
   }
   .workshop-body {
     display: flex;
@@ -447,13 +426,6 @@
   .workspace-tabs .validation-toggle {
     margin-left: auto;
   }
-  .workspace-tabs .tab-spacer {
-    display: none;
-  }
-  .loadout-actions {
-    order: 1;
-    flex-basis: 100%;
-  }
   .storage-note {
     display: none;
   }
@@ -486,12 +458,6 @@
   }
   h1 {
     font-size: 13px;
-  }
-  .workshop-title img {
-    display: none;
-  }
-  .document-actions .bt-button {
-    font-size: 9px;
   }
   .construction-workspace {
     padding-inline: 6px;

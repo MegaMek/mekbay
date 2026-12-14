@@ -19,11 +19,6 @@ import { OptionsService } from '../../../services/options.service';
 
 export type CanvasMode = 'brush' | 'eraser' | 'none';
 
-export interface CanvasState {
-    brushSize: number;
-    eraserSize: number;
-}
-
 /**
  * Tracked pointer info for cross-canvas multitouch detection.
  */
@@ -175,7 +170,7 @@ export class PageViewerCanvasService {
      * @returns true if canvas should handle this pointer for drawing,
      *          false if it should let the event pass through for zoom/pan
      */
-    shouldHandlePointer(event: PointerEvent, canvasId: string): boolean {
+    shouldHandlePointer(event: PointerEvent): boolean {
         // If multitouch is already active, don't capture new pointers
         if (this.isMultitouchActive()) {
             return false;
@@ -324,12 +319,5 @@ export class PageViewerCanvasService {
         if (callback) {
             callback();
         }
-    }
-
-    /**
-     * Clear all registered canvases
-     */
-    clearAllCanvases(): void {
-        this.registeredCanvases.forEach(callback => callback());
     }
 }

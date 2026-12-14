@@ -291,6 +291,41 @@ function createComponent(runtime: EquipmentPanelRuntimeController) {
 }
 
 describe('WeaponsEquipmentPanelComponent', () => {
+    it('aligns range values with their headings when optional columns change or a row omits Min', () => {
+        const { runtime } = createRuntime();
+        const { fixture } = createComponent(runtime);
+        const panel = fixture.nativeElement as HTMLElement;
+        const target = { targetId: asEncounterTargetId('target:a'), letter: 'A', name: 'Target A', color: '#123456', readOnly: false };
+        const center = (element: Element) => {
+            const { left, width } = element.getBoundingClientRect();
+            return left + width / 2;
+        };
+
+        for (const width of [800, 1440]) {
+            panel.style.width = width + 'px';
+            for (const allowExtremeRange of [false, true]) {
+                for (const tracksHeat of [false, true]) {
+                    fixture.componentRef.setInput('runtime', {
+                        ...runtime,
+                        snapshot: () => ({ ...runtime.snapshot(), tracksHeat, targets: tracksHeat ? [] : [target] }),
+                        attackContext: () => ({ ...runtime.attackContext(), allowExtremeRange }),
+                    });
+                    fixture.detectChanges();
+                    const headings = panel.querySelectorAll('.weapon-equipment-header .range-header');
+                    expect(headings[0].getBoundingClientRect().width).toBeGreaterThan(0);
+                    for (const row of panel.querySelectorAll('.weapon-equipment-row')) {
+                        const cells = row.querySelectorAll('.range-cell');
+                        expect(cells.length).toBe(allowExtremeRange ? 4 : 3);
+                        cells.forEach((cell, index) => {
+                            expect(center(cell)).withContext(`${width}px ${cell.getAttribute('data-label')}`)
+                                .toBeCloseTo(center(headings[index]), 0);
+                        });
+                    }
+                }
+            }
+        }
+    });
+
     it('shows the mapsheet legend only while a displayed weapon range carries the double dagger', () => {
         const { runtime, weaponRow } = createRuntime();
         const { fixture } = createComponent(runtime);

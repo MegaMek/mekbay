@@ -207,13 +207,6 @@ export class ASForceUnit implements ForceUnit {
         return this.state.heat();
     });
 
-    /**
-     * Get preview heat including pending changes.
-     */
-    previewHeat = computed<number>(() => {
-        return Math.max(0, this.state.heat() + this.state.pendingHeat());
-    });
-
     setHeat(heat: number): void {
         this.state.heat.set(heat);
         this.setModified();
@@ -904,20 +897,6 @@ export class ASForceUnit implements ForceUnit {
     });
 
     /**
-     * Preview immobilized state including pending changes.
-     */
-    previewImmobilized = computed<boolean>(() => {
-        if (this.previewShutdown()) {
-            return true;
-        }
-        const movement = this.movementInCurrentForm(this.previewMovement());
-        const entries = Object.entries(movement);
-        if (entries.length === 0) return false;
-
-        return entries.every(([, inches]) => inches <= 0);
-    });
-
-    /**
      * Core TMM calculation logic.
      * @param isImmobilized Whether the unit is immobilized
      * @param heat Heat level for TMM penalty
@@ -971,19 +950,6 @@ export class ASForceUnit implements ForceUnit {
             this.effectiveHeatForPenalties('committed'),
             this.effectiveCritHits('mp', this.state.getCommittedCritHits('mp'), 'committed'),
             this.state.getCommittedCritsOrdered()
-        );
-    });
-
-    /**
-     * Get preview TMM values including pending changes.
-     */
-    previewTmm = computed<{ [mode: string]: number }>(() => {
-        return this.calculateTmm(
-            this.movementInCurrentForm(this.previewMovement()),
-            this.previewImmobilized(),
-            this.effectiveHeatForPenalties('preview'),
-            this.effectiveCritHits('mp', this.state.getPreviewCritHits('mp'), 'preview'),
-            this.state.getPreviewCritsOrdered()
         );
     });
 
@@ -1382,17 +1348,6 @@ export class ASForceUnit implements ForceUnit {
             this.state.getPreviewCritHits('weapons'),
             this.state.getPreviewCritsOrdered()
         );
-    });
-
-    /**
-     * Check if all effective damage values are at minimum (0 or '-').
-     * Used to determine if a weapon critical hit would have any effect.
-     */
-    isAllDamageAtMinimum = computed<boolean>(() => {
-        return this.isDamageAtMinimum(this.effectiveDamageS()) &&
-               this.isDamageAtMinimum(this.effectiveDamageM()) &&
-               this.isDamageAtMinimum(this.effectiveDamageL()) &&
-               this.isDamageAtMinimum(this.effectiveDamageE());
     });
 
     /**

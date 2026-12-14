@@ -287,10 +287,6 @@ export function resolveForceMemberCatalogSummary(
     return uuid ? resolve(uuid) : undefined;
 }
 
-export function forceMemberChassis(value: ForceMember): string {
-    return isCBTForceMember(value) ? value.entity.chassis() : value.getSummary().chassis;
-}
-
 export function forceMemberModel(value: ForceMember): string {
     return isCBTForceMember(value) ? value.entity.model() : value.getSummary().model;
 }

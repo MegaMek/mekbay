@@ -44,7 +44,7 @@ describe('UnitSearchComponent card virtualization', () => {
     const closePanelsRequestSignal = signal({ requestId: 0, exitExpandedView: false });
     const interactionReadySignal = signal(true);
     const advOptionsSignal = signal<Record<string, any>>({});
-    const budgetModeSignal = signal<'force-limit' | 'bv-normalization' | null>(null);
+    const budgetModeSignal = signal<'force-limit' | 'bv-normalization' | 'pv-normalization' | null>(null);
     const classicBvNormalizationSettingsSignal = signal({
         targetBv: { min: 0, max: 999_999 },
         gunnery: { min: 0, max: 8 },
@@ -70,6 +70,7 @@ describe('UnitSearchComponent card virtualization', () => {
         pilotPilotingSkill: signal(5),
         budgetMode: budgetModeSignal,
         activeBvNormalization: computed(() => budgetModeSignal() === 'bv-normalization'),
+        activePvNormalization: computed(() => budgetModeSignal() === 'pv-normalization'),
         activeNormalization: computed(() => budgetModeSignal() === 'bv-normalization'
             ? { kind: 'bv' as const, settings: classicBvNormalizationSettingsSignal() }
             : null),
@@ -341,6 +342,10 @@ describe('UnitSearchComponent card virtualization', () => {
                             <ng-template #tableNameCell let-unit>{{ unit.name }}</ng-template>
                             <ng-template #tableYearCell let-unit>{{ unit.year }}</ng-template>
                             <ng-template #tableBvCell let-unit>{{ unit.bv }}</ng-template>
+                            <ng-template #tablePvCell let-unit>{{ unit.as.PV }}</ng-template>
+                            <ng-template #tableTypeCell let-unit>{{ unit.as.TP }}</ng-template>
+                            <ng-template #tableMovementCell let-unit>{{ unit.as.MV }}</ng-template>
+                            <ng-template #tableSpecialsCell let-unit>{{ unit.as.specials }}</ng-template>
                             <ng-template #tableCBTMovementCell let-unit>{{ unit.walk }}</ng-template>
                             <ng-template #tableTagsCell let-unit>{{ unit.name }}</ng-template>
                         </div>
@@ -545,6 +550,25 @@ describe('UnitSearchComponent card virtualization', () => {
         expect(skillsColumn.value?.(unit, 0)).toBe('3/6');
         expect(skillsColumn.cellTone).toBe('focus');
         expect(calculateDataTableMinWidth(columns)).toBe(2294);
+    });
+
+    it('keeps normalized Skill beside PV and displays rarity before specials and tags', () => {
+        const fixture = TestBed.createComponent(UnitSearchComponent);
+        const unit = createUnit('Normalized Unit');
+        currentGameSystemSignal.set(GameSystem.AS);
+        filtersServiceStub.budgetMode.set('pv-normalization');
+        filtersServiceStub.getSearchResultPilotContext.and.returnValue({ kind: 'pv', adjustedValue: 42, skill: 2 });
+        filtersServiceStub.selectedSort.set(MEGAMEK_RARITY_PRODUCTION_SORT_KEY);
+        filtersServiceStub.getMegaMekRaritySortScore.and.returnValue(30);
+        fixture.detectChanges();
+
+        const columns = fixture.componentInstance.unitSearchTableColumns();
+        const pvIndex = columns.findIndex(column => column.id === 'pv');
+        expect(columns[pvIndex].track).toBe(82);
+        expect(columns[pvIndex + 1].id).toBe('normalized-skill');
+        expect(columns[pvIndex + 1].value?.(unit, 0)).toBe(2);
+        expect(columns.slice(-3).map(column => column.id)).toEqual(['sort-slot', 'specials', 'tags']);
+        expect(columns.at(-3)?.value?.(unit, 0)).toBe('Rare');
     });
 
     it('omits the Gunnery/Piloting column when BV normalization is inactive', () => {

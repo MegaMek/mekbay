@@ -671,10 +671,6 @@ function frameBox(frame: SVGGraphicsElement): { x: number; y: number; width: num
   };
 }
 
-function isGeneratedMek(svg: SVGSVGElement): boolean {
-  return svg.dataset['mekbaySheetKind'] === 'mek' || svg.dataset['mekbayLayout'] === 'mek';
-}
-
 /** Native Mek critical-heading controls are authored by the Mek layout itself. */
 export function appendGeneratedMekCriticalHeadingControls(
   criticalGroup: SVGGElement,

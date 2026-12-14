@@ -182,7 +182,6 @@ describe('UnitAvailabilitySourceService', () => {
 
         expect(service.getFactionEraUnitIds(faction, era).size).toBe(0);
         expect(service.getFactionEraUnitIds(faction, era, 'megamek').has(unit.uuid)).toBeTrue();
-        expect(service.getUnitAvailabilityKey(unit, 'megamek')).toBe(unit.uuid);
         expect(optionsServiceMock.options().availabilitySource).toBe('mul');
     });
 
@@ -210,7 +209,6 @@ describe('UnitAvailabilitySourceService', () => {
         optionsServiceMock.options.set({ availabilitySource: 'megamek' });
 
         expect(service.getFactionEraUnitIds(faction, era, 'mul')).toEqual(new Set([unit.uuid]));
-        expect(service.getUnitAvailabilityKey(unit, 'mul')).toBe(unit.uuid);
         expect(service.useMegaMekAvailability('mul')).toBeFalse();
         expect(service.useMegaMekAvailability()).toBeTrue();
     });

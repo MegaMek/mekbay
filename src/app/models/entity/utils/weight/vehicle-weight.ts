@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment, type Equipment } from '../../../equipment.model';
 import { isHeatSinkEquipment } from '../../../heat-equipment.model';
 import { isModularArmorEquipment } from '../../../modular-armor.model';
@@ -32,10 +33,6 @@ export interface VehicleWeightBreakdown {
   readonly rounded: number;
 }
 
-export function calculateVehicleEffectiveTonnage(entity: VehicleEntity): number {
-  return calculateVehicleWeightBreakdown(entity).rounded;
-}
-
 export function calculateVehicleWeightBreakdown(entity: VehicleEntity): VehicleWeightBreakdown {
   if (entity.isSupportVehicle()) {
     throw new Error(`Support vehicle weight requires its dedicated verifier: ${entity.displayName()}`);
@@ -62,11 +59,11 @@ export function calculateVehicleWeightBreakdown(entity: VehicleEntity): VehicleW
     if (!equipment) throw new Error(`Unresolved equipment ${mount.equipmentId} on ${entity.displayName()}`);
     if (equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment) continue;
     if (equipment instanceof AmmoEquipment) {
-      if (mount.location !== 'None') ammo += requireTonnage(entity, mount);
+      if (mount.location !== 'None') ammo += requireMountTonnage(entity, mount);
     } else if (equipment instanceof WeaponEquipment) {
-      weapons += requireTonnage(entity, mount);
+      weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment && !isConstructionSystemEquipment(equipment)) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
 
@@ -124,7 +121,7 @@ export function calculateVehicleTurretWeight(entity: VehicleEntity, dual: boolea
   if (entity.omni() && baseWeight >= 0) return baseWeight;
   const locations = dual ? ['Front Turret'] : ['Turret', 'Rear Turret'];
   const raw = entity.equipment().reduce((total, mount) =>
-    locations.includes(mount.location) && isVehicleTurretPayload(mount.equipment) ? total + requireTonnage(entity, mount) : total,
+    locations.includes(mount.location) && isVehicleTurretPayload(mount.equipment) ? total + requireMountTonnage(entity, mount) : total,
   0) / 10;
   return entity.isSupportVehicle() && entity.tonnage() < 5 ? ceilToKilogram(raw) : ceilToHalfTon(raw);
 }
@@ -136,15 +133,4 @@ export function calculateVehicleTurretWeight(entity: VehicleEntity, dual: boolea
 export function isVehicleTurretPayload(equipment: Equipment | undefined): boolean {
   return !(equipment instanceof AmmoEquipment) && !(equipment instanceof ArmorEquipment)
     && !isModularArmorEquipment(equipment) && !isHeatSinkEquipment(equipment);
-}
-
-function requireTonnage(
-  entity: VehicleEntity,
-  mount: { equipmentId: string; getTonnage(owner: VehicleEntity): number | undefined },
-): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) {
-    throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  }
-  return tonnage;
 }

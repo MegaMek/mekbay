@@ -836,7 +836,6 @@ describe('Mek record-sheet binder', () => {
         );
 
         const absorption = svg.querySelector<SVGElement>('.unitLocation.shield[data-loc="DALA"]')!;
-        const capacity = svg.querySelector<SVGElement>('.unitLocation.shield[data-loc="DCLA"]')!;
         expect(absorption.style.display).toBe('');
         expect(svg.querySelectorAll('.pip.shield[data-loc="DALA"].damaged').length).toBe(2);
         expect(svg.querySelectorAll('.pip.shield[data-loc="DALA"].pending').length).toBe(1);

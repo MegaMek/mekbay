@@ -90,7 +90,6 @@ import type {
     OrgDefinition,
     OrgLeafCountRule,
     OrgLeafPatternRule,
-    PromotionBasicBucketValue,
 } from './org-types';
 
 type UnitFixture = {
@@ -1467,18 +1466,6 @@ describe('org-solver.util', () => {
             createContubernium('C4', 'non-infantry', [createUnit('Mek 4', 'Mek', 'BattleMek')]),
             createContubernium('C5', 'non-infantry', [createUnit('Mek 5', 'Mek', 'BattleMek')]),
         ].map((group) => compileGroupFacts(group));
-        const infantryGroups = [
-            createContubernium('I1', 'infantry', [createUnit('CI 1', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I2', 'infantry', [createUnit('CI 2', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I3', 'infantry', [createUnit('CI 3', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I4', 'infantry', [createUnit('CI 4', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I5', 'infantry', [createUnit('CI 5', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I6', 'infantry', [createUnit('CI 6', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I7', 'infantry', [createUnit('CI 7', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I8', 'infantry', [createUnit('CI 8', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I9', 'infantry', [createUnit('CI 9', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-            createContubernium('I10', 'infantry', [createUnit('CI 10', 'Infantry', 'Conventional Infantry', false, [], 10)]),
-        ].map((group) => compileGroupFacts(group));
 
         const nonInfantryResult = evaluateComposedCountRule(MH_CENTURY_NON_INFANTRY, nonInfantryGroups);
         const infantryResult = evaluateCIFormationRule(MH_CENTURY_INFANTRY, compileUnitFactsList([
@@ -2566,23 +2553,6 @@ function createBM(
 
 function createCV(name: string, isOmni: boolean = false, specials: string[] = []): UnitSummary {
     return createUnit(name, 'Tank', 'Combat Vehicle', isOmni, specials);
-}
-
-function createGroupResult(
-    name: string,
-    type: GroupSizeResult['type'],
-    modifierKey: string,
-    tier: number,
-    children?: GroupSizeResult[],
-): GroupSizeResult {
-    return {
-        name,
-        type,
-        modifierKey,
-        countsAsType: null,
-        tier,
-        children,
-    };
 }
 
 function getPerfTimestampMs(): number {

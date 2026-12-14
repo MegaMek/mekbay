@@ -135,14 +135,6 @@ export class TagSelectorComponent {
         this.quantityChanged.emit({ tag, tagType: 'chassis', quantity });
     }
 
-    onNameTagQuantityChange(tag: string, event: Event): void {
-        this.onNameTagQuantityBlur(tag, event);
-    }
-
-    onChassisTagQuantityChange(tag: string, event: Event): void {
-        this.onChassisTagQuantityBlur(tag, event);
-    }
-
     private setNameTagQuantity(tag: string, quantity: number): void {
         const key = tag.toLowerCase();
         this.nameTagQuantities.update(current => ({ ...current, [key]: quantity }));

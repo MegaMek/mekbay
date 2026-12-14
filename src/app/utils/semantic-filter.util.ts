@@ -965,7 +965,6 @@ export function tokensToFilterState(
 export function filterStateToSemanticText(
     filterState: SemanticFilterState,
     textSearch: string,
-    gameSystem: GameSystem,
     totalRanges: Record<string, [number, number]>
 ): string {
     const parts: string[] = [];

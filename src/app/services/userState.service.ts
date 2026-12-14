@@ -91,20 +91,6 @@ export class UserStateService {
         await this.persistUserData(nextUserData);
     }
 
-    /**
-     * Set the public ID received from the server.
-     * This is called automatically when registering with the server.
-     */
-    public async setPublicId(publicId: string): Promise<void> {
-        const userData = this.userData();
-        if (userData.publicId === publicId) {
-            return;
-        }
-        userData.publicId = publicId;
-        await this.persistUserData(userData);
-        this.logger.info(`User publicId updated: ${publicId}`);
-    }
-
     public async setDisplayName(value: string): Promise<void> {
         const displayName = normalizeDisplayName(value);
         if (!displayName) {
@@ -175,5 +161,4 @@ export class UserStateService {
 
         await this.persistUserData(nextUserData);
     }
-
 }

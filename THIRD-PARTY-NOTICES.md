@@ -28,11 +28,13 @@ dependencies.
 
 | Dependency | License |
 | --- | --- |
-| Angular packages (`@angular/cdk`, `@angular/common`, `@angular/compiler`, `@angular/core`, `@angular/forms`, `@angular/platform-browser`, `@angular/pwa`, `@angular/router`, `@angular/service-worker`) | MIT |
+| Angular packages (`@angular/cdk`, `@angular/common`, `@angular/compiler`, `@angular/core`, `@angular/forms`, `@angular/platform-browser`, `@angular/router`, `@angular/service-worker`) | MIT |
 | `@zxing/browser` | MIT |
 | `@zxing/library` | Apache-2.0 |
-| `angularx-qrcode` | MIT |
 | `jszip` | MIT OR GPL-3.0-or-later |
+| `pako` | MIT AND Zlib |
+| `qrcode` | MIT |
+| `rxjs` | Apache-2.0 |
 | `tslib` | 0BSD |
 | `xlsx` (SheetJS Community Edition package) | Apache-2.0 |
 

@@ -261,12 +261,6 @@ export class ForceLoadDialogComponent {
 
     searchText = signal<string>('');
 
-    /** Check if the currently selected force is already loaded */
-    isSelectedForceLoaded = computed<boolean>(() => {
-        const sel = this.selectedForce();
-        if (!sel?.instanceId) return false;
-        return this.forceWorkspace.loadedForces().some(s => s.force.instanceId() === sel.instanceId);
-    });
     gameTypeFilter = signal<'all' | GameSystem.CBT | GameSystem.AS>('all');
     hangarTagFilter = signal<string>(this.getStoredHangarTagFilter());
     hangarFactionFilter = signal<number | null>(this.getStoredNumberFilter(HANGAR_FACTION_FILTER_SESSION_KEY));

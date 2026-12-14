@@ -12,7 +12,6 @@ import {
 import {
   INFANTRY_SPECIALIZATION_FROM_BIT,
   PREDEFINED_INFANTRY_MOUNTS,
-  InfantryMount,
   InfantrySpecialization,
 } from '../types';
 import { BuildingBlock, parseExactFiniteNumber, parseExactInteger } from './building-block';

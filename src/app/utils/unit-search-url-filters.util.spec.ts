@@ -27,9 +27,7 @@ function createDropdownDependencies(): UnitSearchDropdownValuesDependencies {
 
             return [];
         },
-        getExternalDropdownValues: (filterKey: string) => {
-            return [];
-        },
+        getExternalDropdownValues: () => [],
         units: [] as readonly UnitSummary[],
         getProperty: () => undefined,
     };

@@ -3,7 +3,8 @@
 // Author: Drake
 
 import { UnitNameService } from '../../services/unit-name.service';
-import { ChangeDetectionStrategy, Component, computed, effect, type DestroyRef, type ElementRef, inject, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, type ElementRef, inject, signal, TemplateRef, untracked, viewChild } from '@angular/core';
+import { NgTemplateOutlet } from '@angular/common';
 import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import { DragDropModule, type CdkDragDrop, type CdkDragMove } from '@angular/cdk/drag-drop';
 import type { Force, UnitGroup } from '../../models/force.model';
@@ -22,14 +23,12 @@ import { GameService } from '../../services/game.service';
 import { LayoutService } from '../../services/layout.service';
 import { DataService } from '../../services/data.service';
 import { DialogsService } from '../../services/dialogs.service';
-import { ForceBuilderService } from '../../services/force-builder.service';
 import { ForceDialogsService } from '../../services/force-dialogs.service';
 import { ForceWorkspaceCommandsService } from '../../services/force-workspace-commands.service';
 import { ForceFormationService } from '../../services/force-formation.service';
 import { ToastService } from '../../services/toast.service';
 import { OptionsService } from '../../services/options.service';
 import { AsAbilityLookupService } from '../../services/as-ability-lookup.service';
-import { formatSummaryMovement } from '../../models/pilot-abilities.model';
 import { createForcePreviewEntryFromForce, type ForcePreviewEntry, type ForcePreviewUnit } from '../../models/force-preview.model';
 import { ForcePreviewPanelComponent } from '../force-preview-panel/force-preview-panel.component';
 import { ForceRadarPanelComponent } from '../force-radar-panel/force-radar-panel.component';
@@ -42,11 +41,9 @@ import { UnitIconComponent } from '../unit-icon/unit-icon.component';
 import type { TagClickEvent } from '../unit-tags/unit-tags.component';
 import { AbilityInfoDialogComponent, type AbilityInfoDialogData } from '../ability-info-dialog/ability-info-dialog.component';
 import { isMegaMekRaritySortKey, SORT_OPTIONS } from '../../services/unit-search-filters.model';
-import { getFormationDefinition } from '../../utils/formation/formation-definitions';
-import { formationInheritsParentEffects } from '../../utils/formation/formation-type.model';
 import { TaggingService } from '../../services/tagging.service';
 import { UnitDetailsDialogComponent, type UnitDetailsDialogData } from '../unit-details-dialog/unit-details-dialog.component';
-import { formatMovement } from '../../utils/as-common.util';
+import { formatASMovement } from '../../utils/as-common.util';
 import { DataTableComponent, type DataTableCellContext, type DataTableColumn, type DataTableRowClickEvent, type DataTableRowLongPressEvent, type DataTableSortEvent } from '../data-table/data-table.component';
 import { TooltipDirective } from '../../directives/tooltip.directive';
 import { FORCE_NOTE_MAX_LENGTH } from '../../models/force-serialization';
@@ -109,6 +106,7 @@ export const DEFAULT_OVERVIEW_STATE: OverviewState = {
     changeDetection: ChangeDetectionStrategy.OnPush,
     imports: [
         DragDropModule,
+        NgTemplateOutlet,
         UnitCardExpandedComponent,
         ForcePreviewPanelComponent,
         ForceRadarPanelComponent,
@@ -135,11 +133,10 @@ export class ForceOverviewDialogComponent {
     protected layoutService = inject(LayoutService);
     private dataService = inject(DataService);
     private dialogsService = inject(DialogsService);
-    private forceBuilderService = inject(ForceBuilderService);
     private readonly forceDialogs = inject(ForceDialogsService);
 
     private readonly forceCommands = inject(ForceWorkspaceCommandsService);
-    private readonly formations = inject(ForceFormationService);
+    protected readonly formations = inject(ForceFormationService);
     private toastService = inject(ToastService);
     private optionsService = inject(OptionsService);
     private abilityLookup = inject(AsAbilityLookupService);
@@ -159,7 +156,6 @@ export class ForceOverviewDialogComponent {
     private readonly tableCrewCell = viewChild<TemplateRef<DataTableCellContext<ForceTableRow>>>('tableCrewCell');
     private readonly tableMovementCell = viewChild<TemplateRef<DataTableCellContext<ForceTableRow>>>('tableMovementCell');
     private readonly tableSpecialsCell = viewChild<TemplateRef<DataTableCellContext<ForceTableRow>>>('tableSpecialsCell');
-    private readonly tableGroupRow = viewChild<TemplateRef<{ $implicit: ForceTableRow; row: ForceTableRow; index: number }>>('tableGroupRow');
 
     /** Flag for unit drag/sorting */
     readonly isUnitDragging = signal<boolean>(false);
@@ -313,14 +309,6 @@ export class ForceOverviewDialogComponent {
     /** Whether to use hex movement */
     readonly useHex = computed(() => this.optionsService.options().ASUseHex);
 
-    /** Keys always visible in the AS table row */
-    private readonly AS_TABLE_VISIBLE_KEYS = ['name', 'year', 'as.PV', 'as.TP', 'role', 'as.SZ', 'as._mv', 'as.TMM', 'as.damage', 'as.Arm', 'as.Str', 'as.OV'];
-
-    /** Keys that are grouped together in the UI display */
-    private readonly SORT_KEY_GROUPS: Record<string, string[]> = {
-        'as.damage': ['as.dmg.dmgS', 'as.dmg.dmgM', 'as.dmg.dmgL', 'as.dmg.dmgE']
-    };
-
     /** Total BV/PV of the force using the selected display mode. */
     totalBv = computed(() => {
         return this.displayedBvPv(this.data.force.members());
@@ -349,13 +337,6 @@ export class ForceOverviewDialogComponent {
     /** Whether force has max groups */
     hasMaxGroups = computed(() => this.data.force.hasMaxGroups());
 
-    /** For AS table view: returns the sort slot header label if the current sort is not already visible in the table columns */
-    readonly tableSortSlotHeader = computed(() => getUnitDataTableSortSlotHeader(
-        this.gameSystem(),
-        this.selectedSort(),
-        this.SORT_OPTIONS,
-    ));
-
     readonly forceTableRows = computed<readonly ForceTableRow[]>(() => {
         const rows: ForceTableRow[] = [];
         for (const group of this.groups()) {
@@ -368,200 +349,44 @@ export class ForceOverviewDialogComponent {
     });
 
     readonly forceTableColumns = computed<readonly DataTableColumn<ForceTableRow>[]>(() => {
-        const iconCell = this.tableIconCell();
-        const nameCell = this.tableNameCell();
-        const yearCell = this.tableYearCell();
-        const valueCell = this.tableValueCell();
-        const crewCell = this.tableCrewCell();
-        const movementCell = this.tableMovementCell();
-        const specialsCell = this.tableSpecialsCell();
-
-        if (!iconCell || !nameCell || !yearCell || !crewCell || !movementCell) {
+        const alphaStrike = this.isAlphaStrike();
+        const icon = this.tableIconCell();
+        const name = this.tableNameCell();
+        const year = this.tableYearCell();
+        const value = this.tableValueCell();
+        const crew = this.tableCrewCell();
+        const movement = this.tableMovementCell();
+        const specials = alphaStrike ? this.tableSpecialsCell() : undefined;
+        if (!icon || !name || !year || !value || !crew || !movement || (alphaStrike && !specials)) {
             return [];
         }
-        // The crew sits beside the unit it mans, before any statistic.
-        const crewColumn: DataTableColumn<ForceTableRow> = {
-            id: 'crew',
-            header: this.isAlphaStrike() ? 'Pilot' : 'Crew',
-            track: this.crewColumnTrack(),
-            cellTemplate: crewCell,
-        };
 
-        if (!this.isAlphaStrike()) {
-            if (!valueCell) return [];
-            const sortSlotHeader = this.tableSortSlotHeader();
-            return buildUnitDataTableColumns({
-                gameSystem: this.gameSystem(),
-                getUnit: row => row.kind === 'unit' ? row.vm.unit : null,
-                isSortActive: keyOrGroup => this.isSortActive(keyOrGroup),
-                templates: {
-                    icon: iconCell,
-                    name: nameCell,
-                    year: yearCell,
-                    value: valueCell,
-                    movement: movementCell,
+        const gameSystem = this.gameSystem();
+        const sortKey = this.selectedSort();
+        const header = getUnitDataTableSortSlotHeader(gameSystem, sortKey, this.SORT_OPTIONS);
+        return buildUnitDataTableColumns<ForceTableRow>({
+            gameSystem,
+            getUnit: row => row.kind === 'unit' ? row.vm.unit : null,
+            isSortActive: keyOrGroup => isUnitDataTableSortActive(sortKey, keyOrGroup),
+            templates: { icon, name, year, value, movement, specials },
+            nameTrack: this.nameColumnTrack(),
+            afterNameColumns: [{
+                id: 'crew',
+                header: alphaStrike ? 'Pilot' : 'Crew',
+                track: this.crewColumnTrack(),
+                cellTemplate: crew,
+            }],
+            sortSlot: header ? {
+                header,
+                value: row => {
+                    if (row.kind !== 'unit') return '';
+                    const unit = row.vm.unit;
+                    return alphaStrike
+                        ? String(getProperty(unit, sortKey) ?? '')
+                        : formatUnitDataTableSortSlotValue(unit, sortKey, getProperty);
                 },
-                nameTrack: this.nameColumnTrack(),
-                afterNameColumns: [crewColumn],
-                sortSlot: sortSlotHeader ? {
-                    header: sortSlotHeader,
-                    value: row => row.kind === 'unit' ? this.getTableSortSlot(row.vm.unit) : '',
-                } : null,
-            });
-        }
-
-        if (!specialsCell) return [];
-
-        const columns: DataTableColumn<ForceTableRow>[] = [
-            {
-                id: 'icon',
-                header: '',
-                track: 40,
-                cellTemplate: iconCell,
-                align: 'center',
-            },
-            {
-                id: 'name',
-                header: 'Name',
-                track: this.nameColumnTrack(),
-                cellTemplate: nameCell,
-                sortKey: 'name',
-                sortActive: this.isSortActive('name'),
-            },
-            crewColumn,
-            {
-                id: 'year',
-                header: 'Year',
-                track: 72,
-                cellTemplate: yearCell,
-                sortKey: 'year',
-                sortActive: this.isSortActive('year'),
-                cellClass: this.tableCellClass('as-td-year', this.isSortActive('year')),
-                align: 'center',
-            },
-            {
-                id: 'type',
-                header: 'Type',
-                track: 50,
-                value: row => row.kind === 'unit' ? row.vm.unit.as.TP : '',
-                sortKey: 'as.TP',
-                sortActive: this.isSortActive('as.TP'),
-                cellClass: this.tableCellClass('as-td-type', this.isSortActive('as.TP')),
-                align: 'center',
-            },
-            {
-                id: 'role',
-                header: 'Role',
-                track: 130,
-                value: row => row.kind === 'unit' && row.vm.unit.role !== 'None' ? row.vm.unit.role : '',
-                sortKey: 'role',
-                sortActive: this.isSortActive('role'),
-                cellClass: this.tableCellClass('as-td-role', this.isSortActive('role')),
-            },
-            {
-                id: 'pv',
-                header: 'PV',
-                track: 45,
-                value: row => row.kind === 'unit'
-                    ? this.displayedBvPv([row.vm.member])
-                    : '',
-                sortKey: 'as.PV',
-                sortActive: this.isSortActive('as.PV'),
-                cellClass: this.tableCellClass('as-td-pv is-bold', this.isSortActive('as.PV')),
-                align: 'right',
-            },
-            {
-                id: 'sz',
-                header: 'SZ',
-                track: 30,
-                value: row => row.kind === 'unit' ? row.vm.unit.as.SZ : '',
-                sortKey: 'as.SZ',
-                sortActive: this.isSortActive('as.SZ'),
-                cellClass: this.tableCellClass('as-td-sz', this.isSortActive('as.SZ')),
-                align: 'center',
-            },
-            {
-                id: 'mv',
-                header: 'MV',
-                track: 65,
-                cellTemplate: movementCell,
-                sortKey: 'as._mv',
-                sortActive: this.isSortActive('as._mv'),
-                cellClass: this.tableCellClass('as-td-mv', this.isSortActive('as._mv')),
-                align: 'center',
-            },
-            {
-                id: 'tmm',
-                header: 'TMM',
-                track: 40,
-                value: row => row.kind === 'unit' ? row.vm.unit.as.TMM : '',
-                sortKey: 'as.TMM',
-                sortActive: this.isSortActive('as.TMM'),
-                cellClass: this.tableCellClass('as-td-tmm', this.isSortActive('as.TMM')),
-                align: 'center',
-            },
-            {
-                id: 'damage',
-                header: 'S/M/L',
-                track: 60,
-                value: row => row.kind === 'unit' && !row.vm.unit.as.usesArcs ? `${row.vm.unit.as.dmg.dmgS}/${row.vm.unit.as.dmg.dmgM}/${row.vm.unit.as.dmg.dmgL}` : '',
-                sortKey: 'as.dmg._dmgS',
-                sortGroupKey: 'as.damage',
-                sortActive: this.isSortActive('as.damage'),
-                cellClass: this.tableCellClass('as-td-dmg', this.isSortActive('as.damage')),
-                align: 'center',
-            },
-            {
-                id: 'arm',
-                header: 'A',
-                track: 40,
-                value: row => row.kind === 'unit' ? row.vm.unit.as.Arm : '',
-                sortKey: 'as.Arm',
-                sortActive: this.isSortActive('as.Arm'),
-                cellClass: this.tableCellClass('as-td-arm', this.isSortActive('as.Arm')),
-                align: 'center',
-            },
-            {
-                id: 'str',
-                header: 'S',
-                track: 40,
-                value: row => row.kind === 'unit' ? row.vm.unit.as.Str : '',
-                sortKey: 'as.Str',
-                sortActive: this.isSortActive('as.Str'),
-                cellClass: this.tableCellClass('as-td-str', this.isSortActive('as.Str')),
-                align: 'center',
-            },
-            {
-                id: 'ov',
-                header: 'OV',
-                track: 30,
-                value: row => row.kind === 'unit' && row.vm.unit.as.usesOV ? row.vm.unit.as.OV : '',
-                sortKey: 'as.OV',
-                sortActive: this.isSortActive('as.OV'),
-                cellClass: this.tableCellClass('as-td-ov', this.isSortActive('as.OV')),
-                align: 'center',
-            },
-        ];
-
-        if (this.tableSortSlotHeader()) {
-            columns.push({
-                id: 'sort-slot',
-                header: this.tableSortSlotHeader() ?? '',
-                track: 80,
-                value: row => row.kind === 'unit' ? this.getAsTableSortSlot(row.vm) ?? '' : '',
-                cellClass: 'as-td-sort-slot sort-slot',
-                align: 'center',
-            });
-        }
-
-        columns.push({
-            id: 'specials',
-            header: 'Special',
-            track: { minPx: 220, flex: 1 },
-            cellTemplate: specialsCell,
+            } : null,
         });
-
-        return columns;
     });
 
     /** Whether units and groups can be reordered (expanded view + custom order + not read-only) */
@@ -741,37 +566,6 @@ export class ForceOverviewDialogComponent {
     showFormationInfo(event: MouseEvent, group: UnitGroup): void {
         event.stopPropagation();
         this.formations.showFormationInfo(group);
-    }
-
-    /** Build tooltip HTML for a mismatched formation */
-    getFormationMismatchTitle(group: UnitGroup): string {
-        const formation = group.formation();
-        if (!formation) return 'Formation does not match group composition';
-
-        const parts: string[] = [];
-        const showParentRequirements = formationInheritsParentEffects(formation) && !!formation.parent;
-
-        if (showParentRequirements) {
-            const parent = getFormationDefinition(formation.parent!, group.force.gameSystem);
-            if (parent?.requirements) {
-                const parentReq = parent.requirements;
-                if (parentReq) parts.push(this.buildFormationRequirementTooltipLine(parent.name, parentReq));
-            }
-        }
-
-        if (formation.requirements) {
-            const req = formation.requirements;
-            if (req) parts.push(this.buildFormationRequirementTooltipLine(showParentRequirements ? formation.name : null, req));
-        }
-
-        return parts.length > 0 ? parts.join('') : 'Formation does not match group composition';
-    }
-
-    private buildFormationRequirementTooltipLine(label: string | null, requirements: string): string {
-        const formattedRequirements = formatSummaryMovement(requirements, this.optionsService.options().ASUseHex);
-        return label
-            ? `<div><strong>${label}:</strong> ${formattedRequirements}</div>`
-            : `<div>${formattedRequirements}</div>`;
     }
 
     /** Handle group name click - open rename dialog */
@@ -1125,7 +919,7 @@ export class ForceOverviewDialogComponent {
 
     /** Handle header click: toggle direction if already active, otherwise activate with asc */
     onHeaderSort(sortKey: string, groupKey?: string): void {
-        const isActive = groupKey ? this.isSortActive(groupKey) : this.isSortActive(sortKey);
+        const isActive = isUnitDataTableSortActive(this.selectedSort(), groupKey ?? sortKey);
         if (isActive) {
             this.selectedSortDirection.update(d => d === 'asc' ? 'desc' : 'asc');
         } else {
@@ -1134,60 +928,9 @@ export class ForceOverviewDialogComponent {
         }
     }
 
-    /** Check if the current sort key matches any of the provided keys or groups */
-    isSortActive(...keysOrGroups: string[]): boolean {
-        return isUnitDataTableSortActive(this.selectedSort(), ...keysOrGroups);
-    }
+    protected readonly formatCBTMovement = formatCBTUnitMovement;
 
-    /** Get the sort slot value for AS table row view */
-    getAsTableSortSlot(vm: ForceMemberViewModel): string | null {
-        const sortKey = this.selectedSort();
-        if (!sortKey || !this.isAlphaStrike()) return null;
-        
-        // Check if already visible in table
-        if (this.AS_TABLE_VISIBLE_KEYS.includes(sortKey)) return null;
-        for (const [groupKey, members] of Object.entries(this.SORT_KEY_GROUPS)) {
-            if (this.AS_TABLE_VISIBLE_KEYS.includes(groupKey) && members.includes(sortKey)) return null;
-        }
-        
-        const val = getProperty(vm.unit, sortKey);
-        if (val == null) return null;
-        return typeof val === 'number' ? String(val) : String(val);
-    }
-
-    getTableSortSlot(unit: UnitSummary): string {
-        return formatUnitDataTableSortSlotValue(unit, this.selectedSort(), (candidate, key) => (
-            getProperty(candidate, key)
-        ));
-    }
-
-    formatCBTMovement(unit: UnitSummary): string {
-        return formatCBTUnitMovement(unit);
-    }
-
-    /** Format movement value for Alpha Strike table view */
-    formatASMovement(unit: UnitSummary): string {
-        const mvm = unit.as.MVm;
-        if (!mvm) return unit.as.MV ?? '';
-
-        const entries = Object.entries(mvm)
-            .filter(([, value]) => typeof value === 'number' && value > 0) as Array<[string, number]>;
-
-        if (entries.length === 0) return unit.as.MV ?? '';
-
-        return entries
-            .sort((a, b) => {
-                if (a[0] === '') return -1;
-                if (b[0] === '') return 1;
-                return 0;
-            })            
-            .map(([mode, inches]) => formatMovement(inches, mode, this.useHex(), unit.as.TP))
-            .join('/');
-    }
-
-    private tableCellClass(base: string, active: boolean): string {
-        return active ? `${base} sort-slot` : base;
-    }
+    protected readonly formatASMovement = formatASMovement;
 
     private clampText(value: string, maxLength: number): string {
         return value.slice(0, maxLength);

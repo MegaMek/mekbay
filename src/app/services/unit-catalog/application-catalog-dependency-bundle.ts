@@ -39,10 +39,6 @@ export function buildApplicationCatalogDependencyBundle(
     return input;
 }
 
-export function verifyApplicationCatalogDependencyBundle(candidate: unknown): boolean {
-    return isApplicationCatalogDependencyBundle(candidate);
-}
-
 export function verifyAndNormalizeApplicationCatalogDependencyBundle(
     candidate: unknown,
 ): ApplicationCatalogDependencyBundle | undefined {

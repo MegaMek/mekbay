@@ -21,7 +21,7 @@ import type { UnitDetailsDialogData } from './components/unit-details-dialog/uni
 import { OptionsService } from './services/options.service';
 import { SidebarComponent } from './components/sidebar/sidebar.component';
 import { ConnectionStatusBadgeComponent } from './components/connection-status-badge/connection-status-badge.component';
-import { ModeSwitchComponent } from './components/mode-switch/mode-switch.component';
+import { GameSystemSelectorComponent } from './components/game-system-selector/game-system-selector.component';
 import { GameTurnTrackerComponent } from './components/game-turn-tracker/game-turn-tracker.component';
 import { GameTurnService } from './services/game-turn.service';
 import { AttackResolutionService } from './services/attack-resolution.service';
@@ -45,7 +45,6 @@ import { LoadingSpinnerComponent } from './components/loading-spinner/loading-sp
 import { CatalogRefreshStatusComponent } from './components/catalog-refresh-status/catalog-refresh-status.component';
 import { projectBackgroundCatalogProgress } from './models/startup-progress.model';
 
-import { GameSystem } from './models/common.model';
 import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { UrlService } from './services/url.service';
 import { SeoService } from './services/seo.service';
@@ -78,7 +77,7 @@ declare global {
     LayoutModule,
     SidebarComponent,
     ConnectionStatusBadgeComponent,
-    ModeSwitchComponent,
+    GameSystemSelectorComponent,
     UnitSearchComponent,
     OverlayModule,
     PortalModule,
@@ -114,10 +113,7 @@ export class App {
     public injector = inject(Injector);
     public gameService = inject(GameService);
     protected readonly gameTurn = inject(GameTurnService);
-    /** Created at start so attacks sent to this player's units are always heard. */
-    private readonly attackResolution = inject(AttackResolutionService);
     private accountAuthService = inject(AccountAuthService);
-    private accountProtectionService = inject(AccountProtectionService);
     private router = inject(Router);
     private urlService = inject(UrlService);
     private readonly seoService = inject(SeoService);
@@ -133,7 +129,6 @@ export class App {
         auxiliaryCatalog: this.dataService.auxiliaryCatalogProgress(),
     }));
 
-    protected GameSystem = GameSystem;
     protected buildInfo = APP_VERSION_STRING;
     protected readonly buildBadgeLabel = BUILD_BADGE_LABEL;
     private updateCheckTimeoutId: number | null = null;
@@ -169,6 +164,9 @@ export class App {
     protected unitSearchPortalForceBuilder = signal<DomPortal<HTMLElement> | undefined>(undefined);
 
     constructor() {
+        // Start listening for incoming attacks and account changes at bootstrap.
+        inject(AttackResolutionService);
+        inject(AccountProtectionService);
         this.seoService.initialize();
         afterNextRender(() => {
             const viewport = this.applicationViewport().nativeElement;
@@ -180,8 +178,6 @@ export class App {
             this.scheduleInitialServicesAfterFirstPaint();
         }, { injector: this.injector });
 
-        void this.accountProtectionService;
-        
         // Set up foreign tag import dialog callback
         this.unitSearchFiltersService.setForeignTagDialogCallback(
             (_publicId, tagNames) => this.showForeignTagImportDialog(tagNames)
@@ -203,10 +199,6 @@ export class App {
         window.addEventListener('mousedown', this.pointerNavigationHandler, true);
         window.addEventListener('touchstart', this.pointerNavigationHandler, true);
         this.initializeAndroidPwaBackExitHandling();
-        // window.addEventListener('popstate', this.historyNavigationHandler);
-        // if ('serviceWorker' in navigator) {
-        //     navigator.serviceWorker.addEventListener('message', this.serviceWorkerMessageHandler);
-        // }
         this.scheduleUpdateCheckTimer();
         this.wsService.setGlobalErrorHandler((msg: string) => {
             this.toastService.showToast(msg, 'error');
@@ -329,10 +321,6 @@ export class App {
             window.removeEventListener('mousedown', this.pointerNavigationHandler, true);
             window.removeEventListener('touchstart', this.pointerNavigationHandler, true);
             this.removeAndroidPwaBackExitHandling();
-            // window.removeEventListener('popstate', this.historyNavigationHandler);
-            // if ('serviceWorker' in navigator) {
-            //     navigator.serviceWorker.removeEventListener('message', this.serviceWorkerMessageHandler);
-            // }
         });
     }
 

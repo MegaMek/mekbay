@@ -542,7 +542,6 @@ export class Equipment {
 
     hasFlag(flag: EquipmentFlag): boolean { return this.flags.has(flag); }
     hasAnyFlag(flags: readonly EquipmentFlag[]): boolean { return flags.some(f => this.flags.has(f)); }
-    hasAllFlags(flags: EquipmentFlag[]): boolean { return flags.every(f => this.flags.has(f)); }
     isExplosive() { return this.stats.explosive ?? false; }
     getNumCriticalSlots(entity: BaseEntity, size: number = 1): number | undefined {
         return getNumCriticalSlots(entity, this, size);
@@ -1055,7 +1054,6 @@ export class ArmorEquipment extends Equipment {
     }
 
     get armorType(): string { return this.armor.type; }
-    get armorTypeId(): number | undefined { return this.armor.typeId; }
     get fighterSlots(): number { return this.armor.fighterSlots; }
     get patchworkSlotsMekSV(): number { return this.armor.patchworkSlotsMekSV; }
     get patchworkSlotsCVFtr(): number { return this.armor.patchworkSlotsCVFtr; }

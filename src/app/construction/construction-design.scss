@@ -1,0 +1,291 @@
+.design-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 16px;
+  margin: 12px;
+  background-color: var(--background-color);
+  flex-shrink: 0;
+}
+.identity-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: #bbb;
+  margin-bottom: 8px;
+}
+.save-state {
+  margin-left: auto;
+  color: #aaa;
+  white-space: nowrap;
+}
+.design-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.unit-icon-field {
+  flex-shrink: 0;
+  padding: 2px;
+  border-color: transparent;
+}
+.unit-icon-field:hover:enabled {
+  border-color: var(--bt-yellow);
+}
+.design-name-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+}
+// The name opens the rename dialog; the padding hangs outside the text column so the name stays aligned with it.
+.design-rename {
+  display: block;
+  box-sizing: content-box;
+  width: 100%;
+  margin: -4px -6px 0;
+  padding: 4px 6px;
+  border: 0;
+  background: none;
+  line-height: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+
+  &:disabled {
+    opacity: 1;
+  }
+  // The unit icon's corner brackets, shown only while the name is the target.
+  &:is(:hover, :focus-visible):enabled {
+    --corner: linear-gradient(#666, #666);
+    background:
+      var(--corner) top left / 12px 2px,
+      var(--corner) top left / 2px 12px,
+      var(--corner) top right / 12px 2px,
+      var(--corner) top right / 2px 12px,
+      var(--corner) bottom left / 12px 2px,
+      var(--corner) bottom left / 2px 12px,
+      var(--corner) bottom right / 12px 2px,
+      var(--corner) bottom right / 2px 12px;
+    background-repeat: no-repeat;
+  }
+}
+.design-model {
+  display: block;
+  font-size: 16px;
+  color: var(--text-color-secondary);
+}
+.design-chassis {
+  display: block;
+  font-size: 23px;
+  font-weight: 650;
+  color: var(--text-color);
+}
+.design-tech {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  margin-top: 3px;
+  font-size: 11px;
+  color: var(--text-color-secondary);
+}
+// Tonnage typed in place for chassis without a fixed list; scoped to outrank the generic input rules.
+.design-summary input.inline-number {
+  width: 5ch;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px dashed currentColor;
+  background: none;
+  color: inherit;
+  font: inherit;
+  appearance: textfield;
+
+  &::-webkit-inner-spin-button,
+  &::-webkit-outer-spin-button {
+    margin: 0;
+    appearance: none;
+  }
+}
+.design-tech multiline-dropdown,
+.mass-value multiline-dropdown {
+  display: inline-flex;
+  vertical-align: baseline;
+}
+.info-notice-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-color-secondary);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+
+  &:hover:not(:disabled),
+  &:focus-visible,
+  &[aria-expanded='true'] {
+    background: none;
+    color: var(--bt-yellow);
+  }
+
+  &:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+}
+.provenance {
+  font-size: 11px;
+  color: #aaa;
+  margin-top: 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.refit-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--text-color-secondary);
+  font-size: 12px;
+}
+.refit-source > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.refit-source .close-button {
+  flex-shrink: 0;
+}
+.mass-summary {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 3px 8px;
+}
+.mass-summary .eyebrow {
+  margin: 0;
+}
+.mass-summary .meter,
+.mass-summary > .muted {
+  grid-column: 1 / -1;
+}
+.mass-summary > .muted {
+  font-size: 10px;
+  text-align: right;
+}
+.mass-summary .mass-value {
+  color: var(--bt-yellow);
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  line-height: 1;
+}
+.mass-value .mass-total {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.mass-value small {
+  font-size: 16px;
+  color: #999;
+}
+.meter {
+  width: 100%;
+  height: 4px;
+  background: #ffffff19;
+  margin: 3px 0;
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  background: var(--bt-yellow);
+  transition: width 0.2s;
+}
+.overweight .mass-value {
+  color: #ff8276;
+}
+.overweight .meter i {
+  background: #ff8276;
+}
+.summary-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 12px;
+}
+.stat-bar-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  gap: 4px;
+  height: 22px;
+  border-bottom: 1px solid var(--text-color);
+}
+.stat-bar {
+  position: absolute;
+  inset: 0 0 1px;
+  overflow: hidden;
+}
+.stat-bar-fill {
+  height: 100%;
+  background: #777;
+  transition: width 0.3s;
+}
+.stat-bar-repair {
+  position: absolute;
+  inset-block: 0;
+  background: color-mix(in srgb, var(--success, #83cc8a) 40%, #141414);
+}
+.stat-label,
+.stat-value {
+  position: relative;
+  color: var(--text-color);
+  font-variant-numeric: tabular-nums;
+}
+.stat-label {
+  padding-left: 4px;
+  font-size: 10px;
+  font-variant: small-caps;
+}
+.stat-value {
+  padding-right: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.force-refit-context {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  color: var(--text-color-secondary);
+  font-size: 10px;
+}
+.force-refit-context span:first-child {
+  color: var(--bt-yellow);
+  font-weight: 700;
+}
+.design-edit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.design-mode-note {
+  margin: 8px 0 0;
+  line-height: 1.4;
+}
+.design-locked {
+  opacity: 0.65;
+}

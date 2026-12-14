@@ -4,7 +4,13 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { afterNextRender, ChangeDetectionStrategy, Component, ElementRef, inject, viewChild } from '@angular/core';
 
-import type { AimedShotChoice, AimedShotChoices } from '../../models/runtime/aimed-shot-choices';
+import type { BaseEntity } from '../../models/entity/base-entity';
+import { isMekEntity } from '../../models/entity/utils/entity-type-guards';
+import { targetMekConfig, type AimedShotChoice, type AimedShotChoices } from '../../models/runtime/aimed-shot-choices';
+import type { TargetingTarget } from '../../models/runtime/targeting-target';
+import { isNavalRecordSheetEntity } from '../../utils/sheets/layouts/naval-record-sheet-layout';
+import { combatVehiclePaperdollAsset, navalPaperdollAsset } from '../../utils/sheets/layouts/vehicle-paperdoll-asset';
+import { mekPaperdollArmEnds, MekPaperdollGenerator } from '../../utils/sheets/mek-paperdoll-generator';
 import { PaperdollGenerator, type PaperdollOptions } from '../../utils/sheets/paperdoll-generator';
 
 export interface AimedShotDialogData {
@@ -19,6 +25,18 @@ export interface AimedShotDialogData {
     /** Where each arm of a 'Mech's diagram ends, as on its record sheet. */
     readonly armEnds?: PaperdollOptions['armEnds'];
     readonly choices: AimedShotChoices;
+}
+
+export function aimedShotDiagram(entity: BaseEntity | undefined, unitType: TargetingTarget['unitType']) {
+    if (entity && !isMekEntity(entity)) {
+        return { assetUrl: isNavalRecordSheetEntity(entity) ? navalPaperdollAsset(entity) : combatVehiclePaperdollAsset(entity) };
+    }
+    const config = entity ? entity.chassisConfig : targetMekConfig(unitType);
+    return {
+        assetUrl: MekPaperdollGenerator.armorAsset(config),
+        rearAssetUrl: MekPaperdollGenerator.armorAsset(config, true),
+        ...(entity ? { armEnds: mekPaperdollArmEnds(entity) } : {}),
+    };
 }
 
 const WIDTH = 320;

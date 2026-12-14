@@ -4,7 +4,6 @@
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
-import type { LobbyParticipant, LobbyState } from '../../models/lobby.model';
 import { TURN_STEPS } from '../../models/rules/turn-sequence';
 import { DialogsService } from '../../services/dialogs.service';
 import { ForceWorkspaceStateService } from '../../services/force-workspace-state.service';
@@ -15,16 +14,7 @@ import { TurnSummaryDialogComponent } from '../turn-summary-dialog/turn-summary-
 import { GameTurnTrackerComponent } from './game-turn-tracker.component';
 
 describe('GameTurnTrackerComponent', () => {
-    const player = (publicId: string, self: boolean): LobbyParticipant => ({
-        publicId, displayName: publicId, self, host: false, connected: true, alignment: 'friendly', away: false, instanceIds: [],
-    });
-    /** Only who is in the lobby and who hosts matter to the tracker. */
-    const lobby = (isHost: boolean, participants: LobbyParticipant[]): LobbyState => ({
-        code: 'A', locked: false, settings: { ruleset: 'core-2026', initiativeOrder: 'rules', initiativeDie: false },
-        initiative: null, isHost, participants,
-    });
-
-    function setup(lobby: LobbyState | null = null, pips: readonly InitiativePip[] = [], sides: readonly InitiativeSide[] = []) {
+    function setup(pips: readonly InitiativePip[] = [], sides: readonly InitiativeSide[] = []) {
         // The game is on Weapons To-Hit, where the player's one unit acts.
         const unit = {};
         const gameTurn = {
@@ -44,7 +34,7 @@ describe('GameTurnTrackerComponent', () => {
             imports: [GameTurnTrackerComponent],
             providers: [
                 { provide: GameTurnService, useValue: gameTurn },
-                { provide: LobbyService, useValue: { state: signal(lobby), isHost: signal(lobby?.isHost === true) } },
+                { provide: LobbyService, useValue: { state: signal(null), isHost: signal(false) } },
                 { provide: DialogsService, useValue: dialogs },
                 { provide: ForceWorkspaceStateService, useValue: workspace },
                 {
@@ -93,7 +83,7 @@ describe('GameTurnTrackerComponent', () => {
             { id: 'enemy', label: 'Enemy', friendly: false, mine: false },
             { id: 'friendly', label: 'Friendly', friendly: true, mine: true },
         ];
-        const { element } = setup(null, [
+        const { element } = setup([
             { side: 'enemy', friendly: false, done: true, next: false },
             { side: 'friendly', friendly: true, done: false, next: true },
             { side: 'enemy', friendly: false, done: false, next: false },
@@ -106,7 +96,7 @@ describe('GameTurnTrackerComponent', () => {
     });
 
     it('selects the unit that acts now, the ringed one, when the pips are clicked', () => {
-        const { element, workspace } = setup(null, [
+        const { element, workspace } = setup([
             { side: 'enemy', friendly: false, done: true, next: false },
             { side: 'friendly', friendly: true, done: false, next: true },
             { side: 'enemy', friendly: false, done: false, next: false },

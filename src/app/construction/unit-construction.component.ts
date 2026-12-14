@@ -326,6 +326,9 @@ function isBlurCommittedField(target: EventTarget | null): target is HTMLInputEl
   templateUrl: './unit-construction.component.html',
   styleUrls: [
     './unit-construction.component.scss',
+    './construction-design.scss',
+    './construction-warehouse.scss',
+    './construction-locations.scss',
     './construction-loadout.scss',
     './construction-panels.scss',
     './construction-installed-inspector.scss',

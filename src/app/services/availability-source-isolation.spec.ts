@@ -60,7 +60,7 @@ describe('MUL and MegaMek RAT availability isolation', () => {
     for (const unit of unlistedUnits) {
         it(`uses RAT lookups for MUL ID ${unit.mul1id} without consulting the MUL index`, () => {
             options.set({ availabilitySource: 'megamek' });
-            const key = service.getUnitAvailabilityKey(unit);
+            const key = unit.uuid;
             const scope: MegaMekAvailabilityFilterContext = { eraIds: new Set([late.id]), factionIds: new Set([ratFaction.id]) };
             expect(service.getVisibleEraUnitIds(late).has(key)).toBeTrue();
             expect(service.getVisibleEraUnitIds(early).has(key)).toBeFalse();
@@ -84,7 +84,7 @@ describe('MUL and MegaMek RAT availability isolation', () => {
             const expectedEarly = new Set(source === 'mul' ? [mappedUnit.uuid] : []);
             const expectedLate = new Set(source === 'mul'
                 ? unlistedUnits.map(unit => unit.uuid)
-                : units.map(unit => service.getUnitAvailabilityKey(unit)));
+                : units.map(unit => unit.uuid));
             const expectedMulFaction = expectedEarly;
             const expectedRatFaction = source === 'mul' ? new Set<string>() : expectedLate;
 
@@ -117,7 +117,7 @@ describe('MUL and MegaMek RAT availability isolation', () => {
                     bridgeThroughMulMembership: !service.useMegaMekAvailability(),
                 };
                 const expectedMembers = new Set(source === 'mul'
-                    ? [] : [service.getUnitAvailabilityKey(mappedUnit, 'megamek')]);
+                    ? [] : [mappedUnit.uuid]);
                 expect(service.getMegaMekRarityUnitIds('Very Rare', scope)).toEqual(expectedMembers);
                 expect(service.getMegaMekAvailabilityScore(mappedUnit, scope)).toBe(source === 'mul' ? 0 : 10);
             }

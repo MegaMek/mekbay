@@ -3,7 +3,7 @@
 // Author: Drake
 
 import { UnitNameService } from '../../services/unit-name.service';
-import { Component, inject, signal, ChangeDetectionStrategy, viewChild, type ElementRef, type afterNextRender, computed } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy, viewChild, type ElementRef, computed } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { DialogRef } from '@angular/cdk/dialog';
 import { firstValueFrom } from 'rxjs';

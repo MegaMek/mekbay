@@ -212,7 +212,10 @@ interface EquipmentPanelGroup {
     imports: [NgTemplateOutlet, DragDropModule, MultilineDropdownComponent, TooltipDirective],
     changeDetection: ChangeDetectionStrategy.OnPush,
     templateUrl: './weapons-equipment-panel.component.html',
-    styleUrl: './weapons-equipment-panel.component.scss'
+    styleUrls: [
+        './weapons-equipment-panel.component.scss',
+        './weapons-equipment-layout.scss',
+    ]
 })
 export class WeaponsEquipmentPanelComponent {
     readonly layoutService = inject(LayoutService);
@@ -275,8 +278,6 @@ export class WeaponsEquipmentPanelComponent {
         return snapshot.targets.map(target => projectTargetingTarget(target, snapshot.ruleset));
     });
     readonly hasTargets = computed(() => this.targets().length > 0);
-    readonly hasAmmoColumn = computed(() => this.groups().some(group => this.groupTracksAmmo(group)));
-    readonly hasControlsColumn = computed(() => this.groups().some(group => this.groupHasControls(group)));
     readonly hasActionsColumn = computed(() => this.groups().some(group => this.groupHasActions(group)));
     readonly tracksHeat = computed(() => this.runtime().snapshot().tracksHeat);
     readonly fireInFlight = signal(false);
@@ -545,7 +546,7 @@ export class WeaponsEquipmentPanelComponent {
     ): void {
         this.overlayManager.closeManagedOverlay(WEAPON_TARGET_CHOICE_OVERLAY_KEY);
         const portal = new ComponentPortal(WeaponTargetChoiceMenuComponent, null, this.injector);
-        const { componentRef, closed } = this.overlayManager.createManagedOverlay(WEAPON_TARGET_CHOICE_OVERLAY_KEY, anchor, portal, {
+        const { componentRef } = this.overlayManager.createManagedOverlay(WEAPON_TARGET_CHOICE_OVERLAY_KEY, anchor, portal, {
             hasBackdrop: false,
             panelClass: 'weapon-target-choice-overlay-panel',
             closeOnOutsideClick: false,
@@ -1310,23 +1311,6 @@ export class WeaponsEquipmentPanelComponent {
             && row.component?.previewStatus === 'destroyed';
     }
 
-    rowEffectivelyDestroyed(row: EquipmentPanelRow): boolean {
-        const state = this.rowPresentationState(row);
-        return state === 'destroying' || state === 'destroyed';
-    }
-
-    rowDestroying(row: EquipmentPanelRow): boolean {
-        return this.rowPresentationState(row) === 'destroying';
-    }
-
-    rowRepairing(row: EquipmentPanelRow): boolean {
-        return this.rowPresentationState(row) === 'repairing';
-    }
-
-    rowCommittedDestroyed(row: EquipmentPanelRow): boolean {
-        return this.rowPresentationState(row) === 'destroyed';
-    }
-
     rowPresentationState(row: EquipmentPanelRow): 'destroying' | 'repairing' | 'destroyed' | 'disabled' | null {
         const component = row.component;
         if (component?.status !== 'destroyed' && component?.previewStatus === 'destroyed') return 'destroying';
@@ -1340,5 +1324,4 @@ export class WeaponsEquipmentPanelComponent {
         if (!this.canRepair(row)) return;
         if (row.component) void this.runtime().changeStatus(row.component);
     }
-
 }

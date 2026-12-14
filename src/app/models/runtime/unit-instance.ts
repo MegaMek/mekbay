@@ -68,7 +68,7 @@ import { isUnitBuildingLevel,isUnitWaterDepth,unitWaterDepthNumber } from '../un
 import { canonicalizeMekTurnStateV2,consumeMekCriticalHit,createPristineMekTurnStateV2,MAX_MEK_TURN_NUMBER,mekTurnStatesEqualV2,type MekTurnStateV2 } from './mek-turn-state-v2';
 import { applyMekWeaponFirePlanV2,mekWeaponFireRefusal,planMekWeaponFireV2,type MekWeaponFireSelectionV2 } from './mek-weapon-fire-v2';
 import { C3_UNAVAILABLE_REFUSAL } from './weapon-fire-refusal';
-import { freezeRuntimeState,isMekLocationConditionKey,MAX_MEK_LOCATION_CONDITION_VALUE,type BombastLaserRuntimeState,type C3EmergencyMasterOperatingTurns,type C3EmergencyMasterRuntimeState,type ComponentRuntimeState,type EscalatingFailureRuntimeState,type LocationRuntimeState,type MekLocationConditionKey,type MekShieldDamageRuntimeState,type MekUnitRuntimeState,type PendingCombatOverlay,type PpcCapacitorRuntimeState } from './runtime-state';
+import { emptyLocationRuntimeState, emptyPendingCombatOverlay, freezeRuntimeState, isMekLocationConditionKey, MAX_MEK_LOCATION_CONDITION_VALUE, type BombastLaserRuntimeState, type C3EmergencyMasterOperatingTurns, type C3EmergencyMasterRuntimeState, type ComponentRuntimeState, type EscalatingFailureRuntimeState, type MekLocationConditionKey, type MekUnitRuntimeState, type PendingCombatOverlay, type PpcCapacitorRuntimeState } from './runtime-state';
 import type { CBTUnitCommand } from './unit-command';
 
 import type { MekEntity } from '../entity/entities/mek/mek-entity';
@@ -104,8 +104,6 @@ export type MekUnitCommandResult = Readonly<
     CBTUnitCommandResult<MekUnitRuntimeState>
     & { readonly prototypeHeat?: readonly PrototypeLaserHeatResult[] }
 >;
-
-export type MekEquipmentRowOrderResult = CBTUnitCommandResult<MekUnitRuntimeState>;
 
 export interface MekUnitQueryPort extends CBTUnitQueryPort {
     /** Preview forced-withdrawal fact; unsupported contexts throw instead of guessing. */
@@ -2364,7 +2362,7 @@ function reduce(
                 heat: withPendingHeat(state.heat, undefined),
                 movementPsr: createPristineMekMovementPsrStateV2(),
                 turn: createPristineMekTurnStateV2(),
-                pendingCombat: emptyPending(),
+                pendingCombat: emptyPendingCombatOverlay(),
             };
             break;
         case 'end-phase':
@@ -2408,7 +2406,7 @@ function reduce(
             const { pendingCriticalEvents, weaponAttack, ...turn } = state.turn;
             const remaining = pendingCriticalEvents?.filter(event => event.target === 'committed');
             if (hasPending(state.pendingCombat) || weaponAttack?.target === 'pending' || remaining?.length !== pendingCriticalEvents?.length) {
-                changed = { ...state, pendingCombat: emptyPending(), turn: { ...turn,
+                changed = { ...state, pendingCombat: emptyPendingCombatOverlay(), turn: { ...turn,
                     ...(weaponAttack?.target === 'committed' ? { weaponAttack } : {}),
                     ...(remaining?.length ? { pendingCriticalEvents: remaining } : {}) } };
             }
@@ -3624,14 +3622,6 @@ function clearDestroyedComponentLifecycle(
     return { ...state, components: new ImmutableIndex(components) };
 }
 
-function emptyLocationRuntimeState(): LocationRuntimeState {
-    return Object.freeze({
-        internalDamage: 0,
-        armorDamage: Object.freeze([]),
-        conditions: new ImmutableIndex<MekLocationConditionKey, number>([]),
-    });
-}
-
 function withCriticalHits(
     state: MekUnitRuntimeState,
     slot: MekIndexedCriticalSlot,
@@ -4320,7 +4310,7 @@ function commitPending(
             ...result.turn, outsideHeat: addOutsideHeat(result.turn.outsideHeat ?? 0, outsideHeat),
         }) };
     }
-    return { ...result, pendingCombat: emptyPending() };
+    return { ...result, pendingCombat: emptyPendingCombatOverlay() };
 }
 
 function applyPendingMekCriticalExplosions(
@@ -4705,21 +4695,6 @@ function clearNarcFromCommittedPhysicallyDestroyedLocations(
         result = withLocationCondition(result, locationId, 'new-narc', 0) ?? result;
     }
     return result;
-}
-
-function emptyPending(): PendingCombatOverlay {
-    return Object.freeze({
-        locationInternalDamage: new ImmutableIndex<LocationId, number>([]),
-        armorDamage: new ImmutableIndex<ArmorFaceId, number>([]),
-        criticalHits: new ImmutableIndex<CriticalSlotId, number>([]),
-        componentStatus: new ImmutableIndex<ComponentId, EquipmentStatus>([]),
-        shieldDamage: new ImmutableIndex<ComponentId, MekShieldDamageRuntimeState>([]),
-        modularArmorDamage: new ImmutableIndex<ComponentId, number>([]),
-        locationConditions: new ImmutableIndex<
-            LocationId,
-            ReadonlyMap<MekLocationConditionKey, number>
-        >([]),
-    });
 }
 
 function hasPending(pending: PendingCombatOverlay): boolean {

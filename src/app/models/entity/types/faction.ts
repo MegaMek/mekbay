@@ -182,13 +182,3 @@ export function factionFromAbbr(abbr: string): FactionCode {
   if (mm !== 'None') return mm;
   return factionFromIOAbbr(abbr);
 }
-
-/** Get the full descriptor for a faction code. */
-export function getFactionDescriptor(code: FactionCode): FactionDescriptor {
-  return FACTION_DATA[code];
-}
-
-/** All valid faction codes (excluding 'None'). */
-export const ALL_FACTION_CODES: readonly FactionCode[] = (Object.keys(FACTION_DATA) as FactionCode[]).filter(
-  (c) => c !== 'None',
-);

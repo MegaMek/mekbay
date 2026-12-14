@@ -24,7 +24,7 @@ const {
 } = require('./lib/script-paths');
 
 const {
-    writeDeterministicFile,
+    writeJsonFile,
 } = require('./lib/deterministic-output');
 
 interface WordListSource {
@@ -615,9 +615,9 @@ function main(): void {
         bloodnames: bloodnameData.bloodnames,
     };
 
-    writeDeterministicFile(OUTPUT_PATH, `${JSON.stringify(wordsByKey)}\n`);
+    writeJsonFile(OUTPUT_PATH, wordsByKey);
     console.log(`[Force Name Words] Generated ${OUTPUT_PATH}`);
-    writeDeterministicFile(PILOT_NAMES_OUTPUT_PATH, `${JSON.stringify(compactPilotNameCatalog(pilotNames, ethnicityCount))}\n`);
+    writeJsonFile(PILOT_NAMES_OUTPUT_PATH, compactPilotNameCatalog(pilotNames, ethnicityCount));
     console.log(`[Force Name Words] Generated ${PILOT_NAMES_OUTPUT_PATH}`);
 }
 

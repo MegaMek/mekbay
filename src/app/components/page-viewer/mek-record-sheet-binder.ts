@@ -127,7 +127,7 @@ export function bindMekRecordSheet(
     onPresentationInteraction: RecordSheetInteractionHandler | undefined = onInteraction,
     initialInventory: RecordSheetInventorySource | null = null,
 ): MekRecordSheetBinding {
-    assertReviewedBinding(manifest, initial);
+    assertReviewedBinding(manifest);
     const abort = new AbortController();
     const highlights = new RecordSheetDamageHighlights();
     const entityUuid = initial.entityUuid;
@@ -1485,10 +1485,7 @@ function write(svg: SVGSVGElement, selector: string, value: string | number): vo
     if (element) element.textContent = String(value);
 }
 
-function assertReviewedBinding(
-    manifest: MekSheetBindingManifestV1,
-    snapshot: MekRecordSheetSnapshot,
-): void {
+function assertReviewedBinding(manifest: MekSheetBindingManifestV1): void {
     if (manifest !== MM_DATA_MEK_SHEET_BINDING_MANIFEST) {
         throw new Error('Record-sheet binding requires the reviewed manifest');
     }

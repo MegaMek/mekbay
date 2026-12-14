@@ -29,10 +29,6 @@ export const ZERO_DAMAGE: Readonly<AlphaStrikeDamage> = Object.freeze({
   dmgE: '0',
 });
 
-export function createRawDamageVector(): RawDamageVector {
-  return [0, 0, 0, 0];
-}
-
 export function createEmptyArc(): AlphaStrikeArcStats {
   return {
     STD: { ...ZERO_DAMAGE },

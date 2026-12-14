@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { isBombEquipment } from '../../../aerospace-support-equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
@@ -36,10 +37,6 @@ export interface FixedWingSupportWeightBreakdown {
   readonly carryingSpace: number; readonly fuel: number; readonly exact: number; readonly rounded: number;
 }
 
-export function calculateFixedWingSupportEffectiveTonnage(entity: FixedWingSupportEntity): number {
-  return calculateFixedWingSupportWeightBreakdown(entity).rounded;
-}
-
 export function calculateFixedWingSupportWeightBreakdown(entity: FixedWingSupportEntity): FixedWingSupportWeightBreakdown {
   const small = entity.weightClass() === 'Small Support';
   const engine = getEquipmentEngineWeight(entity);
@@ -62,7 +59,7 @@ export function calculateFixedWingSupportWeightBreakdown(entity: FixedWingSuppor
   const armor = calculateArmor(entity);
   const fireControlMount = entity.equipment().find(mount => isFireControlEquipment(mount.equipment));
   const fireControl = fireControlMount
-    ? requireTonnage(entity, fireControlMount)
+    ? requireMountTonnage(entity, fireControlMount)
     : entity.baseChassisFireConWeight();
   let miscellaneous = 0, weapons = 0, ammo = 0;
   for (const mount of entity.equipment()) {
@@ -70,14 +67,14 @@ export function calculateFixedWingSupportWeightBreakdown(entity: FixedWingSuppor
     if (!equipment) throw new Error(`Unresolved equipment ${mount.equipmentId} on ${entity.displayName()}`);
     if (equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment) continue;
     if (equipment instanceof AmmoEquipment) {
-      if (!small && mount.location !== 'None' && !isBombEquipment(equipment)) ammo += requireTonnage(entity, mount);
+      if (!small && mount.location !== 'None' && !isBombEquipment(equipment)) ammo += requireMountTonnage(entity, mount);
     } else if (equipment instanceof WeaponEquipment) {
-      if (!isBombEquipment(equipment)) weapons += requireTonnage(entity, mount);
+      if (!isBombEquipment(equipment)) weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment
       && !isFireControlEquipment(equipment)
       && !isChassisSystemEquipment(equipment)
       && !isConstructionSystemEquipment(equipment, 'fixed-wing-support')) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
   const powerAmplifiers = calculatePowerAmplifierWeight(entity);
@@ -111,11 +108,6 @@ function calculateArmor(entity: FixedWingSupportEntity): number {
       : points / (16 * mounted.armor.pptMultiplier);
   }
   return entity.weightClass() === 'Small Support' ? ceilKg(raw) : ceilToHalfTon(raw);
-}
-function requireTonnage(entity: FixedWingSupportEntity, mount: { equipmentId: string; getTonnage(owner: FixedWingSupportEntity): number | undefined }): number {
-  const value = mount.getTonnage(entity);
-  if (value === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return value;
 }
 function roundKg(value: number): number { return Math.round(value * 1000) / 1000; }
 function ceilKg(value: number): number { return Math.ceil(Math.round(value * 1_000_000) / 1000) / 1000; }

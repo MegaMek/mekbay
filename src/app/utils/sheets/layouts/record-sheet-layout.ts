@@ -110,8 +110,6 @@ export abstract class CompactRecordSheetLayout implements RecordSheetLayout {
     protected drawPrintablePageChrome(
         page: SVGSVGElement,
         profile: RecordSheetPageProfile,
-        _blocks: readonly SVGSVGElement[],
-        entity?: BaseEntity,
     ): void {
         drawPageChrome(page, this.pageTitle, profile, true, {
             titleLines: this.compactMastheadTitleLines(),
@@ -167,7 +165,7 @@ export abstract class CompactRecordSheetLayout implements RecordSheetLayout {
             : `${entity.entityType.toLowerCase()}-${profile.format}`;
         const page = createRoot(profile.width, profile.height, kind);
         page.setAttribute('data-mekbay-page-format', profile.format);
-        this.drawPrintablePageChrome(page, profile, blocks, entity);
+        this.drawPrintablePageChrome(page, profile);
         const nextY = appendCompactBlocks(page, blocks, profile, this.printablePageContentY(profile), false, mode);
         this.drawCompactPageSupplement(page, profile, blocks, nextY);
         page.setAttribute('data-mekbay-unit-count', String(blocks.length));

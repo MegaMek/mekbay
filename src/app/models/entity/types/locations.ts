@@ -12,41 +12,10 @@
 
 import type { LocationArmor } from './armor';
 
-/** Canonical Mek location codes */
-export type MekLocation =
-  | 'HD' | 'CT' | 'LT' | 'RT' | 'LA' | 'RA' | 'LL' | 'RL'   // biped
-  | 'CL'                                                    // tripod extra
-  | 'FLL' | 'FRL' | 'RLL' | 'RRL';                          // quad
-
-/** Canonical Aero armor/structure locations */
-export type AeroArmorLocation = 'Nose' | 'Left Wing' | 'Right Wing' | 'Aft';
-
-/** Canonical Aero equipment locations (include stowage) */
-export type AeroEquipLocation =
-  | 'Nose' | 'Left Wing' | 'Right Wing' | 'Aft' | 'Wings'
-  | 'Fuselage' | 'Body';
-
-/** Canonical Tank location codes */
-export type TankLocation =
-  | 'Front' | 'Right' | 'Left' | 'Rear'
-  | 'Turret' | 'Front Turret' | 'Rear Turret' | 'Rotor';
-
-/** Canonical SmallCraft / DropShip equipment locations */
-export type SmallCraftEquipLocation =
-  | 'Nose' | 'Left Side' | 'Right Side' | 'Aft' | 'Hull';
-
-/** Canonical JumpShip / WarShip / SpaceStation locations */
-export type LargeCraftLocation = 'Nose' | 'FLS' | 'FRS' | 'ALS' | 'ARS' | 'Aft';
-
-export type Location = MekLocation | AeroArmorLocation | AeroEquipLocation | TankLocation | SmallCraftEquipLocation | LargeCraftLocation;
-
-// ============================================================================
-// Location Constant Arrays
-// ============================================================================
-
 export const MEK_LOCATIONS = ['HD', 'LA', 'LT', 'CT', 'RT', 'RA', 'LL', 'RL'] as const;
 export const MEK_TRIPOD_LOCATIONS = [...MEK_LOCATIONS, 'CL'] as const;
 export const MEK_QUAD_LOCATIONS = ['HD', 'FLL', 'LT', 'CT', 'RT', 'FRL', 'RLL', 'RRL'] as const;
+export type MekLocation = typeof MEK_TRIPOD_LOCATIONS[number] | typeof MEK_QUAD_LOCATIONS[number];
 
 export const AERO_LOCATIONS = ['Nose', 'Left Wing', 'Right Wing', 'Aft'] as const;
 export const AERO_EQUIP_LOCATIONS = ['Nose', 'Left Wing', 'Right Wing', 'Aft', 'Wings', 'Fuselage'] as const;
@@ -67,7 +36,6 @@ export const LARGE_SUPPORT_TANK_LOCATIONS_WITH_DUAL_TURRET = [
   'Rear Turret', 'Front Turret',
 ] as const;
 
-export const BA_LOCATIONS = ['Squad'] as const;
 export const PROTO_LOCATIONS = ['Head', 'Torso', 'Right Arm', 'Left Arm', 'Legs'] as const;
 export const PROTO_LOCATIONS_WITH_MAIN_GUN = [...PROTO_LOCATIONS, 'Main Gun'] as const;
 

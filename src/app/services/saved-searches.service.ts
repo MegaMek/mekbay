@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Injectable, inject, signal, computed } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
 import { DbService, type StoredSavedSearches, type SavedSearchOp } from './db.service';
 import type { SerializedSearchFilter } from './unit-search-filters.model';
 import { WsService, type WsMessage } from './ws.service';
@@ -41,12 +41,6 @@ export class SavedSearchesService {
     
     /** Version signal to trigger reactivity on updates */
     public readonly version = signal(0);
-
-    /** All saved searches as a computed signal */
-    public readonly savedSearches = computed(() => {
-        this.version(); // Subscribe to changes
-        return this.cachedSearches();
-    });
 
     /** Get saved searches filtered by game system. Includes game-agnostic searches (no gameSystem). */
     public getSearchesForGameSystem(gameSystem: GameSystem): SerializedSearchFilter[] {
@@ -154,11 +148,6 @@ export class SavedSearchesService {
         this.syncToCloud();
     }
 
-    /** Get a search by ID */
-    public getSearch(id: string): SerializedSearchFilter | undefined {
-        return this.cachedSearches()[id];
-    }
-
     // ================== Cloud Sync ==================
 
     private async canUseCloud(): Promise<boolean> {
@@ -240,7 +229,7 @@ export class SavedSearchesService {
                         await this.applyCloudState(remoteState, serverTs);
                         break;
                     case 'merge':
-                        await this.mergeCloudAndLocal(remoteState, pendingOps, serverTs);
+                        await this.mergeCloudAndLocal(remoteState, pendingOps);
                         break;
                     case 'local':
                         await this.pushFullStateToCloud();
@@ -282,7 +271,6 @@ export class SavedSearchesService {
     private async mergeCloudAndLocal(
         response: RemoteSavedSearchState,
         pendingOps: SavedSearchOp[],
-        serverTs: number,
     ): Promise<void> {
         const searches = { ...this.cachedSearches() };
 

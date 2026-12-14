@@ -13,7 +13,6 @@ import { projectRecordSheetBays } from '../../../models/entity/bays/record-sheet
 import { isVehicleEntity } from '../../../models/entity/utils/entity-type-guards';
 import { clusterTableForEntity, recordSheetClusterNotes } from '../../record-sheet-reference-table';
 import { intrinsicActionBaseDamageText } from '../../../models/entity/utils/mek-intrinsic-actions';
-import type { Equipment } from '../../../models/equipment.model';
 import { isHeatSinkEquipment } from '../../../models/heat-equipment.model';
 import { isJumpJetEquipment,isUmuEquipment } from '../../../models/jump-equipment.model';
 import { buildNonMekRuntimeIndex } from '../../../models/runtime/non-mek-runtime-index';

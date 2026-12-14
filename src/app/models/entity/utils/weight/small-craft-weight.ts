@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
 import type { SmallCraftEntity } from '../../entities/aero/small-craft-entity';
@@ -25,10 +26,6 @@ export interface SmallCraftWeightBreakdown {
   readonly systems: number; readonly miscellaneous: number; readonly weapons: number;
   readonly ammo: number; readonly carryingSpace: number; readonly quarters: number;
   readonly exact: number; readonly rounded: number;
-}
-
-export function calculateSmallCraftEffectiveTonnage(entity: SmallCraftEntity): number {
-  return calculateSmallCraftWeightBreakdown(entity).rounded;
 }
 
 export function calculateSmallCraftEngineWeight(entity: SmallCraftEntity): number {
@@ -75,13 +72,13 @@ export function calculateSmallCraftWeightBreakdown(entity: SmallCraftEntity): Sm
     if (equipment instanceof AmmoEquipment) {
       if (mount.location !== 'Unallocated' && mount.location !== 'None') {
         const bins = Math.ceil((mount.getAmmoShots() ?? equipment.shots) / equipment.shots);
-        ammo += requireTonnage(entity, mount) * bins;
+        ammo += requireMountTonnage(entity, mount) * bins;
       }
     } else if (equipment instanceof WeaponEquipment) {
-      weapons += requireTonnage(entity, mount);
+      weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment
       && !isConstructionSystemEquipment(equipment, 'small-craft')) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
   for (const equipment of entity.implicitSystemEquipment()) {
@@ -128,7 +125,7 @@ function calculateExtraSlotWeight(entity: SmallCraftEntity): number {
     if (spheroid && mount.rearMounted && (arc === 'Left Side' || arc === 'Right Side')) arc += ' Aft';
     const current = arcs.get(arc) ?? { count: 0, tonnage: 0 };
     current.count++;
-    current.tonnage += requireTonnage(entity, mount);
+    current.tonnage += requireMountTonnage(entity, mount);
     arcs.set(arc, current);
   }
   const navalC3Multiplier = entity.equipment().some(mount => isNavalC3Equipment(mount.equipment)) ? 2 : 1;
@@ -156,8 +153,3 @@ function dropShipControlMultiplier(y: number): number { return y >= 2500 ? .0075
 function smallCraftPrimitiveFactor(y: number): number { return y >= 2500 ? 1 : y >= 2400 ? 1.2 : y >= 2300 ? 1.4 : y >= 2251 ? 1.5 : y >= 2201 ? 1.7 : y >= 2151 ? 1.9 : 2.2; }
 function dropShipPrimitiveFactor(y: number): number { return y >= 2500 ? 1 : y >= 2400 ? 1.1 : y >= 2351 ? 1.3 : y >= 2251 ? 1.4 : y >= 2201 ? 1.6 : y >= 2151 ? 1.8 : 2; }
 function dropShipFuelPointsPerTon(t: number): number { return t < 400 ? 80 : t < 800 ? 70 : t < 1200 ? 60 : t < 1900 ? 50 : t < 3000 ? 40 : t < 20000 ? 30 : t < 40000 ? 20 : 10; }
-function requireTonnage(entity: SmallCraftEntity, mount: { equipmentId: string; getTonnage(owner: SmallCraftEntity): number | undefined }): number {
-  const value = mount.getTonnage(entity);
-  if (value === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return value;
-}

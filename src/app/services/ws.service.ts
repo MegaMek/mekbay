@@ -69,7 +69,6 @@ export class WsService {
     
     // Connection state management
     private reconnectTimeoutId: number | null = null;
-    private shouldReconnect = true;
     private isConnecting = false;
     private reconnectAttempt = 0;
     private readonly baseReconnectDelay = 1000;
@@ -89,7 +88,7 @@ export class WsService {
     private resumeProbeInFlight = false;
     private lastResumeProbeAt = 0;
 
-    private readonly onlineHandler = () => this.handleNetworkOnline();
+    private readonly onlineHandler = () => this.recoverConnection();
     private readonly offlineHandler = () => this.handleNetworkOffline();
     private readonly focusHandler = () => this.handlePageResume();
     private readonly pageShowHandler = () => this.handlePageResume();
@@ -157,14 +156,6 @@ export class WsService {
     }
 
     /**
-     * Handle network coming back online
-     */
-    private handleNetworkOnline(): void {
-        this.shouldReconnect = true;
-        this.recoverConnection(true);
-    }
-
-    /**
      * Handle network going offline
      */
     private handleNetworkOffline(): void {
@@ -175,15 +166,15 @@ export class WsService {
 
     private handlePageResume(): void {
         if (document.visibilityState === 'hidden') return;
-        this.recoverConnection(true);
+        this.recoverConnection();
     }
 
-    private recoverConnection(probeOpenSocket = false): void {
-        if (!this.shouldReconnect || !navigator.onLine || !this.getCurrentUuid()) return;
+    private recoverConnection(): void {
+        if (!navigator.onLine || !this.getCurrentUuid()) return;
 
         const socket = this.ws;
         if (socket?.readyState === WebSocket.OPEN && this.wsConnected()) {
-            if (probeOpenSocket) void this.probeConnection(socket);
+            void this.probeConnection(socket);
             return;
         }
         if (this.isConnecting || socket?.readyState === WebSocket.CONNECTING) return;
@@ -206,7 +197,7 @@ export class WsService {
             this.logger.warn('WebSocket health check failed after page resume; reconnecting.');
             this.wsConnected.set(false);
             this.showDisconnectedBadge();
-            this.closeWebSocket(false);
+            this.closeWebSocket();
             this.reconnectAttempt = 0;
             this.connect();
         } finally {
@@ -227,7 +218,7 @@ export class WsService {
 
         // Close existing connection if any
         if (this.ws) {
-            this.closeWebSocket(false);
+            this.closeWebSocket();
         }
 
         try {
@@ -273,7 +264,7 @@ export class WsService {
             this.logger.warn('WebSocket opened before uuid was available; closing and waiting for user state.');
             this.isConnecting = false;
             this.wsConnected.set(false);
-            this.closeWebSocket(false);
+            this.closeWebSocket();
             return;
         }
 
@@ -299,8 +290,7 @@ export class WsService {
         this.wsConnected.set(false);
         this.showDisconnectedBadge();
 
-        // Only attempt reconnection if we should reconnect and network is online
-        if (this.shouldReconnect && navigator.onLine && this.getCurrentUuid()) {
+        if (navigator.onLine && this.getCurrentUuid()) {
             this.scheduleReconnect();
         }
     }
@@ -313,7 +303,7 @@ export class WsService {
         this.isConnecting = false;
         this.wsConnected.set(false);
         this.showDisconnectedBadge();
-        if (this.shouldReconnect && navigator.onLine && this.getCurrentUuid()) {
+        if (navigator.onLine && this.getCurrentUuid()) {
             this.scheduleReconnect();
         }
     }
@@ -457,22 +447,11 @@ export class WsService {
         }
     }
 
-    private hideConnectionStatusBadge(): void {
-        this.clearConnectionStatusHideTimer();
-        this.connectionStatusPhase.set('hidden');
-    }
-
     /**
      * Close WebSocket connection
      */
-    private closeWebSocket(permanent: boolean): void {
-        if (!this.ws) {
-            if (permanent) {
-                this.shouldReconnect = false;
-                this.clearReconnectTimer();
-            }
-            return;
-        }
+    private closeWebSocket(): void {
+        if (!this.ws) return;
         this.detachForceSubscriptions(this.ws);
         // Remove event handlers to prevent them from firing
         this.ws.onopen = null;
@@ -488,11 +467,6 @@ export class WsService {
             this.logger.error(`Error closing WebSocket: ${error}`);
         } finally {
             this.ws = null;
-        }
-
-        if (permanent) {
-            this.shouldReconnect = false;
-            this.clearReconnectTimer();
         }
     }
 
@@ -556,16 +530,6 @@ export class WsService {
      */
     public getWsReady(): Promise<void> | undefined {
         return this.wsReady;
-    }
-
-    /**
-     * Permanently disconnect WebSocket
-     */
-    public disconnectWebSocket(): void {
-        this.closeWebSocket(true);
-        this.wsConnected.set(false);
-        this.wsReady = Promise.resolve();
-        this.hideConnectionStatusBadge();
     }
 
     /**
@@ -707,16 +671,6 @@ export class WsService {
             }
         }
 
-    }
-
-    /**
-     * Unsubscribe from all instance updates
-     */
-    public unsubscribeAllForForceUpdates(): void {
-        const instanceIds = Array.from(this.subscriptions.keys());
-        instanceIds.forEach(instanceId => {
-            this.unsubscribeFromForceUpdates(instanceId);
-        });
     }
 
     private attachForceSubscription(instanceId: string): void {
@@ -883,13 +837,5 @@ export class WsService {
                 payload: msg['payload'],
             }, event);
         });
-    }
-
-    public clearHandlersForAction(action: string): void {
-        this.actionHandlers.delete(action);
-    }
-
-    public clearAllMessageHandlers(): void {
-        this.actionHandlers.clear();
     }
 }

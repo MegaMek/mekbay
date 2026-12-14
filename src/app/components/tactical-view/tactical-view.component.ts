@@ -162,7 +162,11 @@ const CREW_POSITION_LABELS = Object.freeze(['Pilot', 'Gunner', 'Officer'] as con
     ],
     imports: [NgTemplateOutlet, TacticalHeatScaleComponent, WeaponsEquipmentPanelComponent, AmmoLoadoutPanelComponent, TacticalArmorLayoutDirective, TacticalPipMatrixDirective, TacticalTurnTrackerComponent, UnitIconComponent, TooltipDirective],
     templateUrl: './tactical-view.component.html',
-    styleUrl: './tactical-view.component.scss',
+    styleUrls: [
+        './tactical-view.component.scss',
+        './tactical-unit-header.scss',
+        './tactical-damage.scss',
+    ],
 })
 export class TacticalViewComponent {
     readonly targetNames = inject(InventoryControlOpforService);
@@ -785,29 +789,6 @@ export class TacticalViewComponent {
             : { kind: 'condition', condition: key, context: snapshot.editContext });
     }
 
-    protected async adjustMekArmor(face: MekRecordSheetArmorFace, delta: 1 | -1): Promise<void> {
-        const snapshot = this.mekSnapshot();
-        if (!snapshot) return;
-        await this.dispatchMekInteraction({
-            kind: 'armor',
-            faceId: face.faceId,
-            locationId: face.locationId,
-            button: delta > 0 ? 'primary' : 'secondary',
-            context: snapshot.editContext,
-        }, delta);
-    }
-
-    protected async adjustMekInternal(location: MekRecordSheetLocation, delta: 1 | -1): Promise<void> {
-        const snapshot = this.mekSnapshot();
-        if (!snapshot) return;
-        await this.dispatchMekInteraction({
-            kind: 'internal',
-            locationId: location.locationId,
-            button: delta > 0 ? 'primary' : 'secondary',
-            context: snapshot.editContext,
-        }, delta);
-    }
-
     protected async adjustMekCritical(slot: MekRecordSheetCriticalSlot, delta: 1 | -1): Promise<void> {
         const snapshot = this.mekSnapshot();
         if (!snapshot) return;
@@ -884,25 +865,7 @@ export class TacticalViewComponent {
             type: 'set-condition',
             condition: key,
             active: !snapshot.conditions.includes(key),
-        }, snapshot.editContext);
-    }
-
-    protected async adjustNonMekArmor(face: NonMekRecordSheetArmorFace, delta: 1 | -1): Promise<void> {
-        const snapshot = this.nonMekSnapshot();
-        if (!snapshot) return;
-        await this.sendNonMekCommand(delta > 0
-            ? {
-                type: 'damage-armor',
-                faceId: face.faceId,
-                amount: delta,
-                target: this.damageTarget(),
-            }
-            : {
-                type: 'repair-armor',
-                faceId: face.faceId,
-                amount: Math.abs(delta),
-                target: this.damageTarget(),
-            }, snapshot.editContext);
+        });
     }
 
     protected async adjustNonMekInternal(location: NonMekRecordSheetLocation, delta: 1 | -1): Promise<void> {
@@ -920,26 +883,7 @@ export class TacticalViewComponent {
                 locationId: location.locationId,
                 amount: Math.abs(delta),
                 target: this.damageTarget(),
-            }, snapshot.editContext);
-    }
-
-    protected async adjustNonMekTrack(track: NonMekRecordSheetDamageTrack, delta: 1 | -1): Promise<void> {
-        const snapshot = this.nonMekSnapshot();
-        if (!snapshot) return;
-        await this.sendNonMekCommand(delta > 0
-            ? {
-                type: 'damage-track',
-                damageTrackId: track.damageTrackId,
-                amount: delta,
-                target: this.damageTarget(),
-                timestamp: Date.now(),
-            }
-            : {
-                type: 'repair-damage-track',
-                damageTrackId: track.damageTrackId,
-                amount: Math.abs(delta),
-                target: this.damageTarget(),
-            }, snapshot.editContext);
+            });
     }
 
     private async setNonMekCrewWounds(
@@ -956,7 +900,7 @@ export class TacticalViewComponent {
             wounds: current.state.wounds === boundedWounds ? boundedWounds - 1 : boundedWounds,
             unconscious: current.state.unconscious,
             ejected: current.state.ejected,
-        }, snapshot.editContext);
+        });
     }
 
     private async toggleNonMekCrewState(
@@ -980,7 +924,7 @@ export class TacticalViewComponent {
                 : current.state.unconscious,
             ejected: selected === 'ejected' ? !active : current.state.ejected,
             ...(selected === 'killed' ? { dead: !active } : {}),
-        }, snapshot.editContext);
+        });
     }
 
     private handleShortcut(event: KeyboardEvent): boolean {
@@ -1022,7 +966,7 @@ export class TacticalViewComponent {
         if (!result.accepted) this.showRejectedEdit('This force is read-only.');
     }
 
-    private async sendNonMekCommand(command: CBTUnitCommand, context?: UnitEditContext): Promise<void> {
+    private async sendNonMekCommand(command: CBTUnitCommand): Promise<void> {
         const member = this.member();
         if (!member || isCBTMekForceMember(member) || this.readOnly()) return;
         const result = await member.force.dispatchUnitCommand(member.id, command);

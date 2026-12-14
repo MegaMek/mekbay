@@ -53,11 +53,6 @@ export class UnitFluffImageService {
     return this.local.url(unit.uuid) ?? this.resolveCatalogUrl(unit);
   }
 
-  resolveEntityUrl(entity: BaseEntity, design?: DesignIdentity): string | null {
-    if (!this.ready()) return null;
-    return this.local.url(design?.uuid ?? entity.uuid()) ?? this.resolveEntityCatalogUrl(entity, design);
-  }
-
   async loadEntityUrl(entity: BaseEntity, design?: DesignIdentity): Promise<string | null> {
     await this.initialize();
     const custom = this.local.url(design?.uuid ?? entity.uuid());

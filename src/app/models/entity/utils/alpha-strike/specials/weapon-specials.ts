@@ -9,7 +9,6 @@ import type { EntityMountedWeapon } from '../../../types';
 import {
   alphaStrikeDamageLocationMultiplier,
   alphaStrikeSpecialLocationMultiplier,
-  type AlphaStrikeDamageLocation,
 } from '../damage/generic-location-mapper';
 import { baseBattleForceDamageForWeapon, type AlphaStrikeRangeIndex } from '../damage/weapon-damage-profile';
 import { alphaStrikeRoundUp, dualRoundedNormalDamage, roundUpToTenth } from '../damage/damage-rounding';

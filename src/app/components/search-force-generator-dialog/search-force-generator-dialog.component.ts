@@ -20,7 +20,7 @@ import { BOOLEAN_FILTERS, DROPDOWN_FILTERS, RANGE_FILTERS } from '../../services
 import { BaseDialogComponent } from '../base-dialog/base-dialog.component';
 import { ForcePreviewPanelComponent, type ForcePreviewUnitMenuActionEvent, type ForcePreviewUnitMenuItem } from '../force-preview-panel/force-preview-panel.component';
 import { ForceRadarPanelComponent } from '../force-radar-panel/force-radar-panel.component';
-import { ModeSwitchComponent } from '../mode-switch/mode-switch.component';
+import { GameSystemSelectorComponent } from '../game-system-selector/game-system-selector.component';
 import { MultiSelectDropdownComponent, type DropdownOption, type MultiStateSelection } from '../multi-select-dropdown/multi-select-dropdown.component';
 import { RangeSliderComponent } from '../range-slider/range-slider.component';
 import { TooltipDirective } from '../../directives/tooltip.directive';
@@ -116,7 +116,7 @@ type FormationTargetDropdownOptionsProvider = UnitSearchFiltersService & {
         BaseDialogComponent,
         ForcePreviewPanelComponent,
         ForceRadarPanelComponent,
-        ModeSwitchComponent,
+        GameSystemSelectorComponent,
         MultiSelectDropdownComponent,
         RangeSliderComponent,
         SyntaxInputComponent,
@@ -457,20 +457,7 @@ export class SearchForceGeneratorDialogComponent {
         const skillLabel = this.gameSystem() === GameSystem.AS
             ? `Pilot Skill ${this.formatSkillRange(this.gunnerySkillRange())}`
             : `Gunnery ${this.formatSkillRange(this.gunnerySkillRange())} Piloting ${this.formatSkillRange(this.pilotingSkillRange())} Delta ${this.maxPilotSkillDelta()}`;
-        lines.push(`${skillLabel}`);
-
-        // if (this.lockedUnits().length > 0) {
-        //     lines.push(`Locked Units: ${this.lockedUnits().length}.`);
-        // }
-        // if (this.preventDuplicateChassis()) {
-        //     lines.push('Prevent Duplicate Chassis: On.');
-        // }
-
-        // const generationContext = this.resolvedGenerationContext();
-        // const contextParts = [generationContext.forceFaction?.name, generationContext.forceEra?.name].filter(Boolean);
-        // if (contextParts.length > 0) {
-        //     lines.push(`Generation Context: ${contextParts.join(' - ')}.`);
-        // }
+        lines.push(skillLabel);
 
         return lines;
     });
@@ -650,10 +637,6 @@ export class SearchForceGeneratorDialogComponent {
         }
 
         this.selectedGameSystem.set(gameSystem);
-    }
-
-    toggleGameSystem(): void {
-        this.setGameSystem(this.isAlphaStrike() ? GameSystem.CBT : GameSystem.AS);
     }
 
     onEraSelectionChange(selection: MultiStateSelection | readonly string[]): void {

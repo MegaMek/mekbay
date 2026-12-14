@@ -395,7 +395,6 @@ export class CriticalHitRollDialogComponent implements AfterViewInit {
 
     private readonly critTable = this.getTableForUnitType(this.data.unitType);
     private readonly forceUnit = this.data.forceUnit;
-    private readonly unitType = this.data.unitType;
     private readonly _hasCap = !dropshipOrSmallCraft(this.data.unitType);
 
     /** Available weapon columns based on unit type */

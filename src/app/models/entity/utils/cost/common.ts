@@ -4,7 +4,6 @@
 
 import type { BaseEntity } from '../../base-entity';
 import { MiscEquipment } from '../../../equipment.model';
-import { EquipmentFlag } from '../../../equipment-flags.type';
 import { riscLaserPulseHeat } from '../../../risc-laser-mode.model';
 import { isLaserInsulatorEquipment, laserInsulatorAdjustedHeat } from '../../../laser-insulator.model';
 import { flamerRequiresPower } from '../../../flamer-mode.model';
@@ -106,8 +105,4 @@ export function calculateHeatNeutralRequirement(entity: BaseEntity): number {
     return total + equipment.operatingHeat;
   }, 0);
   return weaponHeat + capacitorHeat + miscHeat + (hasStealth ? 10 : 0);
-}
-
-export function hasAnyEquipmentFlag(entity: BaseEntity, flags: readonly EquipmentFlag[]): boolean {
-  return entity.equipment().some(mount => mount.equipment?.hasAnyFlag([...flags]));
 }

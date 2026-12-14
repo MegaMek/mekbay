@@ -130,6 +130,7 @@ describe('custom construction saves across the complete native family catalog', 
                     : field.kind === 'number' ? Math.max(field.min ?? -Infinity,
                         Math.min(field.max ?? Infinity, Math.max(Number(previous) + (field.step ?? 1), 0.01)))
                     : field.kind === 'select' ? field.options?.find(option => !option.disabled && String(option.value) !== String(previous))?.value
+                    : field.id === 'mul2Id' ? 'RH6GF7K36W'
                     : field.id === 'gravDecks' ? '50, 75' : field.id === 'turretConfig' ? 'Modular:1'
                     : `${previous} edited`.trim();
                 // Disabled controls preserve their imported value. Legal edits must respect

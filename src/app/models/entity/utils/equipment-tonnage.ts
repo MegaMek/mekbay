@@ -42,6 +42,15 @@ import { boobyTrapVariableTonnage } from '../../aerospace-support-equipment.mode
 import { buildingFacility } from './building-construction';
 import type { StaticEmplacementEntity } from '../entities/misc/static-emplacement-entity';
 
+/** Weight totals require every included mount to have a resolved tonnage. */
+export function requireMountTonnage(entity: BaseEntity, mount: EntityMountedEquipment): number {
+    const tonnage = mount.getTonnage(entity);
+    if (tonnage === undefined) {
+        throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
+    }
+    return tonnage;
+}
+
 export function getEquipmentTonnage(
     entity: BaseEntity,
     mount: EntityMountedEquipment,

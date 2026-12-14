@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Injectable, type ElementRef, Injector, effect, type ComponentRef } from '@angular/core';
+import { Injectable, inject, type ElementRef, effect, type ComponentRef } from '@angular/core';
 import {
     type ConnectedPosition,
     type GlobalPositionStrategy,
@@ -12,7 +12,6 @@ import {
 } from '@angular/cdk/overlay';
 import type { ComponentPortal } from '@angular/cdk/portal';
 import { DOCUMENT } from '@angular/common';
-import { inject } from '@angular/core';
 import { Subject, take, takeUntil } from 'rxjs';
 import { LayoutService } from './layout.service';
 
@@ -57,7 +56,6 @@ const OVERLAY_VIEWPORT_MARGIN = 4;
 export class OverlayManagerService {
     private overlay = inject(Overlay);
     private layoutService = inject(LayoutService);
-    private injector = inject(Injector);
     private document = inject(DOCUMENT) as Document;
     private managed = new Map<string, ManagedEntry>();
     /** Whether global scroll listeners are currently attached. */
@@ -684,17 +682,6 @@ export class OverlayManagerService {
         const entry = this.managed.get(key);
         if (entry) {
             entry.closeBlockUntil = undefined;
-        }
-    }
-
-    /**
-     * Close all managed overlays whose key starts with the given prefix.
-     */
-    closeOverlaysByKeyPrefix(prefix: string) {
-        for (const key of Array.from(this.managed.keys())) {
-            if (key.startsWith(prefix)) {
-                this.closeManagedOverlay(key);
-            }
         }
     }
 

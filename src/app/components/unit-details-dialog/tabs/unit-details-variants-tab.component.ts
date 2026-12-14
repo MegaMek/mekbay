@@ -60,9 +60,6 @@ export class UnitDetailsVariantsTabComponent {
     /** Emitted when a variant card is clicked */
     variantClick = output<{ variant: UnitSummary, variants: UnitSummary[] }>();
 
-    /** Emitted when the info button is clicked on a variant */
-    variantInfoClick = output<UnitSummary>();
-
     /** Emitted when a tag is clicked */
     tagClick = output<TagClickEvent>();
 

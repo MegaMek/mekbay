@@ -42,40 +42,6 @@ describe('DataTableComponent', () => {
 
     afterEach(() => fixture.destroy());
 
-    async function render(): Promise<void> {
-        const frameCallbacks = new Map<number, FrameRequestCallback>();
-        let nextFrameId = 1;
-        spyOn(window, 'requestAnimationFrame').and.callFake(callback => {
-            const frameId = nextFrameId;
-            nextFrameId += 1;
-            frameCallbacks.set(frameId, callback);
-            return frameId;
-        });
-        spyOn(window, 'cancelAnimationFrame').and.callFake(frameId => {
-            frameCallbacks.delete(frameId);
-        });
-
-        fixture.detectChanges();
-        TestBed.tick();
-        await Promise.resolve();
-        for (let frame = 0; frame < 10 && frameCallbacks.size > 0; frame += 1) {
-            const callbacks = Array.from(frameCallbacks.entries());
-            for (const [frameId, callback] of callbacks) {
-                if (frameCallbacks.delete(frameId)) callback(performance.now());
-            }
-            TestBed.tick();
-            fixture.detectChanges();
-            await Promise.resolve();
-        }
-        if (frameCallbacks.size > 0) {
-            throw new Error('Data table rendering did not settle within 10 animation frames.');
-        }
-    }
-
-    function hostElement(): HTMLElement {
-        return fixture.nativeElement as HTMLElement;
-    }
-
     it('uses explicit stable row keys for variable-height measurements', () => {
         const rows = [{ id: 'a', text: 'A' }, { id: 'b', text: 'B' }];
         fixture.componentRef.setInput('rows', rows);

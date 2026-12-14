@@ -6,27 +6,13 @@ import { NavigationEnd, Router } from '@angular/router';
 import { firstValueFrom, filter, map, take, type Observable } from 'rxjs';
 
 import { ConfirmDialogComponent, type ConfirmDialogData } from '../components/confirm-dialog/confirm-dialog.component';
-import {
-    RenameForceDialogComponent,
-    type RenameForceDialogData,
-    type RenameForceDialogResult,
-} from '../components/rename-force-dialog/rename-force-dialog.component';
-import {
-    RenameGroupDialogComponent,
-    type RenameGroupDialogData,
-    type RenameGroupDialogResult,
-} from '../components/rename-group-dialog/rename-group-dialog.component';
-import { ShareForceDialogComponent } from '../components/share-force-dialog/share-force-dialog.component';
+import type { RenameForceDialogData, RenameForceDialogResult } from '../components/rename-force-dialog/rename-force-dialog.component';
+import type { RenameGroupDialogData, RenameGroupDialogResult } from '../components/rename-group-dialog/rename-group-dialog.component';
 import { ASForce } from '../models/as-force.model';
 import { CBTForce } from '../models/cbt-force.model';
 import { GameSystem } from '../models/common.model';
 import type { Force, UnitGroup } from '../models/force.model';
 import type { PrintAllOptions } from '../models/print-options.model';
-import { ASPrintUtil } from '../utils/asprint.util';
-import { ASSummaryPrintUtil } from '../utils/as-summary-print.util';
-import { CBTPrintUtil } from '../utils/cbtprint.util';
-import { CBTSummaryPrintUtil } from '../utils/cbt-summary-print.util';
-import { printUnitTiles } from '../utils/unit-tiles-print.util';
 import { AsAbilityLookupService } from './as-ability-lookup.service';
 import { ForcePersistenceService } from './force-persistence.service';
 import { DialogsService, type DialogRef } from './dialogs.service';
@@ -52,8 +38,9 @@ export class ForceDialogsService {
     private readonly toast = inject(ToastService);
     private readonly workspace = inject(ForceWorkspaceStateService);
 
-    shareForce(force: Force | null): void {
+    async shareForce(force: Force | null): Promise<void> {
         if (!force) return;
+        const { ShareForceDialogComponent } = await import('../components/share-force-dialog/share-force-dialog.component');
         this.dialogs.createDialog(ShareForceDialogComponent, { data: { force } });
     }
 
@@ -96,14 +83,19 @@ export class ForceDialogsService {
             disableClose: false,
             data: {
                 gameSystem: force instanceof CBTForce ? GameSystem.CBT : GameSystem.AS,
-                printUnits: (printOptions: PrintAllOptions) => printUnitTiles(
-                    force.members(), this.injector.get(SpriteStorageService), printOptions,
-                    this.options.options().displayUnitNameFormat,
-                ),
+                printUnits: async (printOptions: PrintAllOptions) => {
+                    const { printUnitTiles } = await import('../utils/unit-tiles-print.util');
+                    return printUnitTiles(
+                        force.members(), this.injector.get(SpriteStorageService), printOptions,
+                        this.options.options().displayUnitNameFormat,
+                    );
+                },
                 printSummary: async (printOptions: PrintAllOptions) => {
                     if (force instanceof CBTForce) {
+                        const { CBTSummaryPrintUtil } = await import('../utils/cbt-summary-print.util');
                         await CBTSummaryPrintUtil.print(force, printOptions, true, this.options.options().displayUnitNameFormat);
                     } else if (force instanceof ASForce) {
+                        const { ASSummaryPrintUtil } = await import('../utils/as-summary-print.util');
                         await ASSummaryPrintUtil.print(
                             force,
                             this.injector.get(AsAbilityLookupService),
@@ -119,8 +111,10 @@ export class ForceDialogsService {
         if (!printOptions) return;
 
         if (force instanceof CBTForce) {
+            const { CBTPrintUtil } = await import('../utils/cbtprint.util');
             await CBTPrintUtil.multipagePrint(force.getCBTMembers(), printOptions, this.recordSheets);
         } else if (force instanceof ASForce) {
+            const { ASPrintUtil } = await import('../utils/asprint.util');
             await ASPrintUtil.multipagePrint(
                 this.injector.get(ApplicationRef),
                 this.injector,
@@ -132,21 +126,21 @@ export class ForceDialogsService {
         }
     }
 
+    private async renameForce(data: RenameForceDialogData): Promise<boolean> {
+        const { RenameForceDialogComponent } = await import('../components/rename-force-dialog/rename-force-dialog.component');
+        const ref = this.dialogs.createDialog<RenameForceDialogResult | null>(RenameForceDialogComponent, { data });
+        const result = await firstValueFrom(ref.closed);
+        if (!result) return false;
+        this.applyRenameForceDialogResult(data.force, result);
+        return true;
+    }
+
     async promptChangeForceName(force: Force): Promise<void> {
-        const result = await firstValueFrom(this.dialogs.createDialog<RenameForceDialogResult | null>(
-            RenameForceDialogComponent,
-            { data: { force } as RenameForceDialogData },
-        ).closed);
-        if (result) this.applyRenameForceDialogResult(force, result);
+        await this.renameForce({ force });
     }
 
     async saveForceWithNameConfirmation(force: Force): Promise<boolean> {
-        const result = await firstValueFrom(this.dialogs.createDialog<RenameForceDialogResult | null>(
-            RenameForceDialogComponent,
-            { data: { force, hideUnset: true } as RenameForceDialogData },
-        ).closed);
-        if (!result) return false;
-        this.applyRenameForceDialogResult(force, result);
+        if (!await this.renameForce({ force, hideUnset: true })) return false;
         try {
             await this.forcePersistence.saveForce(force);
             this.toast.showToast('Force saved successfully.', 'success');
@@ -159,6 +153,7 @@ export class ForceDialogsService {
     }
 
     async promptChangeGroupName(group: UnitGroup): Promise<void> {
+        const { RenameGroupDialogComponent } = await import('../components/rename-group-dialog/rename-group-dialog.component');
         const result = await firstValueFrom(this.dialogs.createDialog<RenameGroupDialogResult | null>(
             RenameGroupDialogComponent,
             { data: { group } as RenameGroupDialogData },

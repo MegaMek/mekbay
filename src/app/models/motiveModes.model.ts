@@ -103,7 +103,7 @@ function canSprint(unit: MotiveModeUnitFacts, airborne: boolean = false): boolea
     return unit.type === 'Mek' && !airborne;
 }
 
-function canUMU(unit: MotiveModeUnitFacts, airborne: boolean = false): boolean {
+function canUMU(unit: MotiveModeUnitFacts): boolean {
     return (unit.umu > 0);
 }
 
@@ -134,7 +134,7 @@ export function getMotiveModesByUnit(unit: MotiveModeUnitFacts, airborne: boolea
     if (canJump(unit, airborne)) {
         modes.push('jump');
     }
-    if (canUMU(unit, airborne)) {
+    if (canUMU(unit)) {
         modes.push('UMU');
     }
     if (canVTOL(unit, airborne)) {

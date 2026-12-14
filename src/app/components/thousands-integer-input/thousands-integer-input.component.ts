@@ -55,13 +55,15 @@ export class ThousandsIntegerInputComponent {
     readonly displayValue = signal('');
     private readonly focused = signal(false);
 
-    private readonly syncDisplayValue = effect(() => {
-        const value = this.value();
-        const emptyWhenZero = this.emptyWhenZero();
-        if (!this.focused()) {
-            this.displayValue.set(this.formatNumberValue(value, emptyWhenZero));
-        }
-    });
+    constructor() {
+        effect(() => {
+            const value = this.value();
+            const emptyWhenZero = this.emptyWhenZero();
+            if (!this.focused()) {
+                this.displayValue.set(this.formatNumberValue(value, emptyWhenZero));
+            }
+        });
+    }
 
     onFocus(): void {
         this.focused.set(true);

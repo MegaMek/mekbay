@@ -60,12 +60,14 @@ export class ConstructionExtrasComponent {
         if (entity instanceof JumpShipEntity) types.push('docking-collar');
         return types.map(value => ({ value, label: this.choiceLabel(value) }));
     });
-    private readonly selectAvailableTransport = effect(() => {
-        const choices = this.transportChoices();
-        if (choices.length && !choices.some(choice => choice.value === this.newTransport())) {
-            this.newTransport.set(choices[0].value);
-        }
-    });
+    constructor() {
+        effect(() => {
+            const choices = this.transportChoices();
+            if (choices.length && !choices.some(choice => choice.value === this.newTransport())) {
+                this.newTransport.set(choices[0].value);
+            }
+        });
+    }
 
     private configuration(type: TransportBayConfiguration['type']): TransportBayConfiguration {
         switch (type) {

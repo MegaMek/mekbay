@@ -326,16 +326,6 @@ export function compileUnitFactsList(units: ReadonlyArray<OrgUnit>): UnitFacts[]
     return units.map(unit => compileUnitFacts(unit));
 }
 
-export function buildUnitFactsMap(units: ReadonlyArray<OrgUnit>): WeakMap<OrgUnit, UnitFacts> {
-    const factsMap = new WeakMap<OrgUnit, UnitFacts>();
-
-    for (const unit of units) {
-        factsMap.set(unit, compileUnitFacts(unit));
-    }
-
-    return factsMap;
-}
-
 export function collectGroupUnits(group: GroupSizeResult): OrgUnit[] {
     const result: OrgUnit[] = [];
 

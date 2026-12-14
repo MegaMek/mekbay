@@ -29,15 +29,15 @@ describe('direct spot-welder runtime', () => {
         expect(row.firingHeat).toBe(2);
         expect(row.effect).toEqual(jasmine.objectContaining({ kind: 'damage', damage: 5 }));
 
-        expect(select(fixture, target, 'spot-welder:select')).toBeTrue();
+        expect(select(fixture, target)).toBeTrue();
         row = physicalRow(fixture, target);
         expect(row.selection).toEqual({ kind: 'selected' });
         expect(selectedWeaponHeat(panel(fixture))).toEqual({ hasSelection: true, value: 2 });
 
-        expect(fire(fixture, 'spot-welder:first')).toBeTrue();
+        expect(fire(fixture)).toBeTrue();
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(2);
         // It fires once a turn: firing again while it stays selected changes nothing.
-        expect(fire(fixture, 'spot-welder:second')).toBeFalse();
+        expect(fire(fixture)).toBeFalse();
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(2);
         const projected = fixture.instance.query().heatProjection();
         if (projected.kind !== 'supported') throw new Error('Spot-welder heat must be supported');
@@ -67,17 +67,17 @@ describe('direct spot-welder runtime', () => {
         const canFireLaser = () => panel(fixture).components.find(row => row.componentId === laser.id)?.weapon?.selectable;
 
         expect(selectLaser()).toBeTrue();
-        expect(fire(fixture, 'steps:laser')).toBeTrue();
+        expect(fire(fixture)).toBeTrue();
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(3);
         expect(fixture.instance.query().turnState().firedWeapons).toEqual([laser.id]);
         // The laser stays selected but is spent: it no longer counts as selected heat and does not fire again.
         expect(canFireLaser()).toBeFalse();
         expect(selectedWeaponHeat(panel(fixture))).toEqual({ hasSelection: false, value: 0 });
-        expect(fire(fixture, 'steps:laser-again')).toBeFalse();
+        expect(fire(fixture)).toBeFalse();
 
         // A second step adds only what was not fired yet.
-        expect(select(fixture, { kind: 'component', componentId: welder.id }, 'steps:welder')).toBeTrue();
-        expect(fire(fixture, 'steps:welder-fire')).toBeTrue();
+        expect(select(fixture, { kind: 'component', componentId: welder.id })).toBeTrue();
+        expect(fire(fixture)).toBeTrue();
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(5);
 
         // The fired weapons survive a save, and End Turn frees them.
@@ -94,7 +94,7 @@ describe('direct spot-welder runtime', () => {
         const welder = fixture.equipmentComponent('Test Spot Welder');
         const laser = fixture.equipmentComponent('ISMediumLaser');
         const target = Object.freeze({ kind: 'component' as const, componentId: welder.id });
-        expect(select(fixture, target, 'spot-welder:mixed:physical')).toBeTrue();
+        expect(select(fixture, target)).toBeTrue();
         expect(fixture.instance.dispatchAttackerTargeting({
             type: 'edit-attacker-targeting',
             
@@ -108,7 +108,7 @@ describe('direct spot-welder runtime', () => {
         }, emptyCBTEncounterSnapshot(), false).accepted).toBeTrue();
 
         expect(selectedWeaponHeat(panel(fixture))).toEqual({ hasSelection: true, value: 5 });
-        expect(fire(fixture, 'spot-welder:mixed:fire')).toBeTrue();
+        expect(fire(fixture)).toBeTrue();
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(5);
     });
 
@@ -116,7 +116,7 @@ describe('direct spot-welder runtime', () => {
         const fixture = createDirectSpotWelderRuntimeFixture();
         const welder = fixture.equipmentComponent('Test Spot Welder');
         const target = Object.freeze({ kind: 'component' as const, componentId: welder.id });
-        expect(select(fixture, target, 'spot-welder:destroyed:select')).toBeTrue();
+        expect(select(fixture, target)).toBeTrue();
         expect(fixture.instance.dispatch({
             type: 'set-component-status',
             
@@ -127,7 +127,7 @@ describe('direct spot-welder runtime', () => {
         }).accepted).toBeTrue();
 
         const before = fixture.instance.revision();
-        expect(fire(fixture, 'spot-welder:destroyed:fire')).toBeFalse();
+        expect(fire(fixture)).toBeFalse();
         expect(fixture.instance.revision()).toBe(before);
         expect(fixture.instance.query().turnState().weaponsHeat).toBe(0);
     });
@@ -157,7 +157,6 @@ function physicalRow(fixture: DirectMekRuntimeFixture, target: AttackerActionTar
 function select(
     fixture: DirectMekRuntimeFixture,
     target: AttackerActionTarget,
-    commandId: string,
 ): boolean {
     const registry = emptyCBTEncounterSnapshot();
     return fixture.instance.dispatchAttackerTargeting({
@@ -169,7 +168,7 @@ function select(
     }, registry, false).accepted;
 }
 
-function fire(fixture: DirectMekRuntimeFixture, commandId: string): boolean {
+function fire(fixture: DirectMekRuntimeFixture): boolean {
     const registry = emptyCBTEncounterSnapshot();
     return fixture.instance.dispatchSelectedWeaponFire({
         type: 'fire-selected-weapons',

@@ -703,9 +703,6 @@ class Parser {
         }
     }
 
-    getErrors(): ParseError[] {
-        return this.errors;
-    }
 }
 
 // ============================================================================
@@ -781,15 +778,6 @@ export function stripSemanticFieldsFromParseResult(parsed: ParseResult, fields: 
     };
 }
 
-/**
- * Validate a semantic query and return errors for highlighting.
- * Returns an array of errors with positions for UI highlighting.
- */
-export function validateSemanticQuery(input: string, gameSystem: GameSystem): ParseError[] {
-    const result = parseSemanticQueryAST(input, gameSystem);
-    return result.errors;
-}
-
 /** Token type for syntax highlighting */
 export type HighlightTokenType = 'key' | 'operator' | 'value' | 'keyword' | 'paren' | 'text' | 'error' | 'whitespace' | 'rangeoperator' | 'qtyseparator' | 'suboperator';
 
@@ -811,7 +799,6 @@ export interface HighlightToken {
  */
 function tokenizeValuePart(input: string, start: number, end: number, tokens: HighlightToken[]): void {
     const valueStr = input.slice(start, end);
-    let pos = 0;
     
     // Check for qty separator `:` pattern (e.g., "AC/2:>=2" or "PPC:3")
     const qtySepIndex = valueStr.lastIndexOf(':');
@@ -1658,7 +1645,7 @@ function evaluateSingleFilterConfig<TUnit extends object>(
         const mvValues = context.getASMovementValues(unit);
         if (mvValues.length === 0) return operator === '!=';
         // For range filter, check if ANY value matches the range
-        return evaluateRangeFilterMultiValue(mvValues, operator, parsedRangeValues, conf);
+        return evaluateRangeFilterMultiValue(mvValues, operator, parsedRangeValues);
     } else if (conf.countable && context.getCountableValues) {
         // For countable filters (equipment, etc.), get names from counts
         const counts = context.getCountableValues(unit, conf.key);
@@ -2274,7 +2261,6 @@ function evaluateRangeFilterMultiValue(
     unitValues: number[],
     operator: SemanticOperator,
     parsedValues: ParsedRangeValue[],
-    conf: AdvFilterConfig
 ): boolean {
     if (unitValues.length === 0) return operator === '!=';
     

@@ -282,17 +282,6 @@ export function assertMekMechanicsContextEntityV2(
     }
 }
 
-/**
- * Opaque admission fence for the exact entity bound at construction.
- */
-export function mekMechanicsContextMatchesEntityV2(
-    context: MekMechanicsContextV2,
-    entity: MekEntity,
-): boolean {
-    const binding = requireBinding(context);
-    return binding.boundEntity === entity;
-}
-
 export type MekDestructionProjectionResultV2 =
     | {
         readonly kind: 'supported';

@@ -45,10 +45,6 @@ export interface CoreCatalogEntryKey extends CatalogEntryKey {
     readonly sourceRevision: SourceHash;
 }
 
-export interface UserCatalogEntryKey extends CatalogEntryKey {
-    readonly origin: 'user';
-}
-
 /** IndexedDB accepts arrays as compound keys; domain objects are never used as keys. */
 export type CatalogEntryDbKey = readonly [
     origin: CatalogEntryOrigin,

@@ -292,17 +292,16 @@ export class VariableSizeVirtualScrollDirective implements OnDestroy {
     readonly minBufferPx = input(DEFAULT_MIN_BUFFER_PX);
     readonly maxBufferPx = input(DEFAULT_MAX_BUFFER_PX);
 
-    private readonly synchronizeInputs = effect(() => {
-        this.scrollStrategy.setDataKeys(this.mbVariableSizeVirtualScroll());
-        this.scrollStrategy.updateConfig(
-            this.estimatedItemSize(),
-            this.minBufferPx(),
-            this.maxBufferPx(),
-        );
-        this.scheduleMeasurement();
-    });
-
     constructor() {
+        effect(() => {
+            this.scrollStrategy.setDataKeys(this.mbVariableSizeVirtualScroll());
+            this.scrollStrategy.updateConfig(
+                this.estimatedItemSize(),
+                this.minBufferPx(),
+                this.maxBufferPx(),
+            );
+            this.scheduleMeasurement();
+        });
         this.zone.runOutsideAngular(() => {
             this.viewportResizeObserver.observe(this.host.nativeElement);
             this.mutationObserver.observe(this.host.nativeElement, { childList: true, subtree: true });

@@ -111,11 +111,6 @@ export class AsCritPipsComponent {
         return this.committedHits() + Math.max(0, this.pendingChange());
     });
 
-    /** Whether there's any pending change */
-    hasPendingChange = computed<boolean>(() => {
-        return this.pendingChange() !== 0;
-    });
-
     /** Formatted pending delta string (e.g., "+2" or "-1") */
     pendingDelta = computed<string>(() => {
         const change = this.pendingChange();

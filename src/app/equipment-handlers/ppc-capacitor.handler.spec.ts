@@ -51,7 +51,7 @@ describe('PpcCapacitorHandler direct V2 runtime', () => {
             label: 'PPC Capacitor', value: 5,
         }));
 
-        endTurn(setup.runtime, 'ppc:end-charge');
+        endTurn(setup.runtime);
 
         expect(componentPpcCapacitorFacts(setup.runtime, setup.definition).chargeState)
             .toBe(PPC_CAPACITOR_CHARGED_STATE);
@@ -78,7 +78,7 @@ describe('PpcCapacitorHandler direct V2 runtime', () => {
         expect(setComponentPpcCapacitorCharge(
             setup.runtime, setup.definition, PPC_CAPACITOR_CHARGING_STATE,
         ).accepted).toBeTrue();
-        endTurn(setup.runtime, 'ppc:end-before-fire');
+        endTurn(setup.runtime);
 
         const fired = setup.runtime.dispatch({
             type: 'fire-weapons',
@@ -110,7 +110,7 @@ describe('PpcCapacitorHandler direct V2 runtime', () => {
         expect(setComponentPpcCapacitorCharge(
             setup.runtime, setup.definition, PPC_CAPACITOR_CHARGING_STATE,
         ).accepted).toBeTrue();
-        endTurn(setup.runtime, 'ppc:end-before-destroy');
+        endTurn(setup.runtime);
         expect(setup.runtime.dispatch({
             type: 'set-component-status',
 
@@ -177,7 +177,7 @@ describe('PpcCapacitorHandler direct V2 runtime', () => {
         expect(runtime.query().componentStatus(weapon.id)).toBe('available');
         expect(runtime.query().componentStatus(capacitor.id)).toBe('available');
 
-        endTurn(runtime, 'ppc:end-first-burnout-turn');
+        endTurn(runtime);
         fireChargedPpc(setup);
         markBurnout('committed');
         expect(marks('committed')).toEqual([2, 0, 0, 2]);
@@ -220,7 +220,7 @@ type DirectPpcSetup = ReturnType<typeof directPpcSetup>;
 function fireChargedPpc(setup: DirectPpcSetup): void {
     expect(setComponentPpcCapacitorCharge(setup.runtime, setup.definition, PPC_CAPACITOR_CHARGING_STATE).accepted)
         .toBeTrue();
-    endTurn(setup.runtime, 'ppc:end-before-burnout');
+    endTurn(setup.runtime);
     expect(projectedWeapon(setup).chargedPpc).toBeTrue();
     expect(setup.runtime.dispatch({ type: 'fire-weapons', selections: [{ weaponId: setup.weapon.id }] }).accepted)
         .toBeTrue();
@@ -255,7 +255,7 @@ function canFire(setup: DirectPpcSetup): boolean {
     );
 }
 
-function endTurn(runtime: CBTMekUnit, commandId: string): void {
+function endTurn(runtime: CBTMekUnit): void {
     expect(runtime.dispatch({
         type: 'end-turn',
 

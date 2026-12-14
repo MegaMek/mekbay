@@ -57,13 +57,6 @@ function createUnit(name: string, year: number): UnitSummary {
     });
 }
 
-function createForceUnit(unit: UnitSummary): ForceUnit {
-    return {
-        getSummary: () => unit,
-        getDisplayName: () => unit.name,
-    } as ForceUnit;
-}
-
 function createEra(id: number, from: number, to: number): Era {
     return {
         id,

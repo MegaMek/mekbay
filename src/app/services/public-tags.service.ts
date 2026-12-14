@@ -584,15 +584,6 @@ export class PublicTagsService {
     }
 
     /**
-     * Clear all temporary tags
-     */
-    public clearTemporary(): void {
-        this.temporaryTags.clear();
-        this.version.update(v => v + 1);
-        this.refreshUnitsCallback?.();
-    }
-
-    /**
      * Get all current public tags (temporary + subscribed)
      */
     public getAllPublicTags(): PublicTagData[] {
@@ -653,32 +644,6 @@ export class PublicTagsService {
             if (key.toLowerCase() === lowerKey) return true;
         }
         return false;
-    }
-
-    /**
-     * Check if a publicId:tagName is currently active (temporary or subscribed)
-     * Uses case-insensitive matching for tagName
-     */
-    public isTagActive(publicId: string, tagName: string): boolean {
-        const lowerKey = `${publicId}:${tagName.toLowerCase()}`;
-        for (const key of this.temporaryTags.keys()) {
-            if (key.toLowerCase() === lowerKey) return true;
-        }
-        for (const key of this.subscribedTags.keys()) {
-            if (key.toLowerCase() === lowerKey) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Get all unique public tag names currently active
-     */
-    public getAllActivePublicTagNames(): string[] {
-        const names = new Set<string>();
-        for (const tagData of this.getAllPublicTags()) {
-            names.add(tagData.tagName);
-        }
-        return Array.from(names).sort(naturalCompare);
     }
 
     /**

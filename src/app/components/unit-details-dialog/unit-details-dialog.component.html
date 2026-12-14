@@ -14,7 +14,7 @@
         </div>
     }
     <div dialog-body class="dialog-body" [class.card-zoomed]="activeTab() === 'Card' && cardTabRef()?.isZoomPanActive()" swipe [direction]="'horizontal'" [shouldBlockSwipe]="shouldBlockSwipe"
-        (swipestart)="onSwipeStart($event)" (swipemove)="onSwipeMove($event)" (swipeend)="onSwipeEnd($event)">
+        (swipestart)="onSwipeStart()" (swipemove)="onSwipeMove($event)" (swipeend)="onSwipeEnd($event)">
 
         <!-- Swipe animation container -->
         <div class="swipe-container" [class.animating]="isSwipeAnimating()" [class.swiping]="isSwiping()">

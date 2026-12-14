@@ -673,7 +673,7 @@ describe('direct Mek entity/runtime projections', () => {
         const fixture = createDirectEscalatingFailureRuntimeFixture();
         const masc = fixture.equipmentComponent('Test MASC');
         const viral = fixture.equipmentComponent('Test RISC Viral Jammer');
-        for (const [index, component] of [masc, viral].entries()) {
+        for (const component of [masc, viral]) {
             expect(fixture.instance.dispatch({
                 type: 'edit-escalating-failure',
                 componentId: component.id,
@@ -1949,7 +1949,6 @@ describe('direct Mek entity/runtime projections', () => {
         const destroyLeg = (
             fixture: ReturnType<typeof createDirectMekRuntimeFixture>,
             locationCode: string,
-            commandId: string,
         ) => {
             const location = [...fixture.index.locations.values()]
                 .find(candidate => candidate.code === locationCode)!;
@@ -1972,7 +1971,7 @@ describe('direct Mek entity/runtime projections', () => {
             movement(fixture).actions.find(action => action.kind === 'run')!;
 
         const core = createDirectMekRuntimeFixture('core-2026', 'unit:core-destroyed-leg-movement');
-        expect(destroyLeg(core, 'LL', 'core-destroyed-leg-movement:destroy').accepted).toBeTrue();
+        expect(destroyLeg(core, 'LL').accepted).toBeTrue();
         expect(movement(core)).toEqual(jasmine.objectContaining({
             walkMp: 1,
             runMp: 2,
@@ -1985,7 +1984,7 @@ describe('direct Mek entity/runtime projections', () => {
         }));
 
         const tw = createDirectMekRuntimeFixture('total-warfare', 'unit:tw-running-minimum');
-        expect(destroyLeg(tw, 'LL', 'tw-running-minimum:destroy').accepted).toBeTrue();
+        expect(destroyLeg(tw, 'LL').accepted).toBeTrue();
         expect(movement(tw)).toEqual(jasmine.objectContaining({
             immobile: false,
             walkMp: 1,
@@ -2044,7 +2043,7 @@ describe('direct Mek entity/runtime projections', () => {
             'total-warfare',
             'unit:tw-no-running-minimum',
         );
-        expect(destroyLeg(overheated, 'LL', 'tw-no-running-minimum:destroy').accepted).toBeTrue();
+        expect(destroyLeg(overheated, 'LL').accepted).toBeTrue();
         expect(overheated.instance.dispatch({
             type: 'set-heat',
 
@@ -2079,7 +2078,7 @@ describe('direct Mek entity/runtime projections', () => {
                             .includes(component.systemType);
                 }));
             expect(slots.length).withContext(scenario.label).toBe(3);
-            for (const [index, slot] of slots.entries()) {
+            for (const slot of slots) {
                 expect(scenario.fixture.instance.dispatch({
                     type: 'hit-critical',
 
@@ -2107,7 +2106,6 @@ describe('direct Mek entity/runtime projections', () => {
         const destroyLeg = (
             fixture: ReturnType<typeof createDirectQuadRuntimeFixture>,
             locationCode: string,
-            commandId: string,
         ) => {
             const location = [...fixture.index.locations.values()]
                 .find(candidate => candidate.code === locationCode)!;
@@ -2124,7 +2122,6 @@ describe('direct Mek entity/runtime projections', () => {
             fixture: ReturnType<typeof createDirectQuadRuntimeFixture>,
             locationCode: string,
             systemType: 'Hip' | 'Upper Leg Actuator',
-            commandId: string,
         ) => {
             const slot = [...fixture.index.slots.values()].find(candidate =>
                 fixture.index.locations.get(candidate.locationId)?.code === locationCode
@@ -2144,13 +2141,12 @@ describe('direct Mek entity/runtime projections', () => {
 
         const core = createDirectQuadRuntimeFixture('core-2026', 'unit:core-quad-three-legs');
         for (const code of ['FLL', 'FRL', 'RLL']) {
-            expect(destroyLeg(core, code, `core-quad-three-legs:${code}`).accepted).toBeTrue();
+            expect(destroyLeg(core, code).accepted).toBeTrue();
         }
         expect(hitActuator(
             core,
             'RRL',
             'Upper Leg Actuator',
-            'core-quad-three-legs:remaining-actuator',
         ).accepted).toBeTrue();
         expect(movement(core)).toEqual(jasmine.objectContaining({
             walkMp: 1,
@@ -2159,8 +2155,8 @@ describe('direct Mek entity/runtime projections', () => {
         }));
 
         const coreTwo = createDirectQuadRuntimeFixture('core-2026', 'unit:core-quad-two-legs');
-        expect(destroyLeg(coreTwo, 'FLL', 'core-quad-two-legs:FLL').accepted).toBeTrue();
-        expect(destroyLeg(coreTwo, 'FRL', 'core-quad-two-legs:FRL').accepted).toBeTrue();
+        expect(destroyLeg(coreTwo, 'FLL').accepted).toBeTrue();
+        expect(destroyLeg(coreTwo, 'FRL').accepted).toBeTrue();
         expect(movement(coreTwo).actions.find(action => action.kind === 'run')?.requiresPilotCheck)
             .toBeFalse();
         expect(coreTwo.instance.dispatch({
@@ -2181,8 +2177,8 @@ describe('direct Mek entity/runtime projections', () => {
         ]);
 
         const tw = createDirectQuadRuntimeFixture('total-warfare', 'unit:tw-quad-two-legs');
-        expect(destroyLeg(tw, 'FLL', 'tw-quad-two-legs:FLL').accepted).toBeTrue();
-        expect(destroyLeg(tw, 'FRL', 'tw-quad-two-legs:FRL').accepted).toBeTrue();
+        expect(destroyLeg(tw, 'FLL').accepted).toBeTrue();
+        expect(destroyLeg(tw, 'FRL').accepted).toBeTrue();
         expect(movement(tw)).toEqual(jasmine.objectContaining({
             walkMp: 1,
             runMp: 0,
@@ -2193,16 +2189,16 @@ describe('direct Mek entity/runtime projections', () => {
         );
 
         const twHip = createDirectQuadRuntimeFixture('total-warfare', 'unit:tw-quad-hip');
-        expect(destroyLeg(twHip, 'FLL', 'tw-quad-hip:FLL').accepted).toBeTrue();
-        expect(hitActuator(twHip, 'RRL', 'Hip', 'tw-quad-hip:hip').accepted).toBeTrue();
+        expect(destroyLeg(twHip, 'FLL').accepted).toBeTrue();
+        expect(hitActuator(twHip, 'RRL', 'Hip').accepted).toBeTrue();
         expect(movement(twHip)).toEqual(jasmine.objectContaining({ walkMp: 2, runMp: 3 }));
 
         // Core p.238: a quad's first hip hit has none of a biped hip hit's effects; the second one has them
         const coreHips = createDirectQuadRuntimeFixture('core-2026', 'unit:core-quad-hips');
         const pristineWalk = movement(coreHips).walkMp;
-        expect(hitActuator(coreHips, 'FLL', 'Hip', 'core-quad-hips:first').accepted).toBeTrue();
+        expect(hitActuator(coreHips, 'FLL', 'Hip').accepted).toBeTrue();
         expect(movement(coreHips).walkMp).toBe(pristineWalk);
-        expect(hitActuator(coreHips, 'RRL', 'Hip', 'core-quad-hips:second').accepted).toBeTrue();
+        expect(hitActuator(coreHips, 'RRL', 'Hip').accepted).toBeTrue();
         expect(movement(coreHips).walkMp).toBe(pristineWalk - 1);
         expect(coreHips.instance.dispatch({
             type: 'declare-mek-movement',
@@ -2444,7 +2440,6 @@ describe('direct Mek entity/runtime projections', () => {
         const hit = (
             fixture: ReturnType<typeof createDirectMekRuntimeFixture>,
             systemType: 'Hip' | 'Foot Actuator',
-            commandId: string,
         ) => fixture.instance.dispatch({
             type: 'hit-critical',
 
@@ -2455,14 +2450,14 @@ describe('direct Mek entity/runtime projections', () => {
         });
 
         const core = createDirectMekRuntimeFixture('core-2026', 'unit:core-leg-psr');
-        expect(hit(core, 'Foot Actuator', 'core-leg-psr:foot').accepted).toBeTrue();
+        expect(hit(core, 'Foot Actuator').accepted).toBeTrue();
         let projection = core.instance.query().mekMovementPsr();
         expect(projection.kind).toBe('supported');
         if (projection.kind !== 'supported') return;
         expect(projection.permanentPsrModifier).toBe(0);
         expect(projection.permanentPsrModifiers).toEqual([]);
         expect(core.instance.query().mekPilotChecks()).toEqual([]);
-        expect(hit(core, 'Hip', 'core-leg-psr:hip').accepted).toBeTrue();
+        expect(hit(core, 'Hip').accepted).toBeTrue();
         projection = core.instance.query().mekMovementPsr();
         expect(projection.kind).toBe('supported');
         if (projection.kind !== 'supported') return;
@@ -2474,11 +2469,11 @@ describe('direct Mek entity/runtime projections', () => {
         }));
 
         const tw = createDirectMekRuntimeFixture('total-warfare', 'unit:tw-leg-psr');
-        expect(hit(tw, 'Foot Actuator', 'tw-leg-psr:foot').accepted).toBeTrue();
+        expect(hit(tw, 'Foot Actuator').accepted).toBeTrue();
         expect(tw.instance.query().mekPilotChecks()).toContain(jasmine.objectContaining({
             reason: 'Leg Actuator hit',
         }));
-        expect(hit(tw, 'Hip', 'tw-leg-psr:hip').accepted).toBeTrue();
+        expect(hit(tw, 'Hip').accepted).toBeTrue();
         projection = tw.instance.query().mekMovementPsr();
         expect(projection.kind).toBe('supported');
         if (projection.kind !== 'supported') return;
@@ -2572,7 +2567,6 @@ describe('direct Mek entity/runtime projections', () => {
             fixture: ReturnType<typeof createDirectMekRuntimeFixture>,
             locationCode: 'LL' | 'RL',
             systemType: 'Hip' | 'Upper Leg Actuator' | 'Lower Leg Actuator' | 'Foot Actuator',
-            commandId: string,
         ) => fixture.instance.dispatch({
             type: 'hit-critical',
 
@@ -2583,9 +2577,9 @@ describe('direct Mek entity/runtime projections', () => {
         });
 
         const sameLeg = createDirectMekRuntimeFixture('core-2026', 'unit:core-grouped-leg-check');
-        expect(hit(sameLeg, 'LL', 'Upper Leg Actuator', 'core-grouped:upper').accepted).toBeTrue();
-        expect(hit(sameLeg, 'LL', 'Lower Leg Actuator', 'core-grouped:lower').accepted).toBeTrue();
-        expect(hit(sameLeg, 'LL', 'Hip', 'core-grouped:hip').accepted).toBeTrue();
+        expect(hit(sameLeg, 'LL', 'Upper Leg Actuator').accepted).toBeTrue();
+        expect(hit(sameLeg, 'LL', 'Lower Leg Actuator').accepted).toBeTrue();
+        expect(hit(sameLeg, 'LL', 'Hip').accepted).toBeTrue();
         expect(sameLeg.instance.query().mekMovementPsrState().checks.length).toBe(3);
         let displayed = sameLeg.instance.query().mekPilotChecks();
         expect(displayed).toEqual([jasmine.objectContaining({
@@ -2618,9 +2612,9 @@ describe('direct Mek entity/runtime projections', () => {
             'small',
             'unit:core-grouped-jump-check',
         );
-        expect(hit(jumping, 'LL', 'Hip', 'core-jump:hip').accepted).toBeTrue();
-        expect(hit(jumping, 'LL', 'Upper Leg Actuator', 'core-jump:upper').accepted).toBeTrue();
-        expect(hit(jumping, 'LL', 'Foot Actuator', 'core-jump:foot').accepted).toBeTrue();
+        expect(hit(jumping, 'LL', 'Hip').accepted).toBeTrue();
+        expect(hit(jumping, 'LL', 'Upper Leg Actuator').accepted).toBeTrue();
+        expect(hit(jumping, 'LL', 'Foot Actuator').accepted).toBeTrue();
         expect(jumping.instance.dispatch({
             type: 'declare-mek-movement',
 
@@ -2632,8 +2626,8 @@ describe('direct Mek entity/runtime projections', () => {
         })]);
 
         const separateLegs = createDirectMekRuntimeFixture('core-2026', 'unit:core-separate-leg-checks');
-        expect(hit(separateLegs, 'LL', 'Upper Leg Actuator', 'core-separate:left').accepted).toBeTrue();
-        expect(hit(separateLegs, 'RL', 'Hip', 'core-separate:right').accepted).toBeTrue();
+        expect(hit(separateLegs, 'LL', 'Upper Leg Actuator').accepted).toBeTrue();
+        expect(hit(separateLegs, 'RL', 'Hip').accepted).toBeTrue();
         expect(separateLegs.instance.query().mekPilotChecks()).toEqual([
             jasmine.objectContaining({ reason: 'Leg Actuator hit' }),
             jasmine.objectContaining({ reason: 'Hip hit' }),
@@ -2653,7 +2647,6 @@ describe('direct Mek entity/runtime projections', () => {
         const hit = (
             fixture: ReturnType<typeof createDirectMekRuntimeFixture>,
             systemType: 'Hip' | 'Upper Leg Actuator',
-            commandId: string,
         ) => fixture.instance.dispatch({
             type: 'hit-critical',
 
@@ -2662,7 +2655,7 @@ describe('direct Mek entity/runtime projections', () => {
             hits: 1,
             target: 'committed',
         });
-        const resolveChecks = (fixture: ReturnType<typeof createDirectMekRuntimeFixture>, prefix: string) => {
+        const resolveChecks = (fixture: ReturnType<typeof createDirectMekRuntimeFixture>) => {
             for (const check of fixture.instance.query().mekPilotChecks()) {
                 if (check.status !== 'pending') continue;
                 expect(fixture.instance.dispatch({
@@ -2674,8 +2667,8 @@ describe('direct Mek entity/runtime projections', () => {
                 }).accepted).toBeTrue();
             }
         };
-        const endTurn = (fixture: ReturnType<typeof createDirectMekRuntimeFixture>, commandId: string) => {
-            resolveChecks(fixture, `${commandId}:resolve`);
+        const endTurn = (fixture: ReturnType<typeof createDirectMekRuntimeFixture>) => {
+            resolveChecks(fixture);
             expect(fixture.instance.dispatch({
                 type: 'end-turn',
 
@@ -2691,9 +2684,9 @@ describe('direct Mek entity/runtime projections', () => {
         };
 
         const sameTurn = createDirectMekRuntimeFixture('total-warfare', 'unit:tw-same-turn-leg-damage');
-        endTurn(sameTurn, 'tw-same-turn:advance');
-        expect(hit(sameTurn, 'Upper Leg Actuator', 'tw-same-turn:actuator').accepted).toBeTrue();
-        expect(hit(sameTurn, 'Hip', 'tw-same-turn:hip').accepted).toBeTrue();
+        endTurn(sameTurn);
+        expect(hit(sameTurn, 'Upper Leg Actuator').accepted).toBeTrue();
+        expect(hit(sameTurn, 'Hip').accepted).toBeTrue();
         expect(movement(sameTurn)).toEqual(jasmine.objectContaining({
             permanentPsrModifier: 3,
             walkMp: 2,
@@ -2713,18 +2706,18 @@ describe('direct Mek entity/runtime projections', () => {
         expect(sameTurn.instance.snapshot().slots.get(slotFor(sameTurn, 'Hip').id)).toBeUndefined();
 
         const laterHip = createDirectMekRuntimeFixture('total-warfare', 'unit:tw-later-hip');
-        expect(hit(laterHip, 'Upper Leg Actuator', 'tw-later-hip:actuator').accepted).toBeTrue();
-        endTurn(laterHip, 'tw-later-hip:advance');
-        expect(hit(laterHip, 'Hip', 'tw-later-hip:hip').accepted).toBeTrue();
+        expect(hit(laterHip, 'Upper Leg Actuator').accepted).toBeTrue();
+        endTurn(laterHip);
+        expect(hit(laterHip, 'Hip').accepted).toBeTrue();
         expect(movement(laterHip)).toEqual(jasmine.objectContaining({
             permanentPsrModifier: 2,
             walkMp: 3,
         }));
 
         const laterActuator = createDirectMekRuntimeFixture('total-warfare', 'unit:tw-later-actuator');
-        expect(hit(laterActuator, 'Hip', 'tw-later-actuator:hip').accepted).toBeTrue();
-        endTurn(laterActuator, 'tw-later-actuator:advance');
-        expect(hit(laterActuator, 'Upper Leg Actuator', 'tw-later-actuator:actuator').accepted).toBeTrue();
+        expect(hit(laterActuator, 'Hip').accepted).toBeTrue();
+        endTurn(laterActuator);
+        expect(hit(laterActuator, 'Upper Leg Actuator').accepted).toBeTrue();
         expect(movement(laterActuator)).toEqual(jasmine.objectContaining({
             permanentPsrModifier: 3,
             walkMp: 2,
@@ -2928,7 +2921,7 @@ describe('direct Mek entity/runtime projections', () => {
                 permanentPsrModifier: 1,
             }));
 
-            for (const [index, panel] of panels.entries()) {
+            for (const panel of panels) {
                 const beforeArmor = fixture.instance.query().remainingArmor(panel.face.id);
                 expect(fixture.instance.dispatch({
                     type: 'damage-armor',

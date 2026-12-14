@@ -12,7 +12,7 @@
  * Data sourced from MegaMek Engine.java and BattleTech TM / TO rules.
  */
 
-import { TECH_ERA_DATA, TECH_ERAS, techEraIndexForYear, type TechEra } from './tech-era';
+import { TECH_ERA_DATA, techEraIndexForYear } from './tech-era';
 
 export {
     TECH_ERA_DATA,
@@ -303,11 +303,6 @@ export function approx(year: number): ApproxDate {
 export function techDateYear(date: TechDate): number | undefined {
     if (date == null) return undefined;
     return typeof date === 'number' ? date : date.year;
-}
-
-/** Whether a `TechDate` is approximate. */
-export function isTechDateApprox(date: TechDate): boolean {
-    return date != null && typeof date !== 'number';
 }
 
 /**

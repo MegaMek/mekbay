@@ -19,7 +19,7 @@
 /**
  * Canonical motive type identifiers.
  *
- * Based on MegaMek's `EntityMovementMode` enum (25 values).
+ * Based on MegaMek's `EntityMovementMode` enum.
  * These are the primary movement modes / chassis configurations:
  *
  * | Value            | Used By                                     |
@@ -51,36 +51,7 @@
  * | Wheel            | QuadVee vehicle-mode wheel motive           |
  * | Beast            | Beast-mounted infantry (TO:AU&E p.106)      |
  */
-export type MotiveType =
-  | 'None'
-  | 'Biped'
-  | 'Tripod'
-  | 'Quad'
-  | 'Tracked'
-  | 'Wheeled'
-  | 'Hover'
-  | 'VTOL'
-  | 'Naval'
-  | 'Hydrofoil'
-  | 'Submarine'
-  | 'WiGE'
-  | 'Leg'
-  | 'Motorized'
-  | 'Jump'
-  | 'UMU'
-  | 'Aerodyne'
-  | 'Spheroid'
-  | 'Aerospace'
-  | 'Airship'
-  | 'Station Keeping'
-  | 'Rail'
-  | 'MagLev'
-  | 'Track'
-  | 'Wheel'
-  | 'Beast';
-
-/** All canonical MotiveType values */
-export const ALL_MOTIVE_TYPES: readonly MotiveType[] = [
+export const ALL_MOTIVE_TYPES = [
   'None', 'Biped', 'Tripod', 'Quad',
   'Tracked', 'Wheeled', 'Hover', 'VTOL',
   'Naval', 'Hydrofoil', 'Submarine', 'WiGE',
@@ -88,121 +59,14 @@ export const ALL_MOTIVE_TYPES: readonly MotiveType[] = [
   'Aerodyne', 'Spheroid', 'Aerospace',
   'Airship', 'Station Keeping', 'Rail', 'MagLev',
   'Track', 'Wheel', 'Beast',
-];
-
-// ============================================================================
-// Motive Type Validation Sets
-//
-// Category-specific sets for parser validation. Each set contains only the
-// motive types valid for that entity family.
-// ============================================================================
+] as const;
+export type MotiveType = typeof ALL_MOTIVE_TYPES[number];
 
 /** Valid motive types for combat and support vehicles */
-export const VALID_VEHICLE_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
+const vehicleMotiveTypes = [
   'Tracked', 'Wheeled', 'Hover', 'WiGE',
   'Naval', 'Submarine', 'Hydrofoil',
   'VTOL', 'Rail', 'MagLev',
-]);
-
-/** Valid motive types for conventional infantry */
-export const VALID_INFANTRY_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Leg', 'Motorized', 'Jump', 'UMU',
-  'Hover', 'Wheeled', 'Tracked', 'VTOL',
-  'Submarine', 'Beast',
-]);
-
-/** Valid motive types for battle armor */
-export const VALID_BA_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Leg', 'Jump', 'VTOL', 'UMU',
-]);
-
-/** Valid motive types for conventional / aerospace fighters */
-export const VALID_AERO_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Aerodyne',
-]);
-
-/** Valid motive types for DropShips / SmallCraft */
-export const VALID_SPACECRAFT_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Aerodyne', 'Spheroid',
-]);
-
-/** Valid motive types for Meks (derived from chassis config) */
-export const VALID_MEK_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Biped', 'Quad', 'Tripod',
-]);
-
-/** Valid motive types for ProtoMeks */
-export const VALID_PROTOMEK_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Biped', 'Quad',
-]);
-
-/** Valid vehicle motive types for QuadVee vehicle mode */
-export const VALID_QUADVEE_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set<MotiveType>([
-  'Track', 'Wheel',
-]);
-
-// ============================================================================
-// Narrowed Motive Type Aliases & Type Guards
-//
-// These allow consumers to narrow from the broad `MotiveType` union to a
-// specific subset when working with a known entity family.  The signal stays
-// `signal<MotiveType>` (invariant), but downstream code can narrow via guards.
-// ============================================================================
-
-/** Motive types valid for combat and support vehicles */
-export type VehicleMotiveType = Extract<MotiveType, 'Tracked' | 'Wheeled' | 'Hover' | 'WiGE' | 'Naval' | 'Submarine' | 'Hydrofoil' | 'VTOL' | 'Rail' | 'MagLev'>;
-
-/** Motive types valid for conventional infantry */
-export type InfantryMotiveType = Extract<MotiveType, 'Leg' | 'Motorized' | 'Jump' | 'UMU' | 'Hover' | 'Wheeled' | 'Tracked' | 'VTOL' | 'Submarine' | 'Beast'>;
-
-/** Motive types valid for battle armor */
-export type BattleArmorMotiveType = Extract<MotiveType, 'Leg' | 'Jump' | 'VTOL' | 'UMU'>;
-
-/** Motive types valid for aerospace fighters */
-export type AeroMotiveType = Extract<MotiveType, 'Aerodyne'>;
-
-/** Motive types valid for DropShips / SmallCraft */
-export type SpacecraftMotiveType = Extract<MotiveType, 'Aerodyne' | 'Spheroid'>;
-
-/** Motive types valid for BattleMeks */
-export type MekMotiveType = Extract<MotiveType, 'Biped' | 'Quad' | 'Tripod'>;
-
-/** Motive types valid for ProtoMeks */
-export type ProtoMekMotiveType = Extract<MotiveType, 'Biped' | 'Quad'>;
-
-/** Motive types valid for QuadVee vehicle mode */
-export type QuadVeeMotiveType = Extract<MotiveType, 'Track' | 'Wheel'>;
-
-// ── Type guards ─────────────────────────────────────────────────────────────
-
-export function isVehicleMotiveType(m: MotiveType): m is VehicleMotiveType {
-  return VALID_VEHICLE_MOTIVE_TYPES.has(m);
-}
-
-export function isInfantryMotiveType(m: MotiveType): m is InfantryMotiveType {
-  return VALID_INFANTRY_MOTIVE_TYPES.has(m);
-}
-
-export function isBattleArmorMotiveType(m: MotiveType): m is BattleArmorMotiveType {
-  return VALID_BA_MOTIVE_TYPES.has(m);
-}
-
-export function isAeroMotiveType(m: MotiveType): m is AeroMotiveType {
-  return VALID_AERO_MOTIVE_TYPES.has(m);
-}
-
-export function isSpacecraftMotiveType(m: MotiveType): m is SpacecraftMotiveType {
-  return VALID_SPACECRAFT_MOTIVE_TYPES.has(m);
-}
-
-export function isMekMotiveType(m: MotiveType): m is MekMotiveType {
-  return VALID_MEK_MOTIVE_TYPES.has(m);
-}
-
-export function isProtoMekMotiveType(m: MotiveType): m is ProtoMekMotiveType {
-  return VALID_PROTOMEK_MOTIVE_TYPES.has(m);
-}
-
-export function isQuadVeeMotiveType(m: MotiveType): m is QuadVeeMotiveType {
-  return VALID_QUADVEE_MOTIVE_TYPES.has(m);
-}
+] as const satisfies readonly MotiveType[];
+export type VehicleMotiveType = typeof vehicleMotiveTypes[number];
+export const VALID_VEHICLE_MOTIVE_TYPES: ReadonlySet<MotiveType> = new Set(vehicleMotiveTypes);

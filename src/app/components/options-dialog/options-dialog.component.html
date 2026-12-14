@@ -418,22 +418,12 @@
               <div class="provider-actions">
                 @for (provider of linkableAuthProviders(); track provider.provider) {
                   <button
-                    class="bt-button provider-action-button provider-link-button"
-                    [attr.data-provider]="provider.provider"
+                    oauthProviderButton
+                    [provider]="provider.provider"
                     [disabled]="oauthActionInFlight() || !provider.enabled"
                     (click)="onLinkProvider(provider.provider)"
                   >
-                    <span class="provider-action-content">
-                      <span class="provider-icon-frame">
-                        <img
-                          class="provider-icon"
-                          [src]="'/images/' + provider.provider + '.svg'"
-                          alt=""
-                          aria-hidden="true"
-                        />
-                      </span>
-                      <span class="provider-action-label">Link {{ getProviderLabel(provider.provider) }}</span>
-                    </span>
+                    Link {{ getProviderLabel(provider.provider) }}
                   </button>
                 }
               </div>
@@ -449,38 +439,35 @@
               </div>
               <div class="provider-actions provider-login-launcher">
                 <button
-                  class="bt-button provider-action-button provider-login-button provider-login-launch-button"
+                  oauthProviderButton
+                  class="provider-login-button"
                   [disabled]="oauthActionInFlight() || !hasEnabledAuthProviders()"
                   (click)="showProviderSignInDialog()"
                 >
-                  <span class="provider-action-content">
-                    <span class="provider-login-launch-icon" aria-hidden="true">
-                      <svg fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                        <path
-                          d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                        <path
-                          d="M10 17l5-5-5-5"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                        <path
-                          d="M15 12H4"
-                          stroke="currentColor"
-                          stroke-width="2"
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                        />
-                      </svg>
-                    </span>
-                    <span class="provider-action-label">Choose Sign-In Provider</span>
-                  </span>
+                  <svg class="provider-login-launch-icon" aria-hidden="true" fill="none" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+                    <path
+                      d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M10 17l5-5-5-5"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                    <path
+                      d="M15 12H4"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    />
+                  </svg>
+                  Choose Sign-In Provider
                 </button>
               </div>
             }

@@ -64,9 +64,8 @@ export class HandheldWeaponRecordSheetLayout extends CompactRecordSheetLayout {
         return ['HANDHELD WEAPONS'];
     }
 
-    protected override drawPrintablePageChrome(page: SVGSVGElement, profile: RecordSheetPageProfile,
-        blocks: readonly SVGSVGElement[], entity?: BaseEntity): void {
-        super.drawPrintablePageChrome(page, profile, blocks, entity);
+    protected override drawPrintablePageChrome(page: SVGSVGElement, profile: RecordSheetPageProfile): void {
+        super.drawPrintablePageChrome(page, profile);
         const title = page.querySelector('.record-sheet-unit-title-frame > text');
         title?.setAttribute('x', formatNumber(115.432 * profile.horizontalScale));
         title?.setAttribute('y', formatNumber(26.541 * profile.verticalScale));

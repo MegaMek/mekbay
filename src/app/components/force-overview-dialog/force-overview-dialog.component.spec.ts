@@ -125,6 +125,22 @@ describe('ForceOverviewDialogComponent', () => {
       });
     });
 
+    it('shows the pilot after the AS unit name and highlights the composite damage column', () => {
+      TestBed.overrideProvider(DIALOG_DATA, { useValue: { force: { ...force, gameSystem: GameSystem.AS } } });
+      const fixture = TestBed.createComponent(ForceOverviewDialogComponent);
+      const component = fixture.componentInstance;
+      component.selectedSort.set('as.dmg._dmgM');
+      fixture.detectChanges();
+
+      const columns = component.forceTableColumns();
+      expect(columns.slice(0, 3).map(column => column.id)).toEqual(['icon', 'name', 'crew']);
+      expect(columns[2].header).toBe('Pilot');
+      expect(columns.find(column => column.id === 'pv')?.cellTemplate).toBeDefined();
+      expect(columns.find(column => column.id === 'damage')?.sortActive).toBeTrue();
+      expect(columns.some(column => column.id === 'sort-slot')).toBeFalse();
+      expect(columns.at(-1)?.id).toBe('specials');
+    });
+
     it('keeps persisted table mode and builds CBT unit columns', () => {
       const fixture = TestBed.createComponent(ForceOverviewDialogComponent);
       fixture.detectChanges();

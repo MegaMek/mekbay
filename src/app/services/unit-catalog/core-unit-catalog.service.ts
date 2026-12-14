@@ -21,7 +21,7 @@ import {
     type PreparedCoreCatalogSynchronization,
 } from './core-catalog-synchronizer';
 import { isUnitSummaryArray } from './core-catalog-generation';
-import { openStoredCoreUnitArchive, type CoreUnitArchive } from './core-unit-archive';
+import type { CoreUnitArchive } from './core-unit-archive';
 import type { CoreUnitsManifest } from './core-unit-manifest';
 import { buildStoredCoreContent } from './native-unit-source';
 import {
@@ -89,10 +89,13 @@ export class CoreUnitCatalogBackend {
         signal: AbortSignal,
     ): Promise<OpenedSourceArchive> {
         signal.throwIfAborted();
-        const bytes = await blob.arrayBuffer();
-        signal.throwIfAborted();
         // Cached sources only need the ZIP directory and requested entries. Avoid
         // worker startup here; catalog validation and compaction still use workers.
+        const [bytes, { openStoredCoreUnitArchive }] = await Promise.all([
+            blob.arrayBuffer(),
+            import('./core-unit-archive'),
+        ]);
+        signal.throwIfAborted();
         const archive = await openStoredCoreUnitArchive(bytes, manifest);
         signal.throwIfAborted();
         return Object.freeze({

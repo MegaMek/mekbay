@@ -250,47 +250,51 @@ export class UnitDetailsGeneralTabComponent {
     unit = input.required<UnitSummary>();
     forceMember = input<ForceMember>();
     private readonly railLayout = viewChild<ElementRef<HTMLElement>>('railLayout');
+
     /**
      * Side by side, the rail and the loadout share the panel's one scroll. Each column sticks at the offset where its end
      * just fits the view: a column that fits stays put, a taller one scrolls until its end shows.
      * Sticky offsets depend on each column's height, which CSS cannot read, so they are measured.
      */
-    private readonly stickyColumns = effect(onCleanup => {
-        const layout = this.railLayout()?.nativeElement;
-        const tab = layout?.parentElement;
-        const scroller = layout && scrollParent(layout);
-        if (!layout || !tab || !scroller) return;
-        // The notices stick to the bottom of the view and cover what is under them.
-        const notices = tab.nextElementSibling as HTMLElement | null;
-        const columns = [...layout.children] as HTMLElement[];
-        const heights = new Map<Element, number>();
-        const height = (element: Element | null) => element ? heights.get(element) ?? 0 : 0;
-        let frame: number | null = null;
-        const place = () => {
-            frame = null;
-            const style = getComputedStyle(tab);
-            const top = parseFloat(style.paddingTop);
-            const bottom = parseFloat(style.paddingBottom);
-            const view = height(scroller) - height(notices);
-            layout.style.setProperty('--column-fill', `${view - top - bottom}px`);
-            for (const column of columns) {
-                column.style.setProperty('--sticky-top', `${Math.min(top, view - bottom - height(column))}px`);
+    constructor() {
+        effect(onCleanup => {
+            const layout = this.railLayout()?.nativeElement;
+            const tab = layout?.parentElement;
+            const scroller = layout && scrollParent(layout);
+            if (!layout || !tab || !scroller) return;
+            // The notices stick to the bottom of the view and cover what is under them.
+            const notices = tab.nextElementSibling as HTMLElement | null;
+            const columns = [...layout.children] as HTMLElement[];
+            const heights = new Map<Element, number>();
+            const height = (element: Element | null) => element ? heights.get(element) ?? 0 : 0;
+            let frame: number | null = null;
+            const place = () => {
+                frame = null;
+                const style = getComputedStyle(tab);
+                const top = parseFloat(style.paddingTop);
+                const bottom = parseFloat(style.paddingBottom);
+                const view = height(scroller) - height(notices);
+                layout.style.setProperty('--column-fill', `${view - top - bottom}px`);
+                for (const column of columns) {
+                    column.style.setProperty('--sticky-top', `${Math.min(top, view - bottom - height(column))}px`);
+                }
+            };
+            const observer = new ResizeObserver(entries => {
+                // Only changed boxes are reported. Keep fractional heights so rounding cannot add a scrollbar.
+                for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0].blockSize);
+                // The column minimum can resize the observed panel, so apply it outside this delivery.
+                frame ??= requestAnimationFrame(place);
+            });
+            for (const element of [scroller, ...columns, ...(notices ? [notices] : [])]) {
+                observer.observe(element, { box: 'border-box' });
             }
-        };
-        const observer = new ResizeObserver(entries => {
-            // Only changed boxes are reported. Keep fractional heights so rounding cannot add a scrollbar.
-            for (const entry of entries) heights.set(entry.target, entry.borderBoxSize[0].blockSize);
-            // The column minimum can resize the observed panel, so apply it outside this delivery.
-            frame ??= requestAnimationFrame(place);
+            onCleanup(() => {
+                observer.disconnect();
+                if (frame !== null) cancelAnimationFrame(frame);
+            });
         });
-        for (const element of [scroller, ...columns, ...(notices ? [notices] : [])]) {
-            observer.observe(element, { box: 'border-box' });
-        }
-        onCleanup(() => {
-            observer.disconnect();
-            if (frame !== null) cancelAnimationFrame(frame);
-        });
-    });
+    }
+
     /** Another player's custom design names its creator among the sources. */
     readonly designer = computed(() => {
         const unit = this.unit();

@@ -6,6 +6,7 @@ import { load as loadYaml } from 'js-yaml';
 
 const {
     buildMegaMekUnitName,
+    parseYear,
     readMegaMekUnitFileMetadata,
 } = require('./lib/megamek-unit-file-metadata.ts') as typeof import('./lib/megamek-unit-file-metadata');
 
@@ -15,7 +16,7 @@ const {
 } = require('./lib/script-paths') as typeof import('./lib/script-paths');
 
 const {
-    writeDeterministicFile,
+    writeJsonFile,
 } = require('./lib/deterministic-output') as typeof import('./lib/deterministic-output');
 
 type JsonObject = Record<string, unknown>;
@@ -212,10 +213,6 @@ interface ResolvedFactionRatingProfile {
 }
 
 const USE_ERA_CODE_KEYS = false;
-const BEAUTIFY_OUTPUT = false;
-const JSON_INDENT = 2;
-const INLINE_JSON_ARRAY_MAX_ITEMS = 8;
-const INLINE_JSON_ARRAY_MAX_LENGTH = 40;
 const OUTPUT_DECIMAL_PLACES = 1;
 const WEIGHTED_AVAILABILITY_MIN_SCORE = 1;
 const WEIGHTED_AVAILABILITY_MAX_SCORE = 100;
@@ -348,16 +345,6 @@ function readYamlFile(filePath: string): JsonObject {
     }
 
     return parsed as JsonObject;
-}
-
-function parseYear(value: unknown): number | undefined {
-    if (value === undefined || value === null || value === '') {
-        return undefined;
-    }
-
-    const raw = String(value).trim();
-    const match = raw.match(/^(\d{4})/);
-    return match ? Number.parseInt(match[1], 10) : undefined;
 }
 
 function listFiles(dirPath: string, extension: string): string[] {
@@ -1453,7 +1440,6 @@ function addCompactAvailability(
 
         const eraKey = findEraKey(eras, availabilityYear);
         if (eraKey === undefined) {
-            // console.log(`[MegaMek Availability] skipping availability for ${availability.factionKey} in year ${availabilityYear} (${sourceLabel}) due to undefined era`);
             continue;
         }
 
@@ -2823,81 +2809,6 @@ function loadForceGeneratorData(
     };
 }
 
-function isJsonInlinePrimitive(value: unknown): value is string | number | boolean | null {
-    return value === null
-        || typeof value === 'string'
-        || typeof value === 'number'
-        || typeof value === 'boolean';
-}
-
-function tryFormatInlineJsonArray(value: unknown[]): string | undefined {
-    if (value.length === 0) {
-        return '[]';
-    }
-
-    if (value.length > INLINE_JSON_ARRAY_MAX_ITEMS || !value.every((entry) => isJsonInlinePrimitive(entry))) {
-        return undefined;
-    }
-
-    const rendered = `[${value.map((entry) => JSON.stringify(entry)).join(',')}]`;
-    return rendered.length <= INLINE_JSON_ARRAY_MAX_LENGTH ? rendered : undefined;
-}
-
-function formatJsonValue(value: unknown, indentLevel = 0): string | undefined {
-    if (value && typeof value === 'object' && typeof (value as { toJSON?: () => unknown }).toJSON === 'function') {
-        return formatJsonValue((value as { toJSON: () => unknown }).toJSON(), indentLevel);
-    }
-
-    if (Array.isArray(value)) {
-        const inlineArray = tryFormatInlineJsonArray(value);
-        if (inlineArray !== undefined) {
-            return inlineArray;
-        }
-
-        if (value.length === 0) {
-            return '[]';
-        }
-
-        const currentIndent = ' '.repeat(indentLevel * JSON_INDENT);
-        const nextIndent = ' '.repeat((indentLevel + 1) * JSON_INDENT);
-        const renderedItems = value.map((entry) => `${nextIndent}${formatJsonValue(entry, indentLevel + 1) ?? 'null'}`);
-        return `[\n`
-            + renderedItems.join(',\n')
-            + '\n'
-            + `${currentIndent}]`;
-    }
-
-    if (value && typeof value === 'object') {
-        const entries = Object.entries(value as Record<string, unknown>)
-            .map(([key, entryValue]) => [key, formatJsonValue(entryValue, indentLevel + 1)] as const)
-            .filter(([, renderedValue]) => renderedValue !== undefined);
-
-        if (entries.length === 0) {
-            return '{}';
-        }
-
-        const currentIndent = ' '.repeat(indentLevel * JSON_INDENT);
-        const nextIndent = ' '.repeat((indentLevel + 1) * JSON_INDENT);
-        const renderedEntries = entries.map(
-            ([key, renderedValue]) => `${nextIndent}${JSON.stringify(key)}: ${renderedValue}`,
-        );
-        return `{\n`
-            + renderedEntries.join(',\n')
-            + '\n'
-            + `${currentIndent}}`;
-    }
-
-    return JSON.stringify(value);
-}
-
-function writeJsonFile(filePath: string, data: unknown): void {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    const contents = BEAUTIFY_OUTPUT
-        ? formatJsonValue(data) ?? ''
-        : JSON.stringify(data);
-    writeDeterministicFile(filePath, `${contents}\n`, 'utf8');
-}
-
 function mergeCompactEraAvailabilityForWrite(
     current: Record<string, CompactEraAvailability>,
     incoming: Record<string, CompactEraAvailability>,
@@ -3049,7 +2960,6 @@ function remapWeightedEraAvailabilityToMulIds(
         }
 
         if (factionKey !== GENERAL_FACTION_KEY && skippedFactions.has(factionKey)) {
-            // console.log(`[MegaMek Availability] skipping MUL remap for faction ${factionKey} due to explicit -1 CSV mapping`);
             continue;
         }
 
@@ -3142,11 +3052,6 @@ function run(): void {
     );
 
     writeJsonFile(path.join(OUTPUT_DIR, 'factions-lite.json'), lightFactions);
-    // DEBUG ONLY
-    // writeJsonFile(
-    //     path.join(OUTPUT_DIR, 'availability_weighted.json'),
-    //     compactWeightedRecordsToArrayForWrite(weightedAvailability),
-    // );
     writeJsonFile(
         path.join(OUTPUT_DIR, 'mulized_availability_weighted.json'),
         compactWeightedRecordsToArrayForWrite(mulizedWeightedAvailability),

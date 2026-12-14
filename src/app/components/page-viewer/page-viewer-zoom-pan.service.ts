@@ -6,7 +6,6 @@ import {
     Injectable,
     type ElementRef,
     signal,
-    type WritableSignal,
     computed,
     DestroyRef,
     inject
@@ -28,9 +27,8 @@ import type { RecordSheetDoubleTapZoomResetMode } from '../../models/options.mod
  * - Multi-page side-by-side view when viewport allows
  */
 
-// Letter page dimensions in points (8.5 x 11 inches at 72 DPI)
+// Letter page width in points.
 export const PAGE_WIDTH = recordSheetPageProfile().width;
-export const PAGE_HEIGHT = recordSheetPageProfile().height;
 export const PAGE_GAP = 20; // Gap between pages in multi-page view
 
 const MIN_SCALE_ABSOLUTE = 0.1;
@@ -42,11 +40,6 @@ const DOUBLE_TAP_DISTANCE = 30;
 const WHEEL_PAGE_THRESHOLD_PX = 80;
 const WHEEL_GESTURE_IDLE_MS = 180;
 const TRANSFORM_IDLE_MS = 200;
-
-export interface PageDimensions {
-    width: number;
-    height: number;
-}
 
 export interface PageTransformTarget {
     wrapper: HTMLElement;
@@ -97,14 +90,6 @@ export class PageViewerZoomPanService {
 
     // Computed: whether the content is fully visible (at min zoom)
     readonly isFullyVisible = computed(() => this.scale() <= this.minScale() * 1.001);
-
-    // Computed: how many pages can fit side-by-side at current zoom
-    readonly pagesVisibleAtCurrentZoom = computed(() => {
-        const containerWidth = this.containerDimensions.width;
-        if (containerWidth <= 0) return 1;
-        const scaledPageWidth = this.pageWidth() * this.scale();
-        return Math.max(1, Math.floor((containerWidth + PAGE_GAP) / (scaledPageWidth + PAGE_GAP)));
-    });
 
     /**
      * Get state object compatible with SvgZoomPanService interface.

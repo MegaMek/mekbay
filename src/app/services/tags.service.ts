@@ -552,41 +552,6 @@ export class TagsService {
     }
 
     /**
-     * Remove a tag from units. Removes from both name and chassis tags.
-     */
-    public async removeTagFromUnits(units: UnitSummary[], tag: string): Promise<void> {
-        const tagData = await this.getTagData();
-        const { label: tagLabel, id: tagId } = this.normalizeTag(tag);
-        const now = Date.now();
-        const ops: TagOp[] = [];
-
-        // Track processed keys to avoid duplicate operations
-        const processedNameKeys = new Set<string>();
-        const processedChassisKeys = new Set<string>();
-
-        for (const unit of units) {
-            const unitKey = TagsService.getUnitTagKey(unit);
-            const chassisKey = TagsService.getChassisTagKey(unit);
-
-            // Remove from unit tags
-            if (!processedNameKeys.has(unitKey) && this.hasUnitTag(tagData, tagId, unitKey)) {
-                processedNameKeys.add(unitKey);
-                this.removeUnitTag(tagData, tagId, unitKey);
-                ops.push({ k: unitKey, t: tagLabel, c: TAG_CATEGORY.name, a: TAG_ACTION.remove, ts: now });
-            }
-
-            // Remove from chassis tags
-            if (!processedChassisKeys.has(chassisKey) && this.hasChassisTag(tagData, tagId, chassisKey)) {
-                processedChassisKeys.add(chassisKey);
-                this.removeChassisTag(tagData, tagId, chassisKey);
-                ops.push({ k: chassisKey, t: tagLabel, c: TAG_CATEGORY.chassis, a: TAG_ACTION.remove, ts: now });
-            }
-        }
-
-        await this.commitOps(tagData, ops, { timestamp: now, searchIndexChanged: true });
-    }
-
-    /**
      * Check if a tag exists in the specified tag type (case-insensitive).
      * @returns The actual tag label if it exists, or null if not found
      */
@@ -774,44 +739,6 @@ export class TagsService {
         }
 
         await this.commitOps(tagData, ops, { timestamp: now, searchIndexChanged: true });
-    }
-
-    /**
-     * Check if a tag is assigned at the chassis level for any of the given units.
-     */
-    public async isChassisTag(units: UnitSummary[], tag: string): Promise<boolean> {
-        const tagData = await this.getTagData();
-        const { id: tagId } = this.normalizeTag(tag);
-
-        for (const unit of units) {
-            const chassisKey = TagsService.getChassisTagKey(unit);
-            if (this.hasChassisTag(tagData, tagId, chassisKey)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Get the tag type for a specific tag on a unit.
-     * Returns 'chassis' if it's a chassis-wide tag, 'name' if unit-specific, or null if not found.
-     */
-    public async getTagType(unit: UnitSummary, tag: string): Promise<'chassis' | 'name' | null> {
-        const tagData = await this.getTagData();
-        const { id: tagId } = this.normalizeTag(tag);
-        const chassisKey = TagsService.getChassisTagKey(unit);
-
-        // Check chassis tags first
-        if (this.hasChassisTag(tagData, tagId, chassisKey)) {
-            return 'chassis';
-        }
-
-        // Check unit tags
-        if (this.hasUnitTag(tagData, tagId, TagsService.getUnitTagKey(unit))) {
-            return 'name';
-        }
-
-        return null;
     }
 
     // ================== Tag Document Helpers ==================

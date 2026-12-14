@@ -9,7 +9,6 @@ import {
   calculateArmorCost,
   calculateHeatNeutralRequirement,
   calculatePowerAmplifierWeight,
-  hasAnyEquipmentFlag,
   nextHalfTon,
 } from './common';
 import { amount, buildCostReport, multiplier, type EntityCostEntry, type EntityCostReport } from './cost-report';

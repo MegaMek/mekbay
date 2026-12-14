@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { ChangeDetectionStrategy, Component, type ElementRef, afterNextRender, inject, input, output, viewChild, type computed } from '@angular/core';
+import { ChangeDetectionStrategy, Component, type ElementRef, afterNextRender, inject, input, output, viewChild } from '@angular/core';
 import type { UnitSummary } from '../../models/unit-summary.model';
 import type { GameSystem } from '../../models/common.model';
 import { UnitCardCompactComponent } from '../unit-card-compact/unit-card-compact.component';

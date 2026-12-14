@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { ASUnitTypeCode } from '../models/unit-summary.model';
+import type { ASUnitTypeCode, UnitSummary } from '../models/unit-summary.model';
 
 /** Station-keeping ratings are stored in tenths. WarShips have thrust with an empty movement code. */
 export function asThrustPoints(value: number, mode: string, type?: ASUnitTypeCode): number | undefined {
@@ -17,6 +17,25 @@ export function formatMovement(value: number, suffix: string, useHex: boolean, t
     const unit = thrust !== undefined ? '' : useHex ? '<span class="hex-symbol">⬢</span>' : '″';
     const adjustment = alternate === undefined ? '' : `(${asThrustPoints(alternate, suffix, type) ?? distance(alternate)})`;
     return `${thrust ?? distance(value)}${adjustment}${unit}${suffix}`;
+}
+
+export function formatASMovement(unit: UnitSummary, useHex: boolean): string {
+    const mvm = unit.as.MVm;
+    if (!mvm) return unit.as.MV ?? '';
+
+    const entries = Object.entries(mvm)
+        .filter(([, value]) => typeof value === 'number' && value > 0) as Array<[string, number]>;
+
+    if (entries.length === 0) return unit.as.MV ?? '';
+
+    return entries
+        .sort((a, b) => {
+            if (a[0] === '') return -1;
+            if (b[0] === '') return 1;
+            return 0;
+        })
+        .map(([mode, inches]) => formatMovement(inches, mode, useHex, unit.as.TP))
+        .join('/');
 }
 
 export function isAerospace(type: ASUnitTypeCode, movementModes: Readonly<Record<string, number>>): boolean {

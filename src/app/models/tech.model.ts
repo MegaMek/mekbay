@@ -5,7 +5,6 @@
 import type { UnitSummary } from "./unit-summary.model";
 
 export type TechBase = 'Inner Sphere' | 'Clan';
-export type TechBaseAvailability = 'IS' | 'Clan' | 'All';
 
 export type UnitTechBaseDisplay = TechBase | `Mixed (${TechBase})`;
 

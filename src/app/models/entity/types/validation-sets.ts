@@ -18,11 +18,6 @@ export const VALID_FUEL_TYPES = new Set<string>(ICE_FUEL_TYPES);
 /** Canonical system manufacturer/model keys (from MegaMek's System enum) */
 export type SystemManufacturerKey = 'CHASSIS' | 'ENGINE' | 'ARMOR' | 'JUMP_JET' | 'COMMUNICATIONS' | 'TARGETING';
 
-/** The 6 canonical keys */
-export const VALID_SYSTEM_MANUFACTURER_KEYS = new Set<SystemManufacturerKey>([
-  'CHASSIS', 'ENGINE', 'ARMOR', 'JUMP_JET', 'COMMUNICATIONS', 'TARGETING',
-]);
-
 /**
  * Normalize variant key forms to canonical keys.
  * MegaMek-resaved files always use the uppercase canonical form, but older
@@ -65,11 +60,3 @@ export const VALID_TECH_BASE_STRINGS = new Set([
   'Mixed (Clan Chassis) Experimental',
   'Mixed (Clan Chassis) Unofficial',
 ]);
-
-/** Valid BA weight classes */
-export const VALID_BA_WEIGHT_CLASSES = new Set([
-  'PA(L)', 'Light', 'Medium', 'Heavy', 'Assault',
-]);
-
-/** Valid design type codes for DropShips */
-export const VALID_DESIGN_TYPE_CODES = new Set([0, 1]);

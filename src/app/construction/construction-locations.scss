@@ -1,0 +1,387 @@
+@use '../styles/wedged-panel' as wedge;
+
+.construction-workspace {
+  min-width: 0;
+  overflow: auto;
+  padding: 16px;
+  background: var(--background-color);
+}
+
+.loadout-view > .construction-workspace,
+.topology-view > .construction-workspace {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 20px;
+
+  > .location-grid,
+  > construction-topology {
+    flex-shrink: 0;
+    width: 100%;
+  }
+}
+
+.location-grid {
+  display: grid;
+  grid-template-columns: repeat(var(--location-columns, 1), minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+@media (min-width: 901px) {
+  .loadout-view > .construction-workspace > .location-grid:not(.list-grid):not(.building-grid) {
+    grid-template-columns: repeat(var(--location-columns, 1), minmax(0, 280px));
+    justify-content: center;
+    // Share spare height with the tray's auto margin, keeping its space reserved.
+    margin-top: auto;
+  }
+}
+
+.location-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.location-grid.list-grid {
+  max-width: 760px;
+  margin-inline: auto;
+}
+
+.location-grid.building-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+
+  .location-column {
+    display: contents;
+  }
+}
+
+.building-floor-title {
+  margin: 0 0 -10px;
+  color: var(--bt-yellow);
+  font-size: 14px;
+}
+
+@media (min-width: 1181px) {
+  .mek-grid .location-column:first-child,
+  .mek-grid .location-column:last-child {
+    padding-top: 72px;
+  }
+}
+
+.mek-grid.compact-grid .location-column:first-child,
+.mek-grid.compact-grid .location-column:last-child {
+  padding-top: 0;
+}
+
+.location-card {
+  @include wedge.panel;
+}
+
+.mek-grid [data-location='RA'],
+.mek-grid [data-location='RT'],
+.mek-grid [data-location='RL'],
+.mek-grid [data-location='FRL'],
+.mek-grid [data-location='RRL'] {
+  --wedge-right: 0px;
+}
+
+.mek-grid [data-location='LA'],
+.mek-grid [data-location='LT'],
+.mek-grid [data-location='LL'],
+.mek-grid [data-location='FLL'],
+.mek-grid [data-location='RLL'] {
+  --wedge-left: 0px;
+}
+
+.location-card.selected-location {
+  --location-border: var(--bt-yellow);
+}
+
+.location-card.invalid-donor {
+  --location-border: var(--danger);
+}
+
+.location-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  text-align: left;
+  width: 100%;
+  @include wedge.inner-clip;
+  min-height: 27px;
+  padding-block: 4px;
+  padding-inline: max(8px, var(--wedge-left)) max(8px, var(--wedge-right));
+  background: var(--background-color-menu);
+  border: 0;
+  border-bottom: 1px solid #ffffff30;
+}
+
+.location-title span {
+  font-size: 11px;
+  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.35px;
+}
+
+.location-name {
+  margin-right: auto;
+}
+
+.location-title .case-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 4px;
+  color: black;
+  background: var(--bt-yellow);
+  font-size: 9px;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+
+.selected-location .location-title {
+  color: var(--bt-yellow);
+  background: var(--bt-yellow-background);
+}
+
+.location-defense {
+  padding: 3px 8px 0;
+}
+
+.defense-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  color: #bbb;
+  font-size: 9px;
+}
+
+.defense-label b {
+  font-size: 12px;
+  color: #ddd;
+  font-variant-numeric: tabular-nums;
+}
+
+.defense-label small {
+  font-size: 9px;
+  color: #777;
+  font-weight: 400;
+}
+
+.structure-label {
+  border-top: 1px solid #fff1;
+  padding: 4px 0;
+  min-height: 29px;
+  align-items: center;
+  gap: 4px;
+}
+
+.structure-label > span {
+  margin-right: auto;
+}
+.structure-label > b {
+  white-space: nowrap;
+}
+.structure-label .structure-disclosure {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+}
+.structure-repair-button {
+  min-height: 20px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.location-config {
+  margin: 0;
+  font-size: 9px;
+  color: var(--text-color-secondary);
+}
+
+.location-config summary {
+  cursor: pointer;
+  list-style: none;
+  display: block;
+}
+
+.location-config summary::-webkit-details-marker {
+  display: none;
+}
+
+.location-config summary:focus-visible {
+  outline: 1px solid var(--bt-yellow);
+  outline-offset: -2px;
+}
+
+.location-config[open] > label:first-of-type {
+  border-top: 1px solid var(--line);
+}
+
+.location-config[open] {
+  padding-bottom: 8px;
+}
+
+.location-config label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 0;
+}
+
+.location-config select,
+.location-config input:not(.bt-checkbox) {
+  font-size: 10px;
+  width: 100%;
+}
+
+.location-config select {
+  padding-block: 5px;
+}
+
+// A patchwork location's own armor, directly under its armor points.
+.location-armor-material {
+  padding-bottom: 4px;
+}
+
+// The whole unit's materials: a location's frame, but white and with every corner cut, because it is no location.
+@mixin all-corners-cut($inset) {
+  clip-path: polygon(
+    calc(var(--wedge-left) - #{$inset}) 0,
+    calc(100% - var(--wedge-right) + #{$inset}) 0,
+    100% calc(var(--wedge-right) - #{$inset}),
+    100% calc(100% - var(--wedge-right) + #{$inset}),
+    calc(100% - var(--wedge-right) + #{$inset}) 100%,
+    calc(var(--wedge-left) - #{$inset}) 100%,
+    0 calc(100% - var(--wedge-left) + #{$inset}),
+    0 calc(var(--wedge-left) - #{$inset})
+  );
+}
+
+.unit-materials {
+  @include wedge.panel;
+  @include all-corners-cut(0px);
+  --location-border: #fff;
+  color: #bbb;
+  font-size: 9px;
+
+  &::before {
+    @include all-corners-cut(0.6px);
+  }
+}
+
+.unit-materials .location-title {
+  color: var(--text-color);
+}
+
+// minmax(0, …) lets a cost that does not fit beside its caption wrap under it instead of widening the card.
+.unit-materials-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  padding: 6px 8px 10px;
+}
+
+// One material per line, so long names fit the card: caption and cost, then the control.
+.unit-materials label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 6px;
+  text-transform: uppercase;
+}
+
+// The auto margin keeps a wrapped cost on the right, where the others sit.
+.material-cost {
+  margin-left: auto;
+  color: var(--text-color);
+  font-size: inherit;
+  font-variant-numeric: tabular-nums;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.unit-materials select {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding-block: 5px;
+  font-size: 10px;
+}
+
+.location-config .case-opt-out {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.location-config .case-opt-out input {
+  flex-shrink: 0;
+}
+.case-description {
+  margin: 2px 0 4px;
+  line-height: 1.4;
+}
+.location-case-config {
+  padding: 6px 8px;
+}
+
+.location-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px;
+  color: var(--text-color-secondary);
+  font-size: 10px;
+}
+
+.location-controls:has(label) {
+  padding-block: 4px 8px;
+}
+
+.location-actuator,
+.location-case-control {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.4;
+}
+
+.location-actuator input {
+  flex-shrink: 0;
+}
+
+.location-case-control select {
+  flex: 1;
+  min-width: 0;
+  padding-block: 5px;
+  font-size: inherit;
+}
+
+.location-case-control select.warning {
+  --select-text-color: var(--bt-yellow);
+  --select-border-color: var(--bt-yellow);
+}
+
+.case-warning {
+  margin: 0;
+  color: var(--bt-yellow);
+  font-size: 9px;
+  line-height: 1.4;
+}
+
+.equipment-warning-icon {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+  color: var(--bt-yellow);
+}

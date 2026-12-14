@@ -7,7 +7,6 @@ import { DialogRef, DIALOG_DATA } from '@angular/cdk/dialog';
 import type { CommandAbility } from '../../models/command-abilities.model';
 import { type PilotAbility, type ASCustomPilotAbility, formatSummaryMovement, getAbilityDetails } from '../../models/pilot-abilities.model';
 import { formatRulesReference, type GameSystem, type RulesReference } from '../../models/common.model';
-import type { GameService } from '../../services/game.service';
 import { OptionsService } from '../../services/options.service';
 import type { FormationWideAbility } from '../../utils/formation/formation-type.model';
 

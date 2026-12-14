@@ -99,13 +99,12 @@
 }
 
 .options-nav-heading {
-  padding: 0 16px 8px;
+  padding: 12px 16px 8px;
   font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--text-color-tertiary);
-  padding-top: 12px;
 }
 
 .options-nav-item {
@@ -136,9 +135,7 @@
   background-color: var(--background-color-light);
 }
 
-.options-nav-item:hover .options-nav-label,
-.options-nav-item:focus-visible .options-nav-label,
-.options-nav-item.active .options-nav-label {
+.options-nav-item:is(:hover, :focus-visible, .active) .options-nav-label {
   color: var(--bt-yellow);
 }
 
@@ -299,10 +296,7 @@
   gap: .5rem;
 }
 
-.option-row label,
-.option-row span,
-.option-row strong,
-.option-row div {
+.option-row :is(label, span, strong, div) {
   min-width: 0;
 }
 
@@ -448,41 +442,6 @@
   outline-offset: -2px;
 }
 
-.account-summary-row {
-  display: flex;
-  align-items: baseline;
-  gap: 0.4em;
-  padding: 4px 0;
-  flex-direction: row;
-  flex-wrap: wrap;
-}
-
-.account-summary-label {
-  color: var(--text-color-secondary);
-  font-size: 0.8rem;
-}
-
-.sensitive-input-wrapper {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-}
-
-.sensitive-input-wrapper .bt-input {
-  flex: 1;
-  min-width: 0;
-  padding-right: 40px;
-}
-
-.sensitive-input-wrapper.uuid-visible .bt-input {
-  padding-right: 72px;
-}
-
-.sensitive-input-wrapper .bt-input.user-uuid-input-readonly {
-  color: var(--text-color-secondary);
-  cursor: text;
-}
-
 .option-col {
   display: flex;
   flex-direction: column;
@@ -529,16 +488,6 @@ input:not([type='checkbox']) {
   font-size: 0.82rem;
   color: var(--text-color-secondary);
   transition: color 0.2s;
-}
-
-.account-logout-block {
-  gap: 8px;
-}
-
-.account-logout-actions {
-  display: flex;
-  justify-content: flex-start;
-  padding: 0 4px;
 }
 
 .description p {
@@ -595,17 +544,6 @@ input:not([type='checkbox']) {
 
 .log-error {
   color: #d32f2f;
-}
-
-.small-label {
-  font-size: 0.8rem;
-  color: var(--text-color-secondary);
-}
-
-.readonly-value {
-  font-family: monospace;
-  font-size: 0.92rem;
-  user-select: all;
 }
 
 .subscribed-tags-list,
@@ -694,157 +632,6 @@ input:not([type='checkbox']) {
   padding: 0.25rem;
 }
 
-.linked-provider-info {
-  min-width: 0;
-  flex: 1 1 10rem;
-}
-
-.linked-provider-title {
-  font-weight: 700;
-}
-
-.provider-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  min-width: 0;
-}
-
-.provider-icon-frame {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.06);
-  flex-shrink: 0;
-}
-
-.provider-icon {
-  display: block;
-  width: 16px;
-  height: 16px;
-}
-
-.provider-brand[data-provider="google"] .provider-icon-frame,
-.provider-action-button[data-provider="google"] .provider-icon-frame {
-  background: #ffffff;
-  border-color: #dadce0;
-}
-
-.provider-brand[data-provider="apple"] .provider-icon-frame,
-.provider-action-button[data-provider="apple"] .provider-icon-frame {
-  background: #111111;
-  border-color: #2c2c2c;
-}
-
-.provider-brand[data-provider="discord"] .provider-icon-frame,
-.provider-action-button[data-provider="discord"] .provider-icon-frame {
-  background: #5865f2;
-  border-color: #6e79ff;
-}
-
-.linked-provider-primary {
-  margin-top: 0.15em;
-}
-
-.linked-provider-meta {
-  margin-top: 0.15em;
-  font-size: 0.8rem;
-  color: var(--text-color-secondary);
-}
-
-.linked-provider-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 0.5em;
-  margin-left: auto;
-  max-width: 100%;
-}
-
-.provider-actions {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  align-items: stretch;
-  gap: 0.75rem;
-  padding: 0 0.25rem;
-}
-
-.provider-login-launcher {
-  grid-template-columns: minmax(220px, 360px);
-  justify-content: center;
-}
-
-.provider-action-button {
-  width: 100%;
-  min-height: 40px;
-  min-width: 0;
-  padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 8px;
-  background-image: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.32);
-  color: var(--text-color);
-  overflow: hidden;
-}
-
-.provider-action-button:hover:not(:disabled),
-.provider-action-button:focus-visible:not(:disabled) {
-  background-image: none;
-}
-
-.provider-action-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-  box-shadow: none;
-}
-
-.provider-link-button {
-  box-shadow: none;
-}
-
-.provider-login-button {
-  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
-}
-
-.provider-login-launch-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-}
-
-.provider-login-launch-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.provider-action-content {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.75rem;
-  width: 100%;
-  min-width: 0;
-  padding: 0 14px;
-}
-
-.provider-action-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-@media (max-width: 520px) {
-  .provider-actions {
-    grid-template-columns: 1fr;
-  }
-}
-
 @media (max-width: 380px) {
   .options-mobile-detail .option-row:has(> label + select) {
     display: flex;
@@ -857,78 +644,6 @@ input:not([type='checkbox']) {
     min-width: 0;
     max-width: none;
   }
-}
-
-.oauth-description-block {
-  padding: 0 0.25rem;
-  margin-top: 0;
-}
-
-.provider-action-button .provider-icon-frame {
-  width: 18px;
-  height: 18px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-}
-
-.provider-action-button .provider-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.provider-action-button[data-provider="google"] {
-  border-color: #dadce0;
-  background: #ffffff;
-  color: #1f1f1f;
-}
-
-.provider-action-button[data-provider="google"]:hover:not(:disabled),
-.provider-action-button[data-provider="google"]:focus-visible:not(:disabled) {
-  border-color: #c7cdd3;
-  background: #f8fafd;
-  color: #1f1f1f;
-}
-
-.provider-action-button[data-provider="google"]:focus-visible {
-  outline: 2px solid #4285f4;
-  outline-offset: 2px;
-}
-
-.provider-action-button[data-provider="apple"] {
-  border-color: #2c2c2c;
-  background: #000000;
-  color: #ffffff;
-}
-
-.provider-action-button[data-provider="apple"]:hover:not(:disabled),
-.provider-action-button[data-provider="apple"]:focus-visible:not(:disabled) {
-  border-color: #3a3a3a;
-  background: #161616;
-  color: #ffffff;
-}
-
-.provider-action-button[data-provider="apple"]:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.7);
-  outline-offset: 2px;
-}
-
-.provider-action-button[data-provider="discord"] {
-  border-color: #6f79f7;
-  background: #5865f2;
-  color: #ffffff;
-}
-
-.provider-action-button[data-provider="discord"]:hover:not(:disabled),
-.provider-action-button[data-provider="discord"]:focus-visible:not(:disabled) {
-  border-color: #7b84fb;
-  background: #4752c4;
-  color: #ffffff;
-}
-
-.provider-action-button[data-provider="discord"]:focus-visible {
-  outline: 2px solid rgba(111, 121, 247, 0.75);
-  outline-offset: 2px;
 }
 
 .empty-state {
@@ -949,70 +664,10 @@ input:not([type='checkbox']) {
   margin: 0 0.1em;
 }
 
-.sensitive-copy,
-.sensitive-toggle {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  margin: auto 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: #999;
-  cursor: pointer;
-  transition: color 0.2s;
-  line-height: 1;
-  z-index: 1;
-}
-
-.sensitive-copy {
-  right: 36px;
-}
-
-.sensitive-toggle {
-  right: 4px;
-}
-
-.sensitive-copy svg,
-.sensitive-toggle svg {
-  width: 20px;
-  height: 20px;
-}
-
-.sensitive-copy:hover,
-.sensitive-toggle:hover {
-  color: var(--text-color);
-}
-
-.sensitive-copy:disabled {
-  cursor: default;
-  opacity: 0.45;
-}
-
 hr {
   width: 100%;
   margin: 0.25rem 0 0.5rem;
   border: none;
   border-top: 1px solid var(--border-color);
   opacity: 0.7;
-}
-
-.account-display-name-field {
-  width: min(36rem, 100%);
-}
-
-.account-display-name-field .field-input {
-  padding-right: 36px;
-}
-
-.account-display-name-field .random-button {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
 }

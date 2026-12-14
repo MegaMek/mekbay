@@ -14,7 +14,7 @@ import { ForceWorkspaceStateService } from '../../services/force-workspace-state
 import { ForceWorkspaceCommandsService } from '../../services/force-workspace-commands.service';
 import { shareUrlWithClipboardFallback } from '../../utils/clipboard.util';
 import { FloatingOverlayService } from '../../services/floating-overlay.service';
-import { SwipeDirective, type SwipeEndEvent, type SwipeMoveEvent, type SwipeStartEvent } from '../../directives/swipe.directive';
+import { SwipeDirective, type SwipeEndEvent, type SwipeMoveEvent } from '../../directives/swipe.directive';
 import { LongPressDirective } from '../../directives/long-press.directive';
 import { ASForceUnit } from '../../models/as-force-unit.model';
 import { GameSystem } from '../../models/common.model';
@@ -45,7 +45,6 @@ import {
     resolveForceMemberCatalogSummary,
     type ForceMember,
 } from '../../models/force-member.model';
-import { DEFAULT_GUNNERY_SKILL, DEFAULT_PILOTING_SKILL } from '../../models/crew-member.model';
 import { effectiveEntityPilotingSkill } from '../../models/entity/utils/battle-value/skill-facts';
 import { OptionsService } from '../../services/options.service';
 import { forceMemberConditionDisplays } from '../../utils/force-member-conditions.util';
@@ -680,7 +679,7 @@ export class UnitDetailsDialogComponent {
         return this.sheetTabRef()?.isZoomPanActive() ?? false;
     }
 
-    public onSwipeStart(event: SwipeStartEvent): void {
+    public onSwipeStart(): void {
         if (this.isSwipeAnimating()) return;
         this.floatingOverlayService.hide();
         this.isSwiping.set(true);

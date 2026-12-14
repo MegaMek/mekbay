@@ -187,6 +187,14 @@ export function createUnitInstanceId(): string {
     return `unit:${uuidv4()}`;
 }
 
+export function emptyLocationRuntimeState(): LocationRuntimeState {
+    return Object.freeze({
+        internalDamage: 0,
+        armorDamage: Object.freeze([]),
+        conditions: new ImmutableIndex<MekLocationConditionKey, number>([]),
+    });
+}
+
 export function emptyPendingCombatOverlay(): PendingCombatOverlay {
     return Object.freeze({
         locationInternalDamage: new ImmutableIndex<LocationId, number>([]),

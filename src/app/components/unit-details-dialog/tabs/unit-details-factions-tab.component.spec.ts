@@ -11,7 +11,6 @@ import type { Faction } from '../../../models/factions.model';
 import type { MegaMekWeightedAvailabilityRecord } from '../../../models/megamek/availability.model';
 import { MULFACTION_EXTINCT } from '../../../models/mulfactions.model';
 import type { Options } from '../../../models/options.model';
-import type { UnitSummary } from '../../../models/unit-summary.model';
 import { MulAvailabilityIndex } from '../../../utils/mul-availability-index';
 import { DataService } from '../../../services/data.service';
 import { OptionsService } from '../../../services/options.service';
@@ -97,7 +96,6 @@ describe('UnitDetailsFactionTabComponent', () => {
     };
     const unitAvailabilitySourceMock = {
         useMegaMekAvailability: jasmine.createSpy('useMegaMekAvailability').and.callFake(() => useMegaMekAvailability),
-        getUnitAvailabilityKey: jasmine.createSpy('getUnitAvailabilityKey'),
         getFactionEraUnitIds: jasmine.createSpy('getFactionEraUnitIds'),
     };
 
@@ -118,7 +116,6 @@ describe('UnitDetailsFactionTabComponent', () => {
         dataServiceMock.getFactions.calls.reset();
         dataServiceMock.getMegaMekAvailabilityRecordForUnit.calls.reset();
         unitAvailabilitySourceMock.useMegaMekAvailability.calls.reset();
-        unitAvailabilitySourceMock.getUnitAvailabilityKey.calls.reset();
         unitAvailabilitySourceMock.getFactionEraUnitIds.calls.reset();
 
         TestBed.configureTestingModule({
@@ -158,7 +155,6 @@ describe('UnitDetailsFactionTabComponent', () => {
         expect(dataServiceMock.getMegaMekAvailabilityRecordForUnit).toHaveBeenCalledWith(unit);
         expect(unitAvailabilitySourceMock.useMegaMekAvailability).toHaveBeenCalled();
         expect(unitAvailabilitySourceMock.getFactionEraUnitIds).not.toHaveBeenCalled();
-        expect(unitAvailabilitySourceMock.getUnitAvailabilityKey).not.toHaveBeenCalled();
 
         const viewModel = fixture.componentInstance.factionAvailability();
         expect(viewModel[0].factions.find((faction) => faction.name === 'Draconis Combine')?.megaMekTooltip).toEqual([
@@ -469,7 +465,6 @@ describe('UnitDetailsFactionTabComponent', () => {
         ]);
         expect(viewModel[1].factions[0].megaMekTooltip).toBeNull();
         expect(unitAvailabilitySourceMock.getFactionEraUnitIds).not.toHaveBeenCalled();
-        expect(unitAvailabilitySourceMock.getUnitAvailabilityKey).not.toHaveBeenCalled();
     });
 
     it('switches between the grid and restored list layouts', () => {

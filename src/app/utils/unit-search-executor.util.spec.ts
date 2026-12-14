@@ -31,7 +31,6 @@ const kernelDependencies: UnitFilterKernelDependencies = {
   unitMatchesAvailabilityFrom: () => false,
   unitMatchesAvailabilityRarity: () => false,
   getForcePackLookupSet: () => undefined,
-  getAvailabilityLookupKey: unit => unit.uuid,
 };
 
 function createUnit(overrides: Pick<UnitSummary, 'name' | 'chassis' | 'model' | 'tons'>): UnitSummary {
@@ -91,6 +90,17 @@ function executeQuery(
 }
 
 describe('unit-search-executor', () => {
+  it('uses UUIDs to filter units with the same name by availability', () => {
+    const first = createEmptyUnit({ name: 'Same name' });
+    const second = createEmptyUnit({ name: 'Same name' });
+    const results = applyFilterStateToUnits({
+      units: [first, second],
+      state: {},
+      dependencies: { ...kernelDependencies, getUnitIdsForExternalFilters: () => new Set([second.uuid]) },
+    });
+    expect(results).toEqual([second]);
+  });
+
   it('uses installed counts, nested bay weapons and aliases in every equipment search', () => {
     const ship = createEmptyUnit({
       name: 'Test ship',
@@ -133,7 +143,7 @@ describe('unit-search-executor', () => {
       }
       const state = tokensToFilterState(parseSemanticQueryAST(query, GameSystem.CBT).tokens, GameSystem.CBT, {});
       if (state['componentName'].countableTokens) {
-        expect(filterStateToSemanticText(state, '', GameSystem.CBT, {})).toBe(query);
+        expect(filterStateToSemanticText(state, '', {})).toBe(query);
       }
       const facetUnits = applyFilterStateToUnits({ units, state, dependencies: kernelDependencies });
       expect(new Set(facetUnits.map(unit => unit.uuid))).withContext(query).toEqual(new Set(expected.map(unit => unit.uuid)));
@@ -245,15 +255,7 @@ describe('unit-search-executor', () => {
         units,
         state: restoredState,
         dependencies: {
-          getProperty,
-          getAdjustedBV: (unit) => unit.bv,
-          getAdjustedPV: (unit) => unit.as.PV,
-          getUnitIdsForExternalFilters: () => null,
-          getPositiveFactionNames: () => [],
-          unitMatchesAvailabilityFrom: () => false,
-          unitMatchesAvailabilityRarity: () => false,
-          getForcePackLookupSet: () => undefined,
-          getAvailabilityLookupKey: (unit) => unit.name,
+          ...kernelDependencies,
           ...(activeIndex
             ? {
                 getIndexedUnitIds: (key: string, value: string) => activeIndex.getIndexedUnitIds(key, value),
@@ -349,22 +351,12 @@ describe('unit-search-executor', () => {
         const filtered = applyFilterStateToUnits({
           units,
           state,
-          dependencies: {
-            getProperty,
-            getAdjustedBV: (unit) => unit.bv,
-            getAdjustedPV: (unit) => unit.as.PV,
-            getUnitIdsForExternalFilters: () => null,
-            getPositiveFactionNames: () => [],
-            unitMatchesAvailabilityFrom: () => false,
-            unitMatchesAvailabilityRarity: () => false,
-            getForcePackLookupSet: () => undefined,
-            getAvailabilityLookupKey: (unit) => unit.name,
-          },
+          dependencies: kernelDependencies,
         });
         expect(filtered.map((unit) => unit.loadIssues.length))
           .withContext(query)
           .toEqual(jasmine.arrayWithExactContents(counts));
-        const serialized = filterStateToSemanticText(state, '', GameSystem.CBT, {});
+        const serialized = filterStateToSemanticText(state, '', {});
         expect(executeQuery(units, serialized).map((unit) => unit.loadIssues.length))
           .withContext(`${query} serialized as ${serialized}`)
           .toEqual(jasmine.arrayWithExactContents(counts));
@@ -391,17 +383,6 @@ describe('unit-search-executor', () => {
     const medium = createEmptyUnit({ name: 'Medium', heat: 20, dissipation: 20, _dissipationEfficiency: 20 });
     const high = createEmptyUnit({ name: 'High', heat: 40, dissipation: 40, _dissipationEfficiency: 40 });
     const units = [nonHeat, zero, medium, high];
-    const dependencies = {
-      getProperty,
-      getAdjustedBV: (unit: UnitSummary) => unit.bv,
-      getAdjustedPV: (unit: UnitSummary) => unit.as.PV,
-      getUnitIdsForExternalFilters: () => null,
-      getPositiveFactionNames: () => [],
-      unitMatchesAvailabilityFrom: () => false,
-      unitMatchesAvailabilityRarity: () => false,
-      getForcePackLookupSet: () => undefined,
-      getAvailabilityLookupKey: (unit: UnitSummary) => unit.name,
-    };
 
     for (const [key, semanticKey] of [
       ['heat', 'heat'],
@@ -430,7 +411,7 @@ describe('unit-search-executor', () => {
         for (const { expected, ...filter } of cases) {
           const results = applyFilterStateToUnits({
             units,
-            dependencies,
+            dependencies: kernelDependencies,
             state: { [key]: { interactedWith: true, ...filter } },
           });
           expect(results).withContext(JSON.stringify(filter)).toEqual(expected);
@@ -457,7 +438,7 @@ describe('unit-search-executor', () => {
     it('still applies other filters to units that pass a heat filter', () => {
       const results = applyFilterStateToUnits({
         units: [nonHeat],
-        dependencies,
+        dependencies: kernelDependencies,
         state: {
           dissipation: { interactedWith: true, value: [0, 10] },
           armor: { interactedWith: true, value: [0, 50] },
@@ -472,7 +453,7 @@ describe('unit-search-executor', () => {
       expect(
         applyFilterStateToUnits({
           units: [missing, zero],
-          dependencies,
+          dependencies: kernelDependencies,
           state: { 'as.TMM': { interactedWith: true, value: [0, 10] } },
         }),
       ).toEqual([zero]);
@@ -696,15 +677,8 @@ describe('unit-search-executor', () => {
         },
       },
       dependencies: {
+        ...kernelDependencies,
         getProperty: (unit, key) => (key === 'as.specials' ? unit.as.specials : undefined),
-        getAdjustedBV: (unit) => unit.bv,
-        getAdjustedPV: (unit) => unit.as.PV,
-        getUnitIdsForExternalFilters: () => null,
-        getPositiveFactionNames: () => [],
-        unitMatchesAvailabilityFrom: () => false,
-        unitMatchesAvailabilityRarity: () => false,
-        getForcePackLookupSet: () => undefined,
-        getAvailabilityLookupKey: (unit) => unit.name,
         getIndexedUnitIds,
         getIndexedASSpecials,
       },

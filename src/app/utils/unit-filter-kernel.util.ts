@@ -53,7 +53,6 @@ export interface UnitFilterKernelDependencies {
     unitMatchesAvailabilityFrom: (unit: UnitSummary, availabilityFromName: string, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityRarity: (unit: UnitSummary, rarityName: string, scope?: AvailabilityFilterScope) => boolean;
     getForcePackLookupSet: (packName: string) => ReadonlySet<string> | undefined;
-    getAvailabilityLookupKey: (unit: UnitSummary) => string;
     getIndexedUnitIds?: (filterKey: string, value: string) => ReadonlySet<UnitUuid> | undefined;
     getIndexedASSpecials?: (unitUuid: UnitUuid) => ParsedASSpecials | undefined;
 }
@@ -247,7 +246,6 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
     const selectedAvailabilityFromNames = getSelectedPositiveDropdownNames(activeFilters['availabilityFrom']);
     const selectedAvailabilityRarityNames = getSelectedPositiveDropdownNames(activeFilters['availabilityRarity']);
 
-    let externalUnitIds: ReadonlySet<string> | null = null;
     const eraFilterState = skipKey === 'era' ? undefined : state['era'];
     const factionFilterState = skipKey === 'faction' ? undefined : state['faction'];
     const factionWildcardPatterns = factionFilterState?.wildcardPatterns;
@@ -255,10 +253,10 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
         || (factionWildcardPatterns && factionWildcardPatterns.length > 0)
         ? dependencies.getPositiveFactionNames(selectedFactionEntries, factionWildcardPatterns)
         : [];
-    externalUnitIds = dependencies.getUnitIdsForExternalFilters(eraFilterState, factionFilterState);
+    const externalUnitIds = dependencies.getUnitIdsForExternalFilters(eraFilterState, factionFilterState);
 
     if (externalUnitIds) {
-        results = results.filter(unit => externalUnitIds.has(dependencies.getAvailabilityLookupKey(unit)));
+        results = results.filter(unit => externalUnitIds.has(unit.uuid));
     }
 
     const selectedForcePackNames = activeFilters['forcePack'] as string[] || [];

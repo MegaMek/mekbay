@@ -11,5 +11,3 @@ export const STRUCTURE_TYPE = {
   COMPOSITE: 5,
   ENDO_COMPOSITE: 6,
 } as const;
-
-export type StructureType = typeof STRUCTURE_TYPE[keyof typeof STRUCTURE_TYPE];

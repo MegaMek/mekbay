@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import {
   AmmoEquipment,
   ArmorEquipment,
@@ -57,10 +58,6 @@ const HYBRID_STRUCTURE_FRACTIONS: Readonly<Record<string, number>> = {
   RRL: 0.1,
   RLL: 0.1,
 };
-
-export function calculateMekEffectiveTonnage(entity: MekEntity): number {
-  return calculateMekWeightBreakdown(entity).rounded;
-}
 
 export function calculateMekWeightBreakdown(entity: MekEntity): MekWeightBreakdown {
   const engine = entity.mountedEngine().installed ? entity.mountedEngine().getWeight() : 0;
@@ -214,15 +211,4 @@ function calculateMekArmoredComponentWeight(entity: MekEntity): number {
     }
   }
   return weight + (armoredCockpit ? 1 : 0);
-}
-
-function requireMountTonnage(
-  entity: MekEntity,
-  mount: { equipmentId: string; getTonnage(owner: MekEntity): number | undefined },
-): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) {
-    throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  }
-  return tonnage;
 }

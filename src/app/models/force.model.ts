@@ -23,7 +23,6 @@ import { composeFormationDisplayName } from '../utils/formation/formation-namer.
 import type { OrgSizeResult } from '../utils/org/org-types';
 import { getOrgFromForce, getOrgFromGroup } from '../utils/org/org-analysis.util';
 import { getUnitsAverageTechBase, TechBase } from './tech.model';
-import { MULFACTION_EXTINCT } from './mulfactions.model';
 import { MulAvailabilityIndex } from '../utils/mul-availability-index';
 import { createMulForceAvailabilityContext, type ForceAvailabilityContext } from '../utils/force-availability.util';
 import { uuidv7 } from '../utils/uuid.util';
@@ -1611,9 +1610,6 @@ export abstract class Force<TUnit extends ForceUnit = ForceUnit> {
     }
 
     protected abstract projectMembersInGroup(group: UnitGroup): ForceMember[];
-
-    /** One normalized, indexed structural/runtime snapshot per force revision. */
-    c3Network = computed(() => new C3Network(this.c3Networks(), this.units()));
 
     /** Total BV (C3 tax is applied at unit level via adjustedBv, not here) */
     totalBv = computed(() => {

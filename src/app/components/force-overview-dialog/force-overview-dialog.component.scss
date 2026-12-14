@@ -342,8 +342,8 @@
     }
 }
 
-.group-name-area:hover:not(:has(.btn-formation-info:hover)) .group-name.clickable,
-.group-name-area:hover:not(:has(.btn-formation-info:hover)) .group-formation.clickable {
+.group-header .group-name-area:hover:not(:has(.btn-formation-info:hover)) .clickable,
+.table-group-row .clickable:hover {
     color: var(--bt-yellow);
 }
 
@@ -384,10 +384,6 @@
 .group-bv {
     font-size: 0.85rem;
     color: var(--text-color);
-
-    .value {
-        font-weight: bold;
-    }
 }
 
 .group-units {
@@ -669,14 +665,6 @@
     gap: 0;
     min-height: 0;
     height: 100%;
-
-    .as-card-view {
-        display: none;
-    }
-
-    .divider {
-        display: none;
-    }
 }
 
 .force-unit-table {
@@ -700,73 +688,16 @@
     background-color: var(--background-color-menu);
 }
 
-.table-group-name-area {
-    display: flex;
-    align-items: center;
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 0 4px;
+.table-group-row .group-name-area {
     flex: 1;
     min-width: 0;
 }
 
-.table-group-name {
-    font-size: 1rem;
-    font-weight: 500;
-    color: var(--text-primary);
-
-    &.clickable {
-        cursor: pointer;
-        transition: color 0.2s;
-    }
-}
-
-.table-group-formation-wrapper {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    white-space: nowrap;
-}
-
-.table-group-formation {
-    font-size: 0.85em;
-    font-weight: 400;
-    color: var(--text-color-secondary);
-
-    &::before {
-        content: '·';
-        margin-right: 4px;
-    }
-
-    &.clickable {
-        cursor: pointer;
-        transition: color 0.2s;
-    }
-}
-
-.table-group-name.clickable:hover,
-.table-group-formation.clickable:hover {
-    color: var(--bt-yellow);
-}
-
-.table-group-footer {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-left: auto;
+.table-group-row .group-footer {
     position: sticky;
     right: 12px;
     z-index: 1;
     background-color: var(--background-color-menu);
-}
-
-.table-group-bv {
-    font-size: 0.85rem;
-    color: var(--text-color);
-
-    .value {
-        font-weight: bold;
-    }
 }
 
 /* Table cell content styles */

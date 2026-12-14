@@ -404,7 +404,7 @@ export class RadialPickerComponent implements ChoicePickerComponent {
         event.stopPropagation();
     };
 
-    private readonly handleQuickClickPointerUp = (event: PointerEvent): void => {
+    private readonly handleQuickClickPointerUp = (): void => {
         if (this.longPressTimeout) {
             clearTimeout(this.longPressTimeout);
         }

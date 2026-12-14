@@ -3015,7 +3015,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             },
         ];
 
-        const { dataService, service, optionsServiceStub } = createService(bundle);
+        const { dataService, optionsServiceStub } = createService(bundle);
         const unitAvailabilitySource = TestBed.inject(UnitAvailabilitySourceService);
         stubMegaMekAvailabilityRecords(dataService, [
             {
@@ -3106,7 +3106,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             },
         ];
 
-        const { dataService, service, optionsServiceStub } = createService(bundle);
+        const { dataService, optionsServiceStub } = createService(bundle);
         stubMegaMekAvailabilityRecords(dataService, [
             {
                 n: bundle.units.units[0].name,

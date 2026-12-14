@@ -19,8 +19,6 @@ import { TagsService } from './tags.service';
 import { PublicTagsService } from './public-tags.service';
 import type { TagData } from './db.service';
 
-// const PRECONFIGURED_TAGS = [];
-
 /**
  * Maximum length for tag names.
  */
@@ -99,16 +97,6 @@ export class TaggingService {
         const allUnits = this.dataService.getUnits();
         const allNameTags = collectAllNameTags(allUnits);
         const allChassisTags = collectAllChassisTags(allUnits);
-
-        // Add preconfigured tags to both sections if not present
-        // for (const preconfiguredTag of PRECONFIGURED_TAGS) {
-        //     if (!allNameTags.includes(preconfiguredTag)) {
-        //         allNameTags.unshift(preconfiguredTag);
-        //     }
-        //     if (!allChassisTags.includes(preconfiguredTag)) {
-        //         allChassisTags.unshift(preconfiguredTag);
-        //     }
-        // }
 
         const portal = new ComponentPortal(TagSelectorComponent, null, this.injector);
         const { componentRef, closed } = this.overlayManager.createManagedOverlay(

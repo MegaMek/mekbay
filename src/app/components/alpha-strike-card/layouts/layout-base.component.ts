@@ -11,7 +11,7 @@ import type { Era } from '../../../models/eras.model';
 import { DataService } from '../../../services/data.service';
 import { AsAbilityLookupService } from '../../../services/as-ability-lookup.service';
 import { COMMAND_ABILITIES } from '../../../models/command-abilities.model';
-import { PILOT_ABILITIES, type PilotAbility, type ASCustomPilotAbility } from '../../../models/pilot-abilities.model';
+import { PILOT_ABILITIES } from '../../../models/pilot-abilities.model';
 import { type CriticalHitsVariant, getLayoutForUnitType } from '../card-layout.config';
 import { adjustPointValueForSkill } from '../../../utils/pv-skill-adjustment.util';
 import { formatMovement } from '../../../utils/as-common.util';

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../../../equipment.model';
 import type { BattleArmorEntity } from '../../entities/infantry/battle-armor-entity';
-import type { EntityMountedEquipment } from '../../types/equipment';
 import { isConstructionSystemEquipment } from '../../../construction-equipment.model';
 import { parseBattleArmorTurret } from '../../../battle-armor-equipment.model';
 
@@ -35,10 +35,6 @@ export interface BattleArmorWeightBreakdown {
   readonly rounded: number;
 }
 
-export function calculateBattleArmorEffectiveTonnage(entity: BattleArmorEntity): number {
-  return calculateBattleArmorWeightBreakdown(entity).rounded;
-}
-
 export function calculateBattleArmorWeightBreakdown(entity: BattleArmorEntity): BattleArmorWeightBreakdown {
   const structure = calculateBattleArmorStructureWeight(entity);
   const armor = (entity.armorValues().get('Squad')?.front ?? 0)
@@ -49,13 +45,13 @@ export function calculateBattleArmorWeightBreakdown(entity: BattleArmorEntity): 
     const miscellaneous = mounts.reduce((sum, mount) => {
       if (!(mount.equipment instanceof MiscEquipment)
         || isConstructionSystemEquipment(mount.equipment)) return sum;
-      const weight = requireTonnage(entity, mount);
+      const weight = requireMountTonnage(entity, mount);
       return sum + (mount.isSSWM ? ceilKg(weight * (entity.techBase() === 'Clan' ? 0.4 : 0.5)) : weight);
     }, 0);
     const weapons = roundKg(mounts.reduce((sum, mount) => {
       if (!(mount.equipment instanceof WeaponEquipment) || mount.isAPM) return sum;
       const modifier = mount.isDWP ? 0.75 : mount.isSSWM ? (entity.techBase() === 'Clan' ? 0.4 : 0.5) : 1;
-      const weight = requireTonnage(entity, mount) * modifier;
+      const weight = requireMountTonnage(entity, mount) * modifier;
       return sum + (modifier === 1 ? weight : ceilKg(weight));
     }, 0));
     const ammo = mounts.reduce((sum, mount) => {
@@ -89,14 +85,6 @@ export function calculateTurretWeight(config: string): number {
   const turret = parseBattleArmorTurret(config);
   if (!turret || turret.slots === 0) return 0;
   return turret.slots * 0.01 + 0.03 + (turret.configurable ? 0.02 : 0);
-}
-
-function requireTonnage(entity: BattleArmorEntity, mount: EntityMountedEquipment): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) {
-    throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  }
-  return tonnage;
 }
 
 function roundKg(value: number): number {

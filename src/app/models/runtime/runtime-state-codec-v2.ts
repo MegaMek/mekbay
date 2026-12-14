@@ -38,6 +38,7 @@ import {
     type SerializedSlotStateEntryV2,
 } from './persistence-v2';
 import {
+    emptyLocationRuntimeState,
     freezeRuntimeState,
     serializeInstanceBaselineRef,
     type AmmoRuntimeState,
@@ -2411,7 +2412,7 @@ function applyLocationDamage(
     target: CurrentLocationTarget,
     damage: number,
 ): void {
-    const existing = locations.get(target.locationId) ?? emptyLocationState();
+    const existing = locations.get(target.locationId) ?? emptyLocationRuntimeState();
     if (target.armorFaceId === undefined) {
         const next = { ...existing, internalDamage: damage };
         if (next.internalDamage === 0 && next.armorDamage.length === 0 && next.conditions.size === 0) {
@@ -2440,7 +2441,7 @@ function applyLocationCondition(
     condition: MekLocationConditionKey,
     value: number,
 ): void {
-    const existing = locations.get(locationId) ?? emptyLocationState();
+    const existing = locations.get(locationId) ?? emptyLocationRuntimeState();
     const conditions = new Map(existing.conditions);
     if (value === 0) conditions.delete(condition);
     else conditions.set(condition, value);
@@ -2450,14 +2451,6 @@ function applyLocationCondition(
         ...existing,
         conditions: new ImmutableIndex(conditions),
     }));
-}
-
-function emptyLocationState(): LocationRuntimeState {
-    return Object.freeze({
-        internalDamage: 0,
-        armorDamage: Object.freeze([]),
-        conditions: new ImmutableIndex<MekLocationConditionKey, number>([]),
-    });
 }
 
 function assertNoNarcOnPhysicallyDestroyedLocations(

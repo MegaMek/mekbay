@@ -33,6 +33,7 @@
         "files": [
           "/**/*",
           "!/*.html",
+          "!/ngsw.json",
           "!/online-assets/**"
         ]
       }

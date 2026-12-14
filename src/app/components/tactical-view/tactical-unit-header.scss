@@ -1,0 +1,322 @@
+/* Unit header: identity and conditions on the left, the crew roster on the right. */
+.unit-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 16px;
+}
+.unit-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.unit-icon {
+  flex: 0 0 40px;
+}
+.unit-title-block {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+h1 {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.hero-condition-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.state-chip {
+  min-height: 26px;
+  padding: 3px 8px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.state-chip.active {
+  border-color: var(--state-color);
+  background: color-mix(in srgb, var(--state-color) 35%, var(--background-color));
+  color: var(--text-color);
+}
+.state-chip:hover:not(:disabled) {
+  background-color: var(--hover-highlight-transparent);
+}
+.state-chip.active:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--state-color) 45%, var(--background-color));
+}
+.condition-menu-toggle {
+  width: 30px;
+  padding-inline: 0;
+}
+.condition-status-chip {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+
+/* One aligned line per crew member: identity, skills, wounds, states. */
+.crew-roster {
+  --frame-color: #aaa;
+  display: grid;
+  grid-template-columns: minmax(84px, max-content) max-content max-content max-content;
+  column-gap: 14px;
+  min-width: 0;
+  padding: 2px 10px;
+  background-color: var(--tactical-panel);
+}
+.crew-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-height: 36px;
+  padding: 3px 0;
+}
+.crew-row + .crew-row {
+  border-top: 1px solid var(--border-color);
+}
+.crew-identity {
+  display: grid;
+  justify-items: start;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  text-align: left;
+  cursor: pointer;
+}
+.crew-identity:disabled,
+.skill-rating:disabled,
+.wound-button:disabled {
+  opacity: 1;
+}
+.crew-position {
+  color: var(--tactical-label);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+.crew-name {
+  max-width: 22ch;
+  overflow: hidden;
+  font-size: 0.82rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.crew-name.muted {
+  color: var(--text-color-secondary);
+  font-weight: 500;
+}
+.crew-row.incapacitated .crew-name {
+  color: var(--text-color-secondary);
+}
+.crew-vacant-note {
+  grid-column: 2 / -1;
+  color: var(--text-color-secondary);
+  font-size: 0.75rem;
+}
+.crew-skills {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.skill-rating {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-color-secondary);
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+.skill-rating abbr {
+  text-decoration: none;
+}
+.skill-rating strong {
+  color: var(--primary-focus-color);
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+.psr-modifier {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: help;
+}
+.psr-modifier small {
+  color: var(--text-color-secondary);
+  font-size: 0.58rem;
+  font-weight: 600;
+}
+.psr-modifier.danger {
+  border-color: color-mix(in srgb, var(--damage-color) 60%, transparent);
+  color: var(--damage-color);
+}
+.psr-modifier.bonus {
+  border-color: #54af65;
+  color: #54af65;
+}
+.wound-track {
+  display: inline-flex;
+}
+.wound-button {
+  width: 30px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  background: transparent;
+  color: var(--text-color);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.wound-button + .wound-button {
+  margin-left: -1px;
+}
+.wound-button:not(.active):hover:not(:disabled) {
+  background: var(--hover-highlight-transparent);
+}
+.wound-button.active {
+  position: relative;
+  border-color: var(--damage-color);
+  background: var(--damage-color);
+  color: #fff;
+}
+.crew-states {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Destroyed units: a hazard banner, a struck name, and a desaturated (still editable) sheet. */
+.destroyed-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--tactical-danger);
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--tactical-danger) 30%, var(--background-color)) 0 12px,
+    color-mix(in srgb, var(--tactical-danger) 14%, var(--background-color)) 12px 24px
+  );
+}
+.destroyed-banner svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.destroyed-banner strong {
+  font-size: 1.05rem;
+  font-weight: 800;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+}
+.destroyed-banner span {
+  color: var(--text-color);
+  font-size: 0.78rem;
+}
+.unit-destroyed h1 {
+  text-decoration: line-through;
+  text-decoration-color: var(--tactical-danger);
+  text-decoration-thickness: 2px;
+}
+.unit-destroyed .turn-summary-host,
+.unit-destroyed .tactical-grid {
+  filter: grayscale(0.75);
+  opacity: 0.72;
+}
+
+@media (pointer: coarse) {
+  .wound-button {
+    height: 30px;
+  }
+}
+
+@container tactical-view (max-width: 959px) {
+  .unit-header {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .crew-roster {
+    width: 100%;
+    grid-template-columns: minmax(84px, 1fr) max-content max-content max-content;
+  }
+}
+/* Phones: each crew member takes two lines, identity and skills above wounds and states. */
+@container tactical-view (max-width: 640px) {
+  .crew-roster {
+    display: block;
+    padding-inline: 8px;
+  }
+  .crew-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'identity skills' 'wounds states';
+    gap: 4px 10px;
+    padding: 5px 0;
+  }
+  .crew-identity {
+    grid-area: identity;
+  }
+  .crew-skills {
+    grid-area: skills;
+  }
+  .wound-track {
+    grid-area: wounds;
+  }
+  .crew-states {
+    grid-area: states;
+    justify-content: flex-end;
+  }
+  .crew-vacant-note {
+    grid-column: 1 / -1;
+  }
+  .crew-name {
+    max-width: none;
+  }
+}
+@container tactical-view (max-width: 580px) {
+  h1 {
+    font-size: 18px;
+  }
+  .unit-icon {
+    display: none;
+  }
+}
+@container tactical-view (max-width: 400px) {
+  .wound-button {
+    width: 27px;
+  }
+  .crew-states .state-chip {
+    padding-inline: 6px;
+  }
+}

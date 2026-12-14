@@ -21,7 +21,6 @@ import { EquipmentRegistry } from '../src/app/models/equipment-lookup';
 import { ArmorEquipment } from '../src/app/models/equipment.model';
 import { nativeSourceHashCanary } from '../src/app/models/source-hash-canary';
 import { generateCoreUnitAssets } from './generate-core-unit-assets';
-import { parseMegaMekUnitFileMetadata } from './lib/megamek-unit-file-metadata';
 
 const MEK_UUID = '019f583e-c1e4-7d03-a9cd-ff4cf5046746';
 const TANK_UUID = '019f583e-dc22-7aca-a8e3-6788d5a89717';

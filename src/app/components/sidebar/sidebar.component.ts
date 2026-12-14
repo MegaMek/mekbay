@@ -162,7 +162,7 @@ export class SidebarComponent {
     private lipTop = signal<number | null>(null);
 
     lipButtonTop = computed(() => {
-        const height = this.layout.windowHeight();
+        this.layout.windowHeight(); // Recompute the saved position on resize.
         const lip = this.burgerLipBtn()?.nativeElement;
         if (!lip) return null;
         // If we're actively dragging, prefer transient signal value

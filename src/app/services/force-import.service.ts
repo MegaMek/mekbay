@@ -24,12 +24,8 @@ import {
 } from '../models/force-member.model';
 import { LoadOperationEntry } from '../models/operation.model';
 import type { ForceAlignment } from '../models/force-slot.model';
-import {
-    ForceLoadDialogComponent,
-    type ForceLoadDialogResult,
-    type ForceLoadTab,
-} from '../components/force-load-dialog/force-load-dialog.component';
-import { ForcePackDialogComponent, type ForcePackDialogResult } from '../components/force-pack-dialog/force-pack-dialog.component';
+import type { ForceLoadDialogResult, ForceLoadTab } from '../components/force-load-dialog/force-load-dialog.component';
+import type { ForcePackDialogResult } from '../components/force-pack-dialog/force-pack-dialog.component';
 import type { SearchForceGeneratorDialogResult } from '../components/search-force-generator-dialog/search-force-generator-dialog.component';
 import type { DialogRef } from './dialogs.service';
 import { DialogsService } from './dialogs.service';
@@ -154,6 +150,7 @@ export class ForceImportService {
     }
 
     async showLoadForceDialog(options?: { initialTab?: ForceLoadTab }): Promise<void> {
+        const { ForceLoadDialogComponent } = await import('../components/force-load-dialog/force-load-dialog.component');
         const ref = this.dialogs.createDialog<ForceLoadDialogResult>(ForceLoadDialogComponent, {
             data: options ?? undefined,
         });
@@ -254,6 +251,7 @@ export class ForceImportService {
             this.toast.showToast('No active force to add units to.', 'error');
             return;
         }
+        const { ForcePackDialogComponent } = await import('../components/force-pack-dialog/force-pack-dialog.component');
         const ref = this.dialogs.createDialog<ForcePackDialogResult>(ForcePackDialogComponent);
         const units = await firstValueFrom(ref.closed);
         if (!units?.length) return;

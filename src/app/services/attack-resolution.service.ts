@@ -70,17 +70,11 @@ import type { InfernoMissile } from '../models/rules/inferno-rules';
 import { heatWeaponTarget } from '../models/rules/heat-weapon-rules';
 import { aimedShotDice } from '../models/rules/aimed-shot-rules';
 import { isAntiMekAttack, splitSwarmedHits } from '../models/rules/anti-mek-attack-rules';
-import { aimedShotChoices, targetMekConfig } from '../models/runtime/aimed-shot-choices';
+import { aimedShotChoices } from '../models/runtime/aimed-shot-choices';
 import { activeTargetCalculator, type TargetingTarget } from '../models/runtime/targeting-target';
 import type { CBTRuleset } from '../models/cbt-ruleset.model';
-import {
-    AimedShotDialogComponent,
-    type AimedShotDialogData,
-} from '../components/aimed-shot-dialog/aimed-shot-dialog.component';
+import type { AimedShotDialogComponent, AimedShotDialogData } from '../components/aimed-shot-dialog/aimed-shot-dialog.component';
 import { ATTACK_ARC_LABELS } from '../components/attack-report/attack-report.component';
-import { mekPaperdollArmEnds, MekPaperdollGenerator } from '../utils/sheets/mek-paperdoll-generator';
-import { isNavalRecordSheetEntity } from '../utils/sheets/layouts/naval-record-sheet-layout';
-import { combatVehiclePaperdollAsset, navalPaperdollAsset } from '../utils/sheets/layouts/vehicle-paperdoll-asset';
 import { roll2D6, rollD6 } from '../models/runtime/mek-automation-rules';
 import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
 import type { WeaponHits } from '../models/runtime/cbt-force-unit-command-dispatcher';
@@ -199,19 +193,14 @@ export class AttackResolutionService {
             this.toast.showToast('Add the vehicle to the OPFOR to aim at its locations', 'info');
             return undefined;
         }
-        const entity = defender?.entity;
-        const mekConfig = !entity ? targetMekConfig(target.unitType) : isMekEntity(entity) ? entity.chassisConfig : null;
-        const assetUrl = mekConfig !== null ? MekPaperdollGenerator.armorAsset(mekConfig)
-            : isNavalRecordSheetEntity(entity!) ? navalPaperdollAsset(entity!) : combatVehiclePaperdollAsset(entity!);
+        const { AimedShotDialogComponent, aimedShotDiagram } = await import('../components/aimed-shot-dialog/aimed-shot-dialog.component');
         const ref = this.dialogs.createDialog<string | null, AimedShotDialogComponent, AimedShotDialogData>(
             AimedShotDialogComponent, {
                 data: {
                     weapon: row.label,
                     target: defender ? this.unitNames.name(defender.entity) : target.name,
                     direction: ATTACK_ARC_LABELS[arc],
-                    assetUrl,
-                    ...(mekConfig === null ? {} : { rearAssetUrl: MekPaperdollGenerator.armorAsset(mekConfig, true) }),
-                    ...(entity && isMekEntity(entity) ? { armEnds: mekPaperdollArmEnds(entity) } : {}),
+                    ...aimedShotDiagram(defender?.entity, target.unitType),
                     choices,
                 },
             });

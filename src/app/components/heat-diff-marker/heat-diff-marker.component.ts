@@ -7,8 +7,7 @@ import {
     ChangeDetectionStrategy,
     input,
     computed,
-    inject,
-    type ElementRef
+    inject
 } from '@angular/core';
 import { LayoutService } from '../../services/layout.service';
 

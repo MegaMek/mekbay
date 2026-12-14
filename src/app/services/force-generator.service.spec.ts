@@ -117,7 +117,6 @@ describe('CBT generation skill pairs', () => {
 describe('ForceGeneratorService', () => {
     let service: ForceGeneratorService;
     let unitAvailabilitySourceService: UnitAvailabilitySourceService;
-    let consoleLogSpy: jasmine.Spy;
     let forceGeneratorNowMs: number;
     let forceGeneratorNowStepMs: number;
 
@@ -313,7 +312,7 @@ describe('ForceGeneratorService', () => {
             }
         }
 
-        consoleLogSpy = spyOn(console, 'log');
+        spyOn(console, 'log');
 
         TestBed.configureTestingModule({
             providers: [
@@ -4201,7 +4200,7 @@ describe('ForceGeneratorService', () => {
             as: { PV: 1 } as UnitSummary['as'],
             _nameTags: [{ tag: 'owned', quantity: 1 }],
         });
-        const crabVariants = ['A', 'B', 'C', 'D', 'E'].map((model, index) => createUnit({
+        const crabVariants = ['A', 'B', 'C', 'D', 'E'].map((model) => createUnit({
             name: `Crab CRB-${model}`,
             chassis: 'Crab',
             model: `CRB-${model}`,

@@ -12,7 +12,6 @@ export function buildingDesignValidation(entity: StaticEmplacementEntity): Entit
   const issues: EntityValidationMessage[] = [];
   const add = (code: string, message: string) => issues.push({ severity: 'error', category: 'structure', code, message });
   const hexes = new Set(entity.coordinates().map(buildingHexKey));
-  const height = entity.height() ?? 1;
   const valid = (position: BuildingLocation) => hexes.has(buildingHexKey(position.hex)) && position.floor >= 0 && position.floor < entity.hexHeight(position.hex);
   const doors = new Set<string>();
   for (const door of entity.doors()) {

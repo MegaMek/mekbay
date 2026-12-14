@@ -1,10 +1,5 @@
 @if (resolvedUnit(); as u) {
-@if (cardView() && isAlphaStrike()) {
-<!-- Alpha Strike Card View -->
-<div class="card-view-wrapper" (click)="onCardClick()">
-    <alpha-strike-card [unit]="u" [useHex]="useHex()" [cardStyle]="cardStyle()" [isSelected]="isSelected()" />
-</div>
-} @else if (expandedView()) {
+@if (expandedView()) {
 <div class="unit-card-expanded" 
      [class.selected]="isSelected()"
      (click)="onCardClick()">
@@ -70,7 +65,7 @@
                 </div>
                 <div class="info-item">
                     <span class="info-label muted">Movement:</span>
-                    <span class="info-value" [class.sort-slot]="isSortActive('as._mv')" [innerHTML]="formatASMovement(u)"></span>
+                    <span class="info-value" [class.sort-slot]="isSortActive('as._mv')" [innerHTML]="formatASMovement(u, useHex())"></span>
                 </div>
                 <div class="info-item">
                     <span class="info-label muted">Armor:</span>

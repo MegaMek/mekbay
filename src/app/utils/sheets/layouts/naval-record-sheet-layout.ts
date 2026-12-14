@@ -154,7 +154,7 @@ export class NavalRecordSheetLayout extends CompactRecordSheetLayout {
       // The free upper-left corner, level with the Front Armor value beside the bow.
       randomHitAt: { x: 10, y: (submarine ? SUBMARINE_LABELS : SURFACE_LABELS).frontY + 10 },
     });
-    this.drawDiagramLabels(diagram, entity, diagramBox, submarine);
+    this.drawDiagramLabels(diagram, entity, submarine);
     if (submarine) {
       drawSubmarineDepthTrack(svg, at({ x: 390.9, y: 643.32, width: 180.5, height: 80.68 }));
     }
@@ -164,7 +164,7 @@ export class NavalRecordSheetLayout extends CompactRecordSheetLayout {
     return isVehicleEntity(entity) && entity.motiveType().trim().toLowerCase() === 'submarine';
   }
 
-  private drawDiagramLabels(group: SVGGElement, entity: BaseEntity, box: Box, submarine: boolean): void {
+  private drawDiagramLabels(group: SVGGElement, entity: BaseEntity, submarine: boolean): void {
     const labels = svgElement('g');
     labels.setAttribute('class', 'naval-diagram-labels');
     const armor = vehicleArmorReader(entity);

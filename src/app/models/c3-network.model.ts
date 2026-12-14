@@ -647,14 +647,6 @@ export class C3Network {
     findLink(networkId: string, source: C3EndpointRef, target: C3EndpointRef): C3Link | undefined {
         return this.exactLinks.get(C3Network.linkKey(networkId, source, target));
     }
-    isUnitMasterConnected(unitId: string): boolean {
-        return this.networksForUnit(unitId).some(network =>
-            (network.masterId === unitId && !!network.members?.length)
-            || !!network.members?.some(member => {
-                const parsed = C3Network.parseMember(member);
-                return parsed.unitId === unitId && parsed.compIndex !== undefined;
-            }));
-    }
     networkUnitIds(network: SerializedC3NetworkGroup): readonly string[] {
         const ids = new Set<string>();
         if (network.masterId) ids.add(network.masterId);
@@ -675,22 +667,6 @@ export class C3Network {
         }
         return capabilities.uniqueIndex(role, network.type);
     }
-    connectedComponentIndexes(unitId: string): readonly number[] {
-        const indexes = new Set<number>();
-        for (const link of this.links) {
-            if (link.source.unitId === unitId) indexes.add(link.source.compIndex);
-            if (link.target.unitId === unitId) indexes.add(link.target.compIndex);
-        }
-        return [...indexes];
-    }
-    counterpartEndpoints(unitId: string, networkId: string): readonly C3EndpointRef[] {
-        const endpoints: C3EndpointRef[] = [];
-        for (const link of this.linksForNetwork(networkId)) {
-            if (link.source.unitId === unitId && link.target.unitId !== unitId) endpoints.push(link.target);
-            else if (link.target.unitId === unitId && link.source.unitId !== unitId) endpoints.push(link.source);
-        }
-        return endpoints;
-    }
     stateForNetwork(unitId: string, networkId: string): C3RuntimeState {
         const network = this.network(networkId);
         if (!network || !this.networkUnitIds(network).includes(unitId)) return UNLINKED_C3_STATE;
@@ -702,7 +678,6 @@ export class C3Network {
     statesFor(unitId: string): readonly C3RuntimeState[] {
         return this.networksForUnit(unitId).map(network => this.stateForNetwork(unitId, network.id));
     }
-    hasLinkedNetwork(unitId: string): boolean { return this.statesFor(unitId).some(state => state.linked); }
     effectiveEmergencyMasterForNetwork(networkId: string): C3EndpointRef | undefined {
         return this.emergencyMasterByNetworkId.get(networkId);
     }
@@ -737,9 +712,6 @@ export class C3Network {
             for (const member of network.members ?? []) ids.add(C3Network.parseMember(member).unitId);
         }
         return ids;
-    }
-    static masterEndpointKey(unitId: string, compIndex: number): string {
-        return `master:${unitId}:${compIndex}`;
     }
     isMasterBranchMember(member: string): boolean {
         const endpoint = C3Network.parseMember(member);

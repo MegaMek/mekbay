@@ -18,7 +18,7 @@ import { MountedArmor, MountedEngine, MountedStructure } from '../models/entity/
 import { STRUCTURE_TYPE } from '../models/entity/types/structure';
 import type { GyroType } from '../models/entity/components/gyro-data';
 import { MekEntity } from '../models/entity/entities/mek/mek-entity';
-import type { MekLocation, MekSystemType } from '../models/entity/types';
+import type { MekSystemType } from '../models/entity/types';
 import { parseEntity } from '../models/entity/parse-entity';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { encodeNativeEntity } from '../models/entity/write-entity';

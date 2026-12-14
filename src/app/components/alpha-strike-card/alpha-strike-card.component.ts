@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Component, ChangeDetectionStrategy, input, computed, inject, signal, effect, output, ElementRef, DestroyRef, afterNextRender, type ComponentRef, Injector } from '@angular/core';
+import { Component, ChangeDetectionStrategy, input, computed, inject, effect, output, ElementRef, DestroyRef, afterNextRender, Injector } from '@angular/core';
 import type { ASUnitTypeCode, UnitSummary } from '../../models/unit-summary.model';
 import type { ASForceUnit, AbilitySelection } from '../../models/as-force-unit.model';
 import { COMMAND_ABILITIES } from '../../models/command-abilities.model';
@@ -12,7 +12,7 @@ import { DialogsService } from '../../services/dialogs.service';
 import { AbilityInfoDialogComponent, type AbilityInfoDialogData } from '../ability-info-dialog/ability-info-dialog.component';
 import { InputDialogComponent, type InputDialogData } from '../input-dialog/input-dialog.component';
 import { PilotAbilityInfoDialogComponent, type PilotAbilityInfoDialogData } from '../pilot-ability-info-dialog/pilot-ability-info-dialog.component';
-import { type CardConfig, type CardLayoutDesign, type CriticalHitsVariant, getLayoutForUnitType } from './card-layout.config';
+import { type CardConfig, type CardLayoutDesign, getLayoutForUnitType } from './card-layout.config';
 import type { SpecialAbilityState } from '../../models/as-special-ability-state.model';
 import type { CardAbility, SpecialAbilityClickEvent } from './layouts/layout-base.component';
 import { CriticalHitRollDialogComponent, type CriticalHitRollDialogData } from './critical-hit-roll-dialog/critical-hit-roll-dialog.component';
@@ -119,9 +119,6 @@ export class AlphaStrikeCardComponent {
     /** Get the layout design for the current card */
     currentDesign = computed<CardLayoutDesign>(() => this.currentCardConfig().design);
     
-    /** Get the critical hits variant for the current card */
-    currentCriticalHitsVariant = computed<CriticalHitsVariant>(() => this.currentCardConfig().criticalHits);
-
     /** Check if the force unit has uncommitted changes */
     isDirty = computed<boolean>(() => {
         const fu = this.forceUnit();
@@ -172,10 +169,9 @@ export class AlphaStrikeCardComponent {
             }
         });
         
-        // Watch for ASUnifiedDamagePicker changes and re-setup interactions
+        // Rebuild picker interactions when the options signal changes.
         effect(() => {
-            // Track the option so the effect re-runs when it changes
-            const unifiedPicker = this.optionsService.options().ASUnifiedDamagePicker;
+            this.optionsService.options();
             // Only re-setup if interactions are already setup (card is interactive)
             if (this.interactionsSetup) {
                 this.cleanupInteractions();

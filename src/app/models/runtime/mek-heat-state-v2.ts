@@ -278,19 +278,6 @@ export function assertMekHeatContextEntityV2(
     }
 }
 
-/**
- * Opaque admission fence for a freshly resolved entity. Equivalent
- * immutable clones pass; key/content/profile drift fails without exposing the
- * private compiled heat profile or either witness.
- */
-export function mekHeatContextMatchesEntityV2(
-    context: MekHeatRuntimeContextV2,
-    entity: MekEntity,
-): boolean {
-    const binding = requireHeatContextBinding(context);
-    return binding.boundEntity === entity;
-}
-
 export function mekHeatCapabilityV2(
     context: MekHeatRuntimeContextV2,
     entity?: MekEntity,

@@ -267,7 +267,7 @@ describe('semantic Alpha Strike damage filters', () => {
                 value: [0.5, 0.5],
                 interactedWith: true,
             },
-        }, '', GameSystem.AS, {
+        }, '', {
             'as.dmg._dmgS': [0, 6],
         })).toBe('dmgs=0*');
     });

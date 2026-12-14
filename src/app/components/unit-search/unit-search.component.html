@@ -282,12 +282,14 @@
                         (pointermove)="onResultPointerHover(getCardUnitIndex(rowIndex, columnIndex), $event)"
                         (shortPress)="onUnitCardClick(unit, $event)"
                         (longPress)="multiSelectUnit(unit)">
-                        <alpha-strike-card
-                            [unit]="unit"
-                            [skillOverride]="filtersService.activePvNormalization() ? getSearchResultGunnery(unit) : gunnery"
-                            [useHex]="useHex()"
-                            [cardStyle]="cardStyle()"
-                            [isSelected]="isUnitSelected(unit)" />
+                        @defer (on immediate) {
+                            <alpha-strike-card
+                                [unit]="unit"
+                                [skillOverride]="filtersService.activePvNormalization() ? getSearchResultGunnery(unit) : gunnery"
+                                [useHex]="useHex()"
+                                [cardStyle]="cardStyle()"
+                                [isSelected]="isUnitSelected(unit)" />
+                        }
                     </div>
                     }
                 </div>
@@ -346,7 +348,7 @@
             </ng-template>
 
             <ng-template #tableMovementCell let-unit>
-                <div class="as-td as-td-mv" [innerHTML]="formatASMovement(unit)"></div>
+                <div class="as-td as-td-mv" [innerHTML]="formatASMovement(unit, useHex())"></div>
             </ng-template>
 
             <ng-template #tableCBTMovementCell let-unit>
@@ -787,11 +789,13 @@
         </button>
         }
     </div>
-    <unit-search-advanced-filters
-        [filterGameSystem]="advPanelFilterGameSystem()"
-        [columnsCount]="advPanelStyle().columnsCount"
-        [showFormationTargetFilter]="true"
-        [showAvailabilitySourceDisclaimer]="true">
-    </unit-search-advanced-filters>
+    @defer (on immediate) {
+        <unit-search-advanced-filters
+            [filterGameSystem]="advPanelFilterGameSystem()"
+            [columnsCount]="advPanelStyle().columnsCount"
+            [showFormationTargetFilter]="true"
+            [showAvailabilitySourceDisclaimer]="true">
+        </unit-search-advanced-filters>
+    }
 </div>
 }

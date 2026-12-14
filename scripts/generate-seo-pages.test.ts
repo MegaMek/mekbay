@@ -86,6 +86,7 @@ test('postbuild generates the sitemap and regenerates valid service-worker hashe
             'https://mekbay.com/forcegenerator', 'https://mekbay.com/meklab',
         ]);
         const manifest = JSON.parse(fs.readFileSync(path.join(outputDirectory, 'ngsw.json'), 'utf8'));
+        assert.equal(manifest.hashTable['/ngsw.json'], undefined, 'the manifest must not cache its previous contents');
         for (const file of ['index.html', 'search.html', 'forcegenerator.html', 'meklab.html', 'meklab-design.html', 'collection.html', 'toe.html', 'sitemap.xml']) {
             const contents = fs.readFileSync(path.join(outputDirectory, file));
             if (file === 'index.html' || file === 'sitemap.xml') {

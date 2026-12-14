@@ -8,20 +8,6 @@ import { Sourcebook, SourcebookReference } from '../../sourcebook.model';
 import type { Quirk } from '../../quirks.model';
 import { EntityQuirk, EntityTechBase } from '../types';
 
-// Re-export validation sets so parsers can import from parse-context OR types
-export {
-  VALID_VEHICLE_MOTIVE_TYPES,
-  VALID_INFANTRY_MOTIVE_TYPES,
-  VALID_BA_MOTIVE_TYPES,
-  VALID_AERO_MOTIVE_TYPES,
-  VALID_SPACECRAFT_MOTIVE_TYPES,
-  VALID_SYSTEM_MANUFACTURER_KEYS,
-  VALID_TECH_BASE_STRINGS,
-  VALID_BA_WEIGHT_CLASSES,
-  VALID_DESIGN_TYPE_CODES,
-  normalizeSystemManufacturerKey,
-} from '../types';
-
 // ============================================================================
 // Diagnostic types
 // ============================================================================
@@ -35,23 +21,6 @@ export interface EntityLoadIssue {
   readonly field: string;
   /** Human-readable description */
   readonly message: string;
-}
-
-export function isEntityLoadIssueArray(value: unknown): value is readonly EntityLoadIssue[] {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (issue) =>
-        issue !== null &&
-        typeof issue === 'object' &&
-        typeof issue.code === 'string' &&
-        issue.code.length > 0 &&
-        (issue.severity === 'error' || issue.severity === 'warning') &&
-        typeof issue.field === 'string' &&
-        typeof issue.message === 'string' &&
-        issue.message.length > 0,
-    )
-  );
 }
 
 export type SourcebookResolverFn = (abbrev: string) => Sourcebook | undefined;
@@ -136,10 +105,6 @@ export class ParseContext {
 
   get hasErrors(): boolean {
     return this.diagnostics.some((d) => d.severity === 'error');
-  }
-
-  get hasWarnings(): boolean {
-    return this.diagnostics.some((d) => d.severity === 'warning');
   }
 
   // ── Validation helpers ──

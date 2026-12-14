@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { isBombEquipment } from '../../../aerospace-support-equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
@@ -26,10 +27,6 @@ export interface FighterWeightBreakdown {
   readonly carryingSpace: number;
   readonly exact: number;
   readonly rounded: number;
-}
-
-export function calculateFighterEffectiveTonnage(entity: AeroEntity): number {
-  return calculateFighterWeightBreakdown(entity).rounded;
 }
 
 export function calculateFighterWeightBreakdown(entity: AeroEntity): FighterWeightBreakdown {
@@ -58,12 +55,12 @@ export function calculateFighterWeightBreakdown(entity: AeroEntity): FighterWeig
     if (!equipment) throw new Error(`Unresolved equipment ${mount.equipmentId} on ${entity.displayName()}`);
     if (equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment) continue;
     if (equipment instanceof AmmoEquipment) {
-      if (mount.location !== 'None' && !isBombEquipment(equipment)) ammo += requireTonnage(entity, mount);
+      if (mount.location !== 'None' && !isBombEquipment(equipment)) ammo += requireMountTonnage(entity, mount);
     } else if (equipment instanceof WeaponEquipment) {
-      if (!isBombEquipment(equipment)) weapons += requireTonnage(entity, mount);
+      if (!isBombEquipment(equipment)) weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment
       && !isConstructionSystemEquipment(equipment, 'fighter')) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
   const powerAmplifiers = conventional ? calculatePowerAmplifierWeight(entity) : 0;
@@ -92,13 +89,4 @@ export function calculateFighterArmorWeight(entity: AeroEntity): number {
     raw += ((allocation.front ?? 0) + (allocation.rear ?? 0)) / (16 * armor.pptMultiplier);
   }
   return ceilToHalfTon(raw);
-}
-
-function requireTonnage(
-  entity: AeroEntity,
-  mount: { equipmentId: string; getTonnage(owner: AeroEntity): number | undefined },
-): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return tonnage;
 }

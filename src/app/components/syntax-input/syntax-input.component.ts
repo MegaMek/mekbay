@@ -10,7 +10,6 @@ import {
     type ElementRef,
     input,
     output,
-    type signal,
     viewChild,
 } from '@angular/core';
 

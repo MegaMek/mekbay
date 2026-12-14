@@ -33,7 +33,6 @@ export class StatBarSpecsPipe implements PipeTransform {
 
   transform(unit: UnitSummary): statBarSpec[] {
     const bucketStats = this.searchIndex.getUnitStats(unit);
-    // const armorLabel = unit.armorType ? `Armor (${unit.armorType.replace(/armor/i,'').trim()})` : 'Armor';
     const armorLabel = 'Armor';
     let structureLabel;
     let internalValue;

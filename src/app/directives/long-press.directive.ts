@@ -9,7 +9,7 @@ import { Directive, input, output, ElementRef, inject, DestroyRef } from '@angul
     host: {
         '(pointerdown)': 'onPointerDown($event)',
         '(pointermove)': 'onPointerMove($event)',
-        '(pointerup)': 'onPointerUp($event)',
+        '(pointerup)': 'onPointerUp()',
         '(click)': 'onClick($event)',
         '(contextmenu)': 'onContextMenu($event)',
         '(pointercancel)': 'onPointerCancel()'
@@ -69,7 +69,7 @@ export class LongPressDirective {
         }
     }
 
-    onPointerUp(event: PointerEvent) {
+    onPointerUp() {
         this.clearTimer();
     }
 

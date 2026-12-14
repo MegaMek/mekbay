@@ -4,7 +4,6 @@
 
 import { GameSystem } from '../../models/common.model';
 import { type Faction } from '../../models/factions.model';
-import type { UnitSummary } from '../../models/unit-summary.model';
 import { type FormationTypeDefinition, type FormationMatch, getFormationNameMatchStrings, NO_FORMATION, NO_FORMATION_ID } from './formation-type.model';
 import { getFormationDefinition, getFormationDefinitionSource, getFormationDefinitions } from './formation-definitions';
 import type { FormationEvaluation } from './formation-requirement.model';

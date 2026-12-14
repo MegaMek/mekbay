@@ -12,7 +12,6 @@ import { PublicTagsService } from './public-tags.service';
 
 import type { EquipmentRegistry } from '../models/equipment-lookup';
 import type { Quirk } from '../models/quirks.model';
-import type { SerializedUnit } from '../models/force-serialization';
 import { LoggerService } from './logger.service';
 import type { Sourcebook } from '../models/sourcebook.model';
 import type { SarnaLookupUnit } from '../models/sarna-page-titles.model';
@@ -46,10 +45,6 @@ import { ForceNameWordsCatalogService } from './catalogs/force-name-words-catalo
 import { CatalogDownloadTrackerService } from './catalogs/catalog-base.service';
 import { getUnitVariantGroupKey } from '../utils/unit-variant.util';
 import type { RuntimeCatalogProgressState } from '../models/startup-progress.model';
-import {
-    DeferredUnitResolutionError,
-} from '../models/persisted-unit-state';
-import type { UnitReferenceResolution } from './unit-runtime.service';
 import type { UnitUuid } from './unit-catalog/unit-catalog.types';
 import { PresentationCatalogSyncService } from './catalogs/presentation-catalog-sync.service';
 
@@ -316,18 +311,6 @@ export class DataService {
 
     public getUnitByUuid(uuid: UnitUuid): UnitSummary | undefined {
         return this.unitRuntimeService.getUnitByUuid(uuid);
-    }
-
-    /** UUID is authoritative; name is accepted only for an unversioned unique legacy match. */
-    public resolveSerializedUnit(data: SerializedUnit): Extract<UnitReferenceResolution, { readonly kind: 'resolved' }> {
-        const resolution = this.unitRuntimeService.resolveUnitReference(
-            data,
-            this.isDataReady(),
-        );
-        if (resolution.kind === 'deferred') {
-            throw new DeferredUnitResolutionError(resolution.descriptor);
-        }
-        return resolution;
     }
 
     public getEquipmentRegistry(): EquipmentRegistry {
@@ -1007,5 +990,4 @@ export class DataService {
         if (!this.lookupKeyToForcePacks) this.buildForcePackCaches();
         return this.lookupKeyToForcePacks!.get(getUnitVariantGroupKey(unit)) ?? [];
     }
-
 }

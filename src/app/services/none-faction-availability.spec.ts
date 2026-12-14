@@ -165,7 +165,7 @@ describe('UUID-based MUL availability', () => {
                 expect(visitedMembers).toBe(0);
                 expect(matches.size).toBe(units.length);
                 for (const unit of units) {
-                    expect(matches.has(availability.getUnitAvailabilityKey(unit, 'megamek'))).toBeTrue();
+                    expect(matches.has(unit.uuid)).toBeTrue();
                     expect(index.unitBelongsToNamedFactionEra(unit.uuid, [early.name], [faction.name])).toBeTrue();
                 }
                 expect(visitedMembers).toBe(0);

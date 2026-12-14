@@ -1154,7 +1154,6 @@ function updateTarget(
     targetId: ReturnType<typeof asEncounterTargetId>,
     patch: Readonly<Record<string, unknown>>,
 ): void {
-    const snapshot = force.queryInventoryControlTargetRegistry();
     const result = force.dispatchInventoryControlTargetRegistry({
         kind: 'update-target',
 
@@ -1871,7 +1870,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(serializationCount(first)).toBe(0);
         expect(serializationCount(second)).toBe(0);
 
-        const before = mekRuntimeSnapshot(force, first.instanceId);
         const shutdown = await force.dispatchUnitCommand(first.instanceId, {
             type: 'declare-mek-action',
 
@@ -2029,8 +2027,7 @@ describe('CBTForce V2 encounter persistence', () => {
             { type: 'set-condition' as const, condition: 'swarmed', active: true },
             { type: 'set-condition' as const, condition: 'jammed', active: true },
         ] as const;
-        for (const [index, command] of transientCommands.entries()) {
-            const before = mekRuntimeSnapshot(force, firstMember.id);
+        for (const command of transientCommands) {
             const result = await force.dispatchUnitCommand(firstMember.id, {
                 ...command,
             });
@@ -2046,7 +2043,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(callsFor(secondMember.id)).toBe(secondCallsBefore);
         expect(sheetCallsFor(firstMember.id)).toBe(firstSheetCallsBefore + transientCommands.length);
 
-        const beforePendingDamage = mekRuntimeSnapshot(force, firstMember.id);
         const pendingDamage = await force.dispatchUnitCommand(firstMember.id, {
             type: 'damage-armor',
 
@@ -2060,13 +2056,11 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(callsFor(firstMember.id)).toBe(firstCallsBefore);
         expect(callsFor(secondMember.id)).toBe(secondCallsBefore);
 
-        const beforeCancel = mekRuntimeSnapshot(force, firstMember.id);
         expect((await force.dispatchUnitCommand(firstMember.id, {
             type: 'cancel-pending',
 
         })).accepted).toBeTrue();
 
-        const beforeDamage = mekRuntimeSnapshot(force, firstMember.id);
         const damaged = await force.dispatchUnitCommand(firstMember.id, {
             type: 'damage-armor',
 
@@ -2142,7 +2136,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(adjustedPreSkillBefore).toBeLessThan(adjustedBefore);
         expect(pristineAdjustedPreSkillBefore).toBeLessThan(pristineAdjustedBefore);
 
-        const snapshot = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'set-component-status',
 
@@ -2228,7 +2221,6 @@ describe('CBTForce V2 encounter persistence', () => {
             toast,
         } = await readyC3Force();
 
-        const emergencyBefore = mekRuntimeSnapshot(force, emergencyId);
         expect((await force.dispatchUnitCommand(emergencyId, {
             type: 'set-condition',
 
@@ -2245,7 +2237,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect((await force.undoRuntimeCommand()).accepted).toBeTrue();
         expect((await force.redoRuntimeCommand()).accepted).toBeTrue();
 
-        const masterBefore = mekRuntimeSnapshot(force, masterId);
         const failed = await force.dispatchUnitCommand(masterId, {
             type: 'set-component-status',
 
@@ -2265,7 +2256,6 @@ describe('CBTForce V2 encounter persistence', () => {
             jasmine.stringMatching(/^c3em-activation-/u),
         );
 
-        const beforeEndTurn = mekRuntimeSnapshot(force, emergencyId);
         const ended = await force.dispatchUnitCommand(emergencyId, {
             type: 'end-turn',
 
@@ -2311,7 +2301,6 @@ describe('CBTForce V2 encounter persistence', () => {
         const adjustedBefore = master.adjustedBattleValue();
         const stateCallsBefore = stateProjection.calls.count();
         const adjustedCallsBefore = adjustedProjection.calls.count();
-        const beforeProne = mekRuntimeSnapshot(force, masterId);
         const prone = await force.dispatchUnitCommand(masterId, {
             type: 'set-condition',
 
@@ -2322,7 +2311,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(master.c3State()).toBe('operational');
         expect(stateProjection.calls.count()).toBe(stateCallsBefore);
 
-        const beforeShutdown = mekRuntimeSnapshot(force, masterId);
         const shutdown = await force.dispatchUnitCommand(masterId, {
             type: 'set-mek-shutdown-state',
 
@@ -2334,7 +2322,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(master.adjustedBattleValue()).toBe(adjustedBefore);
         expect(adjustedProjection.calls.count()).toBe(adjustedCallsBefore);
 
-        const beforeStartup = mekRuntimeSnapshot(force, masterId);
         const startup = await force.dispatchUnitCommand(masterId, {
             type: 'set-mek-shutdown-state',
 
@@ -2344,7 +2331,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(master.c3State()).toBe('operational');
         expect(stateProjection.calls.count()).toBe(stateCallsBefore + 2);
 
-        const beforeJam = mekRuntimeSnapshot(force, masterId);
         const jammed = await force.dispatchUnitCommand(masterId, {
             type: 'set-condition',
 
@@ -2370,7 +2356,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(first.c3BattleValue()).toBe(expectedTax);
         expect(second.c3BattleValue()).toBe(expectedTax);
 
-        const secondRuntime = entityRuntimeSnapshot(force, secondId);
         expect((await force.dispatchUnitCommand(secondId, {
             type: 'set-component-status',
 
@@ -2418,7 +2403,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(firstAdjustedPreSkillBefore).toBe(Math.round(firstBaseBefore! + firstMember.c3BattleValue()!));
         expect(firstPristineAdjustedPreSkillBefore).toBeGreaterThan(firstMember.pristineBattleValue()!);
 
-        const second = entityRuntimeSnapshot(force, secondId);
         expect((await force.dispatchUnitCommand(secondId, {
             type: 'set-component-status',
 
@@ -2563,7 +2547,6 @@ describe('CBTForce V2 encounter persistence', () => {
 
     it('keeps C3 topology outside undo while preserving prior unit commands', async () => {
         const { force, firstId, secondId, componentId } = await readyEntityC3Force();
-        const before = entityRuntimeSnapshot(force, firstId);
         expect((await force.dispatchUnitCommand(firstId, {
             type: 'set-condition',
 
@@ -2816,7 +2799,6 @@ describe('CBTForce V2 encounter persistence', () => {
                 }),
             }),
         ]);
-        const snapshot = entityRuntimeSnapshot(target, instanceId);
         const changed = await target.dispatchUnitCommand(instanceId, {
             type: 'set-condition',
 
@@ -2825,7 +2807,6 @@ describe('CBTForce V2 encounter persistence', () => {
         });
         expect(changed.accepted).toBeTrue();
         expect(target.getUnitConditions(instanceId)).toEqual(['immobile']);
-        const registry = target.queryInventoryControlTargetRegistry();
         const targetId = asEncounterTargetId('target:entity-force');
         expect(target.dispatchInventoryControlTargetRegistry({
             kind: 'create-target',
@@ -2838,7 +2819,6 @@ describe('CBTForce V2 encounter persistence', () => {
                 source: 'manual',
             },
         }).accepted).toBeTrue();
-        const targeting = target.getAttackerTargeting(instanceId)!;
         expect((await target.dispatchAttackerTargeting(instanceId, {
             type: 'edit-attacker-targeting',
 
@@ -2864,7 +2844,6 @@ describe('CBTForce V2 encounter persistence', () => {
             .toEqual([targetId]);
         expect(target.getAttackerTargeting(instanceId)?.state.targets.get(targetId)?.manualTnOverride)
             .toEqual({ kind: 'user-manual', modifier: 2 });
-        const beforeDelete = target.queryInventoryControlTargetRegistry();
         expect(target.dispatchInventoryControlTargetRegistry({
             kind: 'delete-target',
 
@@ -2930,7 +2909,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(force.getUnitBattleValueBreakdown(instanceId)?.tag).toBe(100);
         expect(force.getUnitBattleValueBreakdown(instanceId)?.adjusted).toBe(base + 100);
 
-        const snapshot = entityRuntimeSnapshot(force, instanceId);
         const emptied = await force.dispatchUnitCommand(instanceId, {
             type: 'configure-ammo-source',
             componentId: asComponentId('ammo'),
@@ -3031,7 +3009,6 @@ describe('CBTForce V2 encounter persistence', () => {
 
     it('keeps Entity undo/redo in session memory and saves semantic history without checkpoints', async () => {
         const { force, instanceId } = await readyEntityForce();
-        const before = entityRuntimeSnapshot(force, instanceId);
 
         const changed = await force.dispatchUnitCommand(instanceId, {
             type: 'set-condition',
@@ -3123,7 +3100,6 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force, armorFaceId, reload } = await readyCloneForce();
         const beforeSave = await force.serializeForPersistence();
         const instanceId = beforeSave.cbt!.roster.groups[0].members[0].instanceId;
-        const before = mekRuntimeSnapshot(force, instanceId);
         const damaged = await force.dispatchUnitCommand(instanceId, {
             type: 'damage-armor',
 
@@ -3139,7 +3115,6 @@ describe('CBTForce V2 encounter persistence', () => {
             RUNTIME_HISTORY_MESSAGE.DAMAGE_ARMOR,
         ]);
 
-        const beforeEndTurn = mekRuntimeSnapshot(force, instanceId);
         const ended = await force.dispatchUnitCommand(instanceId, {
             type: 'end-turn',
 
@@ -3172,7 +3147,6 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force, armorFaceId, reload } = await readyCloneForce();
         const saved = await force.serializeForPersistence();
         const instanceId = saved.cbt!.roster.groups[0].members[0]!.instanceId;
-        let snapshot = mekRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'damage-armor',
 
@@ -3184,7 +3158,6 @@ describe('CBTForce V2 encounter persistence', () => {
             row.event.message[0] === RUNTIME_HISTORY_MESSAGE.DAMAGE_ARMOR)!.event.message;
         expect(String(damage[damage.length - 1])).toBe('pending');
 
-        snapshot = mekRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'end-phase',
 
@@ -3208,8 +3181,7 @@ describe('CBTForce V2 encounter persistence', () => {
         const saved = await force.serializeForPersistence();
         const firstId = saved.cbt!.roster.groups[0].members[0]!.instanceId;
         const secondId = saved.cbt!.roster.groups[0].members[1]!.instanceId;
-        const damage = async (instanceId: typeof firstId, key: string) => {
-            const snapshot = mekRuntimeSnapshot(force, instanceId);
+        const damage = async (instanceId: typeof firstId) => {
             return force.dispatchUnitCommand(instanceId, {
                 type: 'damage-armor',
 
@@ -3218,8 +3190,7 @@ describe('CBTForce V2 encounter persistence', () => {
                 target: 'committed',
             });
         };
-        const endTurn = async (instanceId: typeof firstId, key: string) => {
-            const snapshot = mekRuntimeSnapshot(force, instanceId);
+        const endTurn = async (instanceId: typeof firstId) => {
             return force.dispatchUnitCommand(instanceId, {
                 type: 'end-turn',
 
@@ -3227,10 +3198,10 @@ describe('CBTForce V2 encounter persistence', () => {
             });
         };
 
-        expect((await damage(firstId, 'independent:first:t1')).accepted).toBeTrue();
-        expect((await endTurn(firstId, 'independent:first:t1')).accepted).toBeTrue();
-        expect((await damage(secondId, 'independent:second:t1')).accepted).toBeTrue();
-        expect((await damage(firstId, 'independent:first:t2')).accepted).toBeTrue();
+        expect((await damage(firstId)).accepted).toBeTrue();
+        expect((await endTurn(firstId)).accepted).toBeTrue();
+        expect((await damage(secondId)).accepted).toBeTrue();
+        expect((await damage(firstId)).accepted).toBeTrue();
 
         const damageRows = force.getRuntimeHistory().filter(row =>
             row.applied && row.event.message[0] === RUNTIME_HISTORY_MESSAGE.DAMAGE_ARMOR);
@@ -3241,8 +3212,7 @@ describe('CBTForce V2 encounter persistence', () => {
         ]);
         expect((await force.serializeForPersistence()).cbt!.history.t.map(turn => turn.n)).toEqual([1, 2]);
 
-        expect((await endTurn(firstId, 'independent:first:t2')).accepted).toBeTrue();
-        const turnThree = mekRuntimeSnapshot(force, firstId);
+        expect((await endTurn(firstId)).accepted).toBeTrue();
         expect((await force.dispatchUnitCommand(firstId, {
             type: 'set-condition',
 
@@ -3256,8 +3226,7 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force } = await readyCloneForce();
         const saved = await force.serializeForPersistence();
         const instanceId = saved.cbt!.roster.groups[0].members[0]!.instanceId;
-        const declare = async (kind: 'shutdown' | 'startup', key: string) => {
-            const snapshot = mekRuntimeSnapshot(force, instanceId);
+        const declare = async (kind: 'shutdown' | 'startup') => {
             return force.dispatchUnitCommand(instanceId, {
                 type: 'declare-mek-action',
 
@@ -3265,10 +3234,10 @@ describe('CBTForce V2 encounter persistence', () => {
             });
         };
 
-        expect((await declare('shutdown', 'history:shutdown:1')).accepted).toBeTrue();
-        expect((await declare('startup', 'history:startup:1')).accepted).toBeTrue();
-        expect((await declare('shutdown', 'history:shutdown:2')).accepted).toBeTrue();
-        expect((await declare('startup', 'history:startup:2')).accepted).toBeTrue();
+        expect((await declare('shutdown')).accepted).toBeTrue();
+        expect((await declare('startup')).accepted).toBeTrue();
+        expect((await declare('shutdown')).accepted).toBeTrue();
+        expect((await declare('startup')).accepted).toBeTrue();
 
         expect(force.getRuntimeHistory().filter(row =>
             row.event.message[0] === RUNTIME_HISTORY_MESSAGE.MEK_ACTION_CHANGED)).toHaveSize(0);
@@ -3282,8 +3251,7 @@ describe('CBTForce V2 encounter persistence', () => {
         const { force } = await readyCloneForce();
         const saved = await force.serializeForPersistence();
         const instanceId = saved.cbt!.roster.groups[0].members[0]!.instanceId;
-        const declare = async (kind: 'shutdown' | 'startup', key: string) => {
-            const snapshot = mekRuntimeSnapshot(force, instanceId);
+        const declare = async (kind: 'shutdown' | 'startup') => {
             return force.dispatchUnitCommand(instanceId, {
                 type: 'declare-mek-action',
 
@@ -3291,7 +3259,7 @@ describe('CBTForce V2 encounter persistence', () => {
             });
         };
 
-        expect((await declare('shutdown', 'history:phased:shutdown')).accepted).toBeTrue();
+        expect((await declare('shutdown')).accepted).toBeTrue();
         const shutdown = mekRuntimeSnapshot(force, instanceId);
         const shutdownCheck = shutdown.query.mekPilotChecks()[0]!;
         expect((await force.dispatchUnitCommand(instanceId, {
@@ -3300,12 +3268,11 @@ describe('CBTForce V2 encounter persistence', () => {
             checkId: shutdownCheck.checkId,
             evidence: { dice: [6, 6], claimedOutcome: 'success' },
         })).accepted).toBeTrue();
-        const beforeBoundary = mekRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'end-phase',
 
         })).accepted).toBeTrue();
-        expect((await declare('startup', 'history:phased:startup')).accepted).toBeTrue();
+        expect((await declare('startup')).accepted).toBeTrue();
 
         const actions = force.getRuntimeHistory().filter(row =>
             row.event.message[0] === RUNTIME_HISTORY_MESSAGE.MEK_ACTION_CHANGED);
@@ -3325,7 +3292,6 @@ describe('CBTForce V2 encounter persistence', () => {
             readonly distance: 0;
             readonly boosterComponentIds: readonly [];
         } | null) => {
-            const snapshot = entityRuntimeSnapshot(force, instanceId);
             return force.dispatchUnitCommand(instanceId, {
                 type: 'set-movement',
 
@@ -3340,7 +3306,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(force.getRuntimeHistory().filter(row =>
             row.event.message[0] === RUNTIME_HISTORY_MESSAGE.MOVEMENT_CHANGED)).toHaveSize(0);
 
-        const phase = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'end-phase',
 
@@ -3497,14 +3462,12 @@ describe('CBTForce V2 encounter persistence', () => {
 
     it('folds movement implicitly cleared by an Entity airborne change', async () => {
         const { force, instanceId } = await readyEntityForce({ supportsAirborne: true });
-        let snapshot = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'set-movement',
 
             movement: { mode: 'stationary', distance: 0, boosterComponentIds: [] },
         })).accepted).toBeTrue();
 
-        snapshot = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'set-airborne',
 
@@ -3516,7 +3479,6 @@ describe('CBTForce V2 encounter persistence', () => {
         expect(force.getRuntimeHistory().filter(row =>
             row.event.message[0] === RUNTIME_HISTORY_MESSAGE.AIRBORNE_CHANGED)).toHaveSize(1);
 
-        snapshot = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'set-airborne',
 
@@ -3529,7 +3491,6 @@ describe('CBTForce V2 encounter persistence', () => {
 
     it('keeps target editing and deletion outside runtime undo and semantic history', async () => {
         const { force, instanceId } = await readyEntityForce();
-        const registry = force.queryInventoryControlTargetRegistry();
         const targetId = asEncounterTargetId('target:undo-entity');
         expect(force.dispatchInventoryControlTargetRegistry({
             kind: 'create-target',
@@ -3541,7 +3502,6 @@ describe('CBTForce V2 encounter persistence', () => {
                 color: '#123456',
             },
         }).accepted).toBeTrue();
-        const targeting = force.getAttackerTargeting(instanceId)!;
         expect((await force.dispatchAttackerTargeting(instanceId, {
             type: 'edit-attacker-targeting',
 
@@ -3549,7 +3509,6 @@ describe('CBTForce V2 encounter persistence', () => {
         })).accepted).toBeTrue();
         expect(force.getRuntimeUndoState()).toEqual({ canUndo: false, canRedo: false });
         expect(force.getRuntimeHistory()).toEqual([]);
-        const beforeDelete = force.queryInventoryControlTargetRegistry();
         expect(force.dispatchInventoryControlTargetRegistry({
             kind: 'delete-target',
 
@@ -3564,31 +3523,28 @@ describe('CBTForce V2 encounter persistence', () => {
 
     it('does not roll operational targeting backward with an earlier unit undo', async () => {
         const { force, instanceId } = await readyEntityForce();
-        const registry = force.queryInventoryControlTargetRegistry();
         const targetId = asEncounterTargetId('target:operational-undo');
         expect(force.dispatchInventoryControlTargetRegistry({
             kind: 'create-target',
 
             target: { id: targetId, letter: 'A', name: 'Target A', color: '#123456' },
         }).accepted).toBeTrue();
-        const setDistance = async (distance: number, key: string) => {
-            const targeting = force.getAttackerTargeting(instanceId)!;
+        const setDistance = async (distance: number) => {
             return force.dispatchAttackerTargeting(instanceId, {
                 type: 'edit-attacker-targeting',
 
                 edit: { kind: 'set-target-facts', targetId, facts: { distance } },
             });
         };
-        expect((await setDistance(6, 'targeting:distance:6')).accepted).toBeTrue();
+        expect((await setDistance(6)).accepted).toBeTrue();
 
-        let snapshot = entityRuntimeSnapshot(force, instanceId);
         expect((await force.dispatchUnitCommand(instanceId, {
             type: 'set-condition',
 
             condition: 'immobile',
             active: true,
         })).accepted).toBeTrue();
-        expect((await setDistance(7, 'targeting:distance:7')).accepted).toBeTrue();
+        expect((await setDistance(7)).accepted).toBeTrue();
 
         expect((await force.undoRuntimeCommand()).accepted).toBeTrue();
         expect(force.getUnitConditions(instanceId)).toEqual([]);

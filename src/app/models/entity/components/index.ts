@@ -14,13 +14,9 @@ export {
   type GyroType,
   type GyroTypeDescriptor,
   GYRO_DATA,
-  getGyroTechAdvancement,
 } from './gyro-data';
 
-export {
-  getAllCockpitTypes,
-  buildHeadSystemLayout,
-} from './cockpit';
+export { buildHeadSystemLayout } from './cockpit';
 
 export {
   AERO_COCKPIT_TECH,
@@ -28,10 +24,9 @@ export {
   type CockpitCrewType,
   type CockpitHeadLayout,
   type CockpitTypeDescriptor,
-  getCockpitTechAdvancement,
   getIndustrialAdvancedFireControlTech,
   getAeroCockpitTechAdvancement,
-} from '../components/cockpit-data';
+} from './cockpit-data';
 
 export {
   EXPERIMENTAL_MEK_SYSTEM_TECH,

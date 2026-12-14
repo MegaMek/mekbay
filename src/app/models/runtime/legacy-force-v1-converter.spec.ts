@@ -53,7 +53,7 @@ describe('CBT V1 force converter', () => {
             const fresh = await materializeMek({ source, instanceId: 'unit:lam-v1',
                 deployment: { id: DEFAULT_FORCE_DEPLOYMENT_ID }, scenario: SCENARIO });
             spyOn(fresh.getUnit(), 'unitSubtype').and.returnValue('Land-Air BattleMek');
-            const converted = await convertPersistedMekUnitV1(source, fresh, SCENARIO);
+            const converted = await convertPersistedMekUnitV1(source, fresh);
             expect(converted.deployment.values.crewAssignment.positions[0]).toEqual(jasmine.objectContaining({
                 name: 'LAM Pilot', gunnery: 2, piloting: 3,
                 aeroGunnery: Object.keys(legacyFields).length ? 0 : 2,
@@ -187,7 +187,7 @@ describe('CBT V1 force converter', () => {
             identity: { kind: 'resolved', uuid: fixture.identity },
         };
 
-        const stunned = await convertPersistedMekUnitV1(source, fresh, SCENARIO);
+        const stunned = await convertPersistedMekUnitV1(source, fresh);
         expect(stunned.crew.positions[0]).toEqual(jasmine.objectContaining({
             wounds: 0,
             unconscious: true,
@@ -196,7 +196,7 @@ describe('CBT V1 force converter', () => {
         const legacyCrew = (((source.payload as JsonObject)['state'] as JsonObject)
             ['crew'] as JsonObject[])[0]!;
         legacyCrew['state'] = 4;
-        const killed = await convertPersistedMekUnitV1(source, fresh, SCENARIO);
+        const killed = await convertPersistedMekUnitV1(source, fresh);
         expect(killed.crew.positions[0]).toEqual(jasmine.objectContaining({
             wounds: 6,
             dead: true,

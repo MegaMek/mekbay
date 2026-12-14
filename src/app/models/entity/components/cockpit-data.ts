@@ -46,13 +46,6 @@ export function crewPositionCountForCockpitCrewType(crewType: CockpitCrewType): 
   return COCKPIT_CREW_ROLES[crewType].length;
 }
 
-/** Resolve and validate the canonical crew-position count for a published Mek cockpit. */
-export function crewPositionCountForMekCockpit(cockpitType: string): number {
-  const cockpit = COCKPIT_DATA[cockpitType as CockpitType];
-  if (!cockpit) throw new Error(`Unknown Mek cockpit type: ${cockpitType}`);
-  return crewPositionCountForCockpitCrewType(cockpit.crewType);
-}
-
 // ============================================================================
 // Head layout type
 // ============================================================================
@@ -766,13 +759,6 @@ export const AERO_COCKPIT_TECH: Readonly<Record<AeroCockpitType, TechAdvancement
 // ============================================================================
 // Descriptor lookup helpers
 // ============================================================================
-
-/**
- * Resolve the `TechAdvancement` for a cockpit type.
- */
-export function getCockpitTechAdvancement(type: CockpitType): TechAdvancement {
-  return COCKPIT_DATA[type].tech;
-}
 
 /** Advanced fire-control technology used by Industrial Meks with a non-industrial cockpit. */
 export function getIndustrialAdvancedFireControlTech(): TechAdvancement {

@@ -23,7 +23,6 @@ import { DbService } from '../../../services/db.service';
 import { LoggerService } from '../../../services/logger.service';
 import { isCBTForceMember } from '../../../models/force-member.model';
 import type { PageCanvasMember } from '../internal/types';
-import type { GameSystem } from '../../../models/common.model';
 
 /*
  * 
@@ -357,7 +356,7 @@ export class PageCanvasOverlayComponent {
         // Check with global service if we should handle this pointer
         // This detects cross-canvas multitouch and returns false if zoom/pan should take over
         const canvasId = this.canvasId();
-        if (!this.canvasService.shouldHandlePointer(event, canvasId)) {
+        if (!this.canvasService.shouldHandlePointer(event)) {
             // Multitouch detected - let event propagate to zoom service
             return;
         }

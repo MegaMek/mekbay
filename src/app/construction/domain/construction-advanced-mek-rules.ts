@@ -5,7 +5,6 @@ import { MekEntity, MekWithArmsEntity } from '../../models/entity/entities/mek/m
 import { MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
 import type { EquipmentFlag } from '../../models/equipment-flags.type';
 import { type EntityValidationMessage, type TechAdvancement } from '../../models/entity/types';
-import { isImprovedJumpJetEquipment } from '../../models/jump-equipment.model';
 import { constructionEngineTechnology, constructionTechnologyEligibility, constructionTechnologyYearLabel } from './construction-technology-rules';
 import { constructionCockpitApplies, constructionEngineApplies, constructionGyroApplies,
     constructionGyroTechnology, constructionFullHeadEjectionApplies, constructionOmniWeaponRemovesArmActuators } from './construction-system-rules';

@@ -41,9 +41,6 @@ import {
 import { UnitBlockComponent, type UnitBlockPilotEditEvent } from '../unit-block/unit-block.component';
 import { CompactModeService } from '../../services/compact-mode.service';
 import { ToastService } from '../../services/toast.service';
-import { formatSummaryMovement } from '../../models/pilot-abilities.model';
-import { getFormationDefinition } from '../../utils/formation/formation-definitions';
-import { formationInheritsParentEffects } from '../../utils/formation/formation-type.model';
 import { DataService } from '../../services/data.service';
 import { UnitAvailabilitySourceService } from '../../services/unit-availability-source.service';
 import { LobbyService } from '../../services/lobby.service';
@@ -83,7 +80,7 @@ export class ForceBuilderViewerComponent {
   private readonly remoteSync = inject(ForceRemoteSyncService);
 
   protected readonly forceCommands = inject(ForceWorkspaceCommandsService);
-  private readonly formations = inject(ForceFormationService);
+  protected readonly formations = inject(ForceFormationService);
   private readonly pilotEditor = inject(ForcePilotEditorService);
   protected toastService = inject(ToastService);
   protected layoutService = inject(LayoutService);
@@ -107,23 +104,6 @@ export class ForceBuilderViewerComponent {
   compactMode = computed(() => {
     return this.compactModeService.compactMode();
   });
-
-  /**
-   * Alignment styling (friendly/enemy) is shown on non-owned forces only when:
-   * - at least one owned force is loaded, OR
-   * - both friendly and enemy forces are loaded
-   * Uses unfiltered loadedForces so coloring persists even when filtering by alignment.
-   */
-  // showAlignmentStyling = computed<boolean>(() => {
-  //     const slots = this.forceWorkspace.loadedForces();
-  //     if (slots.length < 2) return false;
-  //     const hasOwned = slots.some(s => !s.force.readOnly());
-  //     if (hasOwned) return true;
-  //     const alignments = new Set(slots.map(s => s.alignment));
-  //     return alignments.has('friendly') && alignments.has('enemy');
-  // });
-
-  hasOwnedForce = computed<boolean>(() => this.forceWorkspace.loadedForces().some((s) => !s.force.readOnly()));
 
   forceEraWarning(force: Force): string | null {
     const eras = this.dataService.getEras();
@@ -986,40 +966,8 @@ export class ForceBuilderViewerComponent {
     this.formations.showFormationInfo(group);
   }
 
-  /** Build tooltip HTML for a mismatched formation, including formatted requirements if available. */
-  getFormationMismatchTitle(group: UnitGroup): string {
-    const formation = group.formation();
-    if (!formation) return 'Formation does not match group composition';
-
-    const parts: string[] = [];
-    const showParentRequirements = formationInheritsParentEffects(formation) && !!formation.parent;
-
-    if (showParentRequirements) {
-      const parent = getFormationDefinition(formation.parent!, group.force.gameSystem);
-      if (parent?.requirements) {
-        const parentReq = parent.requirements;
-        if (parentReq) parts.push(this.buildFormationRequirementTooltipLine(parent.name, parentReq));
-      }
-    }
-
-    if (formation.requirements) {
-      const req = formation.requirements;
-      if (req)
-        parts.push(this.buildFormationRequirementTooltipLine(showParentRequirements ? formation.name : null, req));
-    }
-
-    return parts.length > 0 ? parts.join('') : 'Formation does not match group composition';
-  }
-
-  private buildFormationRequirementTooltipLine(label: string | null, requirements: string): string {
-    const formattedRequirements = formatSummaryMovement(requirements, this.optionsService.options().ASUseHex);
-    return label
-      ? `<div><strong>${label}:</strong> ${formattedRequirements}</div>`
-      : `<div>${formattedRequirements}</div>`;
-  }
-
   shareForce() {
-    this.forceDialogs.shareForce(this.forceWorkspace.currentForce());
+    void this.forceDialogs.shareForce(this.forceWorkspace.currentForce());
   }
 
   onEmptyGroupClick(group: UnitGroup) {

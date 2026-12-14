@@ -1,7 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { CBTRuleset } from '../models/cbt-ruleset.model';
 import {
     componentEscalatingFailureFacts,
     componentEscalatingFailureDefinition,
@@ -45,20 +44,20 @@ describe('additional escalating-failure handlers with direct V2 runtime', () => 
         for (let index = 0; index < blue.definition.targets.length; index += 1) {
             expect(selectComponentEscalatingFailureSequence(blue.runtime, blue.definition, index).accepted).toBeTrue();
         }
-        expect(endTurn(blue, 'blue:first-end')).toBeTrue();
+        expect(endTurn(blue)).toBeTrue();
         expect(componentEscalatingFailureFacts(blue.runtime, blue.definition))
             .toEqual(jasmine.objectContaining({ sequence: 10, active: false }));
         expect(selectComponentEscalatingFailureSequence(blue.runtime, blue.definition, 9).accepted).toBeTrue();
         expect(componentEscalatingFailureFacts(blue.runtime, blue.definition))
             .toEqual(jasmine.objectContaining({ sequence: 10, active: true }));
-        expect(endTurn(blue, 'blue:repeat-end')).toBeTrue();
-        endTurn(blue, 'blue:no-recovery');
+        expect(endTurn(blue)).toBeTrue();
+        endTurn(blue);
         expect(componentEscalatingFailureFacts(blue.runtime, blue.definition).sequence).toBe(10);
 
         const coolant = setup(fixture, 'Test RISC Emergency Coolant', new EscalatingFailureHandler());
         expect(selectComponentEscalatingFailureSequence(coolant.runtime, coolant.definition, 0).accepted).toBeTrue();
         expect(selectComponentEscalatingFailureSequence(coolant.runtime, coolant.definition, 0).accepted).toBeTrue();
-        expect(endTurn(coolant, 'coolant:recovery')).toBeTrue();
+        expect(endTurn(coolant)).toBeTrue();
         expect(componentEscalatingFailureFacts(coolant.runtime, coolant.definition).sequence).toBe(0);
     });
 
@@ -127,8 +126,8 @@ describe('additional escalating-failure handlers with direct V2 runtime', () => 
             }));
         }
 
-        expect(endTurn(viral, 'viral:active-end')).toBeTrue();
-        expect(endTurn(viral, 'viral:unused-end')).toBeTrue();
+        expect(endTurn(viral)).toBeTrue();
+        expect(endTurn(viral)).toBeTrue();
         expect(componentEscalatingFailureFacts(viral.runtime, viral.definition))
             .toEqual(jasmine.objectContaining({ sequence: 1, active: false }));
     });
@@ -175,7 +174,6 @@ function setup(
 
 function endTurn(
     setupValue: ReturnType<typeof setup>,
-    commandId: string,
 ): boolean {
     return setupValue.runtime.dispatch({
         type: 'end-turn',

@@ -58,18 +58,3 @@ export function clearInvalidFormationTargetSelection<TUnit extends ForceUnit>(
     owner.formationTargetGroupId.set(null);
     return true;
 }
-
-/**
- * Alpha Strike Support Formation copied SPAs remain chosen at setup, but are
- * only active while at least three units in the Support Formation are active.
- * Ordinary formations are unaffected by this predicate.
- */
-export function isFormationTargetCopyBonusActive<TUnit extends ForceUnit>(
-    group: UnitGroup<TUnit>,
-): boolean {
-    if (!formationHasTargetCopyEffect(group.activeFormation())) {
-        return true;
-    }
-    return resolveFormationTargetGroup(group) !== null
-        && group.units().filter((unit) => !unit.destroyed).length >= 3;
-}

@@ -46,17 +46,6 @@ export function isSingleHexEcmEquipment(equipment: EcmEquipmentView | null | und
     return isEcmEquipment(equipment) && equipment!.hasFlag(SINGLE_HEX_ECM_FLAG);
 }
 
-export function ecmEquipmentModes(
-    equipment: EcmEquipmentView | null | undefined,
-): Readonly<{ readonly modes: readonly ECMMode[]; readonly defaultMode: ECMMode }> | null {
-    return isEcmEquipment(equipment)
-        ? Object.freeze({
-            modes: ecmModes(isAngelEcmEquipment(equipment)),
-            defaultMode: ECMMode.ECM,
-        })
-        : null;
-}
-
 export function ecmDefensiveSystemValue(
     equipment: EcmEquipmentView | null | undefined,
 ): 0 | 1 | 2 {

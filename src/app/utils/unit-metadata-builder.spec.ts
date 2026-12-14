@@ -3,7 +3,7 @@
 // Author: Drake
 
 import { BaseEntity } from '../models/entity/base-entity';
-import { MountedArmor, MountedEngine, MountedStructure, STANDARD_STRUCTURE_EQUIPMENT } from '../models/entity/components';
+import { MountedArmor, MountedStructure, STANDARD_STRUCTURE_EQUIPMENT } from '../models/entity/components';
 import { EntityMountedEquipment } from '../models/entity/types/equipment';
 import { BV_MOVEMENT_CALCULATION, locationArmor } from '../models/entity/types';
 import {
@@ -16,17 +16,13 @@ import {
   TestHandheldWeaponEntity as HandheldWeaponEntity,
   TestInfantryEntity as InfantryEntity,
   TestJumpShipEntity as JumpShipEntity,
-  TestLamEntity as LamEntity,
   TestProtoMekEntity as ProtoMekEntity,
-  TestQuadMekEntity as QuadMekEntity,
-  TestQuadVeeEntity as QuadVeeEntity,
   TestSmallCraftEntity as SmallCraftEntity,
   TestSpaceStationEntity as SpaceStationEntity,
   TestSupportNavalEntity as SupportNavalEntity,
   TestSupportTankEntity as SupportTankEntity,
   TestSupportVtolEntity as SupportVtolEntity,
   TestTankEntity as TankEntity,
-  TestTripodMekEntity as TripodMekEntity,
   TestWarShipEntity as WarShipEntity,
 } from '../models/entity/testing/test-entities';
 import { addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';

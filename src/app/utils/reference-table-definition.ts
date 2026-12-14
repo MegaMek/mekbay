@@ -871,7 +871,7 @@ function rollTableFromRows(
     dice: TWO_D6,
     rollLabel: '2d6 roll',
     columns,
-    rows: rows.map((source, rowIndex): ReferenceTableRow => {
+    rows: rows.map((source): ReferenceTableRow => {
       const min = Number(source[source.length - 2]);
       const max = Number(source[source.length - 1]);
       return {

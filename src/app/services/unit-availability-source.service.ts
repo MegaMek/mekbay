@@ -395,10 +395,6 @@ export class UnitAvailabilitySourceService {
         return entries.some((entry) => this.entryHasAnyAvailability(entry));
     }
 
-    public getUnitAvailabilityKey(unit: Pick<UnitSummary, 'uuid'>, availabilitySource?: AvailabilitySource): string {
-        return unit.uuid;
-    }
-
     public getMegaMekAvailabilityScore(
         unit: Pick<UnitSummary, 'uuid'>,
         context?: MegaMekAvailabilityFilterContext,

@@ -93,7 +93,7 @@ export function getUnitDataTableSortSlotHeader(
 
 /** Matches direct sort keys and composite table columns such as movement or AS damage. */
 export function isUnitDataTableSortActive(
-    currentSort: string,
+    currentSort: string | null,
     ...keysOrGroups: readonly string[]
 ): boolean {
     if (!currentSort) {
@@ -110,7 +110,7 @@ export function isUnitDataTableSortActive(
 export function formatUnitDataTableSortSlotValue(
     unit: UnitSummary,
     sortKey: string,
-    resolveRawValue: (unit: UnitSummary, key: string) => unknown = getNestedProperty,
+    resolveRawValue: (unit: UnitSummary, key: string) => unknown = getUnitDataTableSortValue,
 ): string {
     if (UNIT_DATA_TABLE_SORT_KEY_GROUPS['movement']?.includes(sortKey)) {
         return formatCBTUnitMovement(unit) || '—';
@@ -535,7 +535,7 @@ function tableCellClass(base: string, active: boolean): string {
     return active ? `${base} sort-slot` : base;
 }
 
-function getNestedProperty(unit: UnitSummary, key: string): unknown {
+export function getUnitDataTableSortValue(unit: UnitSummary, key: string): unknown {
     if (!key) {
         return undefined;
     }

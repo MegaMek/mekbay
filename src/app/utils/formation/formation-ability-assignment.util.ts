@@ -4,13 +4,12 @@
 
 import type { ASForceUnit } from '../../models/as-force-unit.model';
 import { GameSystem } from '../../models/common.model';
-import type { Force, UnitGroup } from '../../models/force.model';
+import type { UnitGroup } from '../../models/force.model';
 import { getAbilityDetails, PILOT_ABILITIES } from '../../models/pilot-abilities.model';
 import { getFormationDefinition } from './formation-definitions';
 import { clearInvalidFormationTargetSelection, resolveFormationTargetGroup } from './formation-target.util';
 import { FormationAnalyzer } from './formation-analysis.util';
 import {
-    formationHasTargetCopyEffect,
     formationInheritsParentEffects,
     isFormationTargetCopyEffectGroup,
     type FormationAssignmentEffectGroup,
@@ -870,45 +869,5 @@ export class FormationAbilityAssignmentUtil {
         }
 
         return preview;
-    }
-
-    /** Reconcile a changed group first, then every Support formation that targets it. */
-    public static reconcileGroupAndDependents(
-        group: UnitGroup<ASForceUnit>,
-        options?: ReconcileFormationAssignmentOptions,
-    ): FormationAssignmentPreview {
-        const preview = this.reconcileGroupFormationAssignments(group, options);
-        const dependentOptions = options?.markModified === undefined
-            ? undefined
-            : { markModified: options.markModified };
-
-        for (const candidate of group.force.groups()) {
-            if (candidate.id === group.id
-                || candidate.formationTargetGroupId() !== group.id
-                || !formationHasTargetCopyEffect(candidate.activeFormation())) {
-                continue;
-            }
-            this.reconcileGroupFormationAssignments(candidate as UnitGroup<ASForceUnit>, dependentOptions);
-        }
-
-        return preview;
-    }
-
-    /** Reconcile ordinary formations before target-copy formations so load order cannot change results. */
-    public static reconcileForceFormationAssignments(
-        force: Force<ASForceUnit>,
-        options?: ReconcileFormationAssignmentOptions,
-    ): void {
-        const groups = force.groups();
-        for (const group of groups) {
-            if (!formationHasTargetCopyEffect(group.activeFormation())) {
-                this.reconcileGroupFormationAssignments(group, options);
-            }
-        }
-        for (const group of groups) {
-            if (formationHasTargetCopyEffect(group.activeFormation())) {
-                this.reconcileGroupFormationAssignments(group, options);
-            }
-        }
     }
 }

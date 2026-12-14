@@ -26,12 +26,6 @@ export function isPrototypeCaseEquipment(equipment: Equipment | null | undefined
     return equipment?.hasFlag(CASE_PROTOTYPE_FLAG) === true;
 }
 
-export function isStandardOrPrototypeCaseEquipment(
-    equipment: Equipment | null | undefined,
-): boolean {
-    return isStandardCaseEquipment(equipment) || isPrototypeCaseEquipment(equipment);
-}
-
 export function caseEquipmentKind(equipment: Equipment | null | undefined): CaseEquipmentKind | null {
     if (isCaseIIEquipment(equipment)) return 'case-ii';
     if (isPrototypeCaseEquipment(equipment)) return 'prototype';

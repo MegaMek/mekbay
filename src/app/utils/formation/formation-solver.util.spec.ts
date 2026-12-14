@@ -151,7 +151,7 @@ describe('FormationSolver', () => {
             createForceUnit(vehicleA), createForceUnit({ ...vehicleA }),
             createForceUnit(vehicleB), createForceUnit({ ...vehicleB }),
         ];
-        const unmatchedVehicles = validVehiclePairs.map((forceUnit, index) => {
+        const unmatchedVehicles = validVehiclePairs.map((forceUnit) => {
             const unit = forceUnit.getSummary();
             return createForceUnit(createUnit('Same custom name', {
                 isCustom: true,
@@ -247,11 +247,11 @@ describe('FormationSolver', () => {
             { name: 'Aerodyne DropShip', overrides: { type: 'Aero', subtype: 'Aerodyne DropShip', as: { TP: 'DA' } } },
             { name: 'Fixed-Wing Support Vehicle', overrides: { type: 'Aero', subtype: 'Fixed Wing Support Vehicle', as: { TP: 'SV' } } },
         ];
-        const alphaStrikeUnits = permittedTransportUnits.map(({ name, overrides }, index) => createForceUnit(createUnit(name, {
+        const alphaStrikeUnits = permittedTransportUnits.map(({ name, overrides }) => createForceUnit(createUnit(name, {
             ...overrides,
             role: 'Transport',
         })));
-        const cbtUnits = permittedTransportUnits.map(({ name, overrides }, index) => createForceUnit(createUnit(name, {
+        const cbtUnits = permittedTransportUnits.map(({ name, overrides }) => createForceUnit(createUnit(name, {
             ...overrides,
             role: 'Transport',
         }), GameSystem.CBT));
@@ -373,7 +373,7 @@ describe('FormationSolver', () => {
             createForceUnit(createUnit('Nova Prime', { as: { TP: 'BM' } }), GameSystem.AS, { faction: CLAN_FACTION }),
             createForceUnit(createUnit('Stormcrow Prime', { as: { TP: 'BM' } }), GameSystem.AS, { faction: CLAN_FACTION }),
         ];
-        const invalidUnits = validUnits.map((forceUnit, index) => createForceUnit(createUnit(forceUnit.getSummary().name, {
+        const invalidUnits = validUnits.map((forceUnit) => createForceUnit(createUnit(forceUnit.getSummary().name, {
             isCustom: true,
             as: { TP: 'BM' },
         }), GameSystem.AS, { faction: CLAN_FACTION }));
@@ -474,7 +474,7 @@ describe('FormationSolver', () => {
             role: index < 4 ? 'Interceptor' : 'Fast Dogfighter',
             as: { TP: 'AF' },
         })));
-        const threeOfSevenInterceptors = fourOfSevenInterceptors.map((forceUnit, index) => createForceUnit(createUnit(`Aero-B-${index}`, {
+        const threeOfSevenInterceptors = fourOfSevenInterceptors.map((_, index) => createForceUnit(createUnit(`Aero-B-${index}`, {
             type: 'Aero',
             subtype: 'Aerospace Fighter',
             role: index < 3 ? 'Interceptor' : 'Fast Dogfighter',

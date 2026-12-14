@@ -88,7 +88,6 @@ import {
   EntityValidationMessage,
   EntityValidationResult,
   EntityWeaponQuirk,
-  isTechAvailableForBase,
   isEntityMountedWeapon,
   LocationArmor,
   locationArmor,
@@ -129,24 +128,11 @@ export interface AddEquipmentOptions {
   readonly linkedTo?: EntityMountedEquipment;
 }
 
-/**
- * Set to `true` to make `computeMixedTech` collect ALL mixed-tech reasons
- * instead of returning at the first detection.  Useful for debugging.
- */
-export const COLLECT_ALL_MIXED_TECH_REASONS = true;
-
 /** A one-turn heat dissipation boost; a RISC ECS adds its bonus plus the margin of success of its roll. */
 export interface HeatDissipationBoost {
   readonly source: 'RHS' | 'Coolant Pod' | 'RISC ECS';
   readonly bonus: number;
   readonly marginOfSuccess: boolean;
-}
-
-/** Result of mixed-tech detection, with diagnostic reasons. */
-export interface MixedTechResult {
-  readonly mixed: boolean;
-  /** Human-readable reasons explaining why mixed tech was detected. */
-  readonly reasons: readonly string[];
 }
 
 /**
@@ -170,9 +156,7 @@ export interface MixedTechResult {
  *    `typeSpecificValidation`) so changing armor doesn't re-run the engine
  *    check, etc.  A single `validationResult` aggregate collects them.
  *
- * 4. **Typed locations**: Location IDs use canonical literal unions
- *    (`MekLocation`, `TankLocation`, …).  Parsers normalise raw strings at
- *    ingress; all other code uses canonical IDs only.
+ * 4. **Locations** use canonical IDs. Parsers normalize raw strings on input.
  */
 export abstract class BaseEntity implements EntityTechnology {
   private parsedLoadIssues: readonly EntityLoadIssue[] = [];
@@ -585,11 +569,6 @@ export abstract class BaseEntity implements EntityTechnology {
     return this.battleValueBreakdownFor(state, ruleset).base;
   }
 
-  /** Current BV report from this same entity calculator plus an external runtime state view. */
-  battleValueDetailsFor(state: EntityStateView, ruleset: CBTRuleset = CORE_2026_RULESET) {
-    return this.battleValueBreakdownFor(state, ruleset).details;
-  }
-
   /** One current-state traversal supplies the value, split totals, and report. */
   battleValueBreakdownFor(state: EntityStateView, ruleset: CBTRuleset = CORE_2026_RULESET) {
     return calculateBattleValueDetails(this, state, ruleset);
@@ -820,92 +799,6 @@ export abstract class BaseEntity implements EntityTechnology {
 
   protected computeTonnage(): number {
     return this.storedTonnage();
-  }
-
-  computedMixedTechResult = computed<MixedTechResult>(() => this.computeMixedTech());
-
-  /**
-   * Core mixed-tech detection: engine tech base, engine advancement dates,
-   * and equipment tech bases / advancement dates.
-   *
-   * Returns a result with `mixed` flag and human-readable `reasons`.
-   * Subclasses override this, call `super.computeMixedTech()`, and
-   * append their own checks (e.g. cockpit for Meks).
-   */
-  protected computeMixedTech(): MixedTechResult {
-    const reasons: string[] = [];
-    const chassisTechBase = this.techBase();
-    const year = this.year();
-    const isClan = chassisTechBase === 'Clan';
-    const oppositeBase = isClan ? 'IS' : 'Clan';
-    let mixed = false;
-
-    // ── Engine tech-base mismatch ──────────────────────────────────────
-    const engine = this.mountedEngine();
-    if (chassisTechBase !== engine.techBase) {
-      reasons.push(`Engine tech base ${engine.techBase} ≠ chassis ${chassisTechBase}`);
-      if (!COLLECT_ALL_MIXED_TECH_REASONS) return { mixed: true, reasons };
-      mixed = true;
-    }
-
-    // ── Engine advancement-date check ──────────────────────────────────
-    // Only for universal ('All') engine types: if the engine's advancement
-    // dates aren't available for the chassis tech base at the entity's year
-    // but ARE available for the opposite tech base, the unit must be using
-    // the other tech base's variant => mixed.
-    // Engines with explicit IS or Clan tech entries (XL, XXL, etc.) already
-    // have their tech base determined by engine.techBase — dates don't
-    // change which variant is installed.
-    const engineTech = engine.getTechAdvancement({ clan: isClan, large: engine.isLarge });
-    if (engineTech.techBase === 'All') {
-      if (!isTechAvailableForBase(engineTech.dates, chassisTechBase, year)) {
-        const oppositeEngTech = engine.getTechAdvancement({ clan: !isClan, large: engine.isLarge });
-        if (isTechAvailableForBase(oppositeEngTech.dates, oppositeBase, year)) {
-          reasons.push(
-            `Engine ${engine.type} (techBase All): not available for ${chassisTechBase} at year ${year}, ` +
-              `but available for ${oppositeBase}`,
-          );
-          if (!COLLECT_ALL_MIXED_TECH_REASONS) return { mixed: true, reasons };
-          mixed = true;
-        }
-      }
-    }
-
-    // ── Equipment tech-base & advancement checks ──────────────────────
-    for (const m of this.equipment()) {
-      if (!m.equipment) continue;
-      if (
-        (m.equipment.techBase === 'Clan' && chassisTechBase === 'IS') ||
-        (m.equipment.techBase === 'IS' && chassisTechBase === 'Clan')
-      ) {
-        reasons.push(`Equipment "${m.equipment.name}" tech base ${m.equipment.techBase} ≠ chassis ${chassisTechBase}`);
-        if (!COLLECT_ALL_MIXED_TECH_REASONS) return { mixed: true, reasons };
-        mixed = true;
-      }
-      if (m.equipment.techBase === 'All') {
-        // 'All' tech base equipment may have different IS/Clan advancement
-        // timelines.  If the equipment is not yet available for the chassis
-        // tech base at the entity's year, but IS available for the opposite
-        // tech base, the unit must be using the other side's variant => mixed.
-        const adv = m.equipment.tech.advancement;
-        if (adv.is && adv.clan) {
-          const chassisSide = isClan ? adv.clan : adv.is;
-          const oppositeSide = isClan ? adv.is : adv.clan;
-          if (
-            !isTechAvailableForBase(chassisSide, chassisTechBase, year) &&
-            isTechAvailableForBase(oppositeSide, oppositeBase, year)
-          ) {
-            reasons.push(
-              `Equipment "${m.equipment.name}" (techBase All): not available for ${chassisTechBase} ` +
-                `at year ${year}, but available for ${oppositeBase}`,
-            );
-            if (!COLLECT_ALL_MIXED_TECH_REASONS) return { mixed: true, reasons };
-            mixed = true;
-          }
-        }
-      }
-    }
-    return { mixed, reasons };
   }
 
   engineFlags = computed<Set<EngineFlag>>(() => {
@@ -1320,12 +1213,6 @@ export abstract class BaseEntity implements EntityTechnology {
     return !!currentSource && !!currentTarget && isCompatibleEquipmentLink(
       currentSource, currentTarget, { year: this.year(), tonnage: this.tonnage() }, this.getLinkingMounts(currentTarget),
     );
-  }
-
-  /** Compatible, currently available targets for an installed enhancement. */
-  getCompatibleLinkTargets(source: EntityMountedEquipment): readonly EntityMountedEquipment[] {
-    const currentSource = this.requireCurrentMount(source);
-    return this.equipment().filter((target) => this.canLinkEquipment(currentSource, target));
   }
 
   /** Create or replace an enhancement-to-weapon link after validating domain rules. */

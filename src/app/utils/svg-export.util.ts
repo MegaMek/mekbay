@@ -158,15 +158,6 @@ export class SvgExportUtil {
         opened.opener = null;
     }
 
-    static async sharePngBlob(pngBlob: Blob, fileName: string): Promise<void> {
-        const pngFile = this.createPngFile(pngBlob, fileName);
-        if (!this.canSharePngFile(pngFile)) {
-            throw new Error('PNG file sharing is not supported by this browser');
-        }
-
-        await navigator.share({ files: [pngFile], title: fileName });
-    }
-
     static async copyPngBlobToClipboard(pngBlob: Blob, fileName = 'record-sheet', dimensions?: { width: number; height: number }): Promise<void> {
         const pngFile = this.createPngFile(pngBlob, fileName);
 

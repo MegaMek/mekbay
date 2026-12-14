@@ -2,15 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import {
-    Component,
-    ChangeDetectionStrategy,
-    input,
-    computed,
-    inject
-} from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import type { ASForce } from '../../models/as-force.model';
-import { DialogsService } from '../../services/dialogs.service';
 
 /*
  * 
@@ -91,8 +84,6 @@ import { DialogsService } from '../../services/dialogs.service';
     `]
 })
 export class ASInteractionOverlayComponent {
-    private dialogsService = inject(DialogsService);
-
     force = input<ASForce | null>(null);
 
     canEndTurn = computed<boolean>(() => {
@@ -112,28 +103,6 @@ export class ASInteractionOverlayComponent {
         for (const unit of f.units()) {
             if (unit.needsEndTurn()) {
                 unit.endTurn();
-            }
-        }
-    }
-
-    async discardAll(event: MouseEvent): Promise<void> {
-        event.stopPropagation();
-        
-        const f = this.force();
-        if (!f) return;
-
-        const confirm = await this.dialogsService.requestConfirmation(
-            'Are you sure you want to discard all pending changes?',
-            'Discard Changes',
-            'danger'
-        );
-
-        if (!confirm) return;
-
-        const units = f.units();
-        for (const unit of units) {
-            if (unit.isDirty()) {
-                unit.discardPending();
             }
         }
     }

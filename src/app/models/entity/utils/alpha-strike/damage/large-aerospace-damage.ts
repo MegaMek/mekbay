@@ -3,12 +3,11 @@
 // Author: Drake
 
 import type { AlphaStrikeArcStats } from '../../../../unit-summary.model';
-import { WeaponEquipment } from '../../../../equipment.model';
 import type { BaseEntity } from '../../../entities';
 import { JumpShipEntity } from '../../../entities';
 import type { EntityMountedWeapon } from '../../../types/equipment';
 import { isExplosive } from '../specials/explosive-components';
-import { alphaStrikeRoundUp, dualRoundedNormalDamage, dualRoundedUpDamage, roundUpToTenth, toStandardDamage } from './damage-rounding';
+import { alphaStrikeRoundUp, dualRoundedNormalDamage, roundUpToTenth, toStandardDamage } from './damage-rounding';
 import { alphaStrikeWeaponHeatForConversion } from './heat-adjustment';
 import { alphaStrikeHeatCapacityForEntity } from './heat-capacity';
 import { SIGNATURE_SYSTEM_HEAT, hasStealthFlag } from '../../../../stealth-equipment.model';

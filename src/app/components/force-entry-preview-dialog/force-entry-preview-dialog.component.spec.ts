@@ -97,11 +97,6 @@ describe('ForceEntryPreviewDialogComponent', () => {
         return { fixture, dialogsServiceStub, forceBuilderServiceStub, toastServiceStub };
     }
 
-    async function waitForClampMeasurement() {
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    }
-
     it('shows saved custom names and a sprite key without a catalog unit', async () => {
         const force = createForceEntry({ groups: [{ units: [{ unit: undefined, destroyed: false, embeddedCustom: true,
             customPreview: ['Mad Cat', 'Custom A', 'Timber Wolf', 'meks/custom.png'] }] }] });

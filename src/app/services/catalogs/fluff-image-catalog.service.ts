@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { computed, Injectable, type Signal } from '@angular/core';
+import { Injectable } from '@angular/core';
 import type {
   CatalogDiagnostic,
   FluffImageCatalog,
@@ -33,10 +33,6 @@ export class FluffImageCatalogService {
 
   markUnavailable(provider: UnitProviderId, reason: CatalogDiagnostic): void {
     this.catalogs.markUnavailable(provider, reason);
-  }
-
-  watchUnitImage(design: DesignIdentity, facts: FluffImageFacts): Signal<FluffImageResolution> {
-    return computed(() => this.resolveUnitImage(design, facts));
   }
 
   resolveUnitImage(design: DesignIdentity, facts: FluffImageFacts): FluffImageResolution {

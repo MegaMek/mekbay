@@ -5,7 +5,6 @@
 import { TestBed } from '@angular/core/testing';
 import { UnitSearchIndexService } from '../services/unit-search-index.service';
 import { createEmptyUnit } from '../testing/unit-test-helpers';
-import type { UnitSummary } from '../models/unit-summary.model';
 import { StatBarSpecsPipe } from './stat-bar-specs.pipe';
 
 describe('StatBarSpecsPipe', () => {

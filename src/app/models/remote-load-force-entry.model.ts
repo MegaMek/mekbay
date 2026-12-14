@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { isRecord } from '../utils/json-value.util';
 import { GameSystem } from './common.model';
 import { asUnitUuid, type UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 import { unpackUuid } from './runtime/compact-uuid';
@@ -246,9 +247,6 @@ function legacyGroups(root: Record<string, unknown>): RemoteLoadForceGroup[] {
     });
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 function record(value: unknown, path: string): Record<string, unknown> {
     if (!isRecord(value)) throw new Error('Invalid ' + path);
     return value;

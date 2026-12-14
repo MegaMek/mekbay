@@ -462,106 +462,6 @@
     min-height: 38px;
 }
 
-.bt-select {
-    font-size: 1.1em;
-    line-height: 1.5em;
-}
-
-.gameSystemSelector {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 8px;
-    box-sizing: border-box;
-    width: 100%;
-    min-width: 0;
-    flex-wrap: nowrap;
-
-    @media (max-width: 460px) {
-        gap: 10px;
-        padding: 0;
-    }
-
-    &.loading {
-        pointer-events: none;
-
-        .battletech-logo,
-        .as-logo {
-            opacity: 0.3;
-            filter: grayscale(100%);
-        }
-
-    }
-}
-
-.battletech-logo,
-.as-logo {
-    cursor: pointer;
-    transition: opacity 0.3s ease, filter 0.3s ease;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    min-width: 0;
-    flex: 1 1 0;
-    justify-content: end;
-
-    svg {
-        display: block;
-        width: auto;
-        height: 100%;
-        max-width: 100%;
-        max-height: 100%;
-        overflow: visible;
-        flex: 0 0 auto;
-    }
-
-    &.inactive {
-        opacity: 0.3;
-        filter: grayscale(100%);
-    }
-
-    &:hover:not(.inactive) {
-        opacity: 0.8;
-    }
-
-    @media (max-width: 460px) {
-        height: 18px;
-
-        svg {
-            max-height: 100%;
-        }
-    }
-
-    @media (max-width: 360px) {
-        height: 14px;
-
-        svg {
-            max-height: 100%;
-        }
-    }
-}
-
-.battletech-logo {
-    svg {
-        fill: #fff;
-
-        .logo-text {
-            fill: #fff;
-        }
-    }
-}
-
-.as-logo {
-    justify-content: start;
-}
-
-.game-system-switch {
-    display: flex;
-    align-items: center;
-    flex: 0 0 auto;
-}
-
 :host ::ng-deep .generator-dropdown .label {
     display: none;
 }
@@ -572,15 +472,6 @@
 
 :host ::ng-deep .generator-dropdown .multi-select-container .display-area {
     align-items: center;
-}
-
-.controls-actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 10px;
-    margin-top: 12px;
-    flex-wrap: wrap;
 }
 
 .controls-buttons {
@@ -923,10 +814,6 @@
 
     .span-all {
         grid-column: auto;
-    }
-
-    .controls-actions {
-        justify-content: stretch;
     }
 
     .eligible-count,

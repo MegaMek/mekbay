@@ -3129,9 +3129,7 @@ export class ForceGeneratorService implements OnDestroy {
             );
         }
 
-        const eligibleUnitIds = new Set(
-            eligibleUnits.map((unit) => this.unitAvailabilitySource.getUnitAvailabilityKey(unit)),
-        );
+        const eligibleUnitIds = new Set(eligibleUnits.map(unit => unit.uuid));
 
         if (eligibleUnitIds.size === 0) {
             return [];
@@ -4395,11 +4393,10 @@ export class ForceGeneratorService implements OnDestroy {
         const scope = availabilityScopeState ?? this.buildAvailabilityScopeState(context);
         const weights = getScopedAvailabilityWeights(record, scope, useMegaMekAvailability);
         if (!useMegaMekAvailability) {
-            const unitKey = this.unitAvailabilitySource.getUnitAvailabilityKey(unit, 'mul');
             for (const { eraId, factionId } of scope.pairs) {
                 const faction = this.dataService.getFactionById(factionId);
                 const era = this.dataService.getEraById(eraId);
-                if (faction && era && this.unitAvailabilitySource.getFactionEraUnitIds(faction, era, 'mul').has(unitKey)) {
+                if (faction && era && this.unitAvailabilitySource.getFactionEraUnitIds(faction, era, 'mul').has(unit.uuid)) {
                     includeMulAvailabilityFallback(weights, record?.e[String(eraId)]?.[String(factionId)]);
                 }
             }

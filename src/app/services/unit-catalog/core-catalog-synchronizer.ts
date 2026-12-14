@@ -12,13 +12,7 @@ import type {
     PreparedApplicationCatalogDependencies,
 } from './application-catalog-bundle-coordinator.service';
 import { SUMMARY_DEPENDENCY_NAMES } from './application-catalog-dependency-bundle';
-import {
-    openCoreUnitRelease,
-    openStoredCoreUnitArchive,
-    type CoreUnitArchive,
-    type CoreUnitRelease,
-    type CoreUnitSourceReplacement,
-} from './core-unit-archive';
+import type { CoreUnitArchive, CoreUnitRelease, CoreUnitSourceReplacement } from './core-unit-archive';
 import {
     openCoreCatalogArchiveInWorker,
     openCoreCatalogSourceArchiveInWorker,
@@ -390,6 +384,7 @@ export class CoreCatalogSynchronizer {
                 signal,
             });
         } else {
+            const { openCoreUnitRelease } = await import('./core-unit-archive');
             opened = await openCoreUnitRelease(bytes, checksum, manifest);
         }
         emit(onProgress, { phase: 'archive', completed: 1, total: 1 });
@@ -416,6 +411,7 @@ export class CoreCatalogSynchronizer {
             );
             return opened;
         }
+        const { openStoredCoreUnitArchive } = await import('./core-unit-archive');
         return Object.freeze({
             archive: await openStoredCoreUnitArchive(bytes, manifest),
             dispose: () => undefined,

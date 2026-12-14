@@ -958,7 +958,7 @@ export class RenameForceDialogComponent implements OnDestroy {
         sel?.addRange(range);
     }
 
-    close(value = null) {
+    close() {
         this.dialogRef.close(null);
     }
 

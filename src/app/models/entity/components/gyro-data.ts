@@ -195,14 +195,3 @@ export const GYRO_DATA: Readonly<Record<GyroType, GyroTypeDescriptor>> = {
     },
   },
 };
-
-// ============================================================================
-// Descriptor lookup helpers
-// ============================================================================
-
-/**
- * Resolve the `TechAdvancement` for a gyro type.
- */
-export function getGyroTechAdvancement(type: GyroType): TechAdvancement {
-  return GYRO_DATA[type].tech;
-}

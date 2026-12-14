@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { BUILDING_CLASSES, BUILDING_TYPES, buildingHexKey, buildingLimits } from '../../models/entity/types/building';
+import { BUILDING_CLASSES, BUILDING_TYPES, buildingHexKey } from '../../models/entity/types/building';
 import { setConstructionBuildingTopology } from './construction-building-topology';
 import {
   MOBILE_MOTIVE_TYPES,

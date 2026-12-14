@@ -3,7 +3,7 @@
 // Author: Drake
 
 import type { UnitSummary } from '../models/unit-summary.model';
-import { type MULFaction, MULFACTION_EXTINCT, MULFACTION_MERCENARY, MULFACTION_NONE } from '../models/mulfactions.model';
+import { MULFACTION_EXTINCT, MULFACTION_MERCENARY, MULFACTION_NONE } from '../models/mulfactions.model';
 import type { Era } from '../models/eras.model';
 import type { ForceNameWords } from '../models/force-name-words.model';
 import { Faction } from '../models/factions.model';
@@ -348,7 +348,6 @@ export class ForceNamerUtil {
         currentFaction: Faction | null,
         availabilityContext?: ForceAvailabilityContext,
     ): Faction | null {
-        const mercenary = factions.find(f => f.id === MULFACTION_MERCENARY) ?? null;
         const availableFactions = this.getAvailableFactions(
             units,
             factions,
@@ -357,7 +356,7 @@ export class ForceNamerUtil {
             null,
             availabilityContext,
         );
-        if (!availableFactions || availableFactions.size === 0) return null; // was "mercenary"...
+        if (!availableFactions || availableFactions.size === 0) return null;
 
         // Find the highest match percentage
         const entries = Array.from(availableFactions.entries());
@@ -365,7 +364,7 @@ export class ForceNamerUtil {
         const bestEntries = entries.filter(([, pct]) => pct === bestScore);
 
         // If the current faction is among the best, keep it
-        if (currentFaction && bestEntries.some(([faction, score]) => faction === currentFaction)) {
+        if (currentFaction && bestEntries.some(([faction]) => faction === currentFaction)) {
             return currentFaction;
         }
 
@@ -432,34 +431,8 @@ export class ForceNamerUtil {
     // ── Force Name Generation ───────────────────────────────────────────────
 
     /**
-     * Generate a force name.
-     *
-     * If a faction is provided, uses it directly. Otherwise picks one
-     * randomly from composition matches (falls back to Mercenary).
-     *
-     * Name patterns are chosen by faction type:
-     *   - Mercenary → mercenary-company name (no faction prefix)
-     *   - Corporate (ComStar, WoB) → corporate-style name
-     *   - Other factions → military force name with faction prefix
-     *
-     * Word lists adapted from MekHQ's RandomCompanyNameGenerator.
-     */
-    static generateForceName(
-        units: readonly UnitSummary[],
-        faction: Faction | null,
-        factions: Faction[],
-        eras: Era[],
-        forceNameWords: ForceNameWords,
-        availabilityContext?: ForceAvailabilityContext,
-    ): string {
-        if (!units || units.length === 0) return 'Unnamed Force';
-        const resolved = faction ?? this.pickRandomFaction(units, factions, eras, null, availabilityContext);
-        return this.generateForceNameForFaction(resolved, forceNameWords);
-    }
-
-    /**
      * Generate a force name for a specific faction.
-     * Dispatches to the appropriate naming pattern based on faction type.
+     * Word lists adapted from MekHQ’s RandomCompanyNameGenerator.
      */
     static generateForceNameForFaction(faction: Faction | null, forceNameWords: ForceNameWords): string {
         if (!hasUsableNameWords(forceNameWords)) {

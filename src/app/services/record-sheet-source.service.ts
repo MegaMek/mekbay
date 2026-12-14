@@ -5,10 +5,7 @@ import { Injectable, inject } from '@angular/core';
 
 import type { BaseEntity } from '../models/entity/base-entity';
 import type { DesignIdentity } from './unit-catalog/unit-catalog.types';
-import {
-    RecordSheetSvgGenerator,
-    type RecordSheetSvgGeneratorOptions,
-} from '../utils/sheets/record-sheet-svg-generator';
+import type { RecordSheetSvgGeneratorOptions } from '../utils/sheets/record-sheet-svg-generator';
 import { OptionsService } from './options.service';
 import { UnitNameService } from './unit-name.service';
 import { UnitFluffImageService } from './catalogs/unit-fluff-image.service';
@@ -33,7 +30,10 @@ export class RecordSheetSourceService {
         generatorOptions: Partial<RecordSheetSvgGeneratorOptions> = {},
         context: RecordSheetEntitySourceContext = {},
     ): Promise<RecordSheetSourceResult> {
-        await this.fluffImages.initialize();
+        const [{ RecordSheetSvgGenerator }] = await Promise.all([
+            import('../utils/sheets/record-sheet-svg-generator'),
+            this.fluffImages.initialize(),
+        ]);
         const currentOptions = this.options.options();
         const pageFormat = generatorOptions.pageFormat
             ?? (generatorOptions.format === 'a4' || generatorOptions.format === 'letter'

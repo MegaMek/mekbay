@@ -2,8 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { UnitType } from '../unit-summary.model';
-
 /** An omitted era/faction scope is unrestricted; an explicit empty list matches nothing. */
 export interface AvailabilityFilterScope {
     eraNames?: readonly string[];

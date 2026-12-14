@@ -1,0 +1,79 @@
+:host(.provider-action-button) {
+  gap: 0.75rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background-image: none;
+  color: var(--text-color);
+  overflow: hidden;
+}
+
+:host(.provider-login-button) {
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.22);
+}
+
+:host(.picker) {
+  justify-content: flex-start;
+  min-height: 46px;
+  padding: 0 16px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+:host(:disabled) {
+  cursor: not-allowed;
+  opacity: 0.55;
+  box-shadow: none;
+}
+
+img {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:host([data-provider='google']) {
+  border-color: #dadce0;
+  background: #fff;
+  color: #1f1f1f;
+  --hover-border: #c7cdd3;
+  --hover-background: #f8fafd;
+  --focus-ring: #4285f4;
+}
+
+:host([data-provider='apple']) {
+  border-color: #2c2c2c;
+  background: #000;
+  color: #fff;
+  --hover-border: #3a3a3a;
+  --hover-background: #161616;
+  --focus-ring: rgba(255, 255, 255, 0.7);
+}
+
+:host([data-provider='discord']) {
+  border-color: #6f79f7;
+  background: #5865f2;
+  color: #fff;
+  --hover-border: #7b84fb;
+  --hover-background: #4752c4;
+  --focus-ring: rgba(111, 121, 247, 0.75);
+}
+
+:host([data-provider]):is(:hover, :focus-visible):enabled {
+  border-color: var(--hover-border);
+  background: var(--hover-background);
+}
+
+:host([data-provider]):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}

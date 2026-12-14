@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getBayConstructionWeight, isQuartersBay } from '../../bays/bay-definitions';
 import type { JumpShipEntity } from '../../entities/largecraft/jumpship-entity';
@@ -20,10 +21,6 @@ export interface AdvancedAerospaceWeightBreakdown {
   readonly ammo: number; readonly carryingSpace: number; readonly dockingCollars: number;
   readonly quarters: number; readonly gravDecks: number; readonly escapeCraft: number;
   readonly exact: number; readonly rounded: number;
-}
-
-export function calculateAdvancedAerospaceEffectiveTonnage(entity: JumpShipEntity): number {
-  return calculateAdvancedAerospaceWeightBreakdown(entity).rounded;
 }
 
 export function calculateAdvancedAerospaceEngineWeight(entity: JumpShipEntity): number {
@@ -73,12 +70,12 @@ export function calculateAdvancedAerospaceWeightBreakdown(entity: JumpShipEntity
     if (equipment instanceof AmmoEquipment) {
       if (mount.location !== 'Unallocated' && mount.location !== 'None') {
         const bins = Math.ceil((mount.getAmmoShots() ?? equipment.shots) / equipment.shots);
-        ammo += ceilToHalfTon(requireTonnage(entity, mount) * bins);
+        ammo += ceilToHalfTon(requireMountTonnage(entity, mount) * bins);
       }
     } else if (equipment instanceof WeaponEquipment) {
-      weapons += requireTonnage(entity, mount);
+      weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment && !isConstructionSystemEquipment(equipment)) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
   let carryingSpace = 0, quarters = 0;
@@ -123,7 +120,7 @@ function calculateExtraSlotWeight(entity: JumpShipEntity): number {
           || usesLargeCraftSensorSlot(equipment)))) continue;
     const arc = arcs.get(mount.location) ?? { slots: 0, tonnage: 0 };
     arc.slots += equipment.hasFlag('F_MASS_DRIVER') ? 10 : 1;
-    arc.tonnage += requireTonnage(entity, mount);
+    arc.tonnage += requireMountTonnage(entity, mount);
     arcs.set(mount.location, arc);
   }
   const multiplier = entity.equipment().some(mount => isNavalC3Equipment(mount.equipment)) ? 2 : 1;
@@ -138,8 +135,3 @@ function calculateExtraSlotWeight(entity: JumpShipEntity): number {
 function primitiveEngineMultiplier(year: number): number { return year >= 2300 ? .06 : year >= 2251 ? .066 : year >= 2201 ? .084 : year >= 2151 ? .102 : .12; }
 function primitiveControlMultiplier(year: number): number { return year >= 2300 ? .0025 : year >= 2251 ? .00275 : year >= 2201 ? .0035 : year >= 2151 ? .005 : .00625; }
 function primitiveFuelFactor(year: number): number { return year >= 2300 ? 1 : year >= 2251 ? 1.1 : year >= 2201 ? 1.4 : year >= 2151 ? 1.7 : 2; }
-function requireTonnage(entity: JumpShipEntity, mount: { equipmentId: string; getTonnage(owner: JumpShipEntity): number | undefined }): number {
-  const value = mount.getTonnage(entity);
-  if (value === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return value;
-}

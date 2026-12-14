@@ -121,10 +121,6 @@ export class GaussPowerHandler extends EquipmentInteractionHandler {
         );
     }
 
-    applicableToComponentGaussPower(_definition: MekGaussPowerDefinition): boolean {
-        return true;
-    }
-
     getComponentGaussPowerChoices(
         runtime: CBTMekUnit,
         definition: MekGaussPowerDefinition,

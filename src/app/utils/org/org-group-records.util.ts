@@ -24,7 +24,6 @@ import type {
     OrgLeafPatternRule,
     OrgRuleDefinition,
     OrgUnit,
-    OrgUnitBucketName,
     UnitFacts,
 } from './org-types';
 

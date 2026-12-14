@@ -3,7 +3,7 @@
     [class.hide-heat-column]="!tracksHeat()"
     [class.has-targets]="hasTargets()"
     [class.aero-ranges]="usesAerospaceWeaponValues()"
-    [class.ground-extreme-ranges]="showsGroundExtremeRange()">
+    [style.--range-count]="rangeColumns().length">
     <div class="weapon-equipment-grid">
             @for (group of groups(); track group.id) {
                 <section class="weapon-equipment-section">

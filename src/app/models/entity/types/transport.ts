@@ -95,27 +95,3 @@ export type EntityTransporter =
   | TroopSpaceTransporter
   | DockingCollarTransporter
   | BattleArmorHandlesTransporter;
-
-export interface EntityWeaponBay {
-  weaponIndices: number[];
-  ammoIndices: number[];
-  location: string;
-  bayType: string;
-}
-
-// ============================================================================
-// Crew (SmallCraft / DropShip)
-// ============================================================================
-
-export interface SmallCraftCrew {
-  officers?: number;
-  gunners?: number;
-  crew?: number;
-  passengers?: number;
-  marines?: number;
-  battleArmorHandles?: number;
-  firstClassQuarters?: number;
-  secondClassQuarters?: number;
-  crewQuarters?: number;
-  steerage?: number;
-}

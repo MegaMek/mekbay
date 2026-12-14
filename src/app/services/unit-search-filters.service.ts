@@ -19,8 +19,6 @@ import {
 import {
     MEGAMEK_AVAILABILITY_ALL_RARITY_OPTIONS,
     MEGAMEK_AVAILABILITY_FROM_FILTER_OPTIONS,
-    MEGAMEK_AVAILABILITY_FROM_OPTIONS,
-    type MegaMekAvailabilityFrom,
     type MegaMekAvailabilityRarity,
 } from '../models/megamek/availability.model';
 import { DataService } from './data.service';
@@ -37,7 +35,7 @@ import { MULFACTION_EXTINCT } from '../models/mulfactions.model';
 import { GameService } from './game.service';
 import { UrlService } from './url.service';
 import { adjustPointValueForSkill } from '../utils/pv-skill-adjustment.util';
-import { filterStateToSemanticText, tokensToFilterState, type WildcardPattern } from '../utils/semantic-filter.util';
+import { filterStateToSemanticText, tokensToFilterState } from '../utils/semantic-filter.util';
 import { parseSemanticQueryAST, stripSemanticFieldsFromParseResult, type ParseResult, type ParseError, isComplexQuery } from '../utils/semantic-filter-ast.util';
 import { getSnapshotForcePackNames, type AdvOptionsContextSnapshot } from '../utils/unit-search-adv-options.util';
 import { buildUnitSearchAdvOptions } from '../utils/unit-search-adv-options-builder.util';
@@ -87,8 +85,6 @@ import {
     type AdvFilterConfig,
     type AdvOptionsTelemetrySnapshot,
     AdvFilterType,
-    BOOLEAN_FILTERS,
-    type BooleanFilterConfig,
     type FilterState,
     FORMATION_TARGET_FILTER_KEY,
     DROPDOWN_FILTERS,
@@ -223,16 +219,6 @@ export class UnitSearchFiltersService {
         const gs = this.gameService.currentGameSystem();
         const availabilitySource = this.optionsService.options().availabilitySource;
         return RANGE_FILTERS.filter(f => (
-            (!f.game || f.game === gs)
-            && isFilterAvailableForAvailabilitySource(f, availabilitySource)
-        ));
-    });
-
-    /** Boolean filter configs for current game system */
-    readonly booleanConfigs = computed((): readonly BooleanFilterConfig[] => {
-        const gs = this.gameService.currentGameSystem();
-        const availabilitySource = this.optionsService.options().availabilitySource;
-        return BOOLEAN_FILTERS.filter(f => (
             (!f.game || f.game === gs)
             && isFilterAvailableForAvailabilitySource(f, availabilitySource)
         ));
@@ -754,10 +740,6 @@ export class UnitSearchFiltersService {
         });
     });
 
-    private readonly megaMekAvailabilityDisplayContext = computed<MegaMekAvailabilityFilterContext | null>(() => {
-        return this.availabilityQueries.resolveContext(this.megaMekAvailabilityDisplayScope(), this.useAllScopedMegaMekAvailabilityOptions());
-    });
-
     private readonly megaMekRaritySortScope = computed(() => {
         return this.buildMegaMekRaritySortScope(this.getApplicableFilterState(this.effectiveFilterState()));
     });
@@ -782,19 +764,6 @@ export class UnitSearchFiltersService {
         return this.getMegaMekRaritySortScoreFromContext(unit, this.availabilityQueries.resolveContext(scope, this.useAllScopedMegaMekAvailabilityOptions()));
     }
 
-    public getMegaMekAvailabilitySources(unit: UnitSummary, scope?: AvailabilityFilterScope): readonly MegaMekAvailabilityFrom[] {
-        const context = scope === undefined
-            ? this.megaMekAvailabilityDisplayContext()
-            : this.availabilityQueries.resolveContext(scope, this.useAllScopedMegaMekAvailabilityOptions());
-        if (context === null) {
-            return [];
-        }
-
-        return this.getScopedMegaMekAvailabilitySources(scope).filter((source) => {
-            return this.unitAvailabilitySource.unitMatchesAvailabilityFrom(unit, source, context);
-        });
-    }
-
     public getMegaMekAvailabilityBadges(unit: UnitSummary, scope?: AvailabilityFilterScope): readonly MegaMekUnitAvailabilityDetail[] {
         const currentSelection = this.getAvailabilitySelectionScopeParts(this.getApplicableFilterState(this.effectiveFilterState()));
         const selectionScope = scope ?? this.megaMekAvailabilityDisplayScope();
@@ -803,18 +772,6 @@ export class UnitSearchFiltersService {
             availabilityFromNames: selectionScope?.availabilityFromNames ?? currentSelection.availabilityFromNames,
             availabilityRarityNames: selectionScope?.availabilityRarityNames ?? currentSelection.availabilityRarityNames,
         }, this.useAllScopedMegaMekAvailabilityOptions());
-    }
-
-    private getScopedMegaMekAvailabilitySources(scope?: AvailabilityFilterScope): readonly MegaMekAvailabilityFrom[] {
-        const selectedAvailabilityFromNames = scope?.availabilityFromNames
-            ?? this.getAvailabilitySelectionScopeParts(this.getApplicableFilterState(this.effectiveFilterState())).availabilityFromNames;
-        const selectedSources = selectedAvailabilityFromNames.filter((value): value is MegaMekAvailabilityFrom => (
-            value === 'Requisition' || value === 'Salvage'
-        ));
-
-        return selectedSources.length > 0
-            ? selectedSources
-            : MEGAMEK_AVAILABILITY_FROM_OPTIONS;
     }
 
     public getDropdownOptionsForFormationTarget(
@@ -827,7 +784,7 @@ export class UnitSearchFiltersService {
         }
 
         const state = this.stripFormationTargetFilterState(this.getApplicableFilterState(this.effectiveFilterState()));
-    this.tagsVersion();
+        this.tagsVersion();
         const contextUnits = this.getAvailabilityCascadeContextUnits(state);
 
         return this.buildMegaMekAvailabilityDropdownOptions(conf, contextUnits, state, definition);
@@ -949,9 +906,7 @@ export class UnitSearchFiltersService {
             return null;
         }
 
-        const contextUnitIds = new Set(
-            contextUnits.map((unit) => this.unitAvailabilitySource.getUnitAvailabilityKey(unit)),
-        );
+        const contextUnitIds = new Set(contextUnits.map(unit => unit.uuid));
         const currentFilterState = state[conf.key];
         const activeFormation = conf.key === 'faction'
             ? this.getFormationTargetDefinitionOverride(activeFormationOverride)
@@ -1516,7 +1471,6 @@ export class UnitSearchFiltersService {
                     const uiFiltersText = filterStateToSemanticText(
                         uiOnlyFilters,
                         '', // No text search - we're just converting filters
-                        this.gameService.currentGameSystem(),
                         this.totalRangesCache
                     );
 
@@ -1829,7 +1783,6 @@ export class UnitSearchFiltersService {
                 const allFactionNames = this.dataService.getFactions().map(faction => faction.name);
                 return getPositiveDropdownNamesFromFilter(selectedFactionEntries, allFactionNames, wildcardPatterns);
             },
-            getAvailabilityLookupKey: unit => this.unitAvailabilitySource.getUnitAvailabilityKey(unit),
             unitMatchesAvailabilityFrom: (unit, availabilityFromName, scope) =>
                 this.availabilityQueries.unitMatchesAvailabilityFrom(unit, availabilityFromName, scope, this.useAllScopedMegaMekAvailabilityOptions()),
             unitMatchesAvailabilityRarity: (unit, rarityName, scope) =>
@@ -2311,7 +2264,6 @@ export class UnitSearchFiltersService {
                 filterStateToSemanticText(
                     nextSemanticState,
                     parsed.textSearch,
-                    gameSystem,
                     this.totalRangesCache,
                 ).trim()
             );
@@ -2350,13 +2302,6 @@ export class UnitSearchFiltersService {
             targetPv: { min: 0, max: DEFAULT_ALPHA_STRIKE_PV_NORMALIZATION_MAX },
             skill: { min: 0, max: 8 },
         });
-    }
-
-    /**
-     * Get the total ranges cache for semantic filter conversion.
-     */
-    public getTotalRanges(): Record<string, [number, number]> {
-        return this.totalRangesCache;
     }
 
     public invalidateTagsCache(): void {

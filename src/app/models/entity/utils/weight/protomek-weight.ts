@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { requireMountTonnage } from '../equipment-tonnage';
 import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../equipment.model';
 import { getEngineBaseWeight } from '../../components/engine';
 import type { ProtoMekEntity } from '../../entities/protomek/protomek-entity';
@@ -21,10 +22,6 @@ export interface ProtoMekWeightBreakdown {
   readonly rounded: number;
 }
 
-export function calculateProtoMekEffectiveTonnage(entity: ProtoMekEntity): number {
-  return calculateProtoMekWeightBreakdown(entity).rounded;
-}
-
 export function calculateProtoMekWeightBreakdown(entity: ProtoMekEntity): ProtoMekWeightBreakdown {
   const engine = calculateProtoMekEngineWeight(entity);
   const structure = roundKg(entity.tonnage() * 0.1);
@@ -41,9 +38,9 @@ export function calculateProtoMekWeightBreakdown(entity: ProtoMekEntity): ProtoM
     if (equipment instanceof AmmoEquipment) {
       ammo += ceilKg(equipment.kgPerShot * (mount.getAmmoShots() ?? 0) / 1000);
     } else if (equipment instanceof WeaponEquipment) {
-      weapons += requireTonnage(entity, mount);
+      weapons += requireMountTonnage(entity, mount);
     } else if (equipment instanceof MiscEquipment && !isConstructionSystemEquipment(equipment)) {
-      miscellaneous += requireTonnage(entity, mount);
+      miscellaneous += requireMountTonnage(entity, mount);
     }
   }
   const exact = engine + structure + controls + heatSinks + armor + miscellaneous + weapons + ammo;
@@ -67,12 +64,6 @@ export function calculateProtoMekArmorWeight(entity: ProtoMekEntity): number {
     const armor = entity.armorByLocation().get(location);
     return total + ((allocation.front ?? 0) + (allocation.rear ?? 0)) * (armor?.armor.weightPerPoint ?? 0);
   }, 0);
-}
-
-function requireTonnage(entity: ProtoMekEntity, mount: { equipmentId: string; getTonnage(owner: ProtoMekEntity): number | undefined }): number {
-  const tonnage = mount.getTonnage(entity);
-  if (tonnage === undefined) throw new Error(`Unable to calculate tonnage for ${mount.equipmentId} on ${entity.displayName()}`);
-  return tonnage;
 }
 
 function roundKg(value: number): number {

@@ -1,23 +1,8 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-
 export const CBT_FORCE_UNASSIGNED_GROUP_ID = 'cbt:unassigned' as const;
 export const MAX_CBT_FORCE_ROSTER_METADATA_LENGTH = 512;
-
-export type CBTForceRosterValidationCode = 'ROSTER_COMMANDER_CONFLICT';
-
-/** A roster cannot contain multiple commanders in the same group. */
-export class CBTForceRosterValidationError extends Error {
-    public constructor(
-        public readonly code: CBTForceRosterValidationCode,
-        public readonly path: string,
-        message: string,
-    ) {
-        super(`${path}: ${message}`);
-        this.name = 'CBTForceRosterValidationError';
-    }
-}
 
 export interface CBTForceRosterUnitBinding {
     readonly instanceId: string;

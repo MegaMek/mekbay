@@ -2,23 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { CockpitType, TechAdvancement } from '../types';
 import { MEK_SLOTS_PER_LOCATION } from '../types';
-import {
-  COCKPIT_DATA,
-  type CockpitTypeDescriptor,
-  type CockpitCrewType,
-  type CockpitHeadLayout,
-} from './cockpit-data';
-
-/** All known cockpit types (keys of COCKPIT_DATA). */
-export function getAllCockpitTypes(): readonly CockpitType[] {
-  return Object.keys(COCKPIT_DATA) as CockpitType[];
-}
-
-// ============================================================================
-// Head layout builder
-// ============================================================================
+import type { CockpitTypeDescriptor } from './cockpit-data';
 
 /**
  * Build the head system slot layout from a CockpitTypeDescriptor.

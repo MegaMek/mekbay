@@ -32,10 +32,6 @@ export interface EquipmentLinkContext {
 
 export { isArtemisCompatibleWeapon, isArtemisVEquipment } from '../../artemis-equipment.model';
 
-export function isArtemisVCompatibleWeapon(equipment: Equipment | undefined): boolean {
-  return isArtemisCompatibleWeapon(equipment);
-}
-
 export function isWeaponEnhancementEquipment(equipment: Equipment | undefined): boolean {
   return hasWeaponEnhancementMarker(equipment);
 }

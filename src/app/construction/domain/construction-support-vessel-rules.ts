@@ -3,7 +3,7 @@
 
 import type { BaseEntity } from '../../models/entity/base-entity';
 import { AeroEntity, JumpShipEntity, SmallCraftEntity, VehicleEntity } from '../../models/entity/entities';
-import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
+import { AmmoEquipment, WeaponEquipment } from '../../models/equipment.model';
 import type { EquipmentFlag } from '../../models/equipment-flags.type';
 import type { EntityTransportBay, EntityValidationMessage } from '../../models/entity/types';
 import { chassisEquipmentKind, type ChassisEquipmentKind } from '../../models/chassis-equipment.model';

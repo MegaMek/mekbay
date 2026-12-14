@@ -92,7 +92,10 @@ type CollectionExportValue = string | number;
         class: 'fullscreen-dialog-host nopadding fullheight tv-fade'
     },
     templateUrl: './collection-dialog.component.html',
-    styleUrl: './collection-dialog.component.scss'
+    styleUrls: [
+        './collection-dialog.component.scss',
+        './collection-quick-add.scss',
+    ]
 })
 export class CollectionDialogComponent {
     readonly unitNames = inject(UnitNameService);

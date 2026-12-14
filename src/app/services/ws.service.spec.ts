@@ -141,8 +141,10 @@ describe('WsService', () => {
         await service.subscribeToForceUpdates('force-1', onRemoteUpdate);
         expect(sentActions(oldSocket)).toEqual(['subscribeToForceUpdates']);
 
-        (service as any).shouldReconnect = false;
+        const reconnect = spyOn<any>(service, 'scheduleReconnect');
         (service as any).handleClose({ code: 1006, reason: 'restart' } as CloseEvent, oldSocket);
+
+        expect(reconnect).toHaveBeenCalledTimes(1);
 
         const newSocket = createSocketMock();
         (service as any).ws = newSocket;
@@ -278,7 +280,7 @@ describe('WsService', () => {
         service.wsConnected.set(true);
         const probeSpy = spyOn(service, 'sendAndWaitForResponse').and.resolveTo({ action: 'pong' });
 
-        (service as any).recoverConnection(true);
+        (service as any).recoverConnection();
         await Promise.resolve();
 
         expect(probeSpy).toHaveBeenCalledWith({ action: 'ping' }, 2000);
@@ -294,7 +296,7 @@ describe('WsService', () => {
         spyOn(service, 'sendAndWaitForResponse').and.resolveTo(null);
         const connectSpy = spyOn<any>(service, 'connect');
 
-        (service as any).recoverConnection(true);
+        (service as any).recoverConnection();
         await Promise.resolve();
         await Promise.resolve();
 
@@ -309,7 +311,7 @@ describe('WsService', () => {
         (service as any).ws = { ...createSocketMock(), readyState: WebSocket.CLOSED };
         const connectSpy = spyOn<any>(service, 'connect');
 
-        (service as any).recoverConnection(true);
+        (service as any).recoverConnection();
 
         expect(connectSpy).toHaveBeenCalled();
     });

@@ -1,0 +1,209 @@
+.account-summary-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  padding: 4px 0;
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.account-summary-label {
+  color: var(--text-color-secondary);
+  font-size: 0.8rem;
+}
+
+.sensitive-input-wrapper {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.sensitive-input-wrapper .bt-input {
+  flex: 1;
+  min-width: 0;
+  padding-right: 40px;
+}
+
+.sensitive-input-wrapper.uuid-visible .bt-input {
+  padding-right: 72px;
+}
+
+.sensitive-input-wrapper .bt-input.user-uuid-input-readonly {
+  color: var(--text-color-secondary);
+  cursor: text;
+}
+
+.account-logout-block {
+  gap: 8px;
+}
+
+.account-logout-actions {
+  display: flex;
+  justify-content: flex-start;
+  padding: 0 4px;
+}
+
+.readonly-value {
+  font-family: monospace;
+  font-size: 0.92rem;
+  user-select: all;
+}
+
+.linked-provider-info {
+  min-width: 0;
+  flex: 1 1 10rem;
+}
+
+.linked-provider-title {
+  font-weight: 700;
+}
+
+.provider-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+.provider-icon-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.provider-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.provider-brand[data-provider="google"] .provider-icon-frame {
+  background: #ffffff;
+  border-color: #dadce0;
+}
+
+.provider-brand[data-provider="apple"] .provider-icon-frame {
+  background: #111111;
+  border-color: #2c2c2c;
+}
+
+.provider-brand[data-provider="discord"] .provider-icon-frame {
+  background: #5865f2;
+  border-color: #6e79ff;
+}
+
+.linked-provider-primary {
+  margin-top: 0.15em;
+}
+
+.linked-provider-meta {
+  margin-top: 0.15em;
+  font-size: 0.8rem;
+  color: var(--text-color-secondary);
+}
+
+.linked-provider-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.5em;
+  margin-left: auto;
+  max-width: 100%;
+}
+
+.provider-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  align-items: stretch;
+  gap: 0.75rem;
+  padding: 0 0.25rem;
+}
+
+.provider-login-launcher {
+  grid-template-columns: minmax(220px, 360px);
+  justify-content: center;
+}
+
+.provider-login-launch-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 520px) {
+  .provider-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+.oauth-description-block {
+  padding: 0 0.25rem;
+  margin-top: 0;
+}
+
+.sensitive-copy,
+.sensitive-toggle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  margin: auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: #999;
+  cursor: pointer;
+  transition: color 0.2s;
+  line-height: 1;
+  z-index: 1;
+}
+
+.sensitive-copy {
+  right: 36px;
+}
+
+.sensitive-toggle {
+  right: 4px;
+}
+
+.sensitive-copy svg,
+.sensitive-toggle svg {
+  width: 20px;
+  height: 20px;
+}
+
+.sensitive-copy:hover,
+.sensitive-toggle:hover {
+  color: var(--text-color);
+}
+
+.sensitive-copy:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.account-display-name-field {
+  width: min(36rem, 100%);
+}
+
+.account-display-name-field .field-input {
+  padding-right: 36px;
+}
+
+.account-display-name-field .random-button {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+}

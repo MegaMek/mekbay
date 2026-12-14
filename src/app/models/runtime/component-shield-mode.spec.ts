@@ -35,7 +35,7 @@ describe('direct shield modes', () => {
             { label: 'Lowered', value: SHIELD_INACTIVE_MODE },
             { label: 'Raised', value: SHIELD_ACTIVE_MODE },
         ]);
-        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE, 'core-shield:raise')).toBeTrue();
+        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE)).toBeTrue();
 
         const panel = equipmentPanel(fixture);
         expect(panel.components.find(row => row.componentId === leftArm.id)?.weapon?.selectable).toBeFalse();
@@ -73,14 +73,14 @@ describe('direct shield modes', () => {
             label: 'Shield (LA)', modifier: 1,
         }));
 
-        expect(setMode(fixture, shield.id, SHIELD_PASSIVE_MODE, 'tw-shield:passive')).toBeTrue();
+        expect(setMode(fixture, shield.id, SHIELD_PASSIVE_MODE)).toBeTrue();
         expect(weaponRow(fixture, leftTorsoFront.id).weapon?.selectable).toBeTrue();
         expect(weaponRow(fixture, leftTorsoFront.id).weapon?.hitModifierBreakdown)
             .toContain(jasmine.objectContaining({ label: 'Passive Shield (LA)', modifier: 2 }));
         expect(weaponRow(fixture, leftTorsoRear.id).weapon?.hitModifierBreakdown)
             .not.toContain(jasmine.objectContaining({ label: 'Passive Shield (LA)' }));
 
-        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE, 'tw-shield:active')).toBeTrue();
+        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE)).toBeTrue();
         expect(weaponRow(fixture, leftTorsoFront.id).weapon?.selectable).toBeFalse();
         expect(weaponRow(fixture, leftTorsoRear.id).weapon?.selectable).toBeFalse();
         expect(fixture.instance.dispatch({
@@ -93,15 +93,15 @@ describe('direct shield modes', () => {
     it('hands Core protection to the newly raised arm but permits dual active TW shields', () => {
         const core = createDirectDualShieldRuntimeFixture('core-2026', 'medium');
         const [coreLeft, coreRight] = shieldComponents(core);
-        expect(setMode(core, coreLeft!.id, SHIELD_ACTIVE_MODE, 'dual-core:left')).toBeTrue();
-        expect(setMode(core, coreRight!.id, SHIELD_ACTIVE_MODE, 'dual-core:right')).toBeTrue();
+        expect(setMode(core, coreLeft!.id, SHIELD_ACTIVE_MODE)).toBeTrue();
+        expect(setMode(core, coreRight!.id, SHIELD_ACTIVE_MODE)).toBeTrue();
         expect(core.instance.query().componentMode(coreLeft!.id)).toBe(SHIELD_INACTIVE_MODE);
         expect(core.instance.query().componentMode(coreRight!.id)).toBe(SHIELD_ACTIVE_MODE);
 
         const tw = createDirectDualShieldRuntimeFixture('total-warfare', 'medium');
         const [twLeft, twRight] = shieldComponents(tw);
-        expect(setMode(tw, twLeft!.id, SHIELD_ACTIVE_MODE, 'dual-tw:left')).toBeTrue();
-        expect(setMode(tw, twRight!.id, SHIELD_ACTIVE_MODE, 'dual-tw:right')).toBeTrue();
+        expect(setMode(tw, twLeft!.id, SHIELD_ACTIVE_MODE)).toBeTrue();
+        expect(setMode(tw, twRight!.id, SHIELD_ACTIVE_MODE)).toBeTrue();
         expect(tw.instance.query().componentMode(twLeft!.id)).toBe(SHIELD_ACTIVE_MODE);
         expect(tw.instance.query().componentMode(twRight!.id)).toBe(SHIELD_ACTIVE_MODE);
     });
@@ -111,7 +111,7 @@ describe('direct shield modes', () => {
         const shield = shieldComponents(fixture)[0]!;
         const front = weaponComponents(fixture).find(component =>
             component.mount.location === 'LT' && !component.mount.rearMounted)!;
-        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE, 'broken-shield:active')).toBeTrue();
+        expect(setMode(fixture, shield.id, SHIELD_ACTIVE_MODE)).toBeTrue();
         const projection = fixture.instance.query().mekShields();
         if (projection.kind !== 'supported') throw new Error('Fixture shield projection is unsupported');
         const maximum = projection.shields.find(row => row.componentId === shield.id)!.maximumCapacity;
@@ -145,7 +145,6 @@ function setMode(
     fixture: DirectMekRuntimeFixture,
     componentId: ComponentId,
     mode: string,
-    commandId: string,
 ): boolean {
     return fixture.instance.dispatch({
         type: 'set-component-mode',

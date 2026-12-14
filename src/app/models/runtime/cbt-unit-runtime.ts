@@ -369,21 +369,3 @@ export interface CBTUnitRuntimeReadModel {
     readonly state: CBTUnitRuntimeState;
     readonly query: CBTUnitQueryPort;
 }
-
-/** Minimal family-neutral source for an atomic force-facing runtime read. */
-export interface CBTUnitRuntimePort {
-    getIndex(): CBTUnitRuntimeIndex;
-    snapshot(): CBTUnitRuntimeState;
-    query(): CBTUnitQueryPort;
-}
-
-/** The single capture path used by every ready CBT unit. */
-export function captureCBTUnitRuntime(
-    runtime: CBTUnitRuntimePort,
-): CBTUnitRuntimeReadModel {
-    return Object.freeze({
-        index: runtime.getIndex(),
-        state: runtime.snapshot(),
-        query: runtime.query(),
-    });
-}

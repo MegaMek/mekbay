@@ -3,7 +3,6 @@
 // Author: Drake
 
 import { inject, Injectable } from '@angular/core';
-import { REBUILD_UNIT_SUMMARY_WHEN_OPENING_DETAILS } from '../app-feature-flags';
 import type { UnitSummary } from '../models/unit-summary.model';
 import type { BaseEntity } from '../models/entity/base-entity';
 import type { CBTRuleset } from '../models/cbt-ruleset.model';
@@ -65,8 +64,7 @@ export class UnitDetailsSummaryService {
     }
 
     public async resolve(summary: UnitSummary): Promise<UnitSummary> {
-        if (!REBUILD_UNIT_SUMMARY_WHEN_OPENING_DETAILS
-            || summary.origin !== 'megamek') {
+        if (summary.origin !== 'megamek') {
             return summary;
         }
 

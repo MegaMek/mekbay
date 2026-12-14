@@ -103,17 +103,9 @@ export class BuildingBlock {
     return value === undefined ? NaN : parseExactInteger(value);
   }
 
-  getDataAsDouble(key: string): number[] {
-    return this.getDataAsString(key).map(parseExactFiniteNumber);
-  }
-
   getFirstDouble(key: string): number {
     const value = this.getDataAsString(key)[0];
     return value === undefined ? NaN : parseExactFiniteNumber(value);
-  }
-
-  getTagNames(): string[] {
-    return [...this.blocks.keys()];
   }
 
   getOccurrences(key: string): readonly BlkSourceBlockOccurrence[] {

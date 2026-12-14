@@ -3,7 +3,6 @@
 // Author: Drake
 
 import { computed, signal } from '@angular/core';
-import { MiscEquipment } from '../../../equipment.model';
 import { isQuartersBay } from '../../bays/bay-definitions';
 import {
   AeroDesignType,
@@ -11,7 +10,6 @@ import {
   EntityType,
   SMALL_CRAFT_ARMOR_LOCATIONS,
   SMALL_CRAFT_EQUIP_LOCATIONS,
-  SmallCraftCrew,
   WeightClass,
 } from '../../types';
 import { smallCraftArmorPointsPerTon } from '../../utils/large-craft-armor';
@@ -99,9 +97,6 @@ export class SmallCraftEntity extends LargeAeroEntity {
   otherPassenger = signal<number>(0);
   lifeboats = signal<number>(0);
   escapePods = signal<number>(0);
-
-  /** Structured crew data (alternative to individual signals) */
-  crewConfig = signal<SmallCraftCrew>({});
 
   private autoFilledCrew?: CrewConfiguration;
 
