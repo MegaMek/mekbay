@@ -1,4 +1,8 @@
-<ng-template #megaMekAvailability let-badges="badges">
+<ng-template #factionBadges let-faction>
+    @if (faction.isUnique) {
+        <span class="unique-badge">Unique</span>
+    }
+    @let badges = faction.megaMekAvailability;
     @if (badges.length > 0) {
         <span class="faction-megamek-availability">
             <span class="faction-megamek-availability-badges">
@@ -56,25 +60,25 @@
                         <span class="faction-item catch-all-faction" [tooltip]="faction.megaMekTooltip">
                             <span class="parent-faction" (click)="toggleCatchAll(eraIndex, faction.name)">
                                 @if (faction.nameParts.hasMultipleWords) {
-                                    <span class="parent-faction-label faction-name-head">@if (faction.img) {<img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" /> }{{ faction.nameParts.head }}</span><span class="parent-faction-label faction-name-middle">{{ faction.nameParts.middle }}</span><span class="faction-name-tail"><span class="parent-faction-label">{{ faction.nameParts.tail }}</span><ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: faction.megaMekAvailability }"></ng-container>@if (!catchAllExpanded) { {{ !isLast ? ',' : '' }} }</span>
+                                    <span class="parent-faction-label faction-name-head">@if (faction.img) {<img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" /> }{{ faction.nameParts.head }}</span><span class="parent-faction-label faction-name-middle">{{ faction.nameParts.middle }}</span><span class="faction-name-tail"><span class="parent-faction-label">{{ faction.nameParts.tail }}</span><ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: faction }"></ng-container>@if (!catchAllExpanded) { {{ !isLast ? ',' : '' }} }</span>
                                 } @else {
                                     <span class="faction-name-tail"><span class="parent-faction-label">@if (faction.img) {
                                         <img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" />
-                                    }{{ faction.nameParts.tail }}</span><ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: faction.megaMekAvailability }"></ng-container>@if (!catchAllExpanded) { {{ !isLast ? ',' : '' }} }</span>
+                                    }{{ faction.nameParts.tail }}</span><ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: faction }"></ng-container>@if (!catchAllExpanded) { {{ !isLast ? ',' : '' }} }</span>
                                 }
                             </span>
                             @if (catchAllExpanded) {
-                                <span class="collapsed-factions"> (@for (collapsedFaction of faction.collapsedFactions; let isLastCollapsedFaction = $last; track collapsedFaction.id) {<span class="collapsed-faction-item" [tooltip]="collapsedFaction.megaMekTooltip">@if (collapsedFaction.nameParts.hasMultipleWords) {<span class="faction-name-head">@if (collapsedFaction.img) {<img [src]="collapsedFaction.img" class="faction-icon" alt="{{ collapsedFaction.name }}" title="{{ collapsedFaction.name }}" /> }{{ collapsedFaction.nameParts.head }}</span><span class="faction-name-middle">{{ collapsedFaction.nameParts.middle }}</span><span class="faction-name-tail">{{ collapsedFaction.nameParts.tail }}<ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: collapsedFaction.megaMekAvailability }"></ng-container>{{ !isLastCollapsedFaction ? ',&nbsp; ' : '' }}</span>} @else {<span class="faction-name-tail">@if (collapsedFaction.img) {<img [src]="collapsedFaction.img" class="faction-icon" alt="{{ collapsedFaction.name }}" title="{{ collapsedFaction.name }}" />}{{ collapsedFaction.nameParts.tail }}<ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: collapsedFaction.megaMekAvailability }"></ng-container>{{ !isLastCollapsedFaction ? ',&nbsp; ' : '' }}</span>}</span>}){{ !isLast ? ',' : '' }}</span>
+                                <span class="collapsed-factions"> (@for (collapsedFaction of faction.collapsedFactions; let isLastCollapsedFaction = $last; track collapsedFaction.id) {<span class="collapsed-faction-item" [tooltip]="collapsedFaction.megaMekTooltip">@if (collapsedFaction.nameParts.hasMultipleWords) {<span class="faction-name-head">@if (collapsedFaction.img) {<img [src]="collapsedFaction.img" class="faction-icon" alt="{{ collapsedFaction.name }}" title="{{ collapsedFaction.name }}" /> }{{ collapsedFaction.nameParts.head }}</span><span class="faction-name-middle">{{ collapsedFaction.nameParts.middle }}</span><span class="faction-name-tail">{{ collapsedFaction.nameParts.tail }}<ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: collapsedFaction }"></ng-container>{{ !isLastCollapsedFaction ? ',&nbsp; ' : '' }}</span>} @else {<span class="faction-name-tail">@if (collapsedFaction.img) {<img [src]="collapsedFaction.img" class="faction-icon" alt="{{ collapsedFaction.name }}" title="{{ collapsedFaction.name }}" />}{{ collapsedFaction.nameParts.tail }}<ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: collapsedFaction }"></ng-container>{{ !isLastCollapsedFaction ? ',&nbsp; ' : '' }}</span>}</span>}){{ !isLast ? ',' : '' }}</span>
                             }
                         </span>
                     } @else {
                         <span class="faction-item" [tooltip]="faction.megaMekTooltip">
                             @if (faction.nameParts.hasMultipleWords) {
-                                <span class="faction-name-head">@if (faction.img) {<img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" /> }{{ faction.nameParts.head }}</span><span class="faction-name-middle">{{ faction.nameParts.middle }}</span><span class="faction-name-tail">{{ faction.nameParts.tail }}<ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: faction.megaMekAvailability }"></ng-container>{{ !isLast ? ',&nbsp;' : '' }}</span>
+                                <span class="faction-name-head">@if (faction.img) {<img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" /> }{{ faction.nameParts.head }}</span><span class="faction-name-middle">{{ faction.nameParts.middle }}</span><span class="faction-name-tail">{{ faction.nameParts.tail }}<ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: faction }"></ng-container>{{ !isLast ? ',&nbsp;' : '' }}</span>
                             } @else {
                                 <span class="faction-name-tail">@if (faction.img) {
                                     <img [src]="faction.img" class="faction-icon" alt="{{ faction.name }}" />
-                                }{{ faction.nameParts.tail }}<ng-container [ngTemplateOutlet]="megaMekAvailability" [ngTemplateOutletContext]="{ badges: faction.megaMekAvailability }"></ng-container>{{ !isLast ? ',&nbsp;' : '' }}</span>
+                                }{{ faction.nameParts.tail }}<ng-container [ngTemplateOutlet]="factionBadges" [ngTemplateOutletContext]="{ $implicit: faction }"></ng-container>{{ !isLast ? ',&nbsp;' : '' }}</span>
                             }
                         </span>
                     }

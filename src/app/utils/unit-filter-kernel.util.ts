@@ -50,6 +50,7 @@ export interface UnitFilterKernelDependencies {
         selectedFactionEntries: MultiStateSelection,
         wildcardPatterns?: WildcardPattern[],
     ) => string[];
+    unitIsUnique?: (unit: UnitSummary, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityFrom: (unit: UnitSummary, availabilityFromName: string, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityRarity: (unit: UnitSummary, rarityName: string, scope?: AvailabilityFilterScope) => boolean;
     getForcePackLookupSet: (packName: string) => ReadonlySet<string> | undefined;
@@ -276,6 +277,14 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
         ...(positiveFactionNames.length > 0 ? { factionNames: positiveFactionNames } : {}),
         ...(selectedAvailabilityFromNames.length > 0 ? { availabilityFromNames: selectedAvailabilityFromNames } : {}),
     };
+
+    const unique = normalizeTriStateBooleanFilterValue(activeFilters['unique']);
+    if (unique !== null && dependencies.unitIsUnique) {
+        const matches = dependencies.unitIsUnique;
+        const uniqueScope = selectedAvailabilityRarityNames.length
+            ? { ...availabilityScope, availabilityRarityNames: selectedAvailabilityRarityNames } : availabilityScope;
+        results = results.filter(unit => matches(unit, uniqueScope) === (unique === 'or'));
+    }
 
     if (selectedAvailabilityFromNames.length > 0) {
         results = results.filter(unit => (

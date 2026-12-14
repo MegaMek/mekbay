@@ -3,6 +3,7 @@
 // Author: Drake
 
 import { inject, Injectable, signal } from '@angular/core';
+import { LegacyMulCatalogService } from './catalogs/legacy-mul-catalog.service';
 import { DbService } from './db.service';
 import {
   CBT_AUTOMATION_KEYS,
@@ -281,6 +282,7 @@ function resolveCBTAutomationOptions(saved: LegacyOptions | null | undefined): C
 @Injectable({ providedIn: 'root' })
 export class OptionsService {
   private dbService = inject(DbService);
+  private legacyMul = inject(LegacyMulCatalogService);
   readonly initialized = signal(false);
 
   public options = signal<Options>({
@@ -337,6 +339,15 @@ export class OptionsService {
 
   async initOptions() {
     const saved = (await this.dbService.getOptions()) as LegacyOptions | null;
+    let availabilitySource = saved?.availabilitySource ?? DEFAULT_OPTIONS.availabilitySource;
+    if (availabilitySource === 'mul1') {
+      try {
+        await this.legacyMul.initialize();
+      } catch (error) {
+        console.warn('Legacy MUL could not be loaded. Using the current Master Unit List.', error);
+        availabilitySource = DEFAULT_OPTIONS.availabilitySource;
+      }
+    }
     this.options.set({
       colorScheme: resolveColorScheme(saved),
       pickerStyle: saved?.pickerStyle ?? DEFAULT_OPTIONS.pickerStyle,
@@ -359,7 +370,7 @@ export class OptionsService {
         OPTION_VALUES.displayUnitNameFormat,
       ),
       gameSystem: saved?.gameSystem ?? DEFAULT_OPTIONS.gameSystem,
-      availabilitySource: saved?.availabilitySource ?? DEFAULT_OPTIONS.availabilitySource,
+      availabilitySource,
       forceViewerBVPVDisplay: resolveSavedValue(
         saved?.forceViewerBVPVDisplay,
         DEFAULT_OPTIONS.forceViewerBVPVDisplay,
@@ -437,6 +448,7 @@ export class OptionsService {
   }
 
   async setOption<K extends keyof Options>(key: K, value: Options[K]) {
+    if (key === 'availabilitySource' && value === 'mul1') await this.legacyMul.initialize();
     const updated = { ...this.options(), [key]: value };
     this.options.set(updated);
     await this.dbService.saveOptions(updated);

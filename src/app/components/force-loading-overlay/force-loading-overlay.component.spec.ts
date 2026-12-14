@@ -11,7 +11,7 @@ import { ForceLoadingOverlayComponent } from './force-loading-overlay.component'
 describe('ForceLoadingOverlayComponent', () => {
     it('shows each force with its faction icon, era, and current loading status', () => {
         const forces = signal<readonly ForceLoadingProgress[]>([
-            { instanceId: 'one', name: 'Mercenary Knights', factionId: 1, eraId: 2, status: 'loaded' },
+            { instanceId: 'one', name: 'Mercenary Knights', factionId: 1, eraId: 'SL', status: 'loaded' },
             { instanceId: 'two', name: 'Mercenary Knights', status: 'loading' },
         ]);
         TestBed.configureTestingModule({

@@ -6,8 +6,8 @@ import { CdkMenuModule } from '@angular/cdk/menu';
 import type { ConnectedPosition } from '@angular/cdk/overlay';
 import { ChangeDetectionStrategy, Component, ElementRef, inject, signal, input, output } from '@angular/core';
 
-export interface CompactFilterMenuOption {
-    id: number;
+export interface CompactFilterMenuOption<T extends string | number = number> {
+    id: T;
     name: string;
     img?: string;
     count?: number;
@@ -234,7 +234,7 @@ export interface CompactFilterMenuOption {
         }
     `]
 })
-export class CompactFilterMenuComponent {
+export class CompactFilterMenuComponent<T extends string | number = number> {
     private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
     private readonly menuViewportMargin = 8;
     private readonly menuTriggerGap = 4;
@@ -270,15 +270,15 @@ export class CompactFilterMenuComponent {
 
     readonly menuOpen = signal(false);
 
-    readonly options = input<readonly CompactFilterMenuOption[]>([]);
-    readonly selectedId = input<number | null>(null);
+    readonly options = input<readonly CompactFilterMenuOption<T>[]>([]);
+    readonly selectedId = input<T | null>(null);
     readonly allLabel = input('All');
     readonly ariaLabel = input('Filter');
     readonly fallbackLabel = input('?');
     readonly size = input<'default' | 'small'>('default');
     readonly panelAlign = input<'left' | 'right'>('right');
 
-    readonly selectedIdChange = output<number | null>();
+    readonly selectedIdChange = output<T | null>();
     readonly opened = output<void>();
 
     get menuPositions(): ConnectedPosition[] {
@@ -298,13 +298,13 @@ export class CompactFilterMenuComponent {
         return Math.max(0, Math.min(this.menuMaxNaturalHeight, availableHeight));
     }
 
-    get activeOption(): CompactFilterMenuOption | null {
+    get activeOption(): CompactFilterMenuOption<T> | null {
         return this.selectedId() == null
             ? null
             : this.options().find(option => option.id === this.selectedId()) ?? null;
     }
 
-    select(id: number | null): void {
+    select(id: T | null): void {
         this.selectedIdChange.emit(id);
     }
 

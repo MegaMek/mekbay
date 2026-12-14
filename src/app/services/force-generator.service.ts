@@ -76,7 +76,7 @@ import {
     type SkillSettings as ForceGenerationSkillSettings,
 } from './force-generator/skill-options';
 import { getBudgetRangeDistance, getBudgetTarget, isBudgetWithinRange, optimizeSkillBudget } from './force-generator/skill-budget';
-import { getScopedAvailabilityWeights, includeMulAvailabilityFallback, type AvailabilityWeights } from './force-generator/availability-weights';
+import { getMegaMekAvailabilityWeights, includeMulAvailability, type AvailabilityWeights } from './force-generator/availability-weights';
 
 const LOG_ATTEMPTS = false;
 const FORCE_GENERATION_OPTIMIZE_SELECTED_SKILLS_FOR_BUDGET = true;
@@ -134,7 +134,7 @@ interface ForceGenerationTaggedQuantityCaps {
 type ForceGenerationAvailabilitySource = 'requisition' | 'salvage';
 
 interface ForceGenerationAvailabilityPair {
-    eraId: number;
+    eraId: string;
     factionId: number;
 }
 
@@ -180,9 +180,8 @@ interface ForceGenerationSelectionPreparationCache {
 
 interface ForceGenerationAvailabilityScopeState {
     pairs: readonly ForceGenerationAvailabilityPair[];
-    eraIds: readonly number[];
+    eraIds: readonly string[];
     factionIds: readonly number[];
-    eraIdTexts: readonly string[];
     factionIdTextSet: ReadonlySet<string>;
 }
 
@@ -449,7 +448,7 @@ export interface ForceGenerationContext {
     forceFaction: Faction | null;
     forceEra: Era | null;
     availabilityFactionIds: readonly number[];
-    availabilityEraIds: readonly number[];
+    availabilityEraIds: readonly string[];
     useAvailabilityFactionScope?: boolean;
     useAvailabilityEraScope?: boolean;
     availablePairCount: number;
@@ -1603,12 +1602,12 @@ function buildTaggedQuantityChassisKey(unit: UnitSummary): string {
     return chassisKey.length > 0 ? `chassis:${chassisKey}` : buildTaggedQuantityUnitKey(unit);
 }
 
-function buildAvailabilityPairKey(eraId: number, factionId: number): string {
+function buildAvailabilityPairKey(eraId: string, factionId: number): string {
     return `${eraId}:${factionId}`;
 }
 
-function serializeForceGenerationCacheIds(ids: readonly number[]): string {
-    return [...new Set(ids)].sort((left, right) => left - right).join(',');
+function serializeForceGenerationCacheIds(ids: readonly (string | number)[]): string {
+    return [...new Set(ids)].sort().join(',');
 }
 
 function buildForceGenerationUnitListSignature(units: readonly Pick<UnitSummary, 'uuid'>[]): string {
@@ -2815,10 +2814,10 @@ export class ForceGeneratorService implements OnDestroy {
             .filter((era): era is Era => era !== undefined);
     }
 
-    private resolveExcludedEraIds(): Set<number> {
+    private resolveExcludedEraIds(): Set<string> {
         const filterState = this.filtersService.effectiveFilterState()['era'];
         if (!filterState?.interactedWith) {
-            return new Set<number>();
+            return new Set<string>();
         }
 
         const allEraNames = this.dataService.getEras().map((era) => era.name);
@@ -2827,7 +2826,7 @@ export class ForceGeneratorService implements OnDestroy {
             allEraNames,
             filterState.wildcardPatterns,
         );
-        const excludedEraIds = new Set<number>();
+        const excludedEraIds = new Set<string>();
         for (const eraName of resolvedNames.not) {
             const eraId = this.dataService.getEraByName(eraName)?.id;
             if (eraId !== undefined) {
@@ -2879,7 +2878,7 @@ export class ForceGeneratorService implements OnDestroy {
         return excludedFactionIds;
     }
 
-    private resolveRemainingEraIds(excludedEraIds: ReadonlySet<number>): number[] {
+    private resolveRemainingEraIds(excludedEraIds: ReadonlySet<string>): string[] {
         return this.dataService.getEras()
             .filter((era) => !excludedEraIds.has(era.id))
             .map((era) => era.id);
@@ -2900,7 +2899,7 @@ export class ForceGeneratorService implements OnDestroy {
         return crossEraAvailabilityInMultiEraSelection && selectedEras.length !== 1;
     }
 
-    private pickHighestEraFromIds(eraIds: readonly number[]): Era | null {
+    private pickHighestEraFromIds(eraIds: readonly string[]): Era | null {
         const eras = eraIds
             .map((eraId) => this.dataService.getEraById(eraId))
             .filter((era): era is Era => era !== undefined);
@@ -2916,13 +2915,13 @@ export class ForceGeneratorService implements OnDestroy {
                 return rightYear - leftYear;
             }
 
-            return right.id - left.id;
+            return right.id.localeCompare(left.id);
         })[0] ?? null;
     }
 
     private resolveContextEra(
         selectedEras: readonly Era[],
-        excludedEraIds: ReadonlySet<number>,
+        excludedEraIds: ReadonlySet<string>,
         availabilityFaction: Faction | null,
         availablePairs: readonly ForceGenerationAvailabilityPair[],
         crossEraAvailabilityInMultiEraSelection: boolean,
@@ -2942,10 +2941,10 @@ export class ForceGeneratorService implements OnDestroy {
 
     private resolveAvailabilityEraIds(
         selectedEras: readonly Era[],
-        excludedEraIds: ReadonlySet<number>,
+        excludedEraIds: ReadonlySet<string>,
         forceEra: Era | null,
         crossEraAvailabilityInMultiEraSelection: boolean,
-    ): readonly number[] {
+    ): readonly string[] {
         if (this.shouldUseCrossEraAvailabilityForSelection(selectedEras, crossEraAvailabilityInMultiEraSelection)) {
             return selectedEras.length > 0
                 ? selectedEras.map((era) => era.id)
@@ -2959,7 +2958,7 @@ export class ForceGeneratorService implements OnDestroy {
         selectedFactions: readonly Faction[],
         excludedFactionIds: ReadonlySet<number>,
         availablePairs: readonly ForceGenerationAvailabilityPair[],
-        availabilityEraIds: readonly number[],
+        availabilityEraIds: readonly string[],
     ): readonly number[] {
         if (selectedFactions.length > 0) {
             return selectedFactions.map((faction) => faction.id);
@@ -3084,7 +3083,7 @@ export class ForceGeneratorService implements OnDestroy {
 
     private shouldUseAvailabilityEraScopeFromFilters(
         selectedEras: readonly Era[],
-        availabilityEraIds: readonly number[],
+        availabilityEraIds: readonly string[],
         crossEraAvailabilityInMultiEraSelection: boolean,
     ): boolean {
         if (!this.shouldUseCrossEraAvailabilityForSelection(selectedEras, crossEraAvailabilityInMultiEraSelection)) {
@@ -3111,9 +3110,9 @@ export class ForceGeneratorService implements OnDestroy {
 
     private collectPositiveAvailabilityPairs(
         eligibleUnits: readonly UnitSummary[],
-        eraIds: readonly number[],
+        eraIds: readonly string[],
         factionIds: readonly number[],
-        excludedEraIds: ReadonlySet<number> = new Set<number>(),
+        excludedEraIds: ReadonlySet<string> = new Set<string>(),
         excludedFactionIds: ReadonlySet<number> = new Set<number>(),
     ): ForceGenerationAvailabilityPair[] {
         const scopedEraIds = new Set(eraIds);
@@ -3171,9 +3170,9 @@ export class ForceGeneratorService implements OnDestroy {
 
     private collectPositiveMegaMekAvailabilityPairs(
         eligibleUnits: readonly UnitSummary[],
-        scopedEraIds: ReadonlySet<number>,
+        scopedEraIds: ReadonlySet<string>,
         scopedFactionIds: ReadonlySet<number>,
-        excludedEraIds: ReadonlySet<number>,
+        excludedEraIds: ReadonlySet<string>,
         excludedFactionIds: ReadonlySet<number>,
     ): ForceGenerationAvailabilityPair[] {
         const pairsByKey = new Map<string, ForceGenerationAvailabilityPair>();
@@ -3184,11 +3183,9 @@ export class ForceGeneratorService implements OnDestroy {
                 continue;
             }
 
-            for (const [eraIdText, eraAvailability] of Object.entries(availabilityRecord.e)) {
-                const eraId = Number(eraIdText);
+            for (const [eraId, eraAvailability] of Object.entries(availabilityRecord.e)) {
                 if (
-                    Number.isNaN(eraId)
-                    || excludedEraIds.has(eraId)
+                    excludedEraIds.has(eraId)
                     || (scopedEraIds.size > 0 && !scopedEraIds.has(eraId))
                 ) {
                     continue;
@@ -4056,7 +4053,7 @@ export class ForceGeneratorService implements OnDestroy {
     ): ForceGenerationAvailabilityWeightCache {
         const useMegaMekAvailability = this.unitAvailabilitySource.useMegaMekAvailability();
         const availabilityScopeState = this.buildAvailabilityScopeState(context);
-        const signature = this.buildAvailabilityWeightCacheSignature(context, useMegaMekAvailability, availabilityScopeState);
+        const signature = this.buildAvailabilityWeightCacheSignature(context, availabilityScopeState);
         if (this.availabilityWeightCache?.signature === signature) {
             return this.availabilityWeightCache;
         }
@@ -4077,27 +4074,23 @@ export class ForceGeneratorService implements OnDestroy {
         scopeState: ForceGenerationAvailabilityScopeState,
         eligibleUnits: readonly UnitSummary[],
     ): ForceGenerationAvailabilityWeightCache {
-        const recordsByUnitUuid = useMegaMekAvailability ? undefined : new Map<string, MegaMekWeightedAvailabilityRecord | undefined>();
         const weightsByUnitUuid = new Map<string, AvailabilityWeights>();
-        for (const unit of eligibleUnits) {
-            const record = this.dataService.getMegaMekAvailabilityRecordForUnit(unit);
-            recordsByUnitUuid?.set(unit.uuid, record);
-            weightsByUnitUuid.set(unit.uuid, getScopedAvailabilityWeights(record, scopeState, useMegaMekAvailability));
-        }
-
-        if (!useMegaMekAvailability) {
-            const unitsByUuid = new Map<string, UnitSummary>(eligibleUnits.map(unit => [unit.uuid, unit]));
+        if (useMegaMekAvailability) {
+            for (const unit of eligibleUnits) {
+                const record = this.dataService.getMegaMekAvailabilityRecordForUnit(unit);
+                weightsByUnitUuid.set(unit.uuid, getMegaMekAvailabilityWeights(record, scopeState));
+            }
+        } else {
+            const index = this.dataService.getMulAvailabilityIndex();
+            const records = new Map<string, MegaMekWeightedAvailabilityRecord | undefined>();
+            for (const unit of eligibleUnits) {
+                records.set(unit.uuid, this.dataService.getMegaMekAvailabilityRecordForUnit(unit));
+                weightsByUnitUuid.set(unit.uuid, { requisition: 0, salvage: 0 });
+            }
             for (const { eraId, factionId } of scopeState.pairs) {
-                const faction = this.dataService.getFactionById(factionId);
-                const era = this.dataService.getEraById(eraId);
-                if (!faction || !era) {
-                    continue;
-                }
-                for (const unitId of this.unitAvailabilitySource.getFactionEraUnitIds(faction, era, 'mul')) {
-                    const unit = unitsByUuid.get(unitId);
-                    if (!unit) continue;
-                    const exactValue = recordsByUnitUuid!.get(unit.uuid)?.e[String(eraId)]?.[String(factionId)];
-                    includeMulAvailabilityFallback(weightsByUnitUuid.get(unit.uuid)!, exactValue);
+                for (const uuid of index.getFactionEraUnitUuids(factionId, eraId)) {
+                    const weights = weightsByUnitUuid.get(uuid);
+                    if (weights) includeMulAvailability(weights, records.get(uuid)?.e[eraId]?.[factionId]);
                 }
             }
         }
@@ -4114,21 +4107,19 @@ export class ForceGeneratorService implements OnDestroy {
             pairs,
             eraIds,
             factionIds,
-            eraIdTexts: eraIds.map((eraId) => String(eraId)),
             factionIdTextSet: new Set(factionIds.map((factionId) => String(factionId))),
         };
     }
 
     private buildAvailabilityWeightCacheSignature(
         context: ForceGenerationContext,
-        useMegaMekAvailability: boolean,
         scopeState?: ForceGenerationAvailabilityScopeState,
     ): string {
         const resolvedScopeState = scopeState ?? this.buildAvailabilityScopeState(context);
         return [
             `corpus:${this.dataService.searchCorpusVersion()}`,
             `availability:${this.dataService.megaMekAvailabilityVersion()}`,
-            `source:${useMegaMekAvailability ? 'megamek' : 'mul'}`,
+            `source:${this.optionsService.options().availabilitySource}`,
             `weightEras:${serializeForceGenerationCacheIds(resolvedScopeState.eraIds)}`,
             `weightFactions:${serializeForceGenerationCacheIds(resolvedScopeState.factionIds)}`,
         ].join('|');
@@ -4391,14 +4382,13 @@ export class ForceGeneratorService implements OnDestroy {
         const useMegaMekAvailability = this.unitAvailabilitySource.useMegaMekAvailability();
         const record = this.dataService.getMegaMekAvailabilityRecordForUnit(unit);
         const scope = availabilityScopeState ?? this.buildAvailabilityScopeState(context);
-        const weights = getScopedAvailabilityWeights(record, scope, useMegaMekAvailability);
-        if (!useMegaMekAvailability) {
-            for (const { eraId, factionId } of scope.pairs) {
-                const faction = this.dataService.getFactionById(factionId);
-                const era = this.dataService.getEraById(eraId);
-                if (faction && era && this.unitAvailabilitySource.getFactionEraUnitIds(faction, era, 'mul').has(unit.uuid)) {
-                    includeMulAvailabilityFallback(weights, record?.e[String(eraId)]?.[String(factionId)]);
-                }
+        if (useMegaMekAvailability) return getMegaMekAvailabilityWeights(record, scope);
+
+        const index = this.dataService.getMulAvailabilityIndex();
+        const weights = { requisition: 0, salvage: 0 };
+        for (const { eraId, factionId } of scope.pairs) {
+            if (index.getFactionEraUnitUuids(factionId, eraId).has(unit.uuid)) {
+                includeMulAvailability(weights, record?.e[eraId]?.[factionId]);
             }
         }
         return weights;
@@ -4416,7 +4406,7 @@ export class ForceGeneratorService implements OnDestroy {
         return this.shouldUseAvailabilityEraScope(context) || this.shouldUseAvailabilityFactionScope(context);
     }
 
-    private getScopedAvailabilityEraIds(context: ForceGenerationContext): readonly number[] {
+    private getScopedAvailabilityEraIds(context: ForceGenerationContext): readonly string[] {
         if (this.shouldUseAvailabilityEraScope(context)) {
             return context.availabilityEraIds;
         }

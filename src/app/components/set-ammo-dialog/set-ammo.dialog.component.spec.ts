@@ -22,11 +22,9 @@ import { projectMekEquipmentPanel } from '../../models/runtime/equipment-panel';
 
 function createEra(from: number | undefined, to: number | undefined): Era {
     return {
-        id: 1,
+        id: '1',
         name: 'Test Era',
         years: { from, to },
-        factions: [],
-        units: [],
     };
 }
 

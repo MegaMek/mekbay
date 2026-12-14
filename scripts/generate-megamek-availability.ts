@@ -3,6 +3,7 @@ import path from 'node:path';
 
 import { XMLParser } from 'fast-xml-parser';
 import { load as loadYaml } from 'js-yaml';
+import { readEraKey } from '../src/app/data/era-definitions';
 
 const {
     buildMegaMekUnitName,
@@ -89,10 +90,9 @@ interface LightFactionRecord {
 }
 
 interface MegaMekEra {
-    code: string;
+    key?: string;
     startYear?: number;
     endYear?: number;
-    mulId?: number;
 }
 
 interface ParsedAvailability {
@@ -207,12 +207,8 @@ interface FactionMulIdConfig {
     skippedFactions: Set<string>;
 }
 
-interface ResolvedFactionRatingProfile {
-    sourceLevels: string[];
-    canonicalLevels: (typeof DEFAULT_CANONICAL_RATINGS)[number][];
-}
+type FactionRatings = Record<string, Pick<UniverseFactionRecord, 'ratingLevels' | 'fallBackFactions'>>;
 
-const USE_ERA_CODE_KEYS = false;
 const OUTPUT_DECIMAL_PLACES = 1;
 const WEIGHTED_AVAILABILITY_MIN_SCORE = 1;
 const WEIGHTED_AVAILABILITY_MAX_SCORE = 100;
@@ -248,17 +244,15 @@ const COMPILED_UNIT_TYPE_BY_XML_UNIT_TYPE: Record<string, UnitType> = {
 
 const VALID_XML_UNIT_TYPES = new Set(Object.keys(COMPILED_UNIT_TYPE_BY_XML_UNIT_TYPE));
 const DEFAULT_CANONICAL_RATINGS = ['F', 'D', 'C', 'B', 'A'] as const;
-const CANONICAL_RATING_INDEX: Record<(typeof DEFAULT_CANONICAL_RATINGS)[number], number> = {
+type CanonicalRating = (typeof DEFAULT_CANONICAL_RATINGS)[number];
+const CANONICAL_RATING_INDEX: Record<CanonicalRating, number> = {
     F: 0,
     D: 1,
     C: 2,
     B: 3,
     A: 4,
 };
-const RATING_ALIASES_BY_CANONICAL: Record<
-    (typeof DEFAULT_CANONICAL_RATINGS)[number],
-    string[]
-> = {
+const RATING_ALIASES_BY_CANONICAL: Record<CanonicalRating, string[]> = {
     F: ['F', 'PROVISIONAL GARRISON'],
     D: ['D', 'SOLAHMA'],
     C: ['C', 'SECOND LINE'],
@@ -266,13 +260,6 @@ const RATING_ALIASES_BY_CANONICAL: Record<
     A: ['A', 'KESHIK'],
 };
 
-loadOptionalEnvFile(APP_ROOT, { logPrefix: 'MegaMek' });
-
-const MM_DATA_ROOT = resolveMmDataRoot(APP_ROOT);
-const UNIVERSE_ROOT = path.join(MM_DATA_ROOT, 'data', 'universe');
-const FORCEGEN_ROOT = path.join(MM_DATA_ROOT, 'data', 'forcegenerator');
-const UNIT_FILES_ROOT = path.join(MM_DATA_ROOT, 'data', 'mekfiles');
-const NAME_CHANGES_FILE_PATH = path.join(UNIT_FILES_ROOT, 'name_changes.txt');
 const FACTIONS_MM_TO_MUL_PATH = path.join(APP_ROOT, 'scripts', 'config', 'factions-mm-to-mul.csv');
 const MM_FACTIONS_IMAGE_DIR = path.join(APP_ROOT, 'public', 'images', 'mmfactions');
 const OUTPUT_DIR = path.join(APP_ROOT, 'public', 'online-assets', 'generated');
@@ -936,11 +923,12 @@ function buildLightFactionRecords(
 
 function loadMegaMekEras(filePath: string): MegaMekEra[] {
     const parsed = xmlParser.parse(readText(filePath)) as { eras?: { era?: Array<Record<string, unknown>> } };
-    const eras: MegaMekEra[] = ensureArray(parsed.eras?.era).map((era) => ({
-        code: String(era.code),
-        endYear: parseYear(era.end),
-        mulId: era.mulid ? Number.parseInt(String(era.mulid), 10) : undefined,
-    }));
+    // Keep MegaMek's year ranges. Translate its legacy MUL IDs once, before aggregating RATs.
+    const eras: MegaMekEra[] = ensureArray(parsed.eras?.era).map(era => {
+        const key = readEraKey(era.mulid);
+        if (era.mulid != null && !key) throw new Error(`Unknown MegaMek era ${era.code} (${era.mulid})`);
+        return { key, endYear: parseYear(era.end) };
+    });
 
     let previousEnd: number | undefined;
     for (const era of eras) {
@@ -1087,28 +1075,8 @@ function getNodeText(node: unknown): string | undefined {
     return undefined;
 }
 
-function findEraForYear(eras: MegaMekEra[], year: number): MegaMekEra | undefined {
-    return eras.find((era) => {
-        const startYear = era.startYear ?? Number.MIN_SAFE_INTEGER;
-        const endYear = era.endYear ?? 9999;
-        return year >= startYear && year <= endYear;
-    });
-}
-
-function resolveEraKey(era: MegaMekEra | undefined): string | number | undefined {
-    if (!era) {
-        return undefined;
-    }
-
-    if (USE_ERA_CODE_KEYS) {
-        return era.code;
-    }
-
-    return era.mulId;
-}
-
-function findEraKey(eras: MegaMekEra[], year: number): string | number | undefined {
-    return resolveEraKey(findEraForYear(eras, year));
+function findEraKey(eras: MegaMekEra[], year: number): string | undefined {
+    return eras.find(era => year >= (era.startYear ?? Number.MIN_SAFE_INTEGER) && year <= (era.endYear ?? 9999))?.key;
 }
 
 function isFactionActiveInYear(
@@ -1160,14 +1128,14 @@ function createEmptyWeightedByRating(): CompactWeightedByRating {
 
 function setAvailabilityByCanonical(
     availability: CompactAvailabilityByRating,
-    canonical: (typeof DEFAULT_CANONICAL_RATINGS)[number],
+    canonical: CanonicalRating,
     value: number,
 ): void {
     availability[CANONICAL_RATING_INDEX[canonical]] = value;
 }
 
 function createAvailabilityByCanonicalLevels(
-    canonicalLevels: readonly (typeof DEFAULT_CANONICAL_RATINGS)[number][],
+    canonicalLevels: readonly CanonicalRating[],
     value: number,
 ): CompactAvailabilityByRating {
     const encoded = createEmptyAvailabilityByRating();
@@ -1177,19 +1145,16 @@ function createAvailabilityByCanonicalLevels(
     return encoded;
 }
 
-function getCanonicalRatingCodes(ratingLevels: string[]): (typeof DEFAULT_CANONICAL_RATINGS)[number][] {
-    if (ratingLevels.length >= DEFAULT_CANONICAL_RATINGS.length) {
-        return [...DEFAULT_CANONICAL_RATINGS];
-    }
-
-    return [...DEFAULT_CANONICAL_RATINGS.slice(DEFAULT_CANONICAL_RATINGS.length - ratingLevels.length)];
+function getCanonicalRatingCodes(ratingLevels: readonly string[]): readonly CanonicalRating[] {
+    return DEFAULT_CANONICAL_RATINGS.slice(Math.max(0, DEFAULT_CANONICAL_RATINGS.length - ratingLevels.length));
 }
 
-function buildRatingMapFromLevels(
-    ratingLevels: string[],
-    canonicalLevels = getCanonicalRatingCodes(ratingLevels),
-): Map<string, (typeof DEFAULT_CANONICAL_RATINGS)[number]> {
-    const ratingMap = new Map<string, (typeof DEFAULT_CANONICAL_RATINGS)[number]>();
+/** Explicit ratings use the full inherited scale even when a command has a single default grade. */
+function getFactionRatingMap(factions: FactionRatings, factionKey: string): Map<string, CanonicalRating> {
+    const system = resolveFactionRatingSystem(factions, factionKey);
+    const ratingLevels = system.length ? system : DEFAULT_CANONICAL_RATINGS;
+    const canonicalLevels = getCanonicalRatingCodes(ratingLevels);
+    const ratingMap = new Map<string, CanonicalRating>();
 
     ratingLevels.forEach((level, index) => {
         const canonical = canonicalLevels[index];
@@ -1207,7 +1172,7 @@ function buildRatingMapFromLevels(
 }
 
 function resolveFactionRatingSystem(
-    factions: Record<string, UniverseFactionRecord>,
+    factions: FactionRatings,
     factionKey: string,
     visited = new Set<string>(),
 ): string[] {
@@ -1240,87 +1205,31 @@ function resolveFactionRatingSystem(
     return singleLevelCandidate;
 }
 
-function resolveSingleFactionRatingProfile(
-    factions: Record<string, UniverseFactionRecord>,
-    faction: UniverseFactionRecord,
-): ResolvedFactionRatingProfile {
-    const sourceLevels = faction.ratingLevels.slice(0, 1);
-    const parentSystem = resolveFactionRatingSystem(factions, faction.id);
-    const systemLevels = parentSystem.length > 0 ? parentSystem : sourceLevels;
-    const systemRatingMap = buildRatingMapFromLevels(systemLevels);
-    const ownLevel = normalizeRatingName(sourceLevels[0]);
-    const canonical = systemRatingMap.get(ownLevel)
-        ?? buildRatingMapFromLevels(sourceLevels).get(ownLevel)
-        ?? 'A';
-
-    return {
-        sourceLevels,
-        canonicalLevels: [canonical],
-    };
-}
-
-function resolveFactionRatingProfile(
-    factions: Record<string, UniverseFactionRecord>,
+/** Plain and adjusted values apply only to the grades the command normally fields. */
+function resolveDefaultRatingCodes(
+    factions: FactionRatings,
     factionKey: string,
     visited = new Set<string>(),
-): ResolvedFactionRatingProfile {
-    if (factionKey === GENERAL_FACTION_KEY) {
-        return {
-            sourceLevels: [...DEFAULT_CANONICAL_RATINGS],
-            canonicalLevels: [...DEFAULT_CANONICAL_RATINGS],
-        };
-    }
+): readonly CanonicalRating[] {
+    if (factionKey === GENERAL_FACTION_KEY) return DEFAULT_CANONICAL_RATINGS;
 
-    if (visited.has(factionKey)) {
-        return {
-            sourceLevels: [],
-            canonicalLevels: [],
-        };
+    const faction = factions[factionKey];
+    if (!faction || visited.has(factionKey)) return [];
+
+    if (faction.ratingLevels.length === 1) {
+        const level = normalizeRatingName(faction.ratingLevels[0]);
+        return [getFactionRatingMap(factions, factionKey).get(level) ?? 'A'];
+    }
+    if (faction.ratingLevels.length > 1) {
+        return getCanonicalRatingCodes(faction.ratingLevels);
     }
 
     visited.add(factionKey);
-    const faction = factions[factionKey];
-    if (!faction) {
-        return {
-            sourceLevels: [],
-            canonicalLevels: [],
-        };
+    for (const parent of faction.fallBackFactions) {
+        const levels = resolveDefaultRatingCodes(factions, parent, new Set(visited));
+        if (levels.length) return levels;
     }
-
-    if (faction.ratingLevels.length === 0) {
-        for (const fallbackFactionKey of faction.fallBackFactions) {
-            const fallbackProfile = resolveFactionRatingProfile(factions, fallbackFactionKey, new Set(visited));
-            if (fallbackProfile.canonicalLevels.length > 0) {
-                return fallbackProfile;
-            }
-        }
-
-        return {
-            sourceLevels: [],
-            canonicalLevels: [],
-        };
-    }
-
-    if (faction.ratingLevels.length === 1) {
-        return resolveSingleFactionRatingProfile(factions, faction);
-    }
-
-    return {
-        sourceLevels: [...faction.ratingLevels],
-        canonicalLevels: getCanonicalRatingCodes(faction.ratingLevels),
-    };
-}
-
-function getFactionRatingMap(
-    factions: Record<string, UniverseFactionRecord>,
-    factionKey: string,
-): Map<string, (typeof DEFAULT_CANONICAL_RATINGS)[number]> {
-    const profile = resolveFactionRatingProfile(factions, factionKey);
-    if (profile.sourceLevels.length === 0 || profile.canonicalLevels.length === 0) {
-        return buildRatingMapFromLevels([...DEFAULT_CANONICAL_RATINGS]);
-    }
-
-    return buildRatingMapFromLevels(profile.sourceLevels, profile.canonicalLevels);
+    return [];
 }
 
 function resolveAvailabilityYearForFaction(
@@ -1351,7 +1260,7 @@ function resolveAvailabilityYearForFaction(
 function normalizeExplicitAvailabilityByRating(
     factionKey: string,
     byRating: Record<string, number>,
-    factions: Record<string, UniverseFactionRecord>,
+    factions: FactionRatings,
     sourceLabel: string,
 ): CompactAvailabilityByRating {
     const ratingMap = getFactionRatingMap(factions, factionKey);
@@ -1373,12 +1282,10 @@ function normalizeExplicitAvailabilityByRating(
 
 function expandAdjustedAvailabilityByRating(
     availability: ParsedAvailability,
-    factions: Record<string, UniverseFactionRecord>,
+    factions: FactionRatings,
 ): CompactAvailabilityByRating {
-    const profile = resolveFactionRatingProfile(factions, availability.factionKey);
-    const canonicalLevels = profile.canonicalLevels.length > 0
-        ? profile.canonicalLevels
-        : [...DEFAULT_CANONICAL_RATINGS];
+    const levels = resolveDefaultRatingCodes(factions, availability.factionKey);
+    const canonicalLevels = levels.length ? levels : DEFAULT_CANONICAL_RATINGS;
     const baseAvailability = normalizeAvailabilityValue(availability.baseAvailability ?? 0);
     const expanded = createEmptyAvailabilityByRating();
 
@@ -1394,13 +1301,11 @@ function expandAdjustedAvailabilityByRating(
     return expanded;
 }
 
-function encodeCompactAvailabilityValue(
+export function encodeCompactAvailabilityValue(
     availability: ParsedAvailability,
-    factions: Record<string, UniverseFactionRecord>,
+    factions: FactionRatings,
     sourceLabel: string,
 ): CompactAvailabilityValue {
-    const profile = resolveFactionRatingProfile(factions, availability.factionKey);
-
     if (availability.byRating) {
         return normalizeExplicitAvailabilityByRating(availability.factionKey, availability.byRating, factions, sourceLabel);
     }
@@ -1414,8 +1319,9 @@ function encodeCompactAvailabilityValue(
     }
 
     const baseAvailability = normalizeAvailabilityValue(availability.baseAvailability ?? 0);
-    if (profile.canonicalLevels.length > 0) {
-        return createAvailabilityByCanonicalLevels(profile.canonicalLevels, baseAvailability);
+    const levels = resolveDefaultRatingCodes(factions, availability.factionKey);
+    if (levels.length > 0) {
+        return createAvailabilityByCanonicalLevels(levels, baseAvailability);
     }
 
     return baseAvailability;
@@ -3016,13 +2922,12 @@ function mulizeCompactWeightedRecords(
 }
 
 function run(): void {
-    const universeFactionsDir = path.join(UNIVERSE_ROOT, 'factions');
-    const universeCommandsDir = path.join(UNIVERSE_ROOT, 'commands');
-    const universeErasPath = path.join(UNIVERSE_ROOT, 'eras.xml');
-
-    if (!fs.existsSync(MM_DATA_ROOT)) {
-        throw new Error(`MM_DATA_PATH does not exist: ${MM_DATA_ROOT}`);
-    }
+    loadOptionalEnvFile(APP_ROOT, { logPrefix: 'MegaMek' });
+    const dataRoot = path.join(resolveMmDataRoot(APP_ROOT), 'data');
+    const universeFactionsDir = path.join(dataRoot, 'universe', 'factions');
+    const universeCommandsDir = path.join(dataRoot, 'universe', 'commands');
+    const universeErasPath = path.join(dataRoot, 'universe', 'eras.xml');
+    const unitFilesRoot = path.join(dataRoot, 'mekfiles');
 
     const factionMulIdConfig = loadFactionMulIdMap(FACTIONS_MM_TO_MUL_PATH);
     const factions = mergeUniverseFactionRecords(
@@ -3033,8 +2938,8 @@ function run(): void {
     normalizeFactionAliases(factions, factionAliases, factionMulIdConfig.mappedIds);
     const lightFactions = buildLightFactionRecords(factions);
     const eras = loadMegaMekEras(universeErasPath);
-    const forceGeneratorData = loadForceGeneratorData(FORCEGEN_ROOT, eras, factions, factionAliases);
-    const unitMetadataIndex = loadUnitMetadataIndex(UNIT_FILES_ROOT, NAME_CHANGES_FILE_PATH);
+    const forceGeneratorData = loadForceGeneratorData(path.join(dataRoot, 'forcegenerator'), eras, factions, factionAliases);
+    const unitMetadataIndex = loadUnitMetadataIndex(unitFilesRoot, path.join(unitFilesRoot, 'name_changes.txt'));
     const compiledChassis = compileCompactAvailabilityRecords(forceGeneratorData.chassis, 'chassis');
     const compiledModels = compileCompactAvailabilityRecords(forceGeneratorData.models, 'models');
     const weightedAvailability = buildWeightedAvailabilityRecords(
@@ -3060,4 +2965,6 @@ function run(): void {
     console.log('[MegaMek Availability] Wrote factions-lite.json and mulized_availability_weighted.json');
 }
 
-run();
+if (require.main === module) {
+    run();
+}

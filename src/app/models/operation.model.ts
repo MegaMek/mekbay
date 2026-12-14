@@ -55,7 +55,7 @@ export interface OperationForceInfo {
     type?: GameSystem;
     /** Faction ID: from server join */
     factionId?: FactionId;
-    eraId?: number;
+    eraId?: string;
     /** BV: from server join */
     bv?: number;
     /** PV: from server join */

@@ -59,11 +59,9 @@ function createUnit(name: string, year: number): UnitSummary {
 
 function createEra(id: number, from: number, to: number): Era {
     return {
-        id,
+        id: String(id),
         name: `Era ${id}`,
         years: { from, to },
-        factions: new Set<number>(),
-        units: new Set<number>(),
     };
 }
 
@@ -298,11 +296,11 @@ describe('getEraUnitValidationSummary', () => {
             year: 3020,
         });
 
-        const visibilityByEra = new Map<number, ReadonlySet<string>>([
+        const visibilityByEra = new Map<string, ReadonlySet<string>>([
             [earlierEra.id, new Set([unit.uuid])],
             [selectedEra.id, new Set()],
         ]);
-        const extinctByEra = new Map<number, ReadonlySet<string>>([
+        const extinctByEra = new Map<string, ReadonlySet<string>>([
             [selectedEra.id, new Set([unit.uuid])],
         ]);
 

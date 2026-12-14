@@ -346,7 +346,7 @@ describe('force storage codec', () => {
             note: 'Lossless mutable facts',
             tags: ['Test'],
             factionId: 5,
-            eraId: 3150,
+            eraId: 'CLAN',
             pv: 84,
             owned: false,
             personnel: {
@@ -397,6 +397,8 @@ describe('force storage codec', () => {
         const stored = encodeForceForStorage(force);
         expect(stored['timestamp']).toBe(Date.parse(force.timestamp));
         expect(stored['c3Networks']).toBeUndefined();
+        expect(stored['eraId']).toBe('CLAN');
+        expect(decodeForceFromStorage({ ...stored, eraId: 13 })).toEqual(force);
         const group = (stored['groups'] as Record<string, unknown>[])[0]!;
         const unit = (stored['units'] as Record<string, unknown>[])[0]!;
         expect(group['unitIndices']).toEqual([0, 1]);
@@ -1378,6 +1380,8 @@ describe('force storage codec', () => {
         expect(decodeForceFromStorage(JSON.parse(JSON.stringify(force)))).toEqual(force);
         const { version: _version, ...preVersionForce } = force;
         expect(decodeForceFromStorage(preVersionForce)).toEqual(force);
+        expect(decodeForceFromStorage({ ...preVersionForce, eraId: 9 })).toEqual({ ...force, eraId: 'AOW' });
+        expect(decodeForceFromStorage({ ...force, eraId: '255' })).toEqual({ ...force, eraId: 'SW-LL' });
     });
 
     it('keeps pending and committed Mek crew death distinct on the compact wire', () => {

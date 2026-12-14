@@ -274,7 +274,8 @@ export class UnitSearchIndexService {
         !old ||
         old.hash !== unit.hash ||
         old.summaryVersion !== unit.summaryVersion ||
-        old.mul1id !== unit.mul1id ||
+        old.mul2id !== unit.mul2id ||
+        old.year !== unit.year ||
         old.originalUnitUuid !== unit.originalUnitUuid ||
         old.isCustom !== unit.isCustom
       );
@@ -510,6 +511,7 @@ export class UnitSearchIndexService {
       this.addSearchIndexValues('quirks', unit.quirks ?? [], unit.uuid);
       this.addSearchIndexValues('_tags', getMergedTags(unit), unit.uuid);
       for (const filter of BOOLEAN_FILTERS) {
+        if (filter.external) continue;
         this.addSearchIndexValue(
           filter.key,
           getBooleanFilterUnitValue(filter, unit[filter.key as keyof UnitSummary]) ? 'yes' : 'no',

@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Injectable, inject } from '@angular/core';
+import { MUL_AVAILABILITY_PATH } from '../../models/mulfactions.model';
 import { createUnitIconResolver } from '../../utils/unit-sprite-resolver';
 import { UnitSummaryBuilder } from '../../utils/unit-summary-builder';
 import {
     EquipmentCatalogService,
     type PreparedEquipmentCatalog,
 } from '../catalogs/equipment-catalog.service';
-import { EraIndexService, type PreparedEraIndex } from '../era-index.service';
 import {
     FactionsCatalogService,
     type PreparedFactionsCatalog,
@@ -42,7 +42,7 @@ export const DEPENDENCY_ASSET_PATHS = Object.freeze({
     equipment: 'online-assets/static/equipment.json',
     quirks: 'online-assets/static/quirks.json',
     sourcebooks: 'online-assets/generated/sourcebooks.json',
-    factions: 'online-assets/static/factions.json',
+    factions: MUL_AVAILABILITY_PATH,
     sprites: 'online-assets/generated/sprites/unit-icons.json',
 } as const);
 
@@ -56,7 +56,6 @@ export interface PreparedApplicationCatalogDependencies {
     readonly equipment: PreparedEquipmentCatalog;
     readonly quirks: PreparedQuirksCatalog;
     readonly sourcebooks: PreparedSourcebooksCatalog;
-    readonly eras: PreparedEraIndex;
     readonly factions: PreparedFactionsCatalog;
     readonly sprites: PreparedUnitSpriteManifest;
     readonly getProjector: () => Promise<UnitSummaryProjector>;
@@ -67,7 +66,6 @@ export class ApplicationCatalogBundleCoordinatorService {
     private readonly equipment = inject(EquipmentCatalogService);
     private readonly quirks = inject(QuirksCatalogService);
     private readonly sourcebooks = inject(SourcebooksCatalogService);
-    private readonly eraIndex = inject(EraIndexService);
     private readonly factions = inject(FactionsCatalogService);
     private readonly sprites = inject(SpriteStorageService);
     private readonly storage = inject(CatalogStorage);
@@ -92,7 +90,7 @@ export class ApplicationCatalogBundleCoordinatorService {
             this.storage.getEntry<ApplicationCatalogDependencyBundle['factions']>('factions'),
             this.sprites.prepareCachedAssignmentManifest(),
         ]);
-        if (!equipment || !quirks || !sourcebooks || !factions || !sprites) {
+        if (!equipment || !quirks || !sourcebooks || !factions?.payload.availability || !sprites) {
             return undefined;
         }
         return this.prepareBundle({
@@ -197,16 +195,12 @@ export class ApplicationCatalogBundleCoordinatorService {
             factions: factions.transport.data,
             spriteManifest: sprites.evidence,
         });
-        const eras = factions === previous.factions
-            ? previous.eras
-            : this.eraIndex.prepareFromFactions(factions.factions);
         return this.prepared(
             bundle,
             nextHashes,
             equipment,
             quirks,
             sourcebooks,
-            eras,
             factions,
             sprites,
         );
@@ -216,7 +210,6 @@ export class ApplicationCatalogBundleCoordinatorService {
         this.equipment.commitPreparedCatalog(candidate.equipment);
         this.quirks.commitPreparedCatalog(candidate.quirks);
         this.sourcebooks.commitPreparedCatalog(candidate.sourcebooks);
-        this.eraIndex.commitPreparedIndex(candidate.eras);
         this.factions.commitPreparedCatalog(candidate.factions);
         this.sprites.commitPreparedAssignmentManifest(candidate.sprites);
     }
@@ -250,14 +243,12 @@ export class ApplicationCatalogBundleCoordinatorService {
                 assetHashes.sprites,
             )),
         ]);
-        const eras = this.eraIndex.prepareFromFactions(factions.factions);
         return this.prepared(
             bundle,
             assetHashes,
             equipment,
             quirks,
             sourcebooks,
-            eras,
             factions,
             sprites,
         );
@@ -269,7 +260,6 @@ export class ApplicationCatalogBundleCoordinatorService {
         equipment: PreparedEquipmentCatalog,
         quirks: PreparedQuirksCatalog,
         sourcebooks: PreparedSourcebooksCatalog,
-        eras: PreparedEraIndex,
         factions: PreparedFactionsCatalog,
         sprites: PreparedUnitSpriteManifest,
     ): PreparedApplicationCatalogDependencies {
@@ -280,7 +270,6 @@ export class ApplicationCatalogBundleCoordinatorService {
             equipment,
             quirks,
             sourcebooks,
-            eras,
             factions,
             sprites,
             getProjector: () => projector ??= Promise.resolve(new EntityUnitSummaryProjector(

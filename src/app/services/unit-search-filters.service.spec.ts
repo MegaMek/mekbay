@@ -5,11 +5,13 @@
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
-import type { Eras } from '../models/eras.model';
+import type { Era } from '../models/eras.model';
 import type { Faction } from '../models/factions.model';
 import type { ForceUnit } from '../models/force-unit.model';
-import type { MULFactions } from '../models/mulfactions.model';
-import { MULFACTION_EXTINCT } from '../models/mulfactions.model';
+import type { MULFaction } from '../models/mulfactions.model';
+import { normalizeLooseText } from '../utils/string.util';
+import { LegacyMulCatalogService } from './catalogs/legacy-mul-catalog.service';
+import { MULFACTION_EXTINCT, MULFACTION_UNIQUE, MULFACTION_NONE } from '../models/mulfactions.model';
 import type { AvailabilitySource, UnitSearchViewMode } from '../models/options.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import { GameSystem } from '../models/common.model';
@@ -50,8 +52,8 @@ interface BenchmarkBundle {
         assetHash: string;
         units: UnitSummary[];
     };
-    factions: MULFactions;
-    eras: Eras;
+    factions: { version: string; assetHash: string; factions: MULFaction[] };
+    eras: { version: string; assetHash: string; eras: Era[] };
 }
 
 function stubMegaMekAvailabilityRecords(
@@ -124,7 +126,7 @@ function refreshSearchCorpusForTest(dataService: DataService): void {
 function prepareUnitForSearch(unit: UnitSummary, index: number): UnitSummary {
     const clone = cloneUnit(unit);
     clone.uuid = `${unit.uuid}__${index}` as UnitSummary['uuid'];
-    clone.mul1id = index + 1;
+    clone.mul2id = String(index + 1);
     clone.name = `${unit.name}__${index}`;
     clone._nameTags = clone._nameTags ?? [];
     clone._chassisTags = clone._chassisTags ?? [];
@@ -144,7 +146,7 @@ function buildSmallBundle(payload: BenchmarkBundle): BenchmarkBundle {
     }
 
     const firstUnit = prepareUnitForSearch(firstSource, 0);
-    firstUnit.mul1id = 1;
+    firstUnit.mul2id = '1';
     firstUnit.name = 'Test Mek';
     firstUnit.chassis = 'Test Mek';
     firstUnit.model = 'Prime';
@@ -163,7 +165,7 @@ function buildSmallBundle(payload: BenchmarkBundle): BenchmarkBundle {
     firstUnit._publicTags = [];
 
     const secondUnit = prepareUnitForSearch(secondSource, 1);
-    secondUnit.mul1id = 2;
+    secondUnit.mul2id = '2';
     secondUnit.name = 'Test Tank';
     secondUnit.chassis = 'Test Tank';
     secondUnit.model = 'A';
@@ -191,15 +193,13 @@ function buildSmallBundle(payload: BenchmarkBundle): BenchmarkBundle {
             version: payload.eras.version,
             assetHash: payload.eras.assetHash,
             eras: [{
-                id: 1,
+                id: '1',
                 name: 'Succession Wars',
                 img: '',
                 years: {
                     from: 3000,
                     to: 3100,
                 },
-                units: [1, 2],
-                factions: [],
             }],
         },
         factions: {
@@ -211,7 +211,7 @@ function buildSmallBundle(payload: BenchmarkBundle): BenchmarkBundle {
                 group: 'Other',
                 img: '',
                 eras: {
-                    1: new Set([1, 2]),
+                    1: new Set(['1', '2']),
                 },
             }],
         },
@@ -228,7 +228,7 @@ function createTestUnit(overrides: TestUnitOverrides = {}): UnitSummary {
     return createEmptyUnit({
         uuid,
         name: 'Test Unit',
-        mul1id: 1,
+        mul2id: '1',
         chassis: 'Test Unit',
         model: 'Prime',
         year: 3050,
@@ -278,7 +278,7 @@ function createTestUnit(overrides: TestUnitOverrides = {}): UnitSummary {
 
 function createStandaloneBundle(): BenchmarkBundle {
     const firstUnit = createTestUnit({
-        mul1id: 1,
+        mul2id: '1',
         name: 'Test Mek',
         chassis: 'Test Mek',
         model: 'Prime',
@@ -295,7 +295,7 @@ function createStandaloneBundle(): BenchmarkBundle {
         _nameTags: [{ tag: 'tag-a', quantity: 1 }],
     });
     const secondUnit = createTestUnit({
-        mul1id: 2,
+        mul2id: '2',
         name: 'Test Tank',
         chassis: 'Test Tank',
         model: 'A',
@@ -324,15 +324,13 @@ function createStandaloneBundle(): BenchmarkBundle {
             version: 'test',
             assetHash: 'test',
             eras: [{
-                id: 1,
+                id: '1',
                 name: 'Succession Wars',
                 img: '',
                 years: {
                     from: 3000,
                     to: 3100,
                 },
-                units: [1, 2],
-                factions: [],
             }],
         },
         factions: {
@@ -344,7 +342,7 @@ function createStandaloneBundle(): BenchmarkBundle {
                 group: 'Other',
                 img: '',
                 eras: {
-                    1: new Set([1, 2]),
+                    1: new Set(['1', '2']),
                 },
             }],
         },
@@ -374,28 +372,28 @@ function createFormationFactionBundle(): BenchmarkBundle {
             name: FREE_WORLDS_LEAGUE_FACTION,
             group: 'Inner Sphere',
             img: '',
-            eras: { 1: new Set([1]) },
+            eras: { 1: new Set(['1']) },
         },
         {
             id: 2,
             name: FEDERATED_SUNS_FACTION,
             group: 'Inner Sphere',
             img: '',
-            eras: { 1: new Set([2]) },
+            eras: { 1: new Set(['2']) },
         },
         {
             id: 3,
             name: CLAN_WOLF_FACTION,
             group: 'IS Clan',
             img: '',
-            eras: { 1: new Set([1]) },
+            eras: { 1: new Set(['1']) },
         },
         {
             id: 4,
             name: RASALHAGUE_DOMINION_FACTION,
             group: 'IS Clan',
             img: '',
-            eras: { 1: new Set([1]) },
+            eras: { 1: new Set(['1']) },
         },
     ];
     return bundle;
@@ -403,7 +401,7 @@ function createFormationFactionBundle(): BenchmarkBundle {
 
 function createStrategicCommandBundle(): BenchmarkBundle {
     const firstAerospace = createTestUnit({
-        mul1id: 1,
+        mul2id: '1',
         name: 'Batu Prime',
         chassis: 'Batu',
         type: 'Aero',
@@ -417,7 +415,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
         },
     });
     const secondAerospace = createTestUnit({
-        mul1id: 2,
+        mul2id: '2',
         name: 'Visigoth Prime',
         chassis: 'Visigoth',
         type: 'Aero',
@@ -431,7 +429,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
         },
     });
     const heavyMek = createTestUnit({
-        mul1id: 3,
+        mul2id: '3',
         name: 'Timber Wolf Prime',
         chassis: 'Timber Wolf',
         weightClass: 'Heavy',
@@ -444,7 +442,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
         },
     });
     const battleArmor = createTestUnit({
-        mul1id: 4,
+        mul2id: '4',
         name: 'Elemental Point',
         chassis: 'Elemental',
         type: 'Infantry',
@@ -456,7 +454,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
         },
     });
     const lightMek = createTestUnit({
-        mul1id: 5,
+        mul2id: '5',
         name: 'Adder Prime',
         chassis: 'Adder',
         weightClass: 'Light',
@@ -469,7 +467,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
         },
     });
     const tank = createTestUnit({
-        mul1id: 6,
+        mul2id: '6',
         name: 'Vedette Tank',
         chassis: 'Vedette',
         type: 'Tank',
@@ -491,15 +489,13 @@ function createStrategicCommandBundle(): BenchmarkBundle {
             version: 'test',
             assetHash: 'test',
             eras: [{
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: {
                     from: 3050,
                     to: 3100,
                 },
-                units: [1, 2, 3, 4, 5, 6],
-                factions: [],
             }],
         },
         factions: {
@@ -508,7 +504,7 @@ function createStrategicCommandBundle(): BenchmarkBundle {
             factions: [{
                 ...CLAN_WOLF_TEST_FACTION,
                 eras: {
-                    1: new Set([1, 2, 3, 4, 5, 6]),
+                    1: new Set(['1', '2', '3', '4', '5', '6']),
                 },
             }],
         },
@@ -564,17 +560,20 @@ function hydrateDataService(
     bundle: BenchmarkBundle,
 ): void {
     unitsCatalog.replaceUnits(bundle.units);
-    const eras = cloneUnit(bundle.eras.eras).map((era) => ({
-        ...era,
-        factions: new Set(era.factions),
-        units: new Set(era.units),
-    }));
-    (dataService as any).eraIndex.commitPreparedIndex({
-        eras,
-        eraNameMap: new Map(eras.map(era => [era.name, era])),
-        eraIdMap: new Map(eras.map(era => [era.id, era])),
+    const eras = cloneUnit(bundle.eras.eras);
+    Object.assign(dataService['eraIndex'], {
+        getEras: () => eras,
+        getEraByName: (name: string) => eras.find(era => era.name === name),
+        getEraById: (id: string) => eras.find(era => era.id === id),
     });
-    (dataService as any).factionsCatalog.hydrate(cloneUnit(bundle.factions));
+    const factions = cloneUnit(bundle.factions.factions);
+    (dataService as any).factionsCatalog.commitPreparedCatalog({
+        transport: { source: 'cache', data: bundle.factions },
+        factions,
+        factionNameMap: new Map(factions.map(f => [f.name, f])),
+        normalizedFactionNameMap: new Map(factions.map(f => [normalizeLooseText(f.name), f])),
+        factionIdMap: new Map(factions.map(f => [f.id, f])),
+    });
     refreshSearchCorpusForTest(dataService);
     dataService.isDataReady.set(true);
 }
@@ -1193,6 +1192,202 @@ describe('UnitSearchFiltersService search telemetry', () => {
         expectOptionAvailability(service.advOptions()['faction']?.options ?? [], FEDERATED_SUNS_FACTION, false);
     });
 
+    function createUniqueFixture() {
+        const bundle = createStandaloneBundle();
+        bundle.eras.eras = [
+            { id: 'CLAN', name: 'Clan Invasion', years: { from: 3050, to: 3061 } },
+            { id: 'JIHAD', name: 'Jihad', years: { from: 3068, to: 3080 } },
+        ];
+        bundle.factions.factions = [
+            { id: 27, name: 'Draconis Combine', group: 'Inner Sphere', img: '',
+                eras: { CLAN: new Set(['1', '2']), JIHAD: new Set(['1', '2']) }, unique: { CLAN: ['1'] } },
+            { id: 34, name: 'Mercenary', group: 'Mercenary', img: '',
+                eras: { CLAN: new Set(['1', '2']), JIHAD: new Set(['1', '2']) }, unique: { JIHAD: ['2'] } },
+        ];
+        return createService(bundle);
+    }
+
+    it('filters Unique by the same faction and era, and supports excluding Unique', () => {
+        const { service } = createUniqueFixture();
+        service.setFilter('unique', 'or');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek', 'Test Tank']);
+        service.setFilter('era', ['Clan Invasion']);
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+        const options = () => service.advOptions()['faction']?.options?.filter(o => typeof o !== 'number');
+        expect(options()).toContain(jasmine.objectContaining({ name: 'Mercenary', available: false }));
+        expect(options()).toContain(jasmine.objectContaining({ name: 'Draconis Combine', available: true }));
+        service.setFilter('faction', ['Mercenary']);
+        expect(service.filteredUnits()).toHaveSize(0);
+        service.setFilter('unique', 'not');
+        expect(options()).toContain(jasmine.objectContaining({ name: 'Mercenary', available: true }));
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek', 'Test Tank']);
+        service.setFilter('era', ['Jihad']);
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+    });
+
+    it('scopes semantic Unique to each search branch and to manual selections', () => {
+        const { service } = createUniqueFixture();
+        service.setSearchText('unique=yes faction=Mercenary era=Jihad');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+        service.setSearchText('unique=no faction=Mercenary era=Jihad');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+        service.setSearchText('unique=yes');
+        service.setFilter('faction', ['Mercenary']);
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+    });
+
+    it('checks a shared Unique condition within each matching OR branch', () => {
+        const { service } = createUniqueFixture();
+        service.setSearchText('(faction=Mercenary or type=CV) unique=yes');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+        service.setSearchText('unique=yes ((era=Jihad faction="Draconis Combine") or (era="Clan Invasion" faction=Mercenary))');
+        expect(service.filteredUnits()).toEqual([]);
+        service.setSearchText('unique=no (faction=Mercenary or type=CV)');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+        service.setSearchText('era="Clan Invasion" (faction=Mercenary or (type=BM faction="Draconis Combine")) unique=yes');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+    });
+
+    it('requires the selected RAT source and rarity on the actual Unique membership', () => {
+        const { service, dataService, optionsServiceStub } = createUniqueFixture();
+        stubMegaMekAvailabilityRecords(dataService, [
+            { n: 'Test Mek', e: { CLAN: { 27: [0, 5], 34: [65, 0] }, JIHAD: { 27: [65, 0] } } },
+            { n: 'Test Tank', e: { JIHAD: { 34: [65, 0] } } },
+        ]);
+        for (const availabilitySource of ['mul', 'megamek'] as const) {
+            optionsServiceStub.options.update(o => ({ ...o, availabilitySource }));
+            service.setSearchText('unique=yes from=Requisition');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            service.setSearchText('unique=yes rarity=Common');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            service.setSearchText('unique=yes from=Salvage');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+            service.setSearchText('unique=yes');
+            service.setFilter('availabilityFrom', ['Requisition']);
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            service.resetFilters();
+            service.setSearchText('from=Requisition');
+            service.setFilter('unique', 'or');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            service.resetFilters();
+        }
+    });
+
+    it('shows only RAT options available on a matching Unique membership', () => {
+        const { service, dataService } = createUniqueFixture();
+        stubMegaMekAvailabilityRecords(dataService, [
+            { n: 'Test Mek', e: { CLAN: { 27: [0, 5], 34: [65, 0] } } },
+            { n: 'Test Tank', e: { CLAN: { 34: [65, 0] } } },
+        ]);
+        service.setFilter('unique', 'or');
+        const options = service.advOptions();
+        expectOptionAvailability(options['availabilityFrom']?.options ?? [], 'Salvage', true);
+        expectOptionAvailability(options['availabilityFrom']?.options ?? [], 'Requisition', false);
+        expectOptionAvailability(options['availabilityRarity']?.options ?? [], 'Common', false);
+        service.setSearchText('unique=yes from=Unknown era=Jihad');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+    });
+
+    it('scopes manual Unique to typed availability filters', () => {
+        const { service } = createUniqueFixture();
+        service.setSearchText('faction=Mercenary era=Jihad');
+        service.setFilter('unique', 'or');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+    });
+
+    it('uses the MUL2 tag for a RAT entry only in its actual faction and era', () => {
+        const { service, optionsServiceStub, dataService } = createUniqueFixture();
+        stubMegaMekAvailabilityRecords(dataService, [
+            { n: 'Test Mek', e: { CLAN: { 34: [70, 0] }, JIHAD: { 27: [70, 0] } } },
+            { n: 'Test Tank', e: { JIHAD: { 34: [0, 30] } } },
+        ]);
+        optionsServiceStub.options.update(o => ({ ...o, availabilitySource: 'megamek' }));
+        service.setFilter('unique', 'or');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+    });
+
+    it('resolves old search names through faction IDs without adding a dropdown option or loading MUL1', () => {
+        const bundle = createStandaloneBundle();
+        bundle.eras.eras = [{ id: 'IC', name: 'ilClan', years: { from: 3151, to: 9999 } }];
+        bundle.units.units = [createTestUnit({ name: 'Wolf Mek', mul2id: 'A' }), createTestUnit({ name: 'Other', mul2id: 'B' })];
+        bundle.factions.factions = [{
+            id: 96, name: 'ilClan Wolf', group: 'IS Clan', img: '', eras: { IC: new Set(['A']) },
+        }];
+        const { dataService, service } = createService(bundle);
+        service.setSearchText('faction="Star League (Clan Wolf)" era=ilClan');
+        expect(service.filteredUnits().map(unit => unit.name)).toEqual(['Wolf Mek']);
+        expect(dataService.getFactions().map(f => f.name)).toEqual(['ilClan Wolf']);
+        expect(TestBed.inject(LegacyMulCatalogService).getFactions()).toHaveSize(0);
+        service.setSearchText('faction!="Star League (Clan Wolf)"');
+        expect(service.filteredUnits().map(unit => unit.name)).toEqual(['Other']);
+    });
+
+    it('switches search, dropdowns, force membership and RAT lookups between current and legacy MUL', async () => {
+        const bundle = createStandaloneBundle();
+        bundle.eras.eras = [{ id: 'CLAN', name: 'Clan Invasion', years: { from: 3050, to: 3061 } }];
+        bundle.units.units = [
+            createTestUnit({ name: 'Jenner', mul1id: 7796, mul2id: '4S7FZCDD8V' }),
+            createTestUnit({ name: 'Awesome', mul1id: 174, mul2id: 'RH6GF7K36W' }),
+            createTestUnit({ name: 'Extinct design', mul1id: 23, mul2id: null }),
+            createTestUnit({ name: 'Modern design', mul1id: null, mul2id: 'NEW' }),
+        ];
+        bundle.factions.factions = [{
+            id: 27, name: 'Draconis Combine', group: 'Inner Sphere', img: '', eras: { CLAN: new Set(['NEW']) },
+        }, {
+            id: 190, name: 'Jade Falcon Remnant', group: 'IS Clan', img: '', eras: { CLAN: new Set(['NEW']) },
+        }];
+        const { dataService, service, optionsServiceStub } = createService(bundle);
+        const [jenner, awesome, extinct, modern] = dataService.getUnits();
+        stubMegaMekAvailabilityRecords(dataService, [{ n: jenner.name, e: { CLAN: { 27: [25, 0] } } }]);
+        const source = TestBed.inject(UnitAvailabilitySourceService);
+        const queries = TestBed.inject(UnitSearchAvailabilityService);
+        const scope = { eraNames: ['Clan Invasion'] };
+        const bridge = { bridgeThroughMulMembership: true };
+        const current = dataService.getMulAvailabilityIndex();
+        expect(source.getMegaMekAvailabilityEntries(jenner, bridge)).toHaveSize(0);
+        expect(dataService.getFactionById(MULFACTION_UNIQUE)?.name).toBe('Unique');
+        expect(dataService.getFactionByName('Unique')).toBeUndefined();
+        expect(dataService.getFactions().some(f => f.id === MULFACTION_UNIQUE)).toBeFalse();
+        expect(queries.getIndexedUnitIds('faction', 'Draconis Combine', scope, false)).toEqual(new Set([modern.uuid]));
+
+        const legacy = TestBed.inject(LegacyMulCatalogService);
+        const response = await fetch('/online-assets/static/legacy-mul.json');
+        legacy.commitPreparedCatalog(legacy.prepareBundledCatalog({ ...await response.json(), assetHash: 'test' }));
+        optionsServiceStub.options.update(options => ({ ...options, availabilitySource: 'mul1' }));
+        const index = dataService.getMulAvailabilityIndex();
+        expect(dataService.getFactionByName('unique')?.id).toBe(MULFACTION_UNIQUE);
+        expect(dataService.getFactionById(190)?.name).toBe('Jade Falcon Remnant');
+        expect(dataService.getFactionById(190)?.eras).toEqual({});
+        expect(dataService.getFactionByName('Jade Falcon Remnant')).toBeUndefined();
+        expect(index.getFactionUnitUuids(190).size).toBe(0);
+        expect(queries.unitIsUnique(jenner, { eraNames: ['Clan Invasion'], factionNames: ['Draconis Combine'] })).toBeTrue();
+        expect(queries.unitIsUnique(awesome, scope)).toBeFalse();
+        expect(index.getFactionEraUnitUuids(MULFACTION_NONE, 'CLAN')).toEqual(new Set([modern.uuid]));
+        expect(index.getFactionEraUnitUuids(MULFACTION_EXTINCT, 'CLAN')).toContain(extinct.uuid);
+        expect(index.getEraUnitUuids('CLAN')).not.toContain(extinct.uuid);
+        expect(source.getMegaMekAvailabilityEntries(jenner, bridge)).toHaveSize(1);
+        expect(queries.getIndexedUnitIds('faction', 'Draconis Combine', scope, false)).toEqual(new Set([jenner.uuid, awesome.uuid]));
+        expect(queries.getIndexedUnitIds('era', 'Clan Invasion', { factionNames: ['Unique'] }, false)).toEqual(new Set([jenner.uuid]));
+        const context = source.createForceAvailabilityContextForUnits([jenner, awesome], dataService.getEras());
+        expect(context.source).toBe('mul1');
+        expect(context.getFactionUnitIds(dataService.getFactionByName('Unique')!)).toEqual(new Set([jenner.uuid]));
+        expectOptionAvailability(service.advOptions()['faction']?.options ?? [], 'Unique', true);
+        expectOptionAvailability(service.advOptions()['faction']?.options ?? [], 'Inner Sphere General', true);
+        setFactionFilter(service, 'Unique');
+        expect(service.filteredUnits().map(unit => unit.uuid)).toEqual([jenner.uuid]);
+        service.resetFilters();
+        service.setSearchText('faction="Inner Sphere General"');
+        await flushAsyncWork();
+        expect(service.filteredUnits().map(unit => unit.uuid)).toEqual([awesome.uuid]);
+        service.resetFilters();
+
+        optionsServiceStub.options.update(options => ({ ...options, availabilitySource: 'mul' }));
+        expect(dataService.getMulAvailabilityIndex()).toBe(current);
+        expect(queries.getIndexedFilterValues('faction')).not.toContain('Unique');
+        expect(source.getMegaMekAvailabilityEntries(jenner, bridge)).toHaveSize(0);
+        expect(queries.getIndexedUnitIds('faction', 'Draconis Combine', scope, false)).toEqual(new Set([modern.uuid]));
+    });
+
     it('limits MegaMek faction dropdown availability by semantic formation targets', () => {
         const bundle = createFormationFactionBundle();
         const { dataService, service, optionsServiceStub, gameServiceStub } = createService(bundle);
@@ -1227,20 +1422,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = createFormationFactionBundle();
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'League Era',
                 img: '',
                 years: { from: 3000, to: 3050 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Suns Era',
                 img: '',
                 years: { from: 3051, to: 3100 },
-                units: [2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1249,14 +1440,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: FREE_WORLDS_LEAGUE_FACTION,
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: FEDERATED_SUNS_FACTION,
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 2: new Set([2]) },
+                eras: { 2: new Set(['2']) },
             },
         ];
         const { service, gameServiceStub } = createService(bundle);
@@ -1272,20 +1463,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = createFormationFactionBundle();
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'League Era',
                 img: '',
                 years: { from: 3000, to: 3050 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Suns Era',
                 img: '',
                 years: { from: 3051, to: 3100 },
-                units: [2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1294,14 +1481,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: FREE_WORLDS_LEAGUE_FACTION,
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: FEDERATED_SUNS_FACTION,
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 2: new Set([2]) },
+                eras: { 2: new Set(['2']) },
             },
         ];
         const { dataService, service, optionsServiceStub, gameServiceStub } = createService(bundle);
@@ -1525,26 +1712,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = buildSmallBundle(benchmarkBundle);
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Age of War',
                 img: '',
                 years: {
                     from: 2005,
                     to: 2570,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Succession Wars',
                 img: '',
                 years: {
                     from: 2781,
                     to: 3049,
                 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1554,8 +1737,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([1]),
+                    1: new Set(['1']),
+                    2: new Set(['1']),
                 },
             },
             {
@@ -1564,7 +1747,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    2: new Set([2]),
+                    2: new Set(['2']),
                 },
             },
             {
@@ -1573,7 +1756,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    2: new Set([2]),
+                    2: new Set(['2']),
                 },
             },
         ];
@@ -1625,26 +1808,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = buildSmallBundle(benchmarkBundle);
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Age of War',
                 img: '',
                 years: {
                     from: 2005,
                     to: 2570,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Succession Wars',
                 img: '',
                 years: {
                     from: 2781,
                     to: 3049,
                 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1654,8 +1833,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([1]),
+                    1: new Set(['1']),
+                    2: new Set(['1']),
                 },
             },
             {
@@ -1664,7 +1843,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    2: new Set([2]),
+                    2: new Set(['2']),
                 },
             },
         ];
@@ -1716,26 +1895,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = createStandaloneBundle();
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: {
                     from: 3049,
                     to: 3061,
                 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1745,7 +1920,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([1]),
+                    1: new Set(['1']),
                 },
             },
             {
@@ -1754,7 +1929,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    2: new Set([1]),
+                    2: new Set(['1']),
                 },
             },
         ];
@@ -1779,26 +1954,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = createStandaloneBundle();
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: {
                     from: 3049,
                     to: 3061,
                 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -1808,7 +1979,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([1]),
+                    1: new Set(['1']),
                 },
             },
             {
@@ -1817,8 +1988,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([2]),
-                    2: new Set([2]),
+                    1: new Set(['2']),
+                    2: new Set(['2']),
                 },
             },
             {
@@ -1827,7 +1998,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    2: new Set([1]),
+                    2: new Set(['1']),
                 },
             },
         ];
@@ -1868,15 +2039,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].chassis = 'Other';
         bundle.units.units[1].model = 'OTHER-1';
         bundle.eras.eras = [{
-            id: 9,
+            id: '9',
             name: 'Age of War',
             img: '',
             years: {
                 from: 2005,
                 to: 2570,
             },
-            units: [1],
-            factions: [],
         }];
         bundle.factions.factions = [27, 30, 34, 38, 42, 60, 87].map((id) => ({
             id,
@@ -1884,7 +2053,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             group: 'Other',
             img: '',
             eras: {
-                9: new Set([1]),
+                9: new Set(['1']),
             },
         }));
 
@@ -1968,15 +2137,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].chassis = 'Other';
         bundle.units.units[1].model = 'OTHER-1';
         bundle.eras.eras = [{
-            id: 9,
+            id: '9',
             name: 'Age of War',
             img: '',
             years: {
                 from: 2005,
                 to: 2570,
             },
-            units: [1],
-            factions: [],
         }];
         bundle.factions.factions = [{
             id: 30,
@@ -1984,7 +2151,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                9: new Set([1]),
+                9: new Set(['1']),
             },
         }];
 
@@ -2039,26 +2206,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'OTHER-1';
         bundle.eras.eras = [
             {
-                id: 3131,
+                id: '3131',
                 name: 'Dark Age',
                 img: '',
                 years: {
                     from: 3131,
                     to: 3150,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3151,
+                id: '3151',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -2068,8 +2231,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3131: new Set([1]),
-                    3151: new Set([1]),
+                    3131: new Set(['1']),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2078,7 +2241,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2155,26 +2318,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'OTHER-1';
         bundle.eras.eras = [
             {
-                id: 3131,
+                id: '3131',
                 name: 'Dark Age',
                 img: '',
                 years: {
                     from: 3131,
                     to: 3150,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3151,
+                id: '3151',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -2184,8 +2343,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3131: new Set([1]),
-                    3151: new Set([1]),
+                    3131: new Set(['1']),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2194,7 +2353,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2268,26 +2427,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].model = 'C3';
         bundle.eras.eras = [
             {
-                id: 3131,
+                id: '3131',
                 name: 'Dark Age',
                 img: '',
                 years: {
                     from: 3131,
                     to: 3150,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3151,
+                id: '3151',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -2297,8 +2452,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3131: new Set([1]),
-                    3151: new Set([1]),
+                    3131: new Set(['1']),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2307,7 +2462,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2374,26 +2529,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'OTHER-1';
         bundle.eras.eras = [
             {
-                id: 3131,
+                id: '3131',
                 name: 'Dark Age',
                 img: '',
                 years: {
                     from: 3131,
                     to: 3150,
                 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3151,
+                id: '3151',
                 name: 'ilClan',
                 img: '',
                 years: {
                     from: 3151,
                     to: 9999,
                 },
-                units: [1],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -2403,8 +2554,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3131: new Set([1]),
-                    3151: new Set([1]),
+                    3131: new Set(['1']),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2413,7 +2564,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3131: new Set([1]),
+                    3131: new Set(['1']),
                 },
             },
             {
@@ -2422,7 +2573,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2483,15 +2634,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].chassis = 'BattleMaster';
         bundle.units.units[0].model = 'C3';
         bundle.eras.eras = [{
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
             img: '',
             years: {
                 from: 3151,
                 to: 9999,
             },
-            units: [1],
-            factions: [],
         }];
         bundle.factions.factions = [
             {
@@ -2500,7 +2649,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2509,7 +2658,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2518,7 +2667,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2612,15 +2761,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].chassis = 'BattleMaster';
         bundle.units.units[0].model = 'C3';
         bundle.eras.eras = [{
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
             img: '',
             years: {
                 from: 3151,
                 to: 9999,
             },
-            units: [1],
-            factions: [],
         }];
         bundle.factions.factions = [
             {
@@ -2629,7 +2776,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2638,7 +2785,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
             {
@@ -2647,7 +2794,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    3151: new Set([1]),
+                    3151: new Set(['1']),
                 },
             },
         ];
@@ -2688,19 +2835,17 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].chassis = 'Available Unit';
         bundle.units.units[0].model = 'AVL-1';
         bundle.units.units[1].name = 'Missing Data Unit';
-        bundle.units.units[1].mul1id = bundle.units.units[0].mul1id;
+        bundle.units.units[1].mul2id = bundle.units.units[0].mul2id;
         bundle.units.units[1].chassis = 'Missing Data Unit';
         bundle.units.units[1].model = 'MIS-1';
         bundle.eras.eras = [{
-            id: 9,
+            id: '9',
             name: 'Age of War',
             img: '',
             years: {
                 from: 2005,
                 to: 2570,
             },
-            units: [1, 2],
-            factions: [],
         }];
         bundle.factions.factions = [{
             id: 60,
@@ -2708,7 +2853,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             group: 'Other',
             img: '',
             eras: {
-                9: new Set([1, 2]),
+                9: new Set(['1', '2']),
             },
         }];
 
@@ -2751,8 +2896,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].name = 'Salvage Unit';
         bundle.units.units[1].chassis = 'Salvage Unit';
         bundle.units.units[1].model = 'SALV-1';
-        bundle.eras.eras[0].units = [1, 2];
-        bundle.factions.factions[0].eras[1] = new Set([1, 2]);
+        bundle.factions.factions[0].eras[1] = new Set(['1', '2']);
 
         const { dataService, service, optionsServiceStub } = createService(bundle);
         stubMegaMekAvailabilityRecords(dataService, [
@@ -2796,8 +2940,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].name = 'Common Unit';
         bundle.units.units[1].chassis = 'Common Unit';
         bundle.units.units[1].model = 'COM-1';
-        bundle.eras.eras[0].units = [1, 2];
-        bundle.factions.factions[0].eras[1] = new Set([1, 2]);
+        bundle.factions.factions[0].eras[1] = new Set(['1', '2']);
 
         const { dataService, service, optionsServiceStub } = createService(bundle);
         stubMegaMekAvailabilityRecords(dataService, [
@@ -2837,8 +2980,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].name = 'Unknown Unit';
         bundle.units.units[1].chassis = 'Unknown Unit';
         bundle.units.units[1].model = 'UNK-1';
-        bundle.eras.eras[0].units = [1, 2];
-        bundle.factions.factions[0].eras[1] = new Set([1, 2]);
+        bundle.factions.factions[0].eras[1] = new Set(['1', '2']);
 
         const { dataService, service, optionsServiceStub } = createService(bundle);
         stubMegaMekAvailabilityRecords(dataService, [
@@ -2867,7 +3009,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const lowUnit = bundle.units.units[0];
         const highUnit = bundle.units.units[1];
         const unknownUnit = createTestUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'Unknown Unit',
             chassis: 'Unknown Unit',
             model: 'UNK-1',
@@ -2880,8 +3022,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         highUnit.chassis = 'High Unit';
         highUnit.model = 'HIGH-1';
         bundle.units.units.push(unknownUnit);
-        bundle.eras.eras[0].units = [1, 2, 3];
-        bundle.factions.factions[0].eras[1] = new Set([1, 2, 3]);
+        bundle.factions.factions[0].eras[1] = new Set(['1', '2', '3']);
 
         const { dataService, service } = createService(bundle);
         stubMegaMekAvailabilityRecords(dataService, [
@@ -2926,15 +3067,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'L-1';
         bundle.units.units[1].year = 3050;
         bundle.eras.eras = [{
-            id: 9,
+            id: '9',
             name: 'Age of War',
             img: '',
             years: {
                 from: 2005,
                 to: 2570,
             },
-            units: [1, 2],
-            factions: [],
         }];
         bundle.factions.factions = [{
             id: 30,
@@ -2942,7 +3081,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                9: new Set([1, 2]),
+                9: new Set(['1', '2']),
             },
         }];
 
@@ -2984,15 +3123,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].chassis = 'Suns Raider';
         bundle.units.units[1].model = 'SR-1';
         bundle.eras.eras = [{
-            id: 1,
+            id: '1',
             name: 'Age of War',
             img: '',
             years: {
                 from: 2005,
                 to: 2570,
             },
-            units: [1, 2],
-            factions: [],
         }];
         bundle.factions.factions = [
             {
@@ -3001,7 +3138,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
+                    1: new Set(['1']),
                 },
             },
             {
@@ -3010,7 +3147,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([2]),
+                    1: new Set(['2']),
                 },
             },
         ];
@@ -3061,26 +3198,22 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'SR-1';
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Age of War',
                 img: '',
                 years: {
                     from: 2005,
                     to: 2570,
                 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Succession Wars',
                 img: '',
                 years: {
                     from: 2781,
                     to: 3049,
                 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -3090,8 +3223,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([1]),
+                    1: new Set(['1']),
+                    2: new Set(['1']),
                 },
             },
             {
@@ -3100,8 +3233,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([2]),
-                    2: new Set([2]),
+                    1: new Set(['2']),
+                    2: new Set(['2']),
                 },
             },
         ];
@@ -3158,36 +3291,28 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'GST-1';
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Age of War',
                 img: '',
                 years: { from: 2005, to: 2570 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Star League',
                 img: '',
                 years: { from: 2571, to: 2780 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3,
+                id: '3',
                 name: 'Early Succession War',
                 img: '',
                 years: { from: 2781, to: 2900 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 4,
+                id: '4',
                 name: 'Late Succession War - LosTech',
                 img: '',
                 years: { from: 2901, to: 3049 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -3197,9 +3322,9 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([1]),
-                    4: new Set([1]),
+                    1: new Set(['1']),
+                    2: new Set(['1']),
+                    4: new Set(['1']),
                 },
             },
             {
@@ -3250,36 +3375,28 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[1].model = 'GST-1';
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Age of War',
                 img: '',
                 years: { from: 2005, to: 2570 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Star League',
                 img: '',
                 years: { from: 2571, to: 2780 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 3,
+                id: '3',
                 name: 'Early Succession War',
                 img: '',
                 years: { from: 2781, to: 2900 },
-                units: [1],
-                factions: [],
             },
             {
-                id: 4,
+                id: '4',
                 name: 'Late Succession War - LosTech',
                 img: '',
                 years: { from: 2901, to: 3049 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -3289,9 +3406,9 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([1]),
-                    4: new Set([1]),
+                    1: new Set(['1']),
+                    2: new Set(['1']),
+                    4: new Set(['1']),
                 },
             },
             {
@@ -3360,21 +3477,21 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: "Wolf's Dragoons",
                 group: 'Mercenary',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Mercenary',
                 group: 'Mercenary',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 3,
                 name: 'Clan Wolf',
                 group: 'IS Clan',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -3406,21 +3523,21 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Free Worlds League',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Mercenary',
                 group: 'Mercenary',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 3,
                 name: 'Draconis Combine',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -3526,15 +3643,13 @@ describe('UnitSearchFiltersService search telemetry', () => {
 
         const bundle = buildSmallBundle(benchmarkBundle);
         bundle.eras.eras = [{
-            id: 1,
+            id: '1',
             name: 'Succession Wars',
             img: '',
             years: {
                 from: 3000,
                 to: 3100,
             },
-            units: [1, 2],
-            factions: [],
         }];
         bundle.factions.factions = [{
             id: 1,
@@ -3542,7 +3657,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             group: 'Other',
             img: '',
             eras: {
-                1: new Set([1, 2]),
+                1: new Set(['1', '2']),
             },
         }];
 
@@ -3890,14 +4005,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Alyina Mercantile League',
                 group: 'IS Clan',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Draconis Combine',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -3937,14 +4052,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: "Wolf's Dragoons",
                 group: 'Mercenary',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Clan Wolf',
                 group: 'IS Clan',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -3964,20 +4079,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = buildSmallBundle(benchmarkBundle);
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: { from: 3049, to: 3061 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Jihad',
                 img: '',
                 years: { from: 3067, to: 3081 },
-                units: [2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -3987,8 +4098,8 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([1]),
-                    2: new Set([2]),
+                    1: new Set(['1']),
+                    2: new Set(['2']),
                 },
             },
         ];
@@ -4011,20 +4122,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         const bundle = createStandaloneBundle();
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: { from: 3049, to: 3061 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'Jihad',
                 img: '',
                 years: { from: 3067, to: 3081 },
-                units: [2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -4033,14 +4140,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Clan Coyote',
                 group: 'IS Clan',
                 img: '',
-                eras: { 1: new Set([1, 2]) },
+                eras: { 1: new Set(['1', '2']) },
             },
             {
                 id: 2,
                 name: 'Federated Suns',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 2: new Set([2]) },
+                eras: { 2: new Set(['2']) },
             },
         ];
 
@@ -4063,20 +4170,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].model = 'Prime';
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: { from: 3049, to: 3061 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'ilClan',
                 img: '',
                 years: { from: 3151, to: 9999 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -4086,7 +4189,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([1]),
+                    1: new Set(['1']),
                 },
             },
             {
@@ -4095,7 +4198,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    2: new Set([1]),
+                    2: new Set(['1']),
                 },
             },
         ];
@@ -4133,20 +4236,16 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].model = 'Prime';
         bundle.eras.eras = [
             {
-                id: 1,
+                id: '1',
                 name: 'Clan Invasion',
                 img: '',
                 years: { from: 3049, to: 3061 },
-                units: [1, 2],
-                factions: [],
             },
             {
-                id: 2,
+                id: '2',
                 name: 'ilClan',
                 img: '',
                 years: { from: 3151, to: 9999 },
-                units: [1, 2],
-                factions: [],
             },
         ];
         bundle.factions.factions = [
@@ -4156,7 +4255,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    1: new Set([1]),
+                    1: new Set(['1']),
                 },
             },
             {
@@ -4165,7 +4264,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 group: 'IS Clan',
                 img: '',
                 eras: {
-                    2: new Set([1]),
+                    2: new Set(['1']),
                 },
             },
         ];
@@ -4190,14 +4289,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Alyina Mercantile League',
                 group: 'IS Clan',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Draconis Combine',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -4239,14 +4338,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Capellan Confederation',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Capellan March',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -4276,14 +4375,14 @@ describe('UnitSearchFiltersService search telemetry', () => {
                 name: 'Capellan Confederation',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([1]) },
+                eras: { 1: new Set(['1']) },
             },
             {
                 id: 2,
                 name: 'Draconis Combine',
                 group: 'Inner Sphere',
                 img: '',
-                eras: { 1: new Set([2]) },
+                eras: { 1: new Set(['2']) },
             },
         ];
 
@@ -4550,7 +4649,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].as.specials = ['AC1/3/1', 'AFC'];
         bundle.units.units[1].as.specials = ['AC1/4/1', 'TAG'];
         bundle.units.units.push(createTestUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'Nested AC',
             as: { ...createTestUnit({}).as, specials: ['TUR(2/2/2,AC1/5/1)', 'TSM'] },
         }));
@@ -4581,7 +4680,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         bundle.units.units[0].as.specials = ['AC1/5/1'];
         bundle.units.units[1].as.specials = ['AC1/1/4'];
         bundle.units.units.push(createTestUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'Both AC Ranges',
             as: { ...createTestUnit({}).as, specials: ['AC1/5/4'] },
         }));

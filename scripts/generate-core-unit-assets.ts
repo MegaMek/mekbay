@@ -15,7 +15,7 @@ import {
 } from '../src/app/models/equipment.model';
 import { equipmentCatalogEntriesIncludingSupplements } from '../src/app/models/equipment-catalog-supplements';
 import type { Quirks } from '../src/app/models/quirks.model';
-import type { RawMULFactions } from '../src/app/models/mulfactions.model';
+import { MUL_AVAILABILITY_FILE, type MulAvailabilityAsset, type RawMULFactions } from '../src/app/models/mulfactions.model';
 import type { Sourcebook, Sourcebooks } from '../src/app/models/sourcebook.model';
 import type { UnitSummary } from '../src/app/models/unit-summary.model';
 import { uuidv4 } from '../src/app/utils/uuid.util';
@@ -229,7 +229,7 @@ async function createProductionSummaryGenerationContext(
     const staticCatalogRoot = path.join(projectRoot, 'public', 'online-assets', 'static');
     const equipmentPath = path.join(staticCatalogRoot, 'equipment.json');
     const quirksPath = path.join(staticCatalogRoot, 'quirks.json');
-    const factionsPath = path.join(staticCatalogRoot, 'factions.json');
+    const factionsPath = path.join(assetsRoot, MUL_AVAILABILITY_FILE);
     const spriteManifestPath = path.join(assetsRoot, 'sprites', 'unit-icons.json');
     for (const requiredPath of [
         sourcebooksPath,
@@ -255,7 +255,7 @@ async function createProductionSummaryGenerationContext(
     const equipmentRaw = parseJson<RawEquipmentData>(equipmentBytes, 'equipment.json');
     const quirksRaw = parseJson<Quirks>(quirksBytes, 'quirks.json');
     const sourcebooksRaw = parseJson<unknown>(sourcebooksBytes, 'sourcebooks.json');
-    const factionsRaw = parseJson<RawMULFactions>(factionsBytes, 'factions.json');
+    const factionsRaw = parseJson<MulAvailabilityAsset>(factionsBytes, MUL_AVAILABILITY_FILE);
     if (!isRecord(equipmentRaw) || !isRecord(equipmentRaw.equipment)
         || Object.keys(equipmentRaw.equipment).length < 2_000) {
         throw new Error('Core summary equipment catalog is missing or implausibly small');
@@ -289,9 +289,8 @@ async function createProductionSummaryGenerationContext(
         quirks: quirksRaw.quirks,
     };
     const factionsCatalog: RawMULFactions = {
-        version: factionsRaw.version,
+        ...factionsRaw,
         assetHash: sha1(factionsBytes),
-        factions: factionsRaw.factions,
     };
     const dependencyBundle = await buildApplicationCatalogDependencyBundle({
         equipment: equipmentRaw,
@@ -537,6 +536,12 @@ export async function generateCoreUnitAssets(
             context,
             options.summaryProjectionConcurrency ?? DEFAULT_SUMMARY_PROJECTION_CONCURRENCY,
         );
+        if (!options.summaryGenerationContext) {
+            const { u } = context.dependencyBundle.factions.availability;
+            if (!summaries.some(unit => unit.mul2id && u[unit.mul2id])) {
+                throw new Error('No unit matches the MUL2 catalog. Check MM_DATA_PATH and the mul2_id fields in mm-data.');
+            }
+        }
         const archiveBytes = await createArchive(artifacts, summaries, serializedBundle.bytes);
         const manifest = buildManifest(artifacts);
         writeStagedOutputs(stageRoot, artifacts, archiveBytes, manifest.json);

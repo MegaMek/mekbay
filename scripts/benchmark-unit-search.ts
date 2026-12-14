@@ -8,7 +8,7 @@ import { performance } from 'node:perf_hooks';
 import JSZip from 'jszip';
 
 import { GameSystem } from '../src/app/models/common.model';
-import type { MULFaction } from '../src/app/models/mulfactions.model';
+import { expandMulFactions } from '../src/app/utils/mul-availability-index';
 import type { UnitSummary } from '../src/app/models/unit-summary.model';
 import { EraIndexService } from '../src/app/services/era-index.service';
 import { UnitSearchIndexService } from '../src/app/services/unit-search-index.service';
@@ -108,14 +108,8 @@ async function loadBenchmarkCorpus() {
     ]);
     const units = JSON.parse(summaryText) as UnitSummary[];
     const dependencies: ApplicationCatalogDependencyBundle = parseApplicationCatalogDependencyBundle(dependencyBytes);
-    const factions: MULFaction[] = dependencies.factions.factions.map(faction => ({
-        ...faction,
-        eras: Object.fromEntries(Object.entries(faction.eras).map(([eraId, unitIds]) => [
-            eraId,
-            unitIds instanceof Set ? unitIds : new Set(unitIds),
-        ])),
-    }));
-    const eras = new EraIndexService().prepareFromFactions(factions).eras;
+    const factions = expandMulFactions(dependencies.factions);
+    const eras = new EraIndexService().getEras();
     return { units, factions, eras };
 }
 

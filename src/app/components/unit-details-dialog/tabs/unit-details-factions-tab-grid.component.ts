@@ -15,21 +15,14 @@ import {
     PREFIX_CATCH_ALL,
     type FactionAvailability,
     type FactionAvailabilityItem,
-    type FactionMegaMekAvailability,
 } from './unit-details-factions-tab.models';
-
-interface FactionAvailabilityCell {
-    img: string;
-    megaMekAvailability: FactionMegaMekAvailability[];
-    megaMekTooltip: FactionAvailabilityItem['megaMekTooltip'];
-}
 
 interface FactionAvailabilityRow {
     id: number;
     name: string;
     img: string;
     isCatchAll: boolean;
-    cells: Array<FactionAvailabilityCell | null>;
+    cells: Array<FactionAvailabilityItem | null>;
     subrows: FactionAvailabilityRow[];
     subrowAvailabilityCounts: number[];
 }
@@ -108,11 +101,7 @@ export class UnitDetailsFactionsTabGridComponent {
         };
 
         const setCell = (row: FactionAvailabilityRow, eraIndex: number, item: FactionAvailabilityItem): void => {
-            row.cells[eraIndex] = {
-                img: item.img,
-                megaMekAvailability: item.megaMekAvailability,
-                megaMekTooltip: item.megaMekTooltip,
-            };
+            row.cells[eraIndex] = item;
         };
 
         availability.forEach((era, eraIndex) => {

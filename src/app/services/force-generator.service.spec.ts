@@ -121,7 +121,7 @@ describe('ForceGeneratorService', () => {
     let forceGeneratorNowStepMs: number;
 
     const erasByName = new Map<string, Era>();
-    const erasById = new Map<number, Era>();
+    const erasById = new Map<string, Era>();
     const factionsByName = new Map<string, Faction>();
     const factionsById = new Map<number, Faction>();
     const megaMekAvailabilityByUnitName = new Map<string, { e: Record<string, Record<string, [number, number]>> }>();
@@ -149,7 +149,7 @@ describe('ForceGeneratorService', () => {
         megaMekAvailabilityVersion: signal(0),
         getUnits: jasmine.createSpy('getUnits').and.callFake(() => units),
         getEras: jasmine.createSpy('getEras').and.callFake(() => [...erasById.values()]),
-        getEraById: jasmine.createSpy('getEraById').and.callFake((id: number) => erasById.get(id)),
+        getEraById: jasmine.createSpy('getEraById').and.callFake((id: string) => erasById.get(id)),
         getEraByName: jasmine.createSpy('getEraByName').and.callFake((name: string) => erasByName.get(name)),
         getFactions: jasmine.createSpy('getFactions').and.callFake(() => [...factionsById.values()]),
         getFactionById: jasmine.createSpy('getFactionById').and.callFake((id: number) => factionsById.get(id)),
@@ -171,11 +171,9 @@ describe('ForceGeneratorService', () => {
 
     function createEra(id: number, name: string, fromYear = 3151, toYear = 3152): Era {
         return {
-            id,
+            id: String(id),
             name,
             years: { from: fromYear, to: toYear },
-            factions: [],
-            units: [],
         } as Era;
     }
 
@@ -483,7 +481,7 @@ describe('ForceGeneratorService', () => {
 
         const context = service.resolveGenerationContext([unit]);
 
-        expect(context.availabilityEraIds).toEqual([3150]);
+        expect(context.availabilityEraIds).toEqual(['3150']);
         expect(context.availabilityFactionIds).toEqual([10, 20]);
         expect(context.useAvailabilityFactionScope).toBeTrue();
         expect(context.useAvailabilityEraScope).toBeFalse();
@@ -953,7 +951,7 @@ describe('ForceGeneratorService', () => {
         const context = service.resolveGenerationContext([unit]);
 
         expect(context.forceEra).toBe(ilClan);
-        expect(context.availabilityEraIds).toEqual([3067, 3150]);
+        expect(context.availabilityEraIds).toEqual(['3067', '3150']);
         expect(context.useAvailabilityEraScope).toBeTrue();
     });
 
@@ -1002,7 +1000,7 @@ describe('ForceGeneratorService', () => {
         const ageOfWar = createEra(2570, 'Age of War', 2570, 2780);
         const civilWar = createEra(3067, 'Civil War', 3062, 3067);
         const capellanConfederation = createFaction(10, 'Capellan Confederation');
-        const unit = createUnit({ mul1id: 1, name: 'Vindicator' });
+        const unit = createUnit({ mul2id: '1', name: 'Vindicator' });
         const availabilityRecord: { e: Record<string, Record<string, [number, number]>> } = {
             e: {
                 '2570': {
@@ -1014,10 +1012,8 @@ describe('ForceGeneratorService', () => {
             },
         };
 
-        ageOfWar.units = new Set<number>();
-        civilWar.units = new Set<number>([unit.mul1id!]);
         capellanConfederation.eras = {
-            [civilWar.id!]: new Set<number>([unit.mul1id!]),
+            [civilWar.id!]: new Set<string>([unit.mul2id!]),
         };
 
         erasByName.set(ageOfWar.name, ageOfWar);
@@ -2556,7 +2552,7 @@ describe('ForceGeneratorService', () => {
                 forceFaction: rolledFaction,
                 forceEra: rolledEra,
                 availabilityFactionIds: [10, 20],
-                availabilityEraIds: [3150, 3075],
+                availabilityEraIds: ['3150', '3075'],
                 useAvailabilityFactionScope: true,
                 useAvailabilityEraScope: true,
                 availablePairCount: 3,
@@ -2604,7 +2600,7 @@ describe('ForceGeneratorService', () => {
                 forceFaction: rolledFaction,
                 forceEra: rolledEra,
                 availabilityFactionIds: [10],
-                availabilityEraIds: [3150, 3075, 3067],
+                availabilityEraIds: ['3150', '3075', '3067'],
                 useAvailabilityFactionScope: false,
                 useAvailabilityEraScope: true,
                 availablePairCount: 3,
@@ -2647,7 +2643,7 @@ describe('ForceGeneratorService', () => {
                 forceFaction: rolledFaction,
                 forceEra: rolledEra,
                 availabilityFactionIds: [10, 20, 30],
-                availabilityEraIds: [3150],
+                availabilityEraIds: ['3150'],
                 useAvailabilityFactionScope: true,
                 useAvailabilityEraScope: false,
                 availablePairCount: 3,
@@ -2711,7 +2707,7 @@ describe('ForceGeneratorService', () => {
                 forceFaction: capellanConfederation,
                 forceEra: era,
                 availabilityFactionIds: [10, 20],
-                availabilityEraIds: [3150],
+                availabilityEraIds: ['3150'],
                 useAvailabilityFactionScope: true,
                 useAvailabilityEraScope: false,
                 availablePairCount: 2,
@@ -2837,7 +2833,7 @@ describe('ForceGeneratorService', () => {
             forceFaction: capellanConfederation,
             forceEra: era,
             availabilityFactionIds: [10, 20],
-            availabilityEraIds: [3150],
+            availabilityEraIds: ['3150'],
             useAvailabilityFactionScope: true,
             useAvailabilityEraScope: false,
             availablePairCount: 2,
@@ -3045,12 +3041,12 @@ describe('ForceGeneratorService', () => {
             forceFaction: rolledFaction,
             forceEra: rolledEra,
             availabilityFactionIds: [10, 20],
-            availabilityEraIds: [3075, 3150],
+            availabilityEraIds: ['3075', '3150'],
             useAvailabilityFactionScope: true,
             useAvailabilityEraScope: false,
             availablePairCount: 4,
             ruleset: null,
-        } as ForceGenerationContext, true);
+        } as ForceGenerationContext);
 
         expect(signature).toContain('weightFactions:10,20');
         expect(signature).toContain('weightEras:3075');
@@ -3059,19 +3055,25 @@ describe('ForceGeneratorService', () => {
 
     it('fingerprints cross-era weights with all involved eras and factions when multi-era scope is on', () => {
         const rolledEra = createEra(3150, 'ilClan');
-        const signature = (service as any).buildAvailabilityWeightCacheSignature({
+        const context = {
             forceFaction: createFaction(10, 'Capellan Confederation'),
             forceEra: rolledEra,
             availabilityFactionIds: [10, 20],
-            availabilityEraIds: [3075, 3150],
+            availabilityEraIds: ['3075', '3150'],
             useAvailabilityFactionScope: true,
             useAvailabilityEraScope: true,
             availablePairCount: 4,
             ruleset: null,
-        } as ForceGenerationContext, true);
+        } as ForceGenerationContext;
 
+        const signature = (service as any).buildAvailabilityWeightCacheSignature(context);
         expect(signature).toContain('weightFactions:10,20');
         expect(signature).toContain('weightEras:3075,3150');
+        const mulSignature = (source: AvailabilitySource) => {
+            optionsServiceMock.options.update(options => ({ ...options, availabilitySource: source }));
+            return (service as any).buildAvailabilityWeightCacheSignature(context);
+        };
+        expect(mulSignature('mul')).not.toEqual(mulSignature('mul1'));
     });
 
     it('prepares ruleset guidance once per preview instead of rebuilding it on every attempt', () => {
@@ -3126,11 +3128,10 @@ describe('ForceGeneratorService', () => {
     it('uses exact MegaMek weights for MUL-visible units when MegaMek has an exact-context record', () => {
         const era = createEra(3150, 'Jihad');
         const faction = createFaction(10, 'Draconis Combine');
-        const mulVisibleUnit = createUnit({ mul1id: 1, name: 'MUL Visible Unit', as: { PV: 5 } as UnitSummary['as'] });
+        const mulVisibleUnit = createUnit({ mul2id: '1', name: 'MUL Visible Unit', as: { PV: 5 } as UnitSummary['as'] });
 
-        era.units = new Set<number>([mulVisibleUnit.mul1id!]);
         faction.eras = {
-            [era.id!]: new Set<number>([mulVisibleUnit.mul1id!]),
+            [era.id!]: new Set<string>([mulVisibleUnit.mul2id!]),
         };
 
         erasByName.set(era.name, era);
@@ -3203,11 +3204,10 @@ describe('ForceGeneratorService', () => {
     it('falls back to minimum unknown weights for MUL-visible units that are missing MegaMek availability records', () => {
         const era = createEra(2570, 'Age of War', 2570, 2780);
         const faction = createFaction(10, 'Draconis Combine');
-        const mulVisibleUnit = createUnit({ mul1id: 1, name: 'MUL Visible Unknown', as: { PV: 5 } as UnitSummary['as'] });
+        const mulVisibleUnit = createUnit({ mul2id: '1', name: 'MUL Visible Unknown', as: { PV: 5 } as UnitSummary['as'] });
 
-        era.units = new Set<number>([mulVisibleUnit.mul1id!]);
         faction.eras = {
-            [era.id!]: new Set<number>([mulVisibleUnit.mul1id!]),
+            [era.id!]: new Set<string>([mulVisibleUnit.mul2id!]),
         };
 
         erasByName.set(era.name, era);
@@ -3236,24 +3236,25 @@ describe('ForceGeneratorService', () => {
         expect(preview.explanationLines.some((line) => line.includes('R 10 / S 0'))).toBeTrue();
     });
 
-    it('keeps MUL fallback unknown weights requisition-only when another scoped pair already contributed exact MegaMek weights', () => {
+    it('ignores high RAT weights outside MUL membership while combining exact and unknown pairs', () => {
         const era = createEra(2570, 'Age of War', 2570, 2780);
         const primaryFaction = createFaction(10, 'Draconis Combine');
         const secondaryFaction = createFaction(20, 'Free Worlds League');
-        const mixedScopeUnit = createUnit({ mul1id: 1, name: 'Mixed Scope Unknown', as: { PV: 5 } as UnitSummary['as'] });
+        const excludedFaction = createFaction(30, 'Excluded');
+        const mixedScopeUnit = createUnit({ mul2id: '1', name: 'Mixed Scope Unknown', as: { PV: 5 } as UnitSummary['as'] });
 
-        era.units = new Set<number>([mixedScopeUnit.mul1id!]);
         primaryFaction.eras = {
-            [era.id!]: new Set<number>([mixedScopeUnit.mul1id!]),
+            [era.id!]: new Set<string>([mixedScopeUnit.mul2id!]),
         };
         secondaryFaction.eras = {
-            [era.id!]: new Set<number>([mixedScopeUnit.mul1id!]),
+            [era.id!]: new Set<string>([mixedScopeUnit.mul2id!]),
         };
 
         megaMekAvailabilityByUnitName.set(mixedScopeUnit.name, {
             e: {
                 [String(era.id)]: {
-                    [String(primaryFaction.id)]: [1, 0],
+                    [primaryFaction.id]: [1, 0],
+                    [excludedFaction.id]: [100, 100],
                 },
             },
         });
@@ -3264,6 +3265,8 @@ describe('ForceGeneratorService', () => {
         factionsByName.set(secondaryFaction.name, secondaryFaction);
         factionsById.set(primaryFaction.id, primaryFaction);
         factionsById.set(secondaryFaction.id, secondaryFaction);
+        factionsById.set(excludedFaction.id, excludedFaction);
+        factionsByName.set(excludedFaction.name, excludedFaction);
         units.push(mixedScopeUnit);
         optionsServiceMock.options.set({ availabilitySource: 'mul', forceGenerator: { failureSearchWindowMs: 300 } });
 
@@ -3274,11 +3277,11 @@ describe('ForceGeneratorService', () => {
             context: {
                 forceFaction: primaryFaction,
                 forceEra: era,
-                availabilityFactionIds: [primaryFaction.id, secondaryFaction.id],
+                availabilityFactionIds: [primaryFaction.id, secondaryFaction.id, excludedFaction.id],
                 availabilityEraIds: [era.id],
                 useAvailabilityFactionScope: true,
                 useAvailabilityEraScope: false,
-                availablePairCount: 2,
+                availablePairCount: 3,
                 ruleset: null,
             },
             gameSystem: GameSystem.AS,
@@ -3292,7 +3295,7 @@ describe('ForceGeneratorService', () => {
         expect(preview.error).toBeNull();
         expect(preview.units.map((generatedUnit) => generatedUnit.unit.name)).toEqual(['Mixed Scope Unknown']);
         expect(preview.explanationLines.some((line) => {
-            return line.includes('Generation context: Draconis Combine - Age of War. Availability weights: max R/S across 2 factions.');
+            return line.includes('Generation context: Draconis Combine - Age of War. Availability weights: max R/S across 3 factions.');
         })).toBeTrue();
         expect(preview.explanationLines.some((line) => line.includes('requisition pick, R 10 / S 0'))).toBeTrue();
     });

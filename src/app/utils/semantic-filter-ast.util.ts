@@ -1068,6 +1068,7 @@ export interface EvaluatorContext<TUnit extends object = object> {
     /** Check if a unit belongs to a specific faction (external filter) */
     unitBelongsToFaction?: (unit: TUnit, factionName: string, eraNames?: readonly string[]) => boolean;
     /** Check if a unit matches a MegaMek availability source (requisition or salvage). */
+    unitIsUnique?: (unit: TUnit, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityFrom?: (unit: TUnit, availabilityFromName: string, scope?: AvailabilityFilterScope) => boolean;
     /** Check if a unit matches a MegaMek availability rarity in the active scope. */
     unitMatchesAvailabilityRarity?: (unit: TUnit, rarityName: string, scope?: AvailabilityFilterScope) => boolean;
@@ -1500,9 +1501,11 @@ function getIndexedExternalFilterResult<TUnit extends object>(
     return result;
 }
 
+type ScopedFilterKey = 'era' | 'faction' | 'availabilityFrom' | 'availabilityRarity';
+
 function getAllScopedNamesGetter<TUnit extends object>(
     context: EvaluatorContext<TUnit>,
-    filterKey: 'era' | 'faction' | 'availabilityFrom',
+    filterKey: ScopedFilterKey,
 ): (() => string[]) | undefined {
     switch (filterKey) {
         case 'era':
@@ -1511,13 +1514,15 @@ function getAllScopedNamesGetter<TUnit extends object>(
             return context.getAllFactionNames;
         case 'availabilityFrom':
             return context.getAllAvailabilityFromNames;
+        case 'availabilityRarity':
+            return context.getAllAvailabilityRarityNames;
     }
 }
 
 function getPositiveScopedNamesFromFilter<TUnit extends object>(
     filter: SemanticToken,
     context: EvaluatorContext<TUnit>,
-    filterKey: 'era' | 'faction' | 'availabilityFrom',
+    filterKey: ScopedFilterKey,
 ): string[] | null {
     const isScopedFilter = getSortedFilterConfigs(context, filter.field).some(conf => conf.key === filterKey);
     const getAllNames = getAllScopedNamesGetter(context, filterKey);
@@ -1539,7 +1544,7 @@ function getPositiveScopedNamesFromFilter<TUnit extends object>(
 function collectScopedNames<TUnit extends object>(
     node: ASTNode,
     context: EvaluatorContext<TUnit>,
-    filterKey: 'era' | 'faction' | 'availabilityFrom',
+    filterKey: ScopedFilterKey,
 ): string[] | null {
     if (node.type === 'filter') {
         return getPositiveScopedNamesFromFilter(node.token, context, filterKey);
@@ -1611,7 +1616,7 @@ function getAndGroupAvailabilityScope<TUnit extends object>(
         eraNames: mergeActiveNames(activeScope?.eraNames, collectScopedNames(group, context, 'era')),
         factionNames: mergeActiveNames(activeScope?.factionNames, collectScopedNames(group, context, 'faction')),
         availabilityFromNames: mergeActiveNames(activeScope?.availabilityFromNames, collectScopedNames(group, context, 'availabilityFrom')),
-        availabilityRarityNames: activeScope?.availabilityRarityNames,
+        availabilityRarityNames: mergeActiveNames(activeScope?.availabilityRarityNames, collectScopedNames(group, context, 'availabilityRarity')),
     };
 }
 
@@ -1628,6 +1633,9 @@ function evaluateSingleFilterConfig<TUnit extends object>(
     parsedRangeValues: ParsedRangeValue[],
     activeScope?: AvailabilityFilterScope,
 ): boolean {
+    if (conf.key === 'unique') {
+        return evaluateBooleanFilter(context.unitIsUnique?.(unit, activeScope), operator, values, conf);
+    }
     // Handle external filters (era, faction) - these use ID-based lookups
     if (conf.external) {
         return evaluateExternalFilter(unit, operator, values, conf, context, activeScope);
@@ -1805,7 +1813,7 @@ function buildIndexedCandidateSetForConfig<TUnit extends object>(
         return buildIndexedASSpecialCandidateSet(operator, values, context, activeScope);
     }
     if (conf.type === AdvFilterType.BOOLEAN) {
-        return buildIndexedBooleanCandidateSet(conf, operator, values, context, activeScope);
+        return conf.external ? null : buildIndexedBooleanCandidateSet(conf, operator, values, context, activeScope);
     }
 
     if (conf.type === AdvFilterType.DROPDOWN && conf.countable) {
@@ -2468,6 +2476,44 @@ function evaluateSemanticFilter(
     return operator === '!=';
 }
 
+function hasUniqueCondition(node: ASTNode): boolean {
+    return node.type === 'filter' ? node.token.field === 'unique'
+        : node.type === 'group' && node.children.some(hasUniqueCondition);
+}
+
+function hasAvailabilityCondition(node: ASTNode): boolean {
+    if (node.type === 'group') return node.children.some(hasAvailabilityCondition);
+    return node.type === 'filter' && ['era', 'faction', 'from', 'rarity'].includes(node.token.field);
+}
+
+/**
+ * A shared Unique condition must use the scope of the alternative that matched.
+ * Keep unrelated terms outside the OR so neither text scoring nor index work is duplicated.
+ */
+function scopeUniqueBranches(node: ASTNode, inherited: readonly FilterASTNode[] = []): ASTNode {
+    if (node.type === 'group' && node.operator === 'OR') {
+        return { ...node, children: node.children.map(child => scopeUniqueBranches(child, inherited)) };
+    }
+
+    const unique = [...inherited];
+    const terms: ASTNode[] = [];
+    function collect(child: ASTNode): void {
+        if (child.type === 'group' && child.operator === 'AND') child.children.forEach(collect);
+        else if (child.type === 'filter' && child.token.field === 'unique') unique.push(child);
+        else terms.push(child);
+    }
+    collect(node);
+    let scoped = false;
+    const children = terms.map(child => {
+        if (child.type !== 'group') return child;
+        if (!unique.length || !hasAvailabilityCondition(child)) return scopeUniqueBranches(child);
+        scoped = true;
+        return scopeUniqueBranches(child, unique);
+    });
+    if (!scoped) children.push(...unique);
+    return { type: 'group', operator: 'AND', start: node.start, end: node.end, children };
+}
+
 interface PreparedASTNode<TUnit> {
     matches(unit: TUnit): boolean;
     matchingText(unit: TUnit): string[];
@@ -2523,9 +2569,10 @@ export function prepareASTSearch<TUnit extends object>(
     context: EvaluatorContext<TUnit>,
     initialScope?: AvailabilityFilterScope,
 ): { filter(units: TUnit[]): TUnit[]; matchingText(unit: TUnit): string[] } {
-    const evaluation = prepareASTNode(ast, context, initialScope);
+    const root = isComplexQuery(ast) && hasUniqueCondition(ast) ? scopeUniqueBranches(ast) : ast;
+    const evaluation = prepareASTNode(root, context, initialScope);
     const candidateIds = context.getIndexedUnitIds && context.getIndexedFilterValues
-        ? getIndexedCandidateIdsForNode(ast, context, initialScope)
+        ? getIndexedCandidateIdsForNode(root, context, initialScope)
         : null;
     const isInactive = ast.children.length === 0
         || (!hasFilterNodes(ast) && !(context.matchesText && hasTextNodes(ast)));

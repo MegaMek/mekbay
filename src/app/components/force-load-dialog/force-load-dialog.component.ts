@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { readEraKey } from '../../data/era-definitions';
 import { UnitNameService } from '../../services/unit-name.service';
 import { Component, inject, signal, effect, ChangeDetectionStrategy, computed, viewChild, type ElementRef, DestroyRef, afterNextRender, Injector, untracked } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
@@ -96,7 +97,7 @@ type SortDirection = 'asc' | 'desc';
 type SortOption = { key: string; label: string };
 type HangarTagRecord = { id: string; label: string; count: number; ownedCount: number };
 type FactionFilterOption = { id: number; name: string; img?: string; count: number };
-type EraFilterOption = { id: number; name: string; img?: string; count: number; startYear: number };
+type EraFilterOption = { id: string; name: string; img?: string; count: number; startYear: number };
 
 const HANGAR_SORT_SESSION_KEY = 'mekbay:force-load-dialog:hangar-sort';
 const HANGAR_SORT_DIRECTION_SESSION_KEY = 'mekbay:force-load-dialog:hangar-sort-direction';
@@ -264,7 +265,7 @@ export class ForceLoadDialogComponent {
     gameTypeFilter = signal<'all' | GameSystem.CBT | GameSystem.AS>('all');
     hangarTagFilter = signal<string>(this.getStoredHangarTagFilter());
     hangarFactionFilter = signal<number | null>(this.getStoredNumberFilter(HANGAR_FACTION_FILTER_SESSION_KEY));
-    hangarEraFilter = signal<number | null>(this.getStoredNumberFilter(HANGAR_ERA_FILTER_SESSION_KEY));
+    hangarEraFilter = signal(readEraKey(this.sessionPersistenceService.getItem(HANGAR_ERA_FILTER_SESSION_KEY)) ?? null);
     readonly hangarRequiresComplete = computed(() => this.searchText().trim().length > 0
         || this.hangarTagFilter() !== HANGAR_FILTER_ALL
         || this.hangarFactionFilter() !== null || this.hangarEraFilter() !== null
@@ -535,11 +536,11 @@ export class ForceLoadDialogComponent {
         });
 
         effect(() => {
-            this.persistOptionalNumberFilter(HANGAR_FACTION_FILTER_SESSION_KEY, this.hangarFactionFilter());
+            this.persistOptionalFilter(HANGAR_FACTION_FILTER_SESSION_KEY, this.hangarFactionFilter());
         });
 
         effect(() => {
-            this.persistOptionalNumberFilter(HANGAR_ERA_FILTER_SESSION_KEY, this.hangarEraFilter());
+            this.persistOptionalFilter(HANGAR_ERA_FILTER_SESSION_KEY, this.hangarEraFilter());
         });
 
         effect(() => {
@@ -551,7 +552,7 @@ export class ForceLoadDialogComponent {
         });
 
         effect(() => {
-            this.persistOptionalNumberFilter(ORGANIZATION_FACTION_FILTER_SESSION_KEY, this.organizationFactionFilter());
+            this.persistOptionalFilter(ORGANIZATION_FACTION_FILTER_SESSION_KEY, this.organizationFactionFilter());
         });
 
         effect(() => {
@@ -1145,7 +1146,7 @@ export class ForceLoadDialogComponent {
         this.clearFilteredOutSelections();
     }
 
-    setHangarEraFilter(filter: number | null) {
+    setHangarEraFilter(filter: string | null) {
         this.hangarEraFilter.set(filter);
         this.clearFilteredOutSelections();
     }
@@ -1298,7 +1299,7 @@ export class ForceLoadDialogComponent {
         this.sessionPersistenceService.setItem(sortDirectionStorage, sortDirection);
     }
 
-    private persistOptionalNumberFilter(storageKey: string, value: number | null): void {
+    private persistOptionalFilter(storageKey: string, value: string | number | null): void {
         if (value == null) {
             this.sessionPersistenceService.removeItem(storageKey);
             return;
@@ -1449,7 +1450,7 @@ export class ForceLoadDialogComponent {
         return filter == null || force.faction?.id === filter;
     }
 
-    private matchesForceEraFilter(force: LoadForceEntry, filter: number | null): boolean {
+    private matchesForceEraFilter(force: LoadForceEntry, filter: string | null): boolean {
         return filter == null || force.era?.id === filter;
     }
 
@@ -1497,15 +1498,15 @@ export class ForceLoadDialogComponent {
     }
 
     private buildEraOptionsFromForces(forces: readonly LoadForceEntry[]): EraFilterOption[] {
-        const options = new Map<number, EraFilterOption>();
+        const options = new Map<string, EraFilterOption>();
         for (const force of forces) {
             this.addEraOption(options, force.era);
         }
         return Array.from(options.values())
-            .sort((a, b) => a.startYear - b.startYear || naturalCompare(a.name, b.name) || a.id - b.id);
+            .sort((a, b) => a.startYear - b.startYear || naturalCompare(a.name, b.name));
     }
 
-    private addEraOption(options: Map<number, EraFilterOption>, era: Era | null | undefined): void {
+    private addEraOption(options: Map<string, EraFilterOption>, era: Era | null | undefined): void {
         if (!era) {
             return;
         }

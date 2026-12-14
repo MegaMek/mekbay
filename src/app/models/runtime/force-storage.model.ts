@@ -64,7 +64,7 @@ export interface StoredForceV2 {
     readonly tags?: readonly string[];
     readonly factionId?: number;
     readonly factionLock?: boolean;
-    readonly eraId?: number;
+    readonly eraId?: string;
     readonly eraLock?: boolean;
     readonly bv?: number;
     readonly pv?: number;

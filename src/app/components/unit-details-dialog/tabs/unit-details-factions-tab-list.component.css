@@ -73,6 +73,20 @@
     white-space: nowrap;
 }
 
+.unique-badge {
+    display: inline-block;
+    margin-inline-start: 0.38em;
+    padding: 0.12em 0.45em;
+    border: 1px solid #876c24;
+    border-radius: 4px;
+    background: #15120c;
+    color: #ffce45;
+    font-size: 0.78em;
+    font-weight: 700;
+    line-height: 1.2;
+    vertical-align: middle;
+}
+
 .faction-megamek-availability {
     display: inline-flex;
     margin-left: 4px;

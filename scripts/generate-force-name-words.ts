@@ -55,6 +55,9 @@ const BLOODNAME_PHENOTYPES: Record<SourceBloodnamePhenotype, BloodnamePhenotype>
     NAVAL: 'Naval',
 };
 
+// Society and Star League in Exile use Clan pilot naming even though the UI groups both under Other.
+const CLAN_PILOT_NAMING_OVERRIDES = new Set([86, 94]);
+
 const BLOODNAME_CLAN_OVERRIDES: Readonly<Record<number, string>> = {
     8: 'CDS',
     91: 'CGS',
@@ -468,7 +471,8 @@ export function buildPilotFactionProfiles(
     for (const [id, code] of Object.entries(BLOODNAME_CLAN_OVERRIDES)) bloodnameClanByMul.set(Number(id), code);
 
     return Object.fromEntries([...groups].filter(([id]) => id > 0).map(([id, group]) => {
-        const isClan = group === 'IS Clan' || group === 'HW Clan' || bloodnameClanByMul.has(id);
+        const isClan = group === 'IS Clan' || group === 'HW Clan'
+            || bloodnameClanByMul.has(id) || CLAN_PILOT_NAMING_OVERRIDES.has(id);
         const generator = generators[id] ?? (isClan ? 'Clan' : 'General');
         const bloodnameClan = isClan ? bloodnameClanByMul.get(id) : undefined;
         return [id, { generator, isClan, ...(bloodnameClan ? { bloodnameClan } : {}) }];
@@ -607,7 +611,7 @@ function main(): void {
         factionProfiles: buildPilotFactionProfiles(
             nameGenerators,
             path.join(APP_ROOT, 'scripts', 'config', 'factions-mm-to-mul.csv'),
-            path.join(APP_ROOT, 'scripts', 'config', 'mulfactions.csv'),
+            path.join(APP_ROOT, 'scripts', 'config', 'faction-identities.csv'),
             new Set(Object.keys(bloodnameData.clans)),
         ),
         callsigns: readCallsigns(path.join(namesRoot, 'callsigns.csv')),

@@ -83,15 +83,17 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('returns visible era unit ids without extinct members', () => {
-        const available = createEmptyUnit({ mul1id: 1, year: 2900 });
-        const extinct = createEmptyUnit({ mul1id: 2, year: 2900 });
-        const otherAvailable = createEmptyUnit({ mul1id: 3, year: 2900 });
+        const available = createEmptyUnit({ mul2id: '1', year: 2900 });
+        const extinct = createEmptyUnit({ mul2id: '2', year: 2900 });
+        const otherAvailable = createEmptyUnit({ mul2id: '3', year: 2900 });
         units.push(available, extinct, otherAvailable);
+        factionsById.set(10, {
+            id: 10, name: 'Active', group: 'Other', img: '', eras: { 100: new Set(['1', '3']) },
+        });
 
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set([1, 2, 3]),
             years: { from: 2780, to: 3049 },
         } as Era;
         orderedEras.push(era);
@@ -102,7 +104,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'Other',
             img: '',
             eras: {
-                [era.id]: new Set([2]),
+                [era.id]: new Set(['2']),
             },
         } as Faction);
 
@@ -110,11 +112,11 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('keeps core availability and same-name custom unknowns separate by UUID', () => {
-        const core = createEmptyUnit({ name: 'Collision', mul1id: 1 });
-        const custom = createEmptyUnit({ name: core.name, mul1id: -2, isCustom: true });
-        const otherCustom = createEmptyUnit({ name: core.name, mul1id: -3, isCustom: true });
-        const era = { id: 100, name: 'Test era', years: { from: 3000, to: 3100 }, units: new Set([1]) } as Era;
-        const faction = { id: 10, name: 'Test faction', group: 'Inner Sphere', img: '', eras: { 100: new Set([1]) } } as Faction;
+        const core = createEmptyUnit({ name: 'Collision', mul2id: '1' });
+        const custom = createEmptyUnit({ name: core.name, mul2id: null, isCustom: true });
+        const otherCustom = createEmptyUnit({ name: core.name, mul2id: null, isCustom: true });
+        const era = { id: '100', name: 'Test era', years: { from: 3000, to: 3100 }} as Era;
+        const faction = { id: 10, name: 'Test faction', group: 'Inner Sphere', img: '', eras: { 100: new Set(['1']) } } as Faction;
         factionsById.set(faction.id, faction);
         units.push(core, custom, otherCustom);
         orderedEras.push(era);
@@ -133,8 +135,8 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('scopes faction availability to the selected eras', () => {
-        const earlyUnits = [1, 2].map(mul1id => createEmptyUnit({ mul1id, year: 2900 }));
-        const lateUnits = [3, 4].map(mul1id => createEmptyUnit({ mul1id, year: 3050 }));
+        const earlyUnits = ['1', '2'].map(mul2id => createEmptyUnit({ mul2id, year: 2900 }));
+        const lateUnits = ['3', '4'].map(mul2id => createEmptyUnit({ mul2id, year: 3050 }));
         units.push(...earlyUnits, ...lateUnits);
 
         const faction = {
@@ -143,20 +145,19 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                100: new Set([1, 2]),
-                200: new Set([3, 4]),
+                100: new Set(['1', '2']),
+                200: new Set(['3', '4']),
             },
         } as Faction;
         factionsById.set(faction.id, faction);
 
-        expect(service.getFactionUnitIds(faction, new Set([200]))).toEqual(new Set(lateUnits.map(unit => unit.uuid)));
+        expect(service.getFactionUnitIds(faction, new Set(['200']))).toEqual(new Set(lateUnits.map(unit => unit.uuid)));
     });
 
     it('supports MegaMek availability overrides without changing the global option', () => {
         const era = {
-            id: 3150,
+            id: '3150',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const faction = {
@@ -167,7 +168,7 @@ describe('UnitAvailabilitySourceService', () => {
             eras: {},
         } as Faction;
         factionsById.set(faction.id, faction);
-        const unit = createEmptyUnit({ mul1id: 1, name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
+        const unit = createEmptyUnit({ mul2id: '1', name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
 
         orderedEras.push(era);
         units.push(unit);
@@ -187,9 +188,8 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('supports MUL availability overrides while MegaMek is globally enabled', () => {
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set([1, 2]),
             years: { from: 2780, to: 3049 },
         } as Era;
         const faction = {
@@ -198,11 +198,11 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                100: new Set([1]),
+                100: new Set(['1']),
             },
         } as Faction;
         factionsById.set(faction.id, faction);
-        const unit = createEmptyUnit({ mul1id: 1, year: 3025, name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
+        const unit = createEmptyUnit({ mul2id: '1', year: 3025, name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
 
         units.push(unit);
         orderedEras.push(era);
@@ -215,26 +215,25 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('keeps first-unit MUL faction matching independent of catalog membership cardinality', () => {
         const unit = createEmptyUnit({
-            mul1id: 10_001,
+            mul2id: '10001',
             name: 'Atlas',
             type: 'Mek',
             chassis: 'Atlas',
             model: 'AS7-D',
             year: 3025,
         });
-        const membership = new Set(Array.from({ length: 10_001 }, (_, index) => index + 1));
+        const membership = new Set(Array.from({ length: 10_001 }, (_, index) => String(index + 1)));
         let iteratedMemberships = 0;
         const originalIterator = membership[Symbol.iterator].bind(membership);
-        membership[Symbol.iterator] = function* (): SetIterator<number> {
+        membership[Symbol.iterator] = function* (): SetIterator<string> {
             for (const unitId of originalIterator()) {
                 iteratedMemberships++;
                 yield unitId;
             }
         };
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: membership,
             years: { from: 2780, to: 3049 },
         } as Era;
         const faction = {
@@ -265,15 +264,13 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('checks single-unit MegaMek membership without building a scoped block', () => {
         const earlyEra = {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
-            units: new Set<number>(),
             years: { from: 3050, to: 3061 },
         } as Era;
         const lateEra = {
-            id: 3067,
+            id: '3067',
             name: 'Civil War',
-            units: new Set<number>(),
             years: { from: 3062, to: 3080 },
         } as Era;
         const faction = {
@@ -293,7 +290,7 @@ describe('UnitAvailabilitySourceService', () => {
         } as Faction;
         factionsById.set(extinctFaction.id, extinctFaction);
         const unit = createEmptyUnit({
-            mul1id: 1,
+            mul2id: '1',
             name: 'Atlas',
             type: 'Mek',
             chassis: 'Atlas',
@@ -330,15 +327,13 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('builds a force-scoped MegaMek availability context from only the provided units', () => {
         const earlyEra = {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
-            units: new Set<number>(),
             years: { from: 3050, to: 3061 },
         } as Era;
         const lateEra = {
-            id: 3067,
+            id: '3067',
             name: 'Civil War',
-            units: new Set<number>(),
             years: { from: 3062, to: 3080 },
         } as Era;
         const combine = {
@@ -365,9 +360,9 @@ describe('UnitAvailabilitySourceService', () => {
             eras: {},
         } as Faction;
         factionsById.set(extinctFaction.id, extinctFaction);
-        const atlas = createEmptyUnit({ mul1id: 1, name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
-        const locust = createEmptyUnit({ mul1id: 2, name: 'Locust', type: 'Mek', chassis: 'Locust', model: 'LCT-1V' });
-        const missing = createEmptyUnit({ mul1id: 3, name: 'Missing', type: 'Mek', chassis: 'Missing', model: 'MIS-1' });
+        const atlas = createEmptyUnit({ mul2id: '1', name: 'Atlas', type: 'Mek', chassis: 'Atlas', model: 'AS7-D' });
+        const locust = createEmptyUnit({ mul2id: '2', name: 'Locust', type: 'Mek', chassis: 'Locust', model: 'LCT-1V' });
+        const missing = createEmptyUnit({ mul2id: '3', name: 'Missing', type: 'Mek', chassis: 'Missing', model: 'MIS-1' });
 
         orderedEras.push(earlyEra, lateEra);
         units.push(atlas, locust, missing);
@@ -400,15 +395,13 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('uses MegaMek faction active years for factionExistsInEra when faction metadata is available', () => {
         const activeEra = {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
-            units: new Set<number>(),
             years: { from: 3050, to: 3061 },
         } as Era;
         const inactiveEra = {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const faction = {
@@ -436,9 +429,8 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('uses only RAT records when MegaMek faction metadata is unavailable', () => {
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set<number>(),
             years: { from: 2780, to: 3049 },
         } as Era;
         const faction = {
@@ -447,12 +439,12 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                100: new Set([1]),
+                100: new Set(['1']),
             },
         } as Faction;
         factionsById.set(faction.id, faction);
 
-        const unit = createEmptyUnit({ mul1id: 1, name: 'RAT faction fallback', year: 2800 });
+        const unit = createEmptyUnit({ mul2id: '1', name: 'RAT faction fallback', year: 2800 });
         units.push(unit);
         orderedEras.push(era);
         expect(service.getFactionEraUnitIds(faction, era, 'mul')).toEqual(new Set([unit.uuid]));
@@ -465,20 +457,18 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('returns isolated sets for single-era MUL lookups while using the cached faction-era membership', () => {
-        const earlyUnit = createEmptyUnit({ mul1id: 1, year: 3025 });
-        const lateUnit = createEmptyUnit({ mul1id: 3, year: 3050 });
+        const earlyUnit = createEmptyUnit({ mul2id: '1', year: 3025 });
+        const lateUnit = createEmptyUnit({ mul2id: '3', year: 3050 });
         units.push(earlyUnit, lateUnit);
 
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set([1, 2]),
             years: { from: 2780, to: 3049 },
         } as Era;
         const otherEra = {
-            id: 200,
+            id: '200',
             name: 'Clan Invasion',
-            units: new Set([3]),
             years: { from: 3050, to: 3067 },
         } as Era;
         const faction = {
@@ -487,8 +477,8 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'Inner Sphere',
             img: '',
             eras: {
-                100: new Set([1]),
-                200: new Set([3]),
+                100: new Set(['1']),
+                200: new Set(['3']),
             },
         } as Faction;
         factionsById.set(faction.id, faction);
@@ -504,8 +494,8 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('returns the highest scoped MegaMek score and marks missing data as unknown', () => {
-        const scopedUnit = createEmptyUnit({ mul1id: 1, name: 'Scoped Unit', type: 'Mek', chassis: 'Scoped Unit', model: 'SCP-1' });
-        const missingUnit = createEmptyUnit({ mul1id: 2, name: 'Missing Unit', type: 'Mek', chassis: 'Missing Unit', model: 'MIS-1' });
+        const scopedUnit = createEmptyUnit({ mul2id: '1', name: 'Scoped Unit', type: 'Mek', chassis: 'Scoped Unit', model: 'SCP-1' });
+        const missingUnit = createEmptyUnit({ mul2id: '2', name: 'Missing Unit', type: 'Mek', chassis: 'Missing Unit', model: 'MIS-1' });
 
         units.push(scopedUnit, missingUnit);
         megaMekAvailabilityByUnitName.set(scopedUnit.name, {
@@ -529,7 +519,7 @@ describe('UnitAvailabilitySourceService', () => {
             factionIds: new Set([8]),
         })).toBe(15);
         expect(service.getMegaMekAvailabilityScore(scopedUnit, {
-            eraIds: new Set([3067]),
+            eraIds: new Set(['3067']),
             factionIds: new Set([8]),
         })).toBe(0);
         expect(service.getMegaMekAvailabilityScore(missingUnit)).toBe(MEGAMEK_AVAILABILITY_UNKNOWN_SCORE);
@@ -537,19 +527,17 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('matches MegaMek rarity against any scoped availability option when the feature flag is enabled', () => {
         const ilClan = {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const darkAge = {
-            id: 3131,
+            id: '3131',
             name: 'Dark Age',
-            units: new Set<number>(),
             years: { from: 3131, to: 3150 },
         } as Era;
         const unit = createEmptyUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'BattleMaster C3',
             type: 'Mek',
             chassis: 'BattleMaster',
@@ -629,13 +617,12 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('rebuilds scoped MegaMek rarity caches when the rarity mode changes', () => {
         const ilClan = {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const unit = createEmptyUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'BattleMaster C3',
             type: 'Mek',
             chassis: 'BattleMaster',
@@ -677,19 +664,17 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('bridges MegaMek scope through MUL faction membership when MUL availability is selected', () => {
         const darkAge = {
-            id: 3131,
+            id: '3131',
             name: 'Dark Age',
-            units: new Set<number>(),
             years: { from: 3131, to: 3150 },
         } as Era;
         const ilClan = {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const unit = createEmptyUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'BattleMaster C3',
             type: 'Mek',
             chassis: 'BattleMaster',
@@ -704,8 +689,8 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3131: new Set([unit.mul1id]),
-                3151: new Set([unit.mul1id]),
+                3131: new Set([unit.mul2id!]),
+                3151: new Set([unit.mul2id!]),
             },
         } as Faction);
         factionsById.set(82, {
@@ -714,7 +699,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3131: new Set([unit.mul1id]),
+                3131: new Set([unit.mul2id!]),
             },
         } as Faction);
         factionsById.set(100, {
@@ -723,7 +708,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3151: new Set([unit.mul1id]),
+                3151: new Set([unit.mul2id!]),
             },
         } as Faction);
 
@@ -773,13 +758,12 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('marks MUL memberships without scoped MegaMek data as Unknown even when other scoped factions are known', () => {
         const ilClan = {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const unit = createEmptyUnit({
-            mul1id: 3,
+            mul2id: '3',
             name: 'BattleMaster C3',
             type: 'Mek',
             chassis: 'BattleMaster',
@@ -794,7 +778,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3151: new Set([unit.mul1id]),
+                3151: new Set([unit.mul2id!]),
             },
         } as Faction);
         factionsById.set(100, {
@@ -803,7 +787,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3151: new Set([unit.mul1id]),
+                3151: new Set([unit.mul2id!]),
             },
         } as Faction);
         factionsById.set(120, {
@@ -812,7 +796,7 @@ describe('UnitAvailabilitySourceService', () => {
             group: 'IS Clan',
             img: '',
             eras: {
-                3151: new Set([unit.mul1id]),
+                3151: new Set([unit.mul2id!]),
             },
         } as Faction);
 
@@ -850,13 +834,15 @@ describe('UnitAvailabilitySourceService', () => {
     });
 
     it('does not fall back to MUL era visibility when MegaMek availability has no matching entries', () => {
-        const catalogUnits = [1, 2, 3].map(mul1id => createEmptyUnit({ mul1id, year: 3025 }));
+        const catalogUnits = ['1', '2', '3'].map(mul2id => createEmptyUnit({ mul2id, year: 3025 }));
         units.push(...catalogUnits);
+        factionsById.set(10, {
+            id: 10, name: 'Active', group: 'Other', img: '', eras: { 100: new Set(['1', '2', '3']) },
+        });
 
         const era = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set([1, 2, 3]),
             years: { from: 2780, to: 3049 },
         } as Era;
         orderedEras.push(era);
@@ -869,9 +855,8 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('treats salvage-only MegaMek entries as available', () => {
         const era = {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
-            units: new Set<number>(),
             years: { from: 3050, to: 3061 },
         } as Era;
         const faction = {
@@ -883,7 +868,7 @@ describe('UnitAvailabilitySourceService', () => {
         } as Faction;
         factionsById.set(faction.id, faction);
         const unit = createEmptyUnit({
-            mul1id: 11,
+            mul2id: '11',
             name: 'Salvage Hawk',
             type: 'Mek',
             chassis: 'Salvage Hawk',
@@ -909,21 +894,18 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('builds MegaMek extinct availability from sorted era order instead of numeric era ids', () => {
         const earlyEra = {
-            id: 900,
+            id: '900',
             name: 'Star League',
-            units: new Set<number>(),
             years: { from: 2750, to: 2780 },
         } as Era;
         const middleEra = {
-            id: 100,
+            id: '100',
             name: 'Succession Wars',
-            units: new Set<number>(),
             years: { from: 2781, to: 3049 },
         } as Era;
         const lateEra = {
-            id: 700,
+            id: '700',
             name: 'ilClan',
-            units: new Set<number>(),
             years: { from: 3151 },
         } as Era;
         const extinctFaction = {
@@ -935,14 +917,14 @@ describe('UnitAvailabilitySourceService', () => {
         } as Faction;
         factionsById.set(extinctFaction.id, extinctFaction);
         const returningUnit = createEmptyUnit({
-            mul1id: 21,
+            mul2id: '21',
             name: 'Boomerang',
             type: 'Mek',
             chassis: 'Boomerang',
             model: 'BMR-1',
         });
         const goneUnit = createEmptyUnit({
-            mul1id: 22,
+            mul2id: '22',
             name: 'Ghost',
             type: 'Mek',
             chassis: 'Ghost',
@@ -976,14 +958,14 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('distinguishes Unknown from Not Available and infers MegaMek availability in MUL mode', () => {
         const knownUnit = createEmptyUnit({
-            mul1id: 23,
+            mul2id: '23',
             name: 'Known Unit',
             type: 'Mek',
             chassis: 'Known Unit',
             model: 'KNU-1',
         });
         const unknownUnit = createEmptyUnit({
-            mul1id: 24,
+            mul2id: '24',
             name: 'Unknown Unit',
             type: 'Mek',
             chassis: 'Unknown Unit',
@@ -1001,7 +983,7 @@ describe('UnitAvailabilitySourceService', () => {
         });
 
         const salvageScope = {
-            eraIds: new Set([3050]),
+            eraIds: new Set(['3050']),
             factionIds: new Set([7]),
             availabilityFrom: new Set(['Salvage' as const]),
         };
@@ -1019,9 +1001,8 @@ describe('UnitAvailabilitySourceService', () => {
 
     it('distributes MegaMek rarity buckets across scores 1 through 100', () => {
         const era = {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
-            units: new Set<number>(),
             years: { from: 3050, to: 3061 },
         } as Era;
         const faction = {
@@ -1037,16 +1018,16 @@ describe('UnitAvailabilitySourceService', () => {
         optionsServiceMock.options.set({ availabilitySource: 'megamek' });
 
         const scoredUnits = ([
-            { mul1id: 31, name: 'VR1', type: 'Mek', chassis: 'VR1', model: 'A', score: 1, rarity: 'Very Rare' },
-            { mul1id: 32, name: 'VR19', type: 'Mek', chassis: 'VR19', model: 'A', score: 19, rarity: 'Very Rare' },
-            { mul1id: 33, name: 'R20', type: 'Mek', chassis: 'R20', model: 'A', score: 20, rarity: 'Rare' },
-            { mul1id: 34, name: 'R39', type: 'Mek', chassis: 'R39', model: 'A', score: 39, rarity: 'Rare' },
-            { mul1id: 35, name: 'U40', type: 'Mek', chassis: 'U40', model: 'A', score: 40, rarity: 'Uncommon' },
-            { mul1id: 36, name: 'U59', type: 'Mek', chassis: 'U59', model: 'A', score: 59, rarity: 'Uncommon' },
-            { mul1id: 37, name: 'C60', type: 'Mek', chassis: 'C60', model: 'A', score: 60, rarity: 'Common' },
-            { mul1id: 38, name: 'C79', type: 'Mek', chassis: 'C79', model: 'A', score: 79, rarity: 'Common' },
-            { mul1id: 39, name: 'VC80', type: 'Mek', chassis: 'VC80', model: 'A', score: 80, rarity: 'Very Common' },
-            { mul1id: 40, name: 'VC100', type: 'Mek', chassis: 'VC100', model: 'A', score: 100, rarity: 'Very Common' },
+            { mul2id: '31', name: 'VR1', type: 'Mek', chassis: 'VR1', model: 'A', score: 1, rarity: 'Very Rare' },
+            { mul2id: '32', name: 'VR19', type: 'Mek', chassis: 'VR19', model: 'A', score: 19, rarity: 'Very Rare' },
+            { mul2id: '33', name: 'R20', type: 'Mek', chassis: 'R20', model: 'A', score: 20, rarity: 'Rare' },
+            { mul2id: '34', name: 'R39', type: 'Mek', chassis: 'R39', model: 'A', score: 39, rarity: 'Rare' },
+            { mul2id: '35', name: 'U40', type: 'Mek', chassis: 'U40', model: 'A', score: 40, rarity: 'Uncommon' },
+            { mul2id: '36', name: 'U59', type: 'Mek', chassis: 'U59', model: 'A', score: 59, rarity: 'Uncommon' },
+            { mul2id: '37', name: 'C60', type: 'Mek', chassis: 'C60', model: 'A', score: 60, rarity: 'Common' },
+            { mul2id: '38', name: 'C79', type: 'Mek', chassis: 'C79', model: 'A', score: 79, rarity: 'Common' },
+            { mul2id: '39', name: 'VC80', type: 'Mek', chassis: 'VC80', model: 'A', score: 80, rarity: 'Very Common' },
+            { mul2id: '40', name: 'VC100', type: 'Mek', chassis: 'VC100', model: 'A', score: 100, rarity: 'Very Common' },
         ] as const).map(unit => ({ ...createEmptyUnit(unit), score: unit.score, rarity: unit.rarity }));
 
         units.push(...scoredUnits);

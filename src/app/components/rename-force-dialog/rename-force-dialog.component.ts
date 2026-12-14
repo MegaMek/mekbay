@@ -454,7 +454,7 @@ export class RenameForceDialogComponent implements OnDestroy {
     selectedEra = signal<Era | null>(this.data.force.era());
     eraDropdownOpen = signal(false);
     factionDropdownOpen = signal(false);
-    activeEraId = signal<number | null>(this.data.force.era()?.id ?? null);
+    activeEraId = signal<string | null>(this.data.force.era()?.id ?? null);
     activeFactionId = signal<FactionId | null>(this.data.force.faction()?.id ?? null);
     unitSummaries = computed(() => this.forceSummaries());
     availabilityContext = computed(() => this.unitAvailabilitySource.createForceAvailabilityContextForUnits(
@@ -929,7 +929,7 @@ export class RenameForceDialogComponent implements OnDestroy {
         this.closeFactionDropdown();
     }
 
-    private visibleEraIds(): (number | null)[] {
+    private visibleEraIds(): (string | null)[] {
         return this.eraPanelRef?.instance.visibleEraIds() ?? [null, ...this.eraDisplayList().map(item => item.era.id)];
     }
 

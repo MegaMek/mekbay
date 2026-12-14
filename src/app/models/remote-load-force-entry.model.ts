@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { eraMetadata } from '../data/era-definitions';
 import { isRecord } from '../utils/json-value.util';
 import { GameSystem } from './common.model';
 import { asUnitUuid, type UnitUuid } from '../services/unit-catalog/unit-catalog.types';
@@ -37,7 +38,7 @@ export interface RemoteLoadForceEntry {
     note?: string;
     tags?: string[];
     factionId?: number;
-    eraId?: number;
+    eraId?: string;
     bv?: number;
     pv?: number;
     reserveCount?: number;
@@ -105,7 +106,7 @@ export function decodeRemoteLoadForceEntry(value: unknown): RemoteLoadForceEntry
             tags: root['tags'].filter((tag): tag is string => typeof tag === 'string'),
         } : {}),
         ...(typeof root['factionId'] === 'number' ? { factionId: root['factionId'] } : {}),
-        ...(typeof root['eraId'] === 'number' ? { eraId: root['eraId'] } : {}),
+        ...eraMetadata(root['eraId']),
         ...(typeof root['bv'] === 'number' ? { bv: root['bv'] } : {}),
         ...(typeof root['pv'] === 'number' ? { pv: root['pv'] } : {}),
         ...(typeof root['owned'] === 'boolean' ? { owned: root['owned'] } : {}),

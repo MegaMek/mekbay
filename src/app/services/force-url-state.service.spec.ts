@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { EraIndexService } from './era-index.service';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
@@ -89,6 +90,7 @@ describe('ForceUrlStateService', () => {
                     ForceUrlStateService,
                     { provide: DataService, useValue: {
                         isDataReady: catalogReady,
+                        getEraById: (id: string) => TestBed.inject(EraIndexService).getEraById(id),
                         requireApplicationCatalogReady: requireCatalogReady,
                     } },
                     { provide: DialogsService, useValue: {
@@ -118,6 +120,17 @@ describe('ForceUrlStateService', () => {
 
         async function settle(): Promise<void> {
             await new Promise<void>(resolve => setTimeout(resolve, 0));
+        }
+
+        for (const [value, expected] of [
+            ['13', 'CLAN'], ['CLAN', 'CLAN'], ['255', 'SW-LL'], ['SW-LL', 'SW-LL'],
+        ]) {
+            it(`loads and locks ${expected} from eraId=${value}`, () => {
+                const service = TestBed.inject(ForceUrlStateService);
+                const force = service['createInlineForce'](new URLSearchParams({ eraId: value }));
+                expect(force.era()?.id).toBe(expected);
+                expect(force.eraLock).toBeTrue();
+            });
         }
 
         it('ignores the removed mul_ids force-link parameter', async () => {
@@ -156,9 +169,9 @@ describe('ForceUrlStateService', () => {
             expect(closeDialog).not.toHaveBeenCalled();
 
             const options = getForce.calls.mostRecent().args[2] as Parameters<ForcePersistenceService['getForce']>[2];
-            options?.onMetadata?.({ instanceId: 'force-1', name: 'Mercenary Knights', factionId: 1, eraId: 2 });
+            options?.onMetadata?.({ instanceId: 'force-1', name: 'Mercenary Knights', factionId: 1, eraId: 'SL' });
             expect(data.forces()).toEqual([{
-                instanceId: 'force-1', name: 'Mercenary Knights', factionId: 1, eraId: 2, status: 'loading',
+                instanceId: 'force-1', name: 'Mercenary Knights', factionId: 1, eraId: 'SL', status: 'loading',
             }]);
 
             const force = {} as Force;

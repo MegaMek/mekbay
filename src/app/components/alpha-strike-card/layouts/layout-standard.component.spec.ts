@@ -28,7 +28,7 @@ function ability(name: string): CardAbility {
 
 describe('Alpha Strike standard SVG layout', () => {
     beforeEach(() => {
-        const era: Era = { id: 1, name: 'Test era', years: {}, factions: [], units: [], icon: '/images/random-black.svg' };
+        const era: Era = { id: '1', name: 'Test era', years: {}, icon: '/images/random-black.svg' };
         TestBed.configureTestingModule({
             imports: [AsLayoutStandardComponent, AsLayoutLargeVessel1Component, AsLayoutLargeVessel2Component, AsVesselHeaderComponent],
             providers: [

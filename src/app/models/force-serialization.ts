@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { readEraKey } from '../data/era-definitions';
 import { canonicalizeForcePersonnel, type ForcePersonnelSnapshot } from './force-personnel';
 import { Sanitizer } from '../utils/sanitizer.util';
 import { GameSystem } from './common.model';
@@ -68,7 +69,7 @@ export interface SerializedForce {
     tags?: string[];
     factionId?: number;
     factionLock?: boolean;
-    eraId?: number;
+    eraId?: string;
     eraLock?: boolean;
     bv?: number;
     pv?: number;
@@ -499,7 +500,7 @@ export const AS_SERIALIZED_FORCE_SCHEMA = Sanitizer.schema<ASSerializedForce>()
     })
     .boolean('factionLock')
     .number('factionId')
-    .number('eraId')
+    .custom('eraId', readEraKey)
     .boolean('eraLock')
     .number('pv')
     .custom('personnel', (value: unknown) => value === undefined ? undefined : canonicalizeForcePersonnel(value))

@@ -47,6 +47,7 @@ const mmDataRoot = resolveMmDataRoot(root);
 process.env.MM_DATA_PATH = mmDataRoot;
 const sourcebooksDir = path.join(mmDataRoot, 'data', 'sourcebooks');
 const sourcebooksOutput = path.join(root, 'public', 'online-assets', 'generated', 'sourcebooks.json');
+const mulAvailabilityScript = path.join(__dirname, 'generate-mul-availability.ts');
 const megaMekAvailabilityScript = path.join(__dirname, 'generate-megamek-availability.ts');
 const megaMekRulesetsScript = path.join(__dirname, 'generate-megamek-rulesets.ts');
 const sarnaPageTitlesScript = path.join(__dirname, 'generate-sarna-page-titles.ts');
@@ -180,6 +181,7 @@ function generateSourcebooks(): void {
 
 async function main(): Promise<void> {
   try {
+    runTypeScriptScript(mulAvailabilityScript);
     runTypeScriptScript(forceNameWordsScript);
     runTypeScriptScript(megaMekAvailabilityScript);
     runTypeScriptScript(megaMekRulesetsScript);

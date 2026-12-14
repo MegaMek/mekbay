@@ -11,13 +11,13 @@ import { asUnitUuid } from '../services/unit-catalog/unit-catalog.types';
 describe('createForcePreviewEntry', () => {
     const resolvedUnit = { name: 'Atlas AS7-D', type: 'Mek' } as any;
     const resolvedFaction = { id: 1, name: 'Mercenary' } as any;
-    const resolvedEra = { id: 3025, name: 'Succession Wars' } as any;
+    const resolvedEra = { id: 'SW-LR', name: 'Succession Wars' } as any;
     const resolver = {
         getUnitByIdentifier: (name: string) => name === 'Atlas AS7-D' ? resolvedUnit : undefined,
         getUnitByUuid: () => resolvedUnit,
         getUnitByIdentity: () => resolvedUnit,
         getFactionById: (id: number) => id === 1 ? resolvedFaction : undefined,
-        getEraById: (id: number) => id === 3025 ? resolvedEra : undefined,
+        getEraById: (id: string) => id === 'SW-LR' ? resolvedEra : undefined,
     };
 
     it('builds saved preview data and links groups back to the entry', () => {
@@ -29,7 +29,7 @@ describe('createForcePreviewEntry', () => {
             tags: ['Recon', 'Skirmish'],
             type: GameSystem.AS,
             factionId: 1,
-            eraId: 3025,
+            eraId: 'SW-LR',
             pv: 123,
             reserveCount: 3,
             timestamp: '2026-04-16T00:00:00.000Z',

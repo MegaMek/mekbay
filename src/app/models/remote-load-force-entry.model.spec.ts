@@ -43,7 +43,7 @@ describe('remote force-list wire decoder', () => {
     it('decodes compact V2 unit summaries without full force state', () => {
         const decoded = decodeRemoteLoadForceEntry({
             version: 2, instanceId: 'force-1', timestamp: Date.parse('2026-09-01T00:00:00.000Z'),
-            type: GameSystem.AS, name: 'Alpha', note: 'Note', tags: ['Cloud'], factionId: 5, eraId: 3150, pv: 42, owned: false,
+            type: GameSystem.AS, name: 'Alpha', note: 'Note', tags: ['Cloud'], factionId: 5, eraId: 16, pv: 42, owned: false,
             groups: [{ name: 'Lance', formationId: 'battle-lance', units: [
                 ['AZ9nZw3Le7iZL67wggL14g', { name: 'Lead', commander: true, destroyed: true }],
             ] }],
@@ -58,7 +58,7 @@ describe('remote force-list wire decoder', () => {
             note: 'Note',
             tags: ['Cloud'],
             factionId: 5,
-            eraId: 3150,
+            eraId: 'DA',
             pv: 42,
             reserveCount: 0,
             owned: false,

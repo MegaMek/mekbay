@@ -25,7 +25,7 @@ export interface OpPreviewForce {
     bv?: number;
     pv?: number;
     factionId?: FactionId;
-    eraId?: number;
+    eraId?: string;
     exists?: boolean;
 }
 

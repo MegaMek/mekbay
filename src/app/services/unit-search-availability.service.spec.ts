@@ -17,10 +17,10 @@ import { UnitSearchIndexService } from './unit-search-index.service';
 
 describe('UnitSearchAvailabilityService', () => {
     const units = [
-        createEmptyUnit({ mul1id: 1, name: 'Atlas', uuid: 'atlas-a' }),
-        createEmptyUnit({ mul1id: 1, name: 'Atlas', uuid: 'atlas-b' }),
-        createEmptyUnit({ mul1id: 2, name: 'Locust', uuid: 'locust' }),
-        createEmptyUnit({ mul1id: 3, name: 'Unknown Mek', uuid: 'unknown' }),
+        createEmptyUnit({ mul2id: '1', name: 'Atlas', uuid: 'atlas-a' }),
+        createEmptyUnit({ mul2id: '1', name: 'Atlas', uuid: 'atlas-b' }),
+        createEmptyUnit({ mul2id: '2', name: 'Locust', uuid: 'locust' }),
+        createEmptyUnit({ mul2id: '3', name: 'Unknown Mek', uuid: 'unknown' }),
     ];
     let eras: Era[];
     let factions: Faction[];
@@ -31,12 +31,12 @@ describe('UnitSearchAvailabilityService', () => {
 
     beforeEach(() => {
         eras = [
-            { id: 100, name: 'Early', years: {}, factions: [10, 20], units: new Set([1, 2, 3]) },
-            { id: 200, name: 'Late', years: {}, factions: [10], units: new Set([1]) },
+            { id: '100', name: 'Early', years: {} },
+            { id: '200', name: 'Late', years: {} },
         ];
         factions = [
-            { id: 10, name: 'First', group: 'Inner Sphere', img: '', eras: { 100: new Set([1, 2, 3]), 200: new Set([1]) } },
-            { id: 20, name: 'Second', group: 'Inner Sphere', img: '', eras: { 100: new Set([1]) } },
+            { id: 10, name: 'First', group: 'Inner Sphere', img: '', eras: { 100: new Set(['1', '2', '3']), 200: new Set(['1']) } },
+            { id: 20, name: 'Second', group: 'Inner Sphere', img: '', eras: { 100: new Set(['1']) } },
         ];
         records = new Map<string, MegaMekWeightedAvailabilityRecord>([
             ['Atlas', { n: 'Atlas', e: { 100: { 10: [10, 0], 20: [90, 0] }, 200: { 10: [0, 30] } } }],
@@ -79,10 +79,13 @@ describe('UnitSearchAvailabilityService', () => {
         expect(initial?.availabilityRarities).toBeUndefined();
         expect(service.resolveContext(scope, true)?.availabilityRarities).toEqual(new Set(['Very Rare']));
         options.update(value => ({ ...value, availabilitySource: 'mul' }));
-        expect(service.resolveContext(scope, true)?.bridgeThroughMulMembership).toBeTrue();
-        eras = [{ ...eras[0], id: 300 }, eras[1]];
+        const current = service.resolveContext(scope, true);
+        expect(current?.bridgeThroughMulMembership).toBeTrue();
+        options.update(value => ({ ...value, availabilitySource: 'mul1' }));
+        expect(service.resolveContext(scope, true)).not.toBe(current);
+        eras = [{ ...eras[0], id: '300' }, eras[1]];
         version.update(value => value + 1);
-        expect(service.resolveContext(scope, true)?.eraIds).toEqual(new Set([300]));
+        expect(service.resolveContext(scope, true)?.eraIds).toEqual(new Set(['300']));
     });
 
     it('returns UUID postings for same-name core units and keeps era/faction pairs scoped', () => {
@@ -119,7 +122,7 @@ describe('UnitSearchAvailabilityService', () => {
     it('enumerates rarity facets using either each scoped value or each source maximum', () => {
         const scope = { factionNames: ['First', 'Second'], availabilityRarityNames: ['Very Rare'] };
         expect(service.collectAvailableOptionIds(units, scope, 'era', false)).toEqual(new Set<number>());
-        expect(service.collectAvailableOptionIds(units, scope, 'era', true)).toEqual(new Set([100]));
+        expect(service.collectAvailableOptionIds(units, scope, 'era', true)).toEqual(new Set(['100']));
     });
 
     it('enumerates era and faction options in one pass with the per-option candidate rules', () => {
@@ -175,7 +178,7 @@ describe('UnitSearchAvailabilityService', () => {
     it('keeps MUL-only units in Unknown facet availability without inventing a rarity', () => {
         options.update(value => ({ ...value, availabilitySource: 'mul' }));
         const scope = { factionNames: ['First'], availabilityFromNames: ['Unknown'] };
-        expect(service.collectAvailableOptionIds([units[3]], scope, 'era', false)).toEqual(new Set([100]));
+        expect(service.collectAvailableOptionIds([units[3]], scope, 'era', false)).toEqual(new Set(['100']));
         expect(service.getBadges(units[3], { ...scope, eraNames: ['Early'] }, false))
             .toEqual([{ source: 'Unknown', score: -1, rarity: 'Unknown' }]);
     });

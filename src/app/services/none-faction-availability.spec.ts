@@ -15,7 +15,7 @@ import { UnitAvailabilitySourceService } from './unit-availability-source.servic
 import { UnitSearchIndexService } from './unit-search-index.service';
 
 function createEra(id: number, name: string, from: number, to?: number): Era {
-    return { id, name, years: { from, to }, factions: new Set<number>(), units: new Set<number>() };
+    return { id: String(id), name, years: { from, to } };
 }
 
 function createFaction(id: number, name: string, eras: Faction['eras'] = {}): Faction {
@@ -23,12 +23,12 @@ function createFaction(id: number, name: string, eras: Faction['eras'] = {}): Fa
 }
 
 describe('UUID-based MUL availability', () => {
-    for (const mul1id of [null, 0, -1, -37, 99]) {
+    for (const mul2id of [null, '', 'NOTLISTED']) {
         for (const introductionYear of [3140, 3150]) {
-            it(`keeps a ${introductionYear} Malice with MUL ID ${mul1id} out of earlier eras`, () => {
-                const oldUnit = createEmptyUnit({ mul1id, name: 'Old Unlisted Unit', year: 2500 });
-                const malice = createEmptyUnit({ mul1id, name: 'BMMalice_MALYSHRISC', year: introductionYear });
-                const futureUnit = createEmptyUnit({ mul1id, name: 'Future Unlisted Unit', year: 3151 });
+            it(`keeps a ${introductionYear} Malice with MUL ID ${mul2id} out of earlier eras`, () => {
+                const oldUnit = createEmptyUnit({ mul2id, name: 'Old Unlisted Unit', year: 2500 });
+                const malice = createEmptyUnit({ mul2id, name: 'BMMalice_MALYSHRISC', year: introductionYear });
+                const futureUnit = createEmptyUnit({ mul2id, name: 'Future Unlisted Unit', year: 3151 });
                 const units = [oldUnit, malice, futureUnit];
                 const earlyEra = createEra(9, 'Age of War', 2005, 2570);
                 const previousEra = createEra(254, 'Late Republic', 3101, 3130);
@@ -73,9 +73,8 @@ describe('UUID-based MUL availability', () => {
                         expect(availability.unitBelongsToEra(malice, era, 'mul')).toBe(expected.has(malice.uuid));
                         expect(availability.unitBelongsToFaction(malice, noneFaction, eraIds, 'mul')).toBe(expected.has(malice.uuid));
                     }
-                    expect(units.map(unit => unit.mul1id)).toEqual([mul1id, mul1id, mul1id]);
+                    expect(units.map(unit => unit.mul2id)).toEqual([mul2id, mul2id, mul2id]);
                     expect(noneFaction.eras).toEqual({});
-                    expect(earlyEra.units).toEqual(new Set<number>());
                 } finally {
                     injector.destroy();
                 }
@@ -86,13 +85,12 @@ describe('UUID-based MUL availability', () => {
     it('uses valid MUL IDs only to bootstrap UUID memberships and keeps assigned units out of None', () => {
         const oldEra = createEra(1, 'Old', 2500, 3000);
         const lateEra = createEra(2, 'Late', 3001, 3150);
-        const first = createEmptyUnit({ mul1id: 42, year: 2900 });
-        const duplicate = createEmptyUnit({ mul1id: 42, year: 2900 });
-        const unassigned = createEmptyUnit({ mul1id: 99, year: 3140 });
-        const invalid = createEmptyUnit({ mul1id: -1, year: 3140 });
-        const house = createFaction(10, 'House', { [lateEra.id]: new Set([42, -1, 0]) });
+        const first = createEmptyUnit({ mul2id: '42', year: 2900 });
+        const duplicate = createEmptyUnit({ mul2id: '42', year: 2900 });
+        const unassigned = createEmptyUnit({ mul2id: '99', year: 3140 });
+        const invalid = createEmptyUnit({ mul2id: null, year: 3140 });
+        const house = createFaction(10, 'House', { [lateEra.id]: new Set(['42']) });
         const none = createFaction(MULFACTION_NONE, 'None');
-        lateEra.units = new Set([42, -1, 0]);
         const index = new MulAvailabilityIndex([first, duplicate, unassigned, invalid], [oldEra, lateEra], [house, none]);
 
         expect(index.getFactionEraUnitUuids(house.id, lateEra.id)).toEqual(new Set([first.uuid, duplicate.uuid]));
@@ -107,10 +105,9 @@ describe('UUID-based MUL availability', () => {
 
     it('retains extinct faction membership without showing extinct units in the era search', () => {
         const era = createEra(1, 'Test Era', 3000, 3050);
-        const unit = createEmptyUnit({ mul1id: 42, year: 2900 });
-        const extinct = createFaction(MULFACTION_EXTINCT, 'Extinct', { [era.id]: new Set([42]) });
+        const unit = createEmptyUnit({ mul2id: '42', year: 2900 });
+        const extinct = createFaction(MULFACTION_EXTINCT, 'Extinct', { [era.id]: new Set(['42']) });
         const none = createFaction(MULFACTION_NONE, 'None');
-        era.units = new Set([42]);
         const index = new MulAvailabilityIndex([unit], [era], [extinct, none]);
         expect(index.getEraUnitUuids(era.id).size).toBe(0);
         expect(index.getFactionEraUnitUuids(extinct.id, era.id)).toEqual(new Set([unit.uuid]));
@@ -120,13 +117,11 @@ describe('UUID-based MUL availability', () => {
     for (const scopeKind of ['faction', 'era', 'era+faction'] as const) {
         it(`filters a ${scopeKind} without rebuilding or copying memberships for each unit`, () => {
             const units = Array.from({ length: 256 }, (_, i) => createEmptyUnit({
-                mul1id: i + 1, name: `Indexed Unit ${i}`, year: 2900,
+                mul2id: String(i + 1), name: `Indexed Unit ${i}`, year: 2900,
             }));
-            const referenceIds = new Set(units.map(unit => unit.mul1id!));
+            const referenceIds = new Set(units.map(unit => unit.mul2id!));
             const early = createEra(1, 'Early', 2800, 3000);
             const late = createEra(2, 'Late', 3001, 3150);
-            early.units = referenceIds;
-            late.units = referenceIds;
             const eras = [early, late];
             const faction = createFaction(10, 'House', { 1: referenceIds, 2: referenceIds });
             const index = new MulAvailabilityIndex(units, eras, [faction]);

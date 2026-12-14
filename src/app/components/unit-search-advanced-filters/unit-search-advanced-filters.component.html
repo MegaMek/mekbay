@@ -17,7 +17,7 @@
     </div>
     } @else {
         @if (booleanFilters().length) {
-        <div class="boolean-filters" [class.three-columns]="columnsCount() === 2 && booleanFilters().length > 2">
+        <div class="boolean-filters" [class.three-columns]="columnsCount() === 2 && booleanFilters().length === 3">
         @for (conf of booleanFilters(); track conf.key) {
             <div class="filter-row boolean-filter-row"
                 [class.semantic-only]="filtersReady() && $any(filtersService.advOptions()[conf.key])?.semanticOnly">

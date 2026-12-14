@@ -39,10 +39,10 @@ export class MegaMekAvailabilityCatalogService extends CatalogBaseService<MegaMe
 
     public getAvailabilityForUnit(
         unit: Pick<UnitSummary, 'name' | 'isCustom'>,
-        eraId: number,
+        eraId: string,
         factionId: number,
     ): MegaMekWeightedAvailabilityValue | undefined {
-        return this.getRecordForUnit(unit)?.e[String(eraId)]?.[String(factionId)];
+        return this.getRecordForUnit(unit)?.e[eraId]?.[String(factionId)];
     }
 
     protected override hasHydratedData(): boolean {
@@ -54,6 +54,13 @@ export class MegaMekAvailabilityCatalogService extends CatalogBaseService<MegaMe
             ? data
             : this.wrapData(data, '');
 
+        // Old cached RATs use numeric era keys. Reject the stale format before publishing the index.
+        for (const { e } of wrappedData.records) {
+            const firstEra = Object.keys(e)[0];
+            if (!firstEra) continue;
+            if (/^\d+$/.test(firstEra)) throw new Error('Cached RAT uses numeric era IDs');
+            break;
+        }
         this.records = wrappedData.records;
         this.recordsByUnitName.clear();
 

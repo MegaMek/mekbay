@@ -25,20 +25,16 @@ const TEST_ICON_SRC = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQA
 describe('UnitDetailsFactionTabComponent', () => {
     const eras: Era[] = [
         {
-            id: 3050,
+            id: '3050',
             name: 'Clan Invasion',
             img: '',
             years: { from: 3050, to: 3061 },
-            units: new Set([1]),
-            factions: [],
         } as Era,
         {
-            id: 3151,
+            id: '3151',
             name: 'ilClan',
             img: '',
             years: { from: 3151, to: 9999 },
-            units: new Set<number>(),
-            factions: [],
         } as Era,
     ];
     const factions: Faction[] = [
@@ -48,7 +44,7 @@ describe('UnitDetailsFactionTabComponent', () => {
             group: 'Inner Sphere',
             img: '/images/factions/draconis-combine-100.png',
             eras: {
-                3050: new Set([1]),
+                3050: new Set(['1']),
             },
         } as Faction,
         {
@@ -57,7 +53,7 @@ describe('UnitDetailsFactionTabComponent', () => {
             group: 'Mercenary',
             img: '',
             eras: {
-                3050: new Set([2]),
+                3050: new Set(['2']),
             },
         } as Faction,
         {
@@ -66,12 +62,12 @@ describe('UnitDetailsFactionTabComponent', () => {
             group: 'Other',
             img: '',
             eras: {
-                3050: new Set([1]),
+                3050: new Set(['1']),
             },
         } as Faction,
     ];
     const unit = createEmptyUnit({
-        mul1id: 1,
+        mul2id: '1',
         name: 'Atlas',
         chassis: 'Atlas',
         model: 'AS7-D',
@@ -128,6 +124,30 @@ describe('UnitDetailsFactionTabComponent', () => {
             ],
         });
     });
+
+    for (const rat of [false, true]) {
+        it(`shows Unique only on the tagged faction in the grid and list with RAT ${rat}`, () => {
+            useMegaMekAvailability = rat;
+            factions[0].unique = { 3050: ['1'] };
+            megaMekAvailabilityRecord = { n: unit.name, e: { '3050': { 7: [70, 30], 8: [30, 0] }, '3151': { 7: [20, 0] } } };
+            try {
+                const fixture = TestBed.createComponent(UnitDetailsFactionTabComponent);
+                fixture.componentRef.setInput('unit', unit);
+                fixture.detectChanges();
+                const root: HTMLElement = fixture.nativeElement;
+                expect(root.querySelectorAll('.unique-badge').length).toBe(1);
+                const badge = root.querySelector('.availability-cell .unique-badge');
+                expect(badge?.getAttribute('alt')).toBe('Unique');
+                expect(badge?.parentElement?.querySelectorAll('.faction-megamek-availability-badge').length).toBe(2);
+                fixture.componentInstance.setGridView(false);
+                fixture.detectChanges();
+                expect(root.querySelectorAll('.unique-badge').length).toBe(1);
+                expect(root.querySelector('.faction-list .unique-badge')?.textContent).toBe('Unique');
+            } finally {
+                delete factions[0].unique;
+            }
+        });
+    }
 
     it('omits Extinct from the grid while preserving it in shared MUL availability', () => {
         const fixture = TestBed.createComponent(UnitDetailsFactionTabComponent);
@@ -193,7 +213,7 @@ describe('UnitDetailsFactionTabComponent', () => {
             group: 'Clan',
             img: TEST_ICON_SRC,
             eras: {
-                3050: new Set([1]),
+                3050: new Set(['1']),
             },
         } as unknown as Faction);
         megaMekAvailabilityRecord = {
@@ -264,7 +284,7 @@ describe('UnitDetailsFactionTabComponent', () => {
     it('keeps every era column when the unit has no faction rows', () => {
         const fixture = TestBed.createComponent(UnitDetailsFactionTabComponent);
         fixture.componentRef.setInput('unit', createEmptyUnit({
-            mul1id: 999,
+            mul2id: '999',
             name: 'No Factions',
             chassis: 'No Factions',
             model: '',
@@ -286,7 +306,7 @@ describe('UnitDetailsFactionTabComponent', () => {
         expect(noFactionsCell?.textContent).toContain('No faction availability information for this unit.');
     });
 
-    it('only groups factions under a catchall that directly contains the unit in factions.json', () => {
+    it('only groups factions under a catchall that directly contains the unit in MUL2', () => {
         const originalFactions = [...factions];
         factions.splice(
             0,
@@ -297,8 +317,8 @@ describe('UnitDetailsFactionTabComponent', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    3050: new Set([unit.mul1id]),
-                    3151: new Set([unit.mul1id]),
+                    3050: new Set([unit.mul2id!]),
+                    3151: new Set([unit.mul2id!]),
                 },
             } as Faction,
             {
@@ -307,8 +327,8 @@ describe('UnitDetailsFactionTabComponent', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    3050: new Set([unit.mul1id]),
-                    3151: new Set([unit.mul1id]),
+                    3050: new Set([unit.mul2id!]),
+                    3151: new Set([unit.mul2id!]),
                 },
             } as Faction,
             {
@@ -317,8 +337,8 @@ describe('UnitDetailsFactionTabComponent', () => {
                 group: 'Inner Sphere',
                 img: '',
                 eras: {
-                    3050: new Set([unit.mul1id]),
-                    3151: new Set<number>(),
+                    3050: new Set([unit.mul2id!]),
+                    3151: new Set<string>(),
                 },
             } as Faction,
         );
@@ -417,7 +437,7 @@ describe('UnitDetailsFactionTabComponent', () => {
         const originalFactionCount = factions.length;
         factions.push({ id: 99, name: 'Inner Sphere General', group: 'Inner Sphere', img: '', eras: {} } as Faction);
         useMegaMekAvailability = true;
-        const ratUnit = createEmptyUnit({ mul1id: null, name: 'Unlisted RAT unit' });
+        const ratUnit = createEmptyUnit({ mul2id: null, name: 'Unlisted RAT unit' });
         megaMekAvailabilityRecord = { n: ratUnit.name, e: { 3050: { 99: [5, 0] } } };
         spyOn(dataServiceMock, 'getMulAvailabilityIndex').and.throwError('RAT must not consult MUL');
 

@@ -8,7 +8,7 @@ import { createEmptyUnit } from '../testing/unit-test-helpers';
 import { UnitSearchIndexService, type PreparedUnitSearchIndexes } from './unit-search-index.service';
 
 function custom(name: string, id: number): UnitSummary {
-    return createEmptyUnit({ name, chassis: name, uuid: name, mul1id: id, hash: name, origin: 'user', isCustom: true,
+    return createEmptyUnit({ name, chassis: name, uuid: name, mul2id: String(id), hash: name, origin: 'user', isCustom: true,
         comp: [{ id: name, n: name, q: 1, p: 1, l: 'RA', t: 'E', md: '5' }],
         as: { specials: ['IF1', 'TUR(2/2/1, AC2/2/1)'], MVm: { j: 8 } } });
 }
@@ -26,22 +26,22 @@ function comparable(index: PreparedUnitSearchIndexes) {
 }
 
 describe('incremental custom search indexes', () => {
-    const core = () => createEmptyUnit({ name: 'Core', chassis: 'Core', uuid: 'core', mul1id: 10, hash: 'core',
+    const core = () => createEmptyUnit({ name: 'Core', chassis: 'Core', uuid: 'core', mul2id: '10', hash: 'core',
         comp: [{ id: 'core-only', n: 'Core-only weapon', q: 1, p: 1, l: 'RA', t: 'E', md: '7' }] });
-    const eras = (ids: number[]) => [{ id: 1, name: 'Early', units: new Set(ids), factions: new Set([1]), years: { to: 3050 } }] as Era[];
-    const factions = (ids: number[]) => [{ id: 1, name: 'Faction', eras: { 1: new Set(ids) } }] as unknown as Faction[];
+    const eras = () => [{ id: '1', name: 'Early', years: { to: 3050 } }] as Era[];
+    const factions = (ids: number[]) => [{ id: 1, name: 'Faction', eras: { 1: new Set(ids.map(String)) } }] as unknown as Faction[];
 
     it('matches a full rebuild after an edit, addition, deletion and reordering without altering the active index', () => {
         const service = new UnitSearchIndexService();
         const active = [core(), custom('Before', -2), custom('Removed', -3), custom('Unchanged', -4)];
-        const initial = service.prepareCatalogIndexes(active, eras([10, -2, -3, -4]), factions([10, -2, -3, -4]));
+        const initial = service.prepareCatalogIndexes(active, eras(), factions([10, -2, -3, -4]));
         service.commitPreparedCatalogIndexes(initial);
         const preserved = service.getIndexedUnitIds('componentName', 'Core-only weapon');
         const changed = { ...structuredClone(active[1]), name: 'After', chassis: 'After', hash: 'after',
             role: 'Scout', comp: [], as: { ...structuredClone(active[1].as), specials: ['ECM'] } } as UnitSummary;
         const units = [structuredClone(active[3]), changed, structuredClone(active[0]), custom('Added', -5)];
         units[2]._nameTags = [{ tag: 'New tag during refresh', quantity: 1 }];
-        const nextEras = eras([10, -4, -5]), nextFactions = factions([10, -4, -5]);
+        const nextEras = eras(), nextFactions = factions([10, -4, -5]);
         const expectedUnits = structuredClone(units);
         const expected = new UnitSearchIndexService().prepareCatalogIndexes(expectedUnits, nextEras, nextFactions);
         const actual = service.prepareCatalogIndexes(units, nextEras, nextFactions, undefined, active);

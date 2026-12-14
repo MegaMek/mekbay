@@ -3,7 +3,6 @@
 
 import { TestBed } from '@angular/core/testing';
 import { EquipmentCatalogService } from '../catalogs/equipment-catalog.service';
-import { EraIndexService } from '../era-index.service';
 import { FactionsCatalogService } from '../catalogs/mulfactions-catalog.service';
 import { CatalogStorage } from '../catalogs/catalog-storage.service';
 import { QuirksCatalogService } from '../catalogs/quirks-catalog.service';
@@ -29,7 +28,6 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
     let equipment: jasmine.SpyObj<EquipmentCatalogService>;
     let quirks: jasmine.SpyObj<QuirksCatalogService>;
     let sourcebooks: jasmine.SpyObj<SourcebooksCatalogService>;
-    let eraIndex: jasmine.SpyObj<EraIndexService>;
     let factions: jasmine.SpyObj<FactionsCatalogService>;
     let sprites: jasmine.SpyObj<SpriteStorageService>;
     let storage: jasmine.SpyObj<CatalogStorage>;
@@ -45,9 +43,6 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         ]);
         sourcebooks = jasmine.createSpyObj<SourcebooksCatalogService>('SourcebooksCatalogService', [
             'prepareBundledCatalog', 'prepareRemoteCatalog', 'commitPreparedCatalog',
-        ]);
-        eraIndex = jasmine.createSpyObj<EraIndexService>('EraIndexService', [
-            'prepareFromFactions', 'commitPreparedIndex',
         ]);
         factions = jasmine.createSpyObj<FactionsCatalogService>('FactionsCatalogService', [
             'prepareBundledCatalog', 'prepareRemoteCatalog', 'commitPreparedCatalog',
@@ -74,7 +69,6 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
                 { provide: EquipmentCatalogService, useValue: equipment },
                 { provide: QuirksCatalogService, useValue: quirks },
                 { provide: SourcebooksCatalogService, useValue: sourcebooks },
-                { provide: EraIndexService, useValue: eraIndex },
                 { provide: FactionsCatalogService, useValue: factions },
                 { provide: SpriteStorageService, useValue: sprites },
                 { provide: CatalogStorage, useValue: storage },
@@ -85,7 +79,7 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         service = TestBed.inject(ApplicationCatalogBundleCoordinatorService);
     });
 
-    it('prepares all five external members and derives eras from the ZIP seed', async () => {
+    it('prepares all five external members from the ZIP seed', async () => {
         const source = bundle();
         const preparedMembers = installBundledResults();
 
@@ -96,8 +90,7 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         expect(prepared.equipment).toBe(preparedMembers.equipment);
         expect(prepared.sprites).toBe(preparedMembers.sprites);
         expect(equipment.prepareBundledCatalog).toHaveBeenCalledOnceWith(source.equipment);
-        expect(eraIndex.prepareFromFactions)
-            .toHaveBeenCalledOnceWith(preparedMembers.factions.factions);
+        expect(factions.prepareBundledCatalog).toHaveBeenCalledOnceWith(source.factions);
         expect(sprites.prepareBundledAssignmentManifest)
             .toHaveBeenCalledOnceWith(source.spriteManifest, hashes.sprites);
     });
@@ -113,6 +106,19 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         expect(sourcebooks.prepareRemoteCatalog).not.toHaveBeenCalled();
         expect(factions.prepareRemoteCatalog).not.toHaveBeenCalled();
         expect(sprites.prepareRemoteAssignmentManifest).not.toHaveBeenCalled();
+    });
+
+    it('requires the published seed when a cached factions row predates MUL2', async () => {
+        const source = bundle();
+        storage.getEntry.and.callFake(async <T>(key: string) => ({
+            key,
+            hash: hashes[key as keyof DependencyAssetHashes],
+            payload: (key === 'factions' ? { factions: [] } : source[key as keyof ApplicationCatalogDependencyBundle]) as T,
+        }));
+        sprites.prepareCachedAssignmentManifest.and.resolveTo(installBundledResults().sprites);
+
+        expect(await service.prepareCachedDependencies()).toBeUndefined();
+        expect(factions.prepareBundledCatalog).not.toHaveBeenCalled();
     });
 
     it('loads each cached dependency from its owning row', async () => {
@@ -160,7 +166,6 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         expect(equipment.commitPreparedCatalog).toHaveBeenCalledOnceWith(prepared.equipment);
         expect(quirks.commitPreparedCatalog).toHaveBeenCalledOnceWith(prepared.quirks);
         expect(sourcebooks.commitPreparedCatalog).toHaveBeenCalledOnceWith(prepared.sourcebooks);
-        expect(eraIndex.commitPreparedIndex).toHaveBeenCalledOnceWith(prepared.eras);
         expect(factions.commitPreparedCatalog).toHaveBeenCalledOnceWith(prepared.factions);
         expect(sprites.commitPreparedAssignmentManifest).toHaveBeenCalledOnceWith(prepared.sprites);
     });
@@ -171,7 +176,6 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
         quirks.prepareBundledCatalog.and.returnValue(values.quirks);
         sourcebooks.prepareBundledCatalog.and.returnValue(values.sourcebooks);
         factions.prepareBundledCatalog.and.returnValue(values.factions);
-        eraIndex.prepareFromFactions.and.returnValue(values.eras);
         sprites.prepareBundledAssignmentManifest.and.returnValue(values.sprites);
         return values;
     }
@@ -189,15 +193,15 @@ describe('ApplicationCatalogBundleCoordinatorService', () => {
 
 function members() {
     return {
-        equipment: { registry: {} }, quirks: {}, sourcebooks: {}, eras: {}, factions: { factions: [] },
+        equipment: { registry: {} }, quirks: {}, sourcebooks: {}, factions: { factions: [] },
         sprites: {},
     } as unknown as Pick<PreparedApplicationCatalogDependencies,
-        'equipment' | 'quirks' | 'sourcebooks' | 'eras' | 'factions' | 'sprites'>;
+        'equipment' | 'quirks' | 'sourcebooks' | 'factions' | 'sprites'>;
 }
 
 function bundle(): ApplicationCatalogDependencyBundle {
     return {
-        equipment: {}, quirks: {}, sourcebooks: {}, factions: {},
+        equipment: {}, quirks: {}, sourcebooks: {}, factions: { availability: { d: [], u: {} } },
         spriteManifest: { manifestDigest: 'AAAAAAAAAAAAAAAAAAAAAAAAAAA', manifestText: '{}' },
     } as unknown as ApplicationCatalogDependencyBundle;
 }

@@ -375,7 +375,6 @@ describe('DataService', () => {
                 snapshot: { revision, summaries: [] },
                 dependencies: {
                     equipment: { registry: equipmentCatalogMock.getEquipmentRegistry() },
-                    eras: { eras: eraIndexMock.getEras() },
                     factions: { factions: factionsCatalogMock.getFactions() },
                 },
             },
@@ -623,7 +622,7 @@ describe('DataService', () => {
     });
 
     it('delegates faction and era ID lookups to their indexed catalogs before activation', () => {
-        const era = { id: 42, name: 'Indexed Era' } as Era;
+        const era = { id: '42', name: 'Indexed Era' } as Era;
         const faction = { id: 17, name: 'Indexed Faction' } as Faction;
         eraIndexMock.getEraById.and.returnValue(era);
         factionsCatalogMock.getFactionById.and.returnValue(faction);
@@ -636,25 +635,19 @@ describe('DataService', () => {
 
     it('keeps factionless units out of eras that end before their introduction year', async () => {
         const earlyEra: Era = {
-            id: 9,
+            id: '9',
             name: 'Age of War',
             years: { from: 2005, to: 2570 },
-            factions: new Set<number>(),
-            units: new Set<number>(),
         };
         const introEra: Era = {
-            id: 256,
+            id: '256',
             name: 'Late Succession War - Renaissance',
             years: { from: 3020, to: 3049 },
-            factions: new Set<number>(),
-            units: new Set<number>(),
         };
         const openEra: Era = {
-            id: 257,
+            id: '257',
             name: 'ilClan',
             years: { from: 3151, to: 9999 },
-            factions: new Set<number>(),
-            units: new Set<number>(),
         };
         const noneFaction: Faction = {
             id: MULFACTION_NONE,
@@ -669,18 +662,19 @@ describe('DataService', () => {
             group: 'Inner Sphere' as const,
             img: '',
             eras: {
-                [introEra.id]: new Set<number>([3]),
+                [introEra.id]: new Set<string>(['3']),
             },
         };
-        const noFactionUnit = createEmptyUnit({ mul1id: -1, name: 'No Faction', year: 3030 });
-        const futureNoFactionUnit = createEmptyUnit({ mul1id: -2, name: 'Future No Faction', year: 3151 });
-        const eraBoundaryUnit = createEmptyUnit({ mul1id: -3, name: 'Era Boundary', year: 2570 });
-        const houseUnit = createEmptyUnit({ mul1id: 3, name: 'House Unit', year: 3030 });
+        const noFactionUnit = createEmptyUnit({ mul2id: null, name: 'No Faction', year: 3030 });
+        const futureNoFactionUnit = createEmptyUnit({ mul2id: null, name: 'Future No Faction', year: 3151 });
+        const eraBoundaryUnit = createEmptyUnit({ mul2id: null, name: 'Era Boundary', year: 2570 });
+        const houseUnit = createEmptyUnit({ mul2id: '3', name: 'House Unit', year: 3030 });
 
         unitsCatalogMock.getUnits.and.returnValue([
             noFactionUnit, futureNoFactionUnit, eraBoundaryUnit, houseUnit,
         ]);
         eraIndexMock.getEras.and.returnValue([earlyEra, introEra, openEra]);
+        eraIndexMock.getEraById.and.callFake((id: string) => eraIndexMock.getEras().find((era: Era) => era.id === id));
         factionsCatalogMock.getFactions.and.returnValue([noneFaction, houseFaction]);
         factionsCatalogMock.getFactionById.and.callFake((id: number) => {
             if (id === noneFaction.id) return noneFaction;
@@ -702,7 +696,7 @@ describe('DataService', () => {
         factionsCatalogMock.getFactionById.calls.reset();
         expect(service.getEraById(activeIntro.id)).toBe(activeIntro);
         expect(service.getFactionById(activeHouse.id)).toBe(activeHouse);
-        expect(eraIndexMock.getEraById).not.toHaveBeenCalled();
+        expect(eraIndexMock.getEraById).toHaveBeenCalledOnceWith(activeIntro.id);
         expect(factionsCatalogMock.getFactionById).not.toHaveBeenCalled();
         const index = new MulAvailabilityIndex(
             [noFactionUnit, futureNoFactionUnit, eraBoundaryUnit, houseUnit], activeEras, activeFactions,
@@ -713,7 +707,6 @@ describe('DataService', () => {
         expect(index.getFactionUnitUuids(activeNone.id).has(houseUnit.uuid)).toBeFalse();
         expect(activeNone.eras).toEqual({});
         expect(noneFaction.eras).toEqual({});
-        expect(introEra.units).toEqual(new Set<number>());
         expect(unitSearchIndexServiceMock.prepareCatalogIndexes).toHaveBeenCalledWith(
             [noFactionUnit, futureNoFactionUnit, eraBoundaryUnit, houseUnit],
             activeEras,
@@ -2760,17 +2753,15 @@ describe('DataService', () => {
         expect(service.tagsVersion()).toBe(3);
     });
 
-    it('keeps replacement era/faction membership detached until the same atomic Unit swap', async () => {
+    it('shares static era metadata but publishes replacement membership with the unit swap', async () => {
         const liveIndex = new UnitSearchIndexService();
         unitSearchIndexServiceMock.prepareCatalogIndexes.and.callFake(liveIndex.prepareCatalogIndexes.bind(liveIndex));
         unitSearchIndexServiceMock.commitPreparedCatalogIndexes.and.callFake(liveIndex.commitPreparedCatalogIndexes.bind(liveIndex));
         spyOn(service, 'getMulAvailabilityIndex').and.callFake(() => liveIndex.getMulAvailabilityIndex());
         const era: Era = {
-            id: 1,
+            id: '1',
             name: 'Test era',
             years: { from: 3000, to: 4000 },
-            factions: new Set<number>(),
-            units: new Set<number>(),
         };
         const none: Faction = {
             id: MULFACTION_NONE,
@@ -2781,23 +2772,21 @@ describe('DataService', () => {
         };
         eraIndexMock.getEras.and.returnValue([era]);
         factionsCatalogMock.getFactions.and.returnValue([none]);
-        const unitsA = [createEmptyUnit({ mul1id: 101, name: 'A', year: 3100 })];
+        const unitsA = [createEmptyUnit({ mul2id: '101', name: 'A', year: 3100 })];
         unitsCatalogMock.getUnits.and.returnValue(unitsA);
         await service.initialize();
         await waitForUnitCatalogSettlement(service);
         const activeEra = service.getEras()[0]!;
         const activeFaction = service.getFactions()[0]!;
-        expect(activeEra).not.toBe(era);
+        expect(activeEra).toBe(era);
         expect(activeFaction).not.toBe(none);
-        expect(activeEra.units).toEqual(new Set<number>());
         expect(service.getMulAvailabilityIndex().getFactionEraUnitUuids(none.id, era.id)).toEqual(new Set([unitsA[0].uuid]));
         expect(activeFaction.eras).toEqual({});
-        expect(era.units).toEqual(new Set());
         expect(none.eras[1]).toBeUndefined();
 
         const unitsB = [
             ...unitsA,
-            createEmptyUnit({ mul1id: 202, name: 'B', year: 3200 }),
+            createEmptyUnit({ mul2id: '202', name: 'B', year: 3200 }),
         ];
         let finishFinalize!: (value: boolean) => void;
         unitsCatalogMock.finalizePendingActivation.and.callFake((revision: number) => revision === 2
@@ -2816,24 +2805,22 @@ describe('DataService', () => {
         // candidate waits at its durable pointer fence.
         expect(service.getEras()[0]).toBe(activeEra);
         expect(service.getFactions()[0]).toBe(activeFaction);
-        expect(activeEra.units).toEqual(new Set<number>());
         expect(service.getMulAvailabilityIndex().getFactionEraUnitUuids(none.id, era.id)).toEqual(new Set([unitsA[0].uuid]));
         expect(activeFaction.eras).toEqual({});
         const preparedArgs = unitSearchIndexServiceMock.prepareCatalogIndexes.calls.mostRecent().args;
-        expect(preparedArgs[1][0]).not.toBe(era);
+        expect(preparedArgs[1][0]).toBe(activeEra);
         expect(preparedArgs[2][0]).not.toBe(none);
-        expect(preparedArgs[1][0].units).toEqual(new Set<number>());
         const preparedIndex = unitSearchIndexServiceMock.prepareCatalogIndexes.calls.mostRecent().returnValue.factionEraSnapshot;
         expect(preparedIndex.getFactionEraUnitUuids(none.id, era.id)).toEqual(new Set(unitsB.map(unit => unit.uuid)));
+        expect(preparedIndex.getEraUnitUuids(era.id)).toEqual(new Set(unitsB.map(unit => unit.uuid)));
+        expect(service.getMulAvailabilityIndex().getEraUnitUuids(era.id)).toEqual(new Set([unitsA[0].uuid]));
 
         finishFinalize(true);
         await waitForUnitCatalogSettlement(service);
-        expect(service.getEras()[0]).not.toBe(activeEra);
+        expect(service.getEras()[0]).toBe(activeEra);
         expect(service.getFactions()[0]).not.toBe(activeFaction);
-        expect(service.getEras()[0].units).toEqual(new Set<number>());
         expect(service.getMulAvailabilityIndex()).toBe(preparedIndex);
         expect(service.getFactionById(MULFACTION_NONE)?.eras).toEqual({});
-        expect(era.units).toEqual(new Set());
         expect(none.eras[1]).toBeUndefined();
     });
 

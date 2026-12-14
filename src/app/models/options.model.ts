@@ -18,7 +18,7 @@ export const OPTION_VALUES = {
     unitDisplayName: ['chassisModel', 'alias', 'both'],
     displayUnitNameFormat: ['innerSphereClan', 'clanInnerSphere', 'innerSphereOnly', 'clanOnly'],
     gameSystem: [GameSystem.CBT, GameSystem.AS],
-    availabilitySource: ['mul', 'megamek'],
+    availabilitySource: ['mul', 'megamek', 'mul1'],
     forceViewerBVPVDisplay: ['adjustedPostSkill', 'adjustedPreSkill', 'both'],
     forceViewerBVPVDisplayDamage: ['damaged', 'pristine'],
     recordSheetDoubleTapZoomReset: ['disabled', 'fit-to-screen', 'full-width', 'contextual'],

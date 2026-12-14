@@ -80,8 +80,8 @@ describe('force organization metadata', () => {
     });
 
     it('prefers each saved era start over that force’s unit years and uses the latest reference in a collection', () => {
-        const early: Era = { id: 1, name: 'Early', years: { from: 2800, to: 3049 }, factions: [], units: [] };
-        const later: Era = { id: 2, name: 'Later', years: { from: 3050 }, factions: [], units: [] };
+        const early: Era = { id: '1', name: 'Early', years: { from: 2800, to: 3049 } };
+        const later: Era = { id: '2', name: 'Later', years: { from: 3050 } };
         const entry = force('early', innerSphere);
         entry.era = early;
         entry.groups[0].units[0].unit!.year = 3100;

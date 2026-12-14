@@ -6,6 +6,6 @@ export interface ForceLoadingProgress {
     readonly instanceId: string;
     readonly name?: string;
     readonly factionId?: number;
-    readonly eraId?: number;
+    readonly eraId?: string;
     readonly status: 'pending' | 'loading' | 'loaded' | 'failed';
 }

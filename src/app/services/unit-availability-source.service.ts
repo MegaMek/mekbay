@@ -8,6 +8,7 @@ import type { Era } from '../models/eras.model';
 import type { Faction } from '../models/factions.model';
 import { isMegaMekFactionActiveInYearRange } from '../models/megamek/factions.model';
 import {
+    type MegaMekWeightedAvailabilityRecord,
     type MegaMekAvailabilityFromFilter,
     MEGAMEK_AVAILABILITY_UNKNOWN_SCORE,
     MEGAMEK_AVAILABILITY_UNKNOWN,
@@ -30,19 +31,19 @@ import { OptionsService } from './options.service';
 import type { UnitUuid } from './unit-catalog/unit-catalog.types';
 
 interface MegaMekUnitAvailabilityEntry {
-    eraId: number;
+    eraId: string;
     factionId: number;
     requisition: number;
     salvage: number;
 }
 
 interface MulMembershipPair {
-    eraId: number;
+    eraId: string;
     factionId: number;
 }
 
 export interface MegaMekAvailabilityFilterContext {
-    eraIds?: ReadonlySet<number>;
+    eraIds?: ReadonlySet<string>;
     factionIds?: ReadonlySet<number>;
     availabilityFrom?: ReadonlySet<MegaMekAvailabilityFrom>;
     availabilityRarities?: ReadonlySet<MegaMekPositiveAvailabilityRarity>;
@@ -59,8 +60,8 @@ export interface MegaMekUnitAvailabilityDetail {
 }
 
 interface MegaMekScopedMatchHandlers {
-    pair: (eraId: number, factionId: number) => boolean;
-    era: (eraId: number) => boolean;
+    pair: (eraId: string, factionId: number) => boolean;
+    era: (eraId: string) => boolean;
     faction: (factionId: number) => boolean;
     any: () => boolean;
 }
@@ -93,7 +94,6 @@ function addUnitKeys<K extends string>(target: Set<K>, source: ReadonlySet<K> | 
     }
 }
 
-
 @Injectable({
     providedIn: 'root'
 })
@@ -101,17 +101,15 @@ export class UnitAvailabilitySourceService {
     private readonly dataService = inject(DataService);
     private readonly optionsService = inject(OptionsService);
 
-    private mulCacheVersion = -1;
-
     private megaMekIndexVersion = '';
-    private megaMekExtinctEraUnitIds = new Map<number, Set<AvailabilityUnitKey>>();
+    private megaMekExtinctEraUnitIds = new Map<string, Set<AvailabilityUnitKey>>();
     private megaMekAvailabilityEntriesByUnitKey = new Map<AvailabilityUnitKey, readonly MegaMekUnitAvailabilityEntry[]>();
     private megaMekAllUnitIds = new Set<AvailabilityUnitKey>();
-    private megaMekKnownUnitIds = new Set<AvailabilityUnitKey>();
+    private megaMekRecordsByUnitKey = new Map<AvailabilityUnitKey, MegaMekWeightedAvailabilityRecord>();
     private megaMekMembershipUnitIds = new Set<AvailabilityUnitKey>();
-    private megaMekMembershipUnitIdsByEra = new Map<number, Set<AvailabilityUnitKey>>();
+    private megaMekMembershipUnitIdsByEra = new Map<string, Set<AvailabilityUnitKey>>();
     private megaMekMembershipUnitIdsByFaction = new Map<number, Set<AvailabilityUnitKey>>();
-    private megaMekMembershipUnitIdsByEraAndFaction = new Map<number, Map<number, Set<AvailabilityUnitKey>>>();
+    private megaMekMembershipUnitIdsByEraAndFaction = new Map<string, Map<number, Set<AvailabilityUnitKey>>>();
     private megaMekExtinctAllUnitIds = new Set<AvailabilityUnitKey>();
     private megaMekScopedUnitIdCache = new Map<string, ReadonlySet<AvailabilityUnitKey>>();
     private megaMekScopedUnitScoreCache = new Map<string, Map<AvailabilityUnitKey, number>>();
@@ -121,10 +119,8 @@ export class UnitAvailabilitySourceService {
     private unknownMulPairsByUnitKey = new Map<AvailabilityUnitKey, MulMembershipPair[]>();
 
     public getVisibleEraUnitIds(era: Era, availabilitySource?: AvailabilitySource): Set<string> {
-        this.ensureMulCacheVersion();
-
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            return new Set(this.getMulVisibleEraUnitIds(era));
+            return new Set(this.dataService.getMulAvailabilityIndex(availabilitySource).getEraUnitUuids(era.id));
         }
 
         return new Set(this.getMegaMekMembershipUnitIds({
@@ -137,10 +133,8 @@ export class UnitAvailabilitySourceService {
         era: Era,
         availabilitySource?: AvailabilitySource,
     ): Set<string> {
-        this.ensureMulCacheVersion();
-
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            return new Set(this.getMulFactionEraUnitIds(faction, era.id));
+            return new Set(this.dataService.getMulAvailabilityIndex(availabilitySource).getFactionEraUnitUuids(faction.id, era.id));
         }
 
         return new Set(this.getMegaMekMembershipUnitIds({
@@ -151,18 +145,11 @@ export class UnitAvailabilitySourceService {
 
     public getFactionUnitIds(
         faction: Faction,
-        contextEraIds?: ReadonlySet<number>,
+        contextEraIds?: ReadonlySet<string>,
         availabilitySource?: AvailabilitySource,
     ): Set<string> {
-        this.ensureMulCacheVersion();
-        const singleEraId = this.getSingleScopedEraId(contextEraIds);
-
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            if (singleEraId !== null) {
-                return new Set(this.getMulFactionEraUnitIds(faction, singleEraId));
-            }
-
-            return new Set(this.getMulFactionUnitIds(faction, contextEraIds));
+            return new Set(this.dataService.getMulAvailabilityIndex(availabilitySource).getFactionUnitUuids(faction.id, contextEraIds));
         }
 
         return new Set(this.getMegaMekMembershipUnitIds({
@@ -176,9 +163,9 @@ export class UnitAvailabilitySourceService {
         eras: readonly Era[],
         availabilitySource?: AvailabilitySource,
     ): ForceAvailabilityContext {
-        const resolvedSource = availabilitySource ?? this.optionsService.options().availabilitySource;
+        const resolvedSource = availabilitySource ?? this.source;
         if (resolvedSource !== 'megamek') {
-            return createMulForceAvailabilityContext(this.dataService.getMulAvailabilityIndex(), units);
+            return createMulForceAvailabilityContext(this.dataService.getMulAvailabilityIndex(resolvedSource), units);
         }
 
         const distinctUnitsByKey = new Map<AvailabilityUnitKey, Pick<UnitSummary, 'uuid' | 'name' | 'isCustom'>>();
@@ -188,9 +175,9 @@ export class UnitAvailabilitySourceService {
             }
         }
 
-        const visibleUnitIdsByEra = new Map<number, Set<AvailabilityUnitKey>>();
-        const factionEraUnitIds = new Map<number, Map<number, Set<AvailabilityUnitKey>>>();
-        const availableEraIdsByUnitKey = new Map<AvailabilityUnitKey, Set<number>>();
+        const visibleUnitIdsByEra = new Map<string, Set<AvailabilityUnitKey>>();
+        const factionEraUnitIds = new Map<number, Map<string, Set<AvailabilityUnitKey>>>();
+        const availableEraIdsByUnitKey = new Map<AvailabilityUnitKey, Set<string>>();
 
         for (const unit of distinctUnitsByKey.values()) {
             const availabilityRecord = this.dataService.getMegaMekAvailabilityRecordForUnit(unit);
@@ -198,14 +185,9 @@ export class UnitAvailabilitySourceService {
                 continue;
             }
 
-            const availableEraIds = new Set<number>();
+            const availableEraIds = new Set<string>();
 
-            for (const [eraIdText, eraAvailability] of Object.entries(availabilityRecord.e)) {
-                const eraId = Number(eraIdText);
-                if (Number.isNaN(eraId)) {
-                    continue;
-                }
-
+            for (const [eraId, eraAvailability] of Object.entries(availabilityRecord.e)) {
                 let isVisibleInEra = false;
                 for (const [factionIdText, value] of Object.entries(eraAvailability)) {
                     const factionId = Number(factionIdText);
@@ -217,7 +199,7 @@ export class UnitAvailabilitySourceService {
                     const eraUnitIdsByFaction = getOrCreateMapValue(
                         factionEraUnitIds,
                         factionId,
-                        () => new Map<number, Set<AvailabilityUnitKey>>(),
+                        () => new Map<string, Set<AvailabilityUnitKey>>(),
                     );
                     getOrCreateMapValue(eraUnitIdsByFaction, eraId, () => new Set<AvailabilityUnitKey>()).add(unit.uuid);
                 }
@@ -235,7 +217,7 @@ export class UnitAvailabilitySourceService {
             }
         }
 
-        const extinctUnitIdsByEra = new Map<number, Set<AvailabilityUnitKey>>();
+        const extinctUnitIdsByEra = new Map<string, Set<AvailabilityUnitKey>>();
         for (const [unitKey, availableEraIds] of availableEraIdsByUnitKey.entries()) {
             let wasPreviouslyAvailable = false;
 
@@ -305,7 +287,7 @@ export class UnitAvailabilitySourceService {
         availabilitySource?: AvailabilitySource,
     ): boolean {
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            return this.dataService.getMulAvailabilityIndex().factionExistsInEra(faction.id, era.id);
+            return this.dataService.getMulAvailabilityIndex(availabilitySource).factionExistsInEra(faction.id, era.id);
         }
 
         if (faction.id === MULFACTION_EXTINCT) {
@@ -326,10 +308,9 @@ export class UnitAvailabilitySourceService {
 
     public unitBelongsToEra(unit: UnitSummary, era: Era, availabilitySource?: AvailabilitySource): boolean {
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            return this.dataService.getMulAvailabilityIndex().getEraUnitUuids(era.id).has(unit.uuid);
+            return this.dataService.getMulAvailabilityIndex(availabilitySource).getEraUnitUuids(era.id).has(unit.uuid);
         }
 
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         return this.getMegaMekEntries(unit.uuid).some((entry) => (
@@ -340,14 +321,13 @@ export class UnitAvailabilitySourceService {
     public unitBelongsToFaction(
         unit: UnitSummary,
         faction: Faction,
-        contextEraIds?: ReadonlySet<number>,
+        contextEraIds?: ReadonlySet<string>,
         availabilitySource?: AvailabilitySource,
     ): boolean {
         if (!this.useMegaMekAvailability(availabilitySource)) {
-            return this.dataService.getMulAvailabilityIndex().unitBelongsToFaction(unit.uuid, faction.id, contextEraIds);
+            return this.dataService.getMulAvailabilityIndex(availabilitySource).unitBelongsToFaction(unit.uuid, faction.id, contextEraIds);
         }
 
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (faction.id === MULFACTION_EXTINCT) {
@@ -371,11 +351,38 @@ export class UnitAvailabilitySourceService {
         ));
     }
 
+    public unitIsUnique(
+        unit: Pick<UnitSummary, 'uuid'>,
+        context: MegaMekAvailabilityFilterContext,
+        matchesRat?: (eraId: string, factionId?: number) => boolean,
+    ): boolean {
+        const source = this.source;
+        const index = this.dataService.getMulAvailabilityIndex(source);
+        const pairs = index.getUniqueMemberships(unit.uuid);
+        if (!pairs.length) return false;
+        const rat = source === 'megamek' ? this.getMegaMekAvailabilityEntries(unit) : undefined;
+        return pairs.some(({ eraId, factionId }) => {
+            if (context.eraIds && !context.eraIds.has(eraId)) return false;
+            if (source === 'mul1') {
+                // The original flag only describes the era. Check co-listed factions in that same era.
+                if (!context.factionIds) return matchesRat?.(eraId) ?? true;
+                for (const id of context.factionIds) {
+                    if (index.getFactionEraUnitUuids(id, eraId).has(unit.uuid)
+                        && (!matchesRat || matchesRat(eraId, id))) return true;
+                }
+                return false;
+            }
+            if (context.factionIds && !context.factionIds.has(factionId)) return false;
+            if (matchesRat && !matchesRat(eraId, factionId)) return false;
+            return !rat || rat.some(entry => entry.eraId === eraId && entry.factionId === factionId
+                && this.entryHasAnyAvailability(entry));
+        });
+    }
+
     public unitMatchesMegaMekMembership(
         unit: Pick<UnitSummary, 'uuid'>,
         context?: MegaMekAvailabilityFilterContext,
     ): boolean {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
@@ -405,11 +412,10 @@ export class UnitAvailabilitySourceService {
     public getMegaMekAvailabilityScoreResolver(
         context?: MegaMekAvailabilityFilterContext,
     ): (unit: Pick<UnitSummary, 'uuid'>) => number {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
-            return (unit: Pick<UnitSummary, 'uuid'>): number => this.megaMekKnownUnitIds.has(unit.uuid)
+            return (unit: Pick<UnitSummary, 'uuid'>): number => this.megaMekRecordsByUnitKey.has(unit.uuid)
                 ? 0
                 : MEGAMEK_AVAILABILITY_UNKNOWN_SCORE;
         }
@@ -430,16 +436,14 @@ export class UnitAvailabilitySourceService {
     }
 
     public unitHasMegaMekAvailability(unit: UnitSummary): boolean {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
-        return this.megaMekKnownUnitIds.has(unit.uuid);
+        return this.megaMekRecordsByUnitKey.has(unit.uuid);
     }
 
     public getMegaMekAvailabilityUnitIds(
         context?: MegaMekAvailabilityFilterContext,
     ): ReadonlySet<AvailabilityUnitKey> {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
@@ -455,7 +459,6 @@ export class UnitAvailabilitySourceService {
     public getMegaMekMembershipUnitIds(
         context?: MegaMekAvailabilityFilterContext,
     ): ReadonlySet<AvailabilityUnitKey> {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
@@ -525,7 +528,6 @@ export class UnitAvailabilitySourceService {
         rarity: MegaMekAvailabilityRarity,
         context?: MegaMekAvailabilityFilterContext,
     ): ReadonlySet<AvailabilityUnitKey> {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
@@ -541,7 +543,6 @@ export class UnitAvailabilitySourceService {
     public getMegaMekUnknownUnitIds(
         context?: MegaMekAvailabilityFilterContext,
     ): ReadonlySet<AvailabilityUnitKey> {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         if (this.hasEmptyMegaMekScope(context)) {
@@ -574,7 +575,6 @@ export class UnitAvailabilitySourceService {
         availabilityFromName: string,
         context?: MegaMekAvailabilityFilterContext,
     ): (unit: Pick<UnitSummary, 'uuid'>) => boolean {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
         if (this.hasEmptyMegaMekScope(context)) {
             return () => false;
@@ -598,7 +598,6 @@ export class UnitAvailabilitySourceService {
         rarityName: string,
         context?: MegaMekAvailabilityFilterContext,
     ): (unit: Pick<UnitSummary, 'uuid'>) => boolean {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
         if (this.hasEmptyMegaMekScope(context)) {
             return () => false;
@@ -618,7 +617,6 @@ export class UnitAvailabilitySourceService {
         unit: Pick<UnitSummary, 'uuid'>,
         context?: MegaMekAvailabilityFilterContext,
     ): readonly MegaMekUnitAvailabilityEntry[] {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
 
         return this.getMegaMekEntries(unit.uuid, context);
@@ -626,55 +624,26 @@ export class UnitAvailabilitySourceService {
 
     /** The unit's MUL faction-era memberships that MegaMek has no entry for. */
     public getUnknownMulPairs(unit: Pick<UnitSummary, 'uuid'>): readonly MulMembershipPair[] {
-        this.ensureMulCacheVersion();
         this.ensureMegaMekIndexes();
         this.ensureMulBridge();
 
         return this.unknownMulPairsByUnitKey.get(unit.uuid) ?? [];
     }
 
-    public useMegaMekAvailability(availabilitySource?: AvailabilitySource): boolean {
-        return (availabilitySource ?? this.optionsService.options().availabilitySource) === 'megamek';
+    public get source(): AvailabilitySource {
+        return this.optionsService.options().availabilitySource;
+    }
+
+    public useMegaMekAvailability(availabilitySource: AvailabilitySource = this.source): boolean {
+        return availabilitySource === 'megamek';
     }
 
     private useAllScopedMegaMekAvailabilityOptions(): boolean {
         return this.optionsService.options().megaMekAvailabilityFiltersUseAllScopedOptions;
     }
 
-    private ensureMulCacheVersion(): void {
-        const nextVersion = this.dataService.searchCorpusVersion();
-        if (this.mulCacheVersion === nextVersion) {
-            return;
-        }
-
-        this.mulCacheVersion = nextVersion;
-        this.megaMekIndexVersion = '';
-        this.resetMegaMekIndexes();
-    }
-
-    private getMulVisibleEraUnitIds(era: Era): ReadonlySet<string> {
-        return this.dataService.getMulAvailabilityIndex().getEraUnitUuids(era.id);
-    }
-
-    private getSingleScopedEraId(contextEraIds?: ReadonlySet<number>): number | null {
-        if (!contextEraIds || contextEraIds.size !== 1) {
-            return null;
-        }
-
-        const firstEntry = contextEraIds.values().next();
-        return firstEntry.done ? null : firstEntry.value;
-    }
-
-    private getMulFactionEraUnitIds(faction: Faction, eraId: number): ReadonlySet<string> {
-        return this.dataService.getMulAvailabilityIndex().getFactionEraUnitUuids(faction.id, eraId);
-    }
-
-    private getMulFactionUnitIds(faction: Faction, contextEraIds?: ReadonlySet<number>): ReadonlySet<string> {
-        return this.dataService.getMulAvailabilityIndex().getFactionUnitUuids(faction.id, contextEraIds);
-    }
-
     private ensureMegaMekIndexes(): void {
-        const nextIndexVersion = `${this.dataService.searchCorpusVersion()}:${this.dataService.megaMekAvailabilityVersion()}`;
+        const nextIndexVersion = `${this.source}:${this.dataService.searchCorpusVersion()}:${this.dataService.megaMekAvailabilityVersion()}`;
         if (this.megaMekIndexVersion === nextIndexVersion) {
             return;
         }
@@ -683,35 +652,27 @@ export class UnitAvailabilitySourceService {
         this.resetMegaMekIndexes();
 
         const units = this.dataService.getUnits();
-        const availableUnitIdsByEra = new Map<number, Set<AvailabilityUnitKey>>();
 
         for (const unit of units) {
             this.megaMekAllUnitIds.add(unit.uuid);
-
 
             const availabilityRecord = this.dataService.getMegaMekAvailabilityRecordForUnit(unit);
             if (!availabilityRecord) {
                 continue;
             }
 
-            this.megaMekKnownUnitIds.add(unit.uuid);
+            this.megaMekRecordsByUnitKey.set(unit.uuid, availabilityRecord);
 
             const unitKey = unit.uuid;
             const entries: MegaMekUnitAvailabilityEntry[] = [];
 
-            for (const [eraIdText, eraAvailability] of Object.entries(availabilityRecord.e)) {
-                const eraId = Number(eraIdText);
-                if (Number.isNaN(eraId)) {
-                    continue;
-                }
-
-                for (const [factionIdText, weights] of Object.entries(eraAvailability)) {
+            for (const [eraId, eraAvailability] of Object.entries(availabilityRecord.e)) {
+                for (const [factionIdText, value] of Object.entries(eraAvailability)) {
                     const factionId = Number(factionIdText);
                     if (Number.isNaN(factionId) || factionId === MULFACTION_EXTINCT) {
                         continue;
                     }
 
-                    const value = [weights[0] ?? 0, weights[1] ?? 0] as const;
                     entries.push({
                         eraId,
                         factionId,
@@ -719,8 +680,7 @@ export class UnitAvailabilitySourceService {
                         salvage: value[1],
                     });
 
-                    if (isMegaMekAvailabilityValueAvailable(value as [number, number])) {
-                        getOrCreateMapValue(availableUnitIdsByEra, eraId, () => new Set<AvailabilityUnitKey>()).add(unitKey);
+                    if (isMegaMekAvailabilityValueAvailable(value)) {
                         this.megaMekMembershipUnitIds.add(unitKey);
                         getOrCreateMapValue(
                             this.megaMekMembershipUnitIdsByEra,
@@ -751,10 +711,10 @@ export class UnitAvailabilitySourceService {
             }
         }
 
-        this.buildMegaMekExtinctIndexes(availableUnitIdsByEra);
+        this.buildMegaMekExtinctIndexes(this.megaMekMembershipUnitIdsByEra);
     }
 
-    private buildMegaMekExtinctIndexes(availableUnitIdsByEra: ReadonlyMap<number, ReadonlySet<AvailabilityUnitKey>>): void {
+    private buildMegaMekExtinctIndexes(availableUnitIdsByEra: ReadonlyMap<string, ReadonlySet<AvailabilityUnitKey>>): void {
         const previouslyAvailableUnitIds = new Set<AvailabilityUnitKey>();
         this.megaMekExtinctAllUnitIds.clear();
 
@@ -805,54 +765,20 @@ export class UnitAvailabilitySourceService {
     }
 
     private matchesMulMembershipScope(
-        unitId: string | null | undefined,
+        unitId: AvailabilityUnitKey | null | undefined,
         context?: MegaMekAvailabilityFilterContext,
     ): boolean {
         if (unitId == null) {
             return false;
         }
 
-        const unitKey = unitId;
+        const index = this.dataService.getMulAvailabilityIndex();
         return this.matchesMegaMekScope(context, {
-            pair: (eraId, factionId) => this.getMulFactionEraUnitIdsById(factionId, eraId).has(unitKey),
-            era: (eraId) => this.getMulVisibleEraUnitIdsById(eraId).has(unitKey),
-            faction: (factionId) => this.getMulFactionUnitIdsById(factionId).has(unitKey),
+            pair: (eraId, factionId) => index.getFactionEraUnitUuids(factionId, eraId).has(unitId),
+            era: (eraId) => index.getEraUnitUuids(eraId).has(unitId),
+            faction: (factionId) => index.getFactionUnitUuids(factionId).has(unitId),
             any: () => true,
         });
-    }
-
-    private getMulVisibleEraUnitIdsById(eraId: number): ReadonlySet<string> {
-        const era = this.dataService.getEras().find((candidate) => candidate.id === eraId);
-        if (era) {
-            const visibleUnitIds = this.getMulVisibleEraUnitIds(era);
-            const eraUnitCount = Array.isArray(era.units)
-                ? era.units.length
-                : era.units.size;
-            if (visibleUnitIds.size > 0 || eraUnitCount > 0) {
-                return visibleUnitIds;
-            }
-        }
-
-        const unitIds = new Set<string>();
-        for (const faction of this.dataService.getFactions()) {
-            if (faction.id === MULFACTION_EXTINCT) {
-                continue;
-            }
-
-            addUnitKeys(unitIds, this.getMulFactionEraUnitIds(faction, eraId));
-        }
-
-        return unitIds;
-    }
-
-    private getMulFactionEraUnitIdsById(factionId: number, eraId: number): ReadonlySet<string> {
-        const faction = this.dataService.getFactionById(factionId);
-        return faction ? this.getMulFactionEraUnitIds(faction, eraId) : new Set<string>();
-    }
-
-    private getMulFactionUnitIdsById(factionId: number): ReadonlySet<string> {
-        const faction = this.dataService.getFactionById(factionId);
-        return faction ? this.getMulFactionUnitIds(faction) : new Set<string>();
     }
 
     /**
@@ -864,31 +790,27 @@ export class UnitAvailabilitySourceService {
             return;
         }
 
-        this.mulBridgeReady = true;
+        const index = this.dataService.getMulAvailabilityIndex();
         for (const [unitKey, entries] of this.megaMekAvailabilityEntriesByUnitKey) {
-            const entriesInMul = entries.filter((entry) => (
-                this.getMulFactionEraUnitIdsById(entry.factionId, entry.eraId).has(unitKey)
-            ));
-            if (entriesInMul.length > 0) {
-                this.megaMekEntriesInMulByUnitKey.set(unitKey, entriesInMul);
-            }
+            const entriesInMul = entries.filter(({ eraId, factionId }) =>
+                index.getFactionEraUnitUuids(factionId, eraId).has(unitKey));
+            if (entriesInMul.length) this.megaMekEntriesInMulByUnitKey.set(unitKey, entriesInMul);
         }
 
-        const index = this.dataService.getMulAvailabilityIndex();
+        // A zero-weight entry is known. Only an absent RAT entry is Unknown.
         const eras = this.dataService.getEras();
-        for (const faction of this.dataService.getFactions()) {
-            if (faction.id === MULFACTION_EXTINCT) continue;
-            for (const era of eras) {
-                for (const unitKey of index.getFactionEraUnitUuids(faction.id, era.id)) {
-                    const hasEntry = this.megaMekEntriesInMulByUnitKey.get(unitKey)
-                        ?.some((entry) => entry.eraId === era.id && entry.factionId === faction.id);
-                    if (!hasEntry) {
-                        getOrCreateMapValue(this.unknownMulPairsByUnitKey, unitKey, () => [])
-                            .push({ eraId: era.id, factionId: faction.id });
+        for (const { id: factionId } of this.dataService.getFactions()) {
+            if (factionId === MULFACTION_EXTINCT) continue;
+            for (const { id: eraId } of eras) {
+                const pair = { eraId, factionId };
+                for (const unitKey of index.getFactionEraUnitUuids(factionId, eraId)) {
+                    if (this.megaMekRecordsByUnitKey.get(unitKey)?.e[eraId]?.[factionId] === undefined) {
+                        getOrCreateMapValue(this.unknownMulPairsByUnitKey, unitKey, () => []).push(pair);
                     }
                 }
             }
         }
+        this.mulBridgeReady = true;
     }
 
     private buildMegaMekScopedCacheKey(
@@ -897,7 +819,7 @@ export class UnitAvailabilitySourceService {
         extras: string[] = [],
     ): string {
         const eraKey = context?.eraIds
-            ? [...context.eraIds].sort((left, right) => left - right).join(',')
+            ? [...context.eraIds].sort().join(',')
             : '*';
         const factionKey = context?.factionIds
             ? [...context.factionIds].sort((left, right) => left - right).join(',')
@@ -1007,7 +929,7 @@ export class UnitAvailabilitySourceService {
         unitKey: AvailabilityUnitKey,
         context?: MegaMekAvailabilityFilterContext,
     ): boolean {
-        if (!this.megaMekKnownUnitIds.has(unitKey)) {
+        if (!this.megaMekRecordsByUnitKey.has(unitKey)) {
             return false;
         }
 
@@ -1024,7 +946,7 @@ export class UnitAvailabilitySourceService {
         unitKey: AvailabilityUnitKey,
         context?: MegaMekAvailabilityFilterContext,
     ): boolean {
-        const hasMegaMekRecord = this.megaMekKnownUnitIds.has(unitKey);
+        const hasMegaMekRecord = this.megaMekRecordsByUnitKey.has(unitKey);
         const hasScopedMembershipFilters = context?.eraIds !== undefined || context?.factionIds !== undefined;
         if (!context?.bridgeThroughMulMembership) {
             return !hasScopedMembershipFilters && !hasMegaMekRecord;
@@ -1044,7 +966,7 @@ export class UnitAvailabilitySourceService {
         this.megaMekExtinctEraUnitIds.clear();
         this.megaMekAvailabilityEntriesByUnitKey.clear();
         this.megaMekAllUnitIds.clear();
-        this.megaMekKnownUnitIds.clear();
+        this.megaMekRecordsByUnitKey.clear();
         this.megaMekMembershipUnitIds.clear();
         this.megaMekMembershipUnitIdsByEra.clear();
         this.megaMekMembershipUnitIdsByFaction.clear();
@@ -1235,7 +1157,7 @@ export class UnitAvailabilitySourceService {
 
     private matchesMegaMekAvailabilityForPair(
         entries: readonly MegaMekUnitAvailabilityEntry[],
-        eraId: number,
+        eraId: string,
         factionId: number,
         predicate: (entry: MegaMekUnitAvailabilityEntry) => boolean,
     ): boolean {
@@ -1253,7 +1175,7 @@ export class UnitAvailabilitySourceService {
 
     private matchesMegaMekAvailabilityForEra(
         entries: readonly MegaMekUnitAvailabilityEntry[],
-        eraId: number,
+        eraId: string,
         predicate: (entry: MegaMekUnitAvailabilityEntry) => boolean,
     ): boolean {
         return entries.some((entry) => entry.eraId === eraId && predicate(entry));

@@ -113,7 +113,7 @@ describe('AmmoLoadoutPanelComponent', () => {
                     ammo: { type: 'AC', rackSize: 20, shots: 5 },
                 });
                 const era: Era | null = period === 'unrestricted' ? null : {
-                    id: 1, name: 'Test Era', factions: [], units: [],
+                    id: '1', name: 'Test Era',
                     years: period === 'future' ? { from: 2500, to: 2600 } : { from: 2900, to: 3000 },
                 };
                 const rows = ['LT', 'RT'].map(location => ammoRow(`ammo:${location}`, location, 5, 'available', {

@@ -406,17 +406,22 @@ export class OptionsDialogComponent {
     }
 
     async onAvailabilitySourceChange(event: Event) {
-        const value = (event.target as HTMLSelectElement).value as AvailabilitySource;
-
-        if (value === 'megamek' && this.dataService.isDataReady()) {
-            const ready = await this.dataService.ensureMegaMekAvailabilityCatalogInitialized();
-            if (!ready) {
+        const select = event.target as HTMLSelectElement;
+        const value = select.value as AvailabilitySource;
+        select.disabled = true;
+        try {
+            if (value === 'megamek' && this.dataService.isDataReady()
+                && !await this.dataService.ensureMegaMekAvailabilityCatalogInitialized()) {
                 this.toastService.showToast('MegaMek availability data could not be loaded.', 'error');
                 return;
             }
+            await this.optionsService.setOption('availabilitySource', value);
+        } catch {
+            this.toastService.showToast('Could not change the availability source.', 'error');
+        } finally {
+            select.value = this.optionsService.options().availabilitySource;
+            select.disabled = false;
         }
-
-        this.optionsService.setOption('availabilitySource', value);
     }
 
     onMegaMekAvailabilityFiltersUseAllScopedOptionsChange(event: Event) {

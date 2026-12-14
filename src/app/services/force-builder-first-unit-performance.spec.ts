@@ -27,26 +27,25 @@ describe('ForceWorkspaceCommandsService first-unit work bounds', () => {
 
   it('adds a first unit without enumerating the full MUL faction membership', async () => {
     const unit = createEmptyUnit({
-      mul1id: 10_001,
+      mul2id: '10001',
       name: 'Atlas AS7-D',
       chassis: 'Atlas',
       model: 'AS7-D',
       type: 'Mek',
       year: 3025,
     });
-    const membership = new Set(Array.from({ length: 10_001 }, (_, index) => index + 1));
+    const membership = new Set(Array.from({ length: 10_001 }, (_, index) => String(index + 1)));
     let iteratedMemberships = 0;
     const originalIterator = membership[Symbol.iterator].bind(membership);
-    membership[Symbol.iterator] = function* (): SetIterator<number> {
+    membership[Symbol.iterator] = function* (): SetIterator<string> {
       for (const unitId of originalIterator()) {
         iteratedMemberships++;
         yield unitId;
       }
     };
     const era = {
-      id: 100,
+      id: '100',
       name: 'Succession Wars',
-      units: membership,
       years: { from: 2780, to: 3049 },
     } as Era;
     const faction = {

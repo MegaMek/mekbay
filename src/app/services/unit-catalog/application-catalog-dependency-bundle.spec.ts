@@ -43,7 +43,7 @@ function validBundle(): ApplicationCatalogDependencyBundle {
         equipment: { version: '', equipment: {} },
         quirks: { version: '', assetHash: '', quirks: [] },
         sourcebooks: { assetHash: '', sourcebooks: [] },
-        factions: { version: '', assetHash: '', factions: [] },
+        factions: { version: '', assetHash: '', factions: [], availability: { d: [], u: {} } },
         spriteManifest: { manifestDigest: 'AAAAAAAAAAAAAAAAAAAAAAAAAAA', manifestText: '{}' },
     } as unknown as ApplicationCatalogDependencyBundle;
 }

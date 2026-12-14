@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { MUL_AVAILABILITY_FILE } from '../../src/app/models/mulfactions.model';
 
 export interface GeneratedAssetFileInventoryEntry {
   readonly relativePath: string;
@@ -17,6 +18,7 @@ export interface GeneratedAssetPatternInventoryEntry {
 export const GENERATED_ASSET_FILES: readonly GeneratedAssetFileInventoryEntry[] = Object.freeze([
   { relativePath: 'units-manifest.json', required: true, producers: ['scripts/generate-core-unit-assets.ts'] },
   { relativePath: 'units.zip', required: true, producers: ['scripts/generate-core-unit-assets.ts'] },
+  { relativePath: MUL_AVAILABILITY_FILE, required: true, producers: ['scripts/generate-mul-availability.ts'] },
   { relativePath: 'factions-lite.json', required: true, producers: ['scripts/generate-megamek-availability.ts'] },
   { relativePath: 'force-name-words.json', required: true, producers: ['scripts/generate-force-name-words.ts'] },
   { relativePath: 'mulized_availability_weighted.json', required: true, producers: ['scripts/generate-megamek-availability.ts'] },

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { Injectable, signal, inject, DestroyRef, effect } from '@angular/core';
+import { Injectable, signal, inject, DestroyRef, effect, computed } from '@angular/core';
 import type { UnitSummary } from '../models/unit-summary.model';
-import type { Faction, FactionId } from '../models/factions.model';
+import { FACTION_NAME_ALIASES, SAVED_UNIQUE_FACTION, type Faction, type FactionId } from '../models/factions.model';
 import type { Era } from '../models/eras.model';
 import { DbService, type TagData } from './db.service';
 import { TagsService } from './tags.service';
@@ -24,6 +24,10 @@ import { MegaMekAvailabilityCatalogService } from './catalogs/megamek-availabili
 import { MegaMekFactionsCatalogService } from './catalogs/megamek-factions-catalog.service';
 import { MegaMekRulesetsCatalogService } from './catalogs/megamek-rulesets-catalog.service';
 import { EraIndexService } from './era-index.service';
+import type { AvailabilitySource } from '../models/options.model';
+import { MulAvailabilityIndex } from '../utils/mul-availability-index';
+import { OptionsService } from './options.service';
+import { LegacyMulCatalogService } from './catalogs/legacy-mul-catalog.service';
 import { FactionsCatalogService } from './catalogs/mulfactions-catalog.service';
 import { QuirksCatalogService } from './catalogs/quirks-catalog.service';
 import { SarnaPageTitlesCatalogService } from './catalogs/sarna-page-titles-catalog.service';
@@ -89,6 +93,9 @@ export class DataService {
     private equipmentCatalog = inject(EquipmentCatalogService);
     private eraIndex = inject(EraIndexService);
     private factionsCatalog = inject(FactionsCatalogService);
+    private legacyMul = inject(LegacyMulCatalogService);
+    private optionsService = inject(OptionsService);
+    private readonly availabilitySource = computed(() => this.optionsService.options().availabilitySource);
     private megaMekAvailabilityCatalog = inject(MegaMekAvailabilityCatalogService);
     private megaMekFactionsCatalog = inject(MegaMekFactionsCatalogService);
     private megaMekRulesetsCatalog = inject(MegaMekRulesetsCatalogService);
@@ -133,9 +140,7 @@ export class DataService {
     private bufferedPublicTagRefresh = false;
     /** Atomic derived membership projection paired with the visible Unit[] activation. */
     private activeMemberships?: Readonly<{
-        eras: Era[];
         factions: Faction[];
-        erasById: ReadonlyMap<number, Era>;
         factionsById: ReadonlyMap<FactionId, Faction>;
     }>;
 
@@ -327,40 +332,53 @@ export class DataService {
         this.unitRuntimeService.linkEquipmentToUnit(unit, this.getEquipmentRegistry());
     }
 
-    public getMulAvailabilityIndex() {
-        return this.unitSearchIndexService.getMulAvailabilityIndex();
+    private readonly legacyIndex = computed(() => {
+        this.searchCorpusVersion();
+        return new MulAvailabilityIndex(this.getUnits(), this.getEras(), this.legacyMul.getFactions(), 'mul1');
+    });
+
+    public getMulAvailabilityIndex(source: AvailabilitySource = this.availabilitySource()) {
+        return source === 'mul1' ? this.legacyIndex() : this.unitSearchIndexService.getMulAvailabilityIndex();
     }
 
     public getFactions(): Faction[] {
+        if (this.availabilitySource() === 'mul1') return this.legacyMul.getFactions();
         return this.activeMemberships?.factions ?? this.factionsCatalog.getFactions();
     }
 
     public getFactionByName(name: string): Faction | undefined {
-        const canonical = this.factionsCatalog.getFactionByName(name);
-        return canonical === undefined ? undefined : this.getFactionById(canonical.id);
+        const current = this.factionsCatalog.getFactionByName(name);
+        const id = current?.id ?? FACTION_NAME_ALIASES.get(name.toLowerCase());
+        if (this.availabilitySource() === 'mul1') {
+            return this.legacyMul.getFactionByName(name)
+                ?? (id === undefined ? undefined : this.legacyMul.getFactionById(id));
+        }
+        return id === undefined ? undefined : this.getFactionById(id);
     }
 
+    /** Force metadata must survive changing catalogs. Only getFactions() and the active index supply rosters. */
     public getFactionById(id: FactionId): Faction | undefined {
-        const active = this.activeMemberships;
-        return active === undefined
+        const current = this.activeMemberships === undefined
             ? this.factionsCatalog.getFactionById(id)
-            : active.factionsById.get(id);
+            : this.activeMemberships.factionsById.get(id);
+        if (this.availabilitySource() === 'mul1') {
+            const legacy = this.legacyMul.getFactionById(id);
+            if (legacy) return legacy;
+            if (current) return { ...current, eras: {}, unique: undefined };
+        }
+        return current ?? (id === SAVED_UNIQUE_FACTION.id ? SAVED_UNIQUE_FACTION : undefined);
     }
 
     public getEras(): Era[] {
-        return this.activeMemberships?.eras ?? this.eraIndex.getEras();
+        return this.eraIndex.getEras();
     }
 
     public getEraByName(name: string): Era | undefined {
-        const canonical = this.eraIndex.getEraByName(name);
-        return canonical === undefined ? undefined : this.getEraById(canonical.id);
+        return this.eraIndex.getEraByName(name);
     }
 
-    public getEraById(id: number): Era | undefined {
-        const active = this.activeMemberships;
-        return active === undefined
-            ? this.eraIndex.getEraById(id)
-            : active.erasById.get(id);
+    public getEraById(id: string): Era | undefined {
+        return this.eraIndex.getEraById(id);
     }
 
     public getQuirkByName(name: string): Quirk | undefined {
@@ -466,10 +484,10 @@ export class DataService {
         this.catalogActivationFinalizing = true;
         let summaryCommitted = false;
         try {
-            const eras = pending.core.dependencies.eras.eras;
-            const factions = pending.core.dependencies.factions.factions;
+            // Keep the activation detached, but share the immutable MUL2 memberships across custom edits.
+            const eras = this.getEras();
+            const factions = pending.core.dependencies.factions.factions.map(faction => ({ ...faction }));
             const equipmentRegistry = pending.core.dependencies.equipment.registry;
-            const membershipState = this.cloneEraFactionMembershipState(eras, factions);
 
             const runtimePreparationStartedAt = Date.now();
             const runtimeCandidate: PreparedUnitRuntimeCatalog =
@@ -513,7 +531,7 @@ export class DataService {
             await yieldForResponsiveness();
             if (revision < this.queuedUnitCatalogRevision) return;
             const summaryFilterPreparationStartedAt = Date.now();
-            this.unitRuntimeService.postprocessUnits(units, membershipState.eras, { loadTags: false });
+            this.unitRuntimeService.postprocessUnits(units, eras, { loadTags: false });
             this.unitRuntimeService.applyPublicTagsToUnits(units, { rebuildTagSearchIndex: false });
             this.applyBufferedTagRefreshToUnits(units);
             const summaryFilterPreparationMs = Math.max(0, Date.now() - summaryFilterPreparationStartedAt);
@@ -528,8 +546,8 @@ export class DataService {
             const searchCandidate: PreparedUnitSearchIndexes =
                 this.unitSearchIndexService.prepareCatalogIndexes(
                     units,
-                    membershipState.eras,
-                    membershipState.factions,
+                    eras,
+                    factions,
                     equipmentRegistry,
                     pending.customOnly ? this.unitsCatalog.getUnits() : undefined,
                 );
@@ -559,11 +577,9 @@ export class DataService {
             // new summary paired with old memberships, derived fields, or indexes.
             this.unitRuntimeService.commitPreparedRuntimeCatalog(runtimeCandidate);
             this.activeMemberships = Object.freeze({
-                eras: membershipState.eras,
-                factions: membershipState.factions,
-                erasById: new Map(membershipState.eras.map(era => [era.id, era])),
+                factions,
                 factionsById: new Map(
-                    membershipState.factions.map(faction => [faction.id, faction]),
+                    factions.map(faction => [faction.id, faction]),
                 ),
             });
             this.unitSearchIndexService.commitPreparedCatalogIndexes(searchCandidate);
@@ -896,29 +912,6 @@ export class DataService {
             // start remains unavailable until a complete activation wins.
             if (this.appliedUnitCatalogRevision === 0) this.isDataReady.set(false);
         }
-    }
-
-    /** Build derived memberships without mutating a prepared or already-live catalog bundle. */
-    private cloneEraFactionMembershipState(
-        eras: readonly Era[],
-        factions: readonly Faction[],
-    ): { eras: Era[]; factions: Faction[] } {
-        return {
-            eras: eras.map(era => ({
-                ...era,
-                factions: new Set(era.factions),
-                units: new Set(era.units),
-            })),
-            factions: factions.map(faction => ({
-                ...faction,
-                eras: Object.fromEntries(
-                    Object.entries(faction.eras).map(([eraId, units]) => [
-                        eraId,
-                        new Set(units),
-                    ]),
-                ),
-            })),
-        };
     }
 
     /* ----------------------------------------------------------

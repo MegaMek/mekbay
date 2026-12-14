@@ -14,7 +14,7 @@ import { isComponentBackedDropdown, isCountableBackedDropdown, usesIndexedDropdo
 import { sortAvailableDropdownOptions, sortDropdownOptionObjects } from './unit-search-dropdown-sort.util';
 import { AdvFilterType, isFilterRangeValue, normalizeTriStateBooleanFilterValue, type AdvFilterConfig, type AdvFilterOptions, type AdvOptionsTelemetryFilterStage, type AdvOptionsTelemetrySnapshot, type FilterState, type SemanticDisplayItem } from '../services/unit-search-filters.model';
 
-const AVAILABILITY_CASCADE_FILTER_KEYS = new Set(['era', 'faction', 'availabilityFrom', 'availabilityRarity']);
+export const AVAILABILITY_CASCADE_FILTER_KEYS = new Set(['era', 'faction', 'unique', 'availabilityFrom', 'availabilityRarity']);
 
 interface BuildUnitSearchAdvOptionsRequest {
     advancedFilters: readonly AdvFilterConfig[];

@@ -11,5 +11,5 @@ export interface ForceEntryResolver {
     getUnitByIdentifier(identifier: string): UnitSummary | undefined;
     getUnitByUuid(uuid: UnitUuid): UnitSummary | undefined;
     getFactionById(id: number): Faction | undefined;
-    getEraById(id: number): Era | undefined;
+    getEraById(id: string): Era | undefined;
 }

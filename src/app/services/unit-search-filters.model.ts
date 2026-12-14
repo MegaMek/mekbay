@@ -396,6 +396,7 @@ export interface BooleanFilterConfig {
     game?: GameSystem;
     availabilitySources?: readonly AvailabilitySource[];
     booleanSource: BooleanFilterSource;
+    external?: boolean;
 }
 
 /** Semantic-only filter configuration (not shown in UI) */
@@ -463,6 +464,13 @@ export const BOOLEAN_FILTERS: readonly BooleanFilterConfig[] = Object.freeze([
         semanticKey: 'canon',
         label: 'Canon',
         booleanSource: 'boolean',
+    },
+    {
+        key: 'unique',
+        semanticKey: 'unique',
+        label: 'Unique',
+        booleanSource: 'boolean',
+        external: true,
     },
     {
         key: 'published',

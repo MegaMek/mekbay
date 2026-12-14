@@ -20,7 +20,7 @@ export interface ForceQueryParams {
     readonly instance: string | null;
     readonly operation: string | null;
     readonly factionId: FactionId | null;
-    readonly eraId: number | null;
+    readonly eraId: string | null;
 }
 
 export interface UnitShareLinks { readonly httpsUrl: string; readonly appUrl: string; }

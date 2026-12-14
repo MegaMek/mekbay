@@ -2,24 +2,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { GENERAL_FACTIONS } from '../../../models/mulfactions.model';
 import type { TooltipLine } from '../../tooltip/tooltip.component';
 import {
     type MegaMekAvailabilityFrom,
     MEGAMEK_AVAILABILITY_RARITY_OPTIONS,
 } from '../../../models/megamek/availability.model';
 
-export const CATCH_ALL_FACTIONS: Readonly<Record<string, string>> = {
-    'Inner Sphere General': 'Inner Sphere',
-    'IS Clan General': 'IS Clan',
-    'HW Clan General': 'HW Clan',
-    'Periphery General': 'Periphery',
-};
-
 export const PREFIX_CATCH_ALL = 'Star League General';
 export const PREFIX_CATCH_ALL_PREFIX = 'Star League';
 
 export function isCatchAllFaction(name: string): boolean {
-    return CATCH_ALL_FACTIONS[name] !== undefined || name === PREFIX_CATCH_ALL;
+    return GENERAL_FACTIONS[name] !== undefined || name === PREFIX_CATCH_ALL;
 }
 
 export interface FactionMegaMekAvailability {
@@ -43,12 +37,13 @@ export interface FactionAvailabilityItem {
     img: string;
     megaMekAvailability: FactionMegaMekAvailability[];
     megaMekTooltip: TooltipLine[] | null;
+    isUnique?: boolean;
     isCatchAll?: boolean;
     collapsedFactions?: FactionAvailabilityItem[];
 }
 
 export interface FactionAvailability {
-    eraId: number;
+    eraId: string;
     eraName: string;
     eraShortName?: string;
     eraIcon?: string;

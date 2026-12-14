@@ -194,7 +194,7 @@ export class ForceOrgDialogComponent {
     protected readonly sidebarUntaggedFilter = SIDEBAR_FILTER_UNTAGGED;
     protected sidebarFilter = signal<string>(SIDEBAR_FILTER_ALL);
     protected sidebarFactionFilter = signal<number | null>(null);
-    protected sidebarEraFilter = signal<number | null>(null);
+    protected sidebarEraFilter = signal<string | null>(null);
     protected sidebarAnimated = signal(false);
     protected sidebarLoading = signal(false);
     protected sidebarComplete = signal(false);
@@ -811,7 +811,7 @@ export class ForceOrgDialogComponent {
         this.sidebarFactionFilter.set(filter);
     }
 
-    protected setSidebarEraFilter(filter: number | null): void {
+    protected setSidebarEraFilter(filter: string | null): void {
         this.sidebarEraFilter.set(filter);
     }
 

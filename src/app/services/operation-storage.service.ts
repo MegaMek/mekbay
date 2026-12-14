@@ -3,6 +3,7 @@
 // Author: Drake
 
 import { inject, Injectable } from '@angular/core';
+import { readEraKey } from '../data/era-definitions';
 import { LoadOperationEntry, type OperationForceInfo, type SerializedOperation } from '../models/operation.model';
 import { uuidv7 } from '../utils/uuid.util';
 import { DbService } from './db.service';
@@ -387,7 +388,7 @@ export class OperationStorageService {
             note: raw.note,
             timestamp: raw.timestamp,
             owned: raw.owned ?? true,
-            forces: raw.forces.map(force => ({ ...force })),
+            forces: raw.forces.map(force => ({ ...force, eraId: readEraKey(force.eraId) })),
             cloud: true,
         }));
     }
@@ -408,7 +409,9 @@ export class OperationStorageService {
             note: raw.note,
             timestamp: raw.timestamp,
             owned: raw.owned ?? false,
-            forces: raw.forces.map(force => ({ ...force, exists: force.exists ?? false })),
+            forces: raw.forces.map(force => ({
+                ...force, eraId: readEraKey(force.eraId), exists: force.exists ?? false,
+            })),
             cloud: true,
         }) : null;
     }
@@ -451,7 +454,7 @@ export class OperationStorageService {
                         name: entry.name,
                         type: entry.type,
                         factionId: entry.factionId,
-                        eraId: entry.eraId,
+                        eraId: readEraKey(entry.eraId),
                         bv: entry.bv,
                         pv: entry.pv,
                         forceTimestamp: typeof entry.timestamp === 'number'

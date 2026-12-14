@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { eraMetadata } from '../../data/era-definitions';
 import { compareText } from '../../utils/string.util';
 import { uuidv7 } from '../../utils/uuid.util';
 import { GameSystem } from '../common.model';
@@ -198,7 +199,7 @@ function convertAlphaStrikeForce(
         ...(Array.isArray(force.tags) && force.tags.length > 0 ? { tags: [...force.tags] } : {}),
         ...(typeof force.factionId === 'number' ? { factionId: force.factionId } : {}),
         ...(force.factionLock === true ? { factionLock: true } : {}),
-        ...(typeof force.eraId === 'number' ? { eraId: force.eraId } : {}),
+        ...eraMetadata(force.eraId),
         ...(force.eraLock === true ? { eraLock: true } : {}),
         ...(force.owned === false ? { owned: false } : {}),
         groups,
@@ -1401,7 +1402,7 @@ async function convertCBTForce(
         ...(force.tags === undefined ? {} : { tags: force.tags }),
         ...(force.factionId === undefined ? {} : { factionId: force.factionId }),
         ...(force.factionLock === undefined ? {} : { factionLock: force.factionLock }),
-        ...(force.eraId === undefined ? {} : { eraId: force.eraId }),
+        ...eraMetadata(force.eraId),
         ...(force.eraLock === undefined ? {} : { eraLock: force.eraLock }),
         ...(force.bv === undefined ? {} : { bv: force.bv }),
         ...(force.owned === undefined ? {} : { owned: force.owned }),

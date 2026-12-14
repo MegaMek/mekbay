@@ -14,7 +14,7 @@ function createUnit(overrides: TestUnitOverrides): UnitSummary {
 
   return createEmptyUnit({
     uuid: unitOverrides.uuid ?? unitOverrides.name ?? 'Unit',
-    mul1id: 1,
+    mul2id: '1',
     name: 'Unit',
     chassis: 'Unit',
     model: 'A',
@@ -204,17 +204,17 @@ describe('UnitSearchIndexService', () => {
 
   it('uses UUID postings while expanding duplicate MUL ids for era and faction membership', () => {
     const service = new UnitSearchIndexService();
-    const first = createUnit({ mul1id: 42, uuid: 'duplicate-mul-a', name: 'Duplicate Name' });
-    const second = createUnit({ mul1id: 42, uuid: 'duplicate-mul-b', name: 'Duplicate Name' });
+    const first = createUnit({ mul2id: '42', uuid: 'duplicate-mul-a', name: 'Duplicate Name' });
+    const second = createUnit({ mul2id: '42', uuid: 'duplicate-mul-b', name: 'Duplicate Name' });
     const era = {
-      id: 1,
+      id: '1',
       name: 'Test Era',
-      units: new Set([42]),
+      units: new Set(['42']),
     } as unknown as Era;
     const faction = {
       id: 1,
       name: 'Test Faction',
-      eras: { 1: new Set([42]) },
+      eras: { 1: new Set(['42']) },
     } as unknown as Faction;
 
     service.rebuildIndexes([first, second], [era], [faction]);
@@ -370,7 +370,7 @@ describe('UnitSearchIndexService', () => {
 
     prepareCatalog(service, [
       createUnit({
-        mul1id: 1,
+        mul2id: '1',
         name: 'Mek A',
         subtype: 'BattleMek',
         armor: 10,
@@ -402,7 +402,7 @@ describe('UnitSearchIndexService', () => {
         },
       }),
       createUnit({
-        mul1id: 2,
+        mul2id: '2',
         name: 'Mek B',
         subtype: 'BattleMek',
         armor: 30,
@@ -434,7 +434,7 @@ describe('UnitSearchIndexService', () => {
         },
       }),
       createUnit({
-        mul1id: 3,
+        mul2id: '3',
         name: 'Ship A',
         type: 'Naval',
         subtype: 'WarShip',
@@ -467,7 +467,7 @@ describe('UnitSearchIndexService', () => {
         },
       }),
       createUnit({
-        mul1id: 4,
+        mul2id: '4',
         name: 'Ship B',
         type: 'Naval',
         subtype: 'WarShip',
@@ -714,27 +714,27 @@ describe('UnitSearchIndexService', () => {
     const service = new UnitSearchIndexService();
     const unitSummary = createUnit({
       uuid: 'core-shared-name',
-      mul1id: 101,
+      mul2id: '101',
       name: 'Shared Name',
       type: 'Mek',
       _nameTags: [],
     });
     const custom = createUnit({
       uuid: 'other-shared-name',
-      mul1id: 202,
+      mul2id: '202',
       name: 'Shared Name',
       type: 'Tank',
       _nameTags: [{ tag: 'custom-only', quantity: 1 }],
     });
     const era = {
-      id: 1,
+      id: '1',
       name: 'Test Era',
-      units: new Set([unitSummary.mul1id]),
+      units: new Set([unitSummary.mul2id!]),
     } as unknown as Era;
     const faction = {
       id: 7,
       name: 'Test Faction',
-      eras: { [era.id]: new Set([unitSummary.mul1id]) },
+      eras: { [era.id]: new Set([unitSummary.mul2id!]) },
     } as unknown as Faction;
 
     service.rebuildIndexes([unitSummary, custom], [era], [faction]);

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { readEraKey } from '../data/era-definitions';
 import { computed, DestroyRef, effect, inject, Injectable, Injector, signal, untracked } from '@angular/core';
 
 import { ForceLoadingOverlayComponent, type ForceLoadingOverlayData } from '../components/force-loading-overlay/force-loading-overlay.component';
@@ -305,8 +306,8 @@ export class ForceUrlStateService {
             force.faction.set(faction);
             force.factionLock = faction !== null;
         }
-        const eraId = Number.parseInt(params.get('eraId') ?? '', 10);
-        if (Number.isInteger(eraId)) {
+        const eraId = readEraKey(params.get('eraId'));
+        if (eraId !== undefined) {
             const era = this.dataService.getEraById(eraId) ?? null;
             force.era.set(era);
             force.eraLock = era !== null;

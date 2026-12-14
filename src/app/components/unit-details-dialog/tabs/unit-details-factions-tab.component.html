@@ -19,5 +19,7 @@
 
     @if (megaMekAvailabilitySourceSelected()) {
         <div class="availability-source-disclaimer">Availability source: MegaMek's RAT.</div>
+    } @else if (legacyMulSelected()) {
+        <div class="availability-source-disclaimer">Legacy Master Unit List (deprecated)</div>
     }
 </div>

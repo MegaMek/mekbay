@@ -11,7 +11,7 @@ import type { ForceAvailabilityContext } from './force-availability.util';
 
 function createUnit(id: number, year: number): UnitSummary {
     return createEmptyUnit({
-        mul1id: id,
+        mul2id: String(id),
         name: `Unit ${id}`,
         chassis: 'Test',
         model: 'Unit',
@@ -21,18 +21,17 @@ function createUnit(id: number, year: number): UnitSummary {
 
 function createEra(id: number, from: number, to: number): Era {
     return {
-        id,
+        id: String(id),
         name: `Era ${id}`,
         years: { from, to },
-        factions: new Set<number>(),
-        units: new Set<number>()
+
     };
 }
 
 function createFaction(id: number, name: string, eraUnits: Record<number, number[]>): MULFaction {
-    const eras: Record<number, Set<number>> = {};
+    const eras: Record<string, Set<string>> = {};
     for (const [eraId, unitIds] of Object.entries(eraUnits)) {
-        eras[Number(eraId)] = new Set(unitIds);
+        eras[eraId] = new Set(unitIds.map(String));
     }
 
     return {

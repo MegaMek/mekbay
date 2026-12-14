@@ -12,29 +12,28 @@ export interface AvailabilityWeights {
 }
 
 export interface AvailabilityWeightScope {
-    eraIdTexts: readonly string[];
+    eraIds: readonly string[];
     factionIdTextSet: ReadonlySet<string>;
 }
 
 /** Requisition and salvage each take their highest value anywhere in the selected scope. */
-export function getScopedAvailabilityWeights(
+export function getMegaMekAvailabilityWeights(
     record: MegaMekWeightedAvailabilityRecord | undefined,
     scope: AvailabilityWeightScope,
-    useMegaMekAvailability: boolean,
 ): AvailabilityWeights {
     const weights = { requisition: 0, salvage: 0 };
-    if (!record || scope.eraIdTexts.length === 0 || scope.factionIdTextSet.size === 0) {
-        weights.requisition = useMegaMekAvailability ? UNKNOWN_AVAILABILITY_WEIGHT : 0;
+    if (!record || scope.eraIds.length === 0 || scope.factionIdTextSet.size === 0) {
+        weights.requisition = UNKNOWN_AVAILABILITY_WEIGHT;
         return weights;
     }
 
-    if (scope.eraIdTexts.length === 1 && scope.factionIdTextSet.size === 1) {
+    if (scope.eraIds.length === 1 && scope.factionIdTextSet.size === 1) {
         const factionId = scope.factionIdTextSet.values().next().value!;
-        const value = record.e[scope.eraIdTexts[0]]?.[factionId];
+        const value = record.e[scope.eraIds[0]]?.[factionId];
         return { requisition: Math.max(0, value?.[0] ?? 0), salvage: Math.max(0, value?.[1] ?? 0) };
     }
 
-    for (const eraId of scope.eraIdTexts) {
+    for (const eraId of scope.eraIds) {
         const eraAvailability = record.e[eraId];
         if (!eraAvailability) {
             continue;
@@ -44,22 +43,15 @@ export function getScopedAvailabilityWeights(
                 continue;
             }
             const value = eraAvailability[factionId];
-            const requisition = value[0] ?? 0;
-            const salvage = value[1] ?? 0;
-            if (requisition > weights.requisition) {
-                weights.requisition = requisition;
-            }
-            if (salvage > weights.salvage) {
-                weights.salvage = salvage;
-            }
+            weights.requisition = Math.max(weights.requisition, value[0]);
+            weights.salvage = Math.max(weights.salvage, value[1]);
         }
     }
     return weights;
 }
 
-/** MUL membership supplies an unknown production weight only when the exact record is absent. */
-export function includeMulAvailabilityFallback(weights: AvailabilityWeights, exactValue: MegaMekWeightedAvailabilityValue | undefined): void {
-    if (exactValue === undefined && weights.requisition < UNKNOWN_AVAILABILITY_WEIGHT) {
-        weights.requisition = UNKNOWN_AVAILABILITY_WEIGHT;
-    }
+/** Only call for a MUL-listed pair. An explicit zero still suppresses the unknown weight. */
+export function includeMulAvailability(weights: AvailabilityWeights, exactValue: MegaMekWeightedAvailabilityValue | undefined): void {
+    weights.requisition = Math.max(weights.requisition, exactValue?.[0] ?? UNKNOWN_AVAILABILITY_WEIGHT);
+    weights.salvage = Math.max(weights.salvage, exactValue?.[1] ?? 0);
 }

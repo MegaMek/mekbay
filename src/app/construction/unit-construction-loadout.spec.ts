@@ -1004,7 +1004,7 @@ describe('construction component blocks', () => {
 
   it('shows a staged custom ammo name, marker and primary color, then clears them for the original loadout', async () => {
     const f = await create({ ammo: true, editDesign: false });
-    const era: Era = { id: 1, name: 'Test Era', years: { from: 2900, to: 3000 }, factions: [], units: [] };
+    const era: Era = { id: '1', name: 'Test Era', years: { from: 2900, to: 3000 } };
     f.force.era.set(era);
     const mountedName = () => f.root.querySelector<HTMLButtonElement>('[data-location="RT"] .mounted-name')!;
     mountedName().click();

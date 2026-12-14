@@ -17,7 +17,7 @@ import {
     type MegaMekWeightedAvailabilityRecord,
     type MegaMekWeightedAvailabilityValue,
 } from '../../../models/megamek/availability.model';
-import { MULFACTION_EXTINCT } from '../../../models/mulfactions.model';
+import { GENERAL_FACTIONS, MULFACTION_EXTINCT } from '../../../models/mulfactions.model';
 import type { UnitSummary } from '../../../models/unit-summary.model';
 import { DataService } from '../../../services/data.service';
 import { OptionsService } from '../../../services/options.service';
@@ -26,7 +26,6 @@ import { ModeSwitchComponent } from '../../mode-switch/mode-switch.component';
 import { UnitDetailsFactionsTabGridComponent } from './unit-details-factions-tab-grid.component';
 import { UnitDetailsFactionsTabListComponent } from './unit-details-factions-tab-list.component';
 import {
-    CATCH_ALL_FACTIONS,
     PREFIX_CATCH_ALL,
     PREFIX_CATCH_ALL_PREFIX,
     isCatchAllFaction,
@@ -72,9 +71,16 @@ export class UnitDetailsFactionTabComponent {
 
     readonly unit = input.required<UnitSummary>();
     readonly selectedView = computed(() => this.optionsService.options().factionAvailabilityViewMode);
+    readonly legacyMulSelected = computed(() => this.optionsService.options().availabilitySource === 'mul1');
     readonly megaMekAvailabilitySourceSelected = computed(() => (
         this.unitAvailabilitySource.useMegaMekAvailability()
     ));
+
+    private readonly uniqueMemberships = computed(() => {
+        const unit = this.unit();
+        if (!unit.mul2id || this.legacyMulSelected()) return [];
+        return this.dataService.getMulAvailabilityIndex().getUniqueMemberships(unit.uuid);
+    });
 
     readonly factionAvailability = computed<FactionAvailability[]>(() => {
         const unit = this.unit();
@@ -97,9 +103,9 @@ export class UnitDetailsFactionTabComponent {
         unit: UnitSummary,
         eras: readonly Era[],
         factions: readonly Faction[],
-        megaMekAvailabilityByEraFaction: ReadonlyMap<number, ReadonlyMap<number, readonly FactionMegaMekAvailability[]>>,
+        megaMekAvailabilityByEraFaction: ReadonlyMap<string, ReadonlyMap<number, readonly FactionMegaMekAvailability[]>>,
     ): FactionAvailability[] {
-        const factionAvailabilityByEraId = new Map<number, FactionAvailabilityCandidate[]>();
+        const factionAvailabilityByEraId = new Map<string, FactionAvailabilityCandidate[]>();
 
         const index = this.dataService.getMulAvailabilityIndex();
         for (const faction of factions) {
@@ -110,6 +116,7 @@ export class UnitDetailsFactionTabComponent {
                 this.getOrCreateCandidates(factionAvailabilityByEraId, eraId).push(
                     this.createFactionAvailabilityCandidate(
                         faction,
+                        eraId,
                         megaMekAvailabilityByEraFaction.get(eraId)?.get(faction.id) ?? [],
                     ),
                 );
@@ -122,11 +129,11 @@ export class UnitDetailsFactionTabComponent {
     private buildMegaMekFactionAvailability(
         eras: readonly Era[],
         factions: readonly Faction[],
-        megaMekAvailabilityByEraFaction: ReadonlyMap<number, ReadonlyMap<number, readonly FactionMegaMekAvailability[]>>,
+        megaMekAvailabilityByEraFaction: ReadonlyMap<string, ReadonlyMap<number, readonly FactionMegaMekAvailability[]>>,
     ): FactionAvailability[] {
-        const factionAvailabilityByEraId = new Map<number, FactionAvailabilityCandidate[]>();
+        const factionAvailabilityByEraId = new Map<string, FactionAvailabilityCandidate[]>();
         const factionById = new Map(factions.map((faction) => [faction.id, faction] as const));
-        const availableEraIds = new Set<number>();
+        const availableEraIds = new Set<string>();
 
         for (const [eraId, eraAvailability] of megaMekAvailabilityByEraFaction.entries()) {
             availableEraIds.add(eraId);
@@ -138,7 +145,7 @@ export class UnitDetailsFactionTabComponent {
                 }
 
                 this.getOrCreateCandidates(factionAvailabilityByEraId, eraId).push(
-                    this.createFactionAvailabilityCandidate(faction, details),
+                    this.createFactionAvailabilityCandidate(faction, eraId, details),
                 );
             }
         }
@@ -152,7 +159,7 @@ export class UnitDetailsFactionTabComponent {
 
                 if (!isAvailableInEra && wasPreviouslyAvailable) {
                     this.getOrCreateCandidates(factionAvailabilityByEraId, era.id).push(
-                        this.createFactionAvailabilityCandidate(extinctFaction, []),
+                        this.createFactionAvailabilityCandidate(extinctFaction, era.id, []),
                     );
                 }
 
@@ -167,17 +174,13 @@ export class UnitDetailsFactionTabComponent {
 
     private buildMegaMekAvailabilityByEraFaction(
         availabilityRecord: MegaMekWeightedAvailabilityRecord | undefined,
-    ): Map<number, Map<number, readonly FactionMegaMekAvailability[]>> {
-        const availabilityByEraFaction = new Map<number, Map<number, readonly FactionMegaMekAvailability[]>>();
+    ): Map<string, Map<number, readonly FactionMegaMekAvailability[]>> {
+        const availabilityByEraFaction = new Map<string, Map<number, readonly FactionMegaMekAvailability[]>>();
         if (!availabilityRecord) {
             return availabilityByEraFaction;
         }
 
-        for (const [eraIdText, eraAvailability] of Object.entries(availabilityRecord.e)) {
-            const eraId = Number(eraIdText);
-            if (Number.isNaN(eraId)) {
-                continue;
-            }
+        for (const [eraId, eraAvailability] of Object.entries(availabilityRecord.e)) {
 
             const factionAvailability = new Map<number, readonly FactionMegaMekAvailability[]>();
             for (const [factionIdText, value] of Object.entries(eraAvailability)) {
@@ -224,6 +227,7 @@ export class UnitDetailsFactionTabComponent {
 
     private createFactionAvailabilityCandidate(
         faction: Pick<Faction, 'id' | 'name' | 'img' | 'group'>,
+        eraId: string,
         megaMekAvailability: readonly FactionMegaMekAvailability[],
     ): FactionAvailabilityCandidate {
         return {
@@ -232,6 +236,9 @@ export class UnitDetailsFactionTabComponent {
             nameParts: splitFactionName(faction.name),
             img: faction.img,
             group: faction.group,
+            isUnique: this.uniqueMemberships().some(
+                pair => pair.eraId === eraId && pair.factionId === faction.id,
+            ),
             megaMekAvailability: [...megaMekAvailability],
             megaMekTooltip: null,
         };
@@ -244,6 +251,7 @@ export class UnitDetailsFactionTabComponent {
             id: faction.id,
             name: faction.name,
             nameParts: faction.nameParts,
+            isUnique: faction.isUnique,
             img: faction.img,
             megaMekAvailability: faction.megaMekAvailability,
             megaMekTooltip: this.buildFactionMegaMekTooltip(faction),
@@ -251,8 +259,8 @@ export class UnitDetailsFactionTabComponent {
     }
 
     private getOrCreateCandidates(
-        map: Map<number, FactionAvailabilityCandidate[]>,
-        eraId: number,
+        map: Map<string, FactionAvailabilityCandidate[]>,
+        eraId: string,
     ): FactionAvailabilityCandidate[] {
         const existing = map.get(eraId);
         if (existing) {
@@ -266,7 +274,7 @@ export class UnitDetailsFactionTabComponent {
 
     private buildFactionAvailabilityView(
         eras: readonly Era[],
-        factionAvailabilityByEraId: ReadonlyMap<number, readonly FactionAvailabilityCandidate[]>,
+        factionAvailabilityByEraId: ReadonlyMap<string, readonly FactionAvailabilityCandidate[]>,
     ): FactionAvailability[] {
         const availability: FactionAvailability[] = [];
 
@@ -295,7 +303,7 @@ export class UnitDetailsFactionTabComponent {
         let hasPrefixCatchAll = false;
 
         for (const faction of matchingFactions) {
-            const catchAllGroup = CATCH_ALL_FACTIONS[faction.name];
+            const catchAllGroup = GENERAL_FACTIONS[faction.name]?.group;
             if (catchAllGroup) {
                 activeCatchAllGroups.add(catchAllGroup);
             }
@@ -337,7 +345,7 @@ export class UnitDetailsFactionTabComponent {
                 continue;
             }
 
-            const group = CATCH_ALL_FACTIONS[faction.name];
+            const group = GENERAL_FACTIONS[faction.name]?.group;
             const collapsed = group ? collapsedByGroup.get(group) : undefined;
             if (collapsed) {
                 collapsed.sort((left, right) => left.name.localeCompare(right.name));

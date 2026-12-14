@@ -22,7 +22,7 @@ describe('ForceGeneratorService negative era filters', () => {
     let service: ForceGeneratorService;
 
     const erasByName = new Map<string, Era>();
-    const erasById = new Map<number, Era>();
+    const erasById = new Map<string, Era>();
     const factionsByName = new Map<string, Faction>();
     const factionsById = new Map<number, Faction>();
     const availabilityByUnitName = new Map<string, { e: Record<string, Record<string, [number, number]>> }>();
@@ -43,7 +43,7 @@ describe('ForceGeneratorService negative era filters', () => {
         getMulAvailabilityIndex: () => new MulAvailabilityIndex(units, [...erasById.values()], [...factionsById.values()]),
         getEras: jasmine.createSpy('getEras').and.callFake(() => [...erasById.values()]),
         getEraByName: jasmine.createSpy('getEraByName').and.callFake((name: string) => erasByName.get(name)),
-        getEraById: jasmine.createSpy('getEraById').and.callFake((id: number) => erasById.get(id)),
+        getEraById: jasmine.createSpy('getEraById').and.callFake((id: string) => erasById.get(id)),
         getFactionByName: jasmine.createSpy('getFactionByName').and.callFake((name: string) => factionsByName.get(name)),
         getFactionById: jasmine.createSpy('getFactionById').and.callFake((id: number) => factionsById.get(id)),
         getFactions: jasmine.createSpy('getFactions').and.callFake(() => [...factionsById.values()]),
@@ -56,11 +56,9 @@ describe('ForceGeneratorService negative era filters', () => {
 
     function createEra(id: number, name: string): Era {
         return {
-            id,
+            id: String(id),
             name,
             years: { from: id, to: id + 1 },
-            factions: [],
-            units: [],
         } as Era;
     }
 
@@ -148,15 +146,15 @@ describe('ForceGeneratorService negative era filters', () => {
 
         const context = service.resolveGenerationContext([unit]);
 
-        expect(context.forceEra?.id).toBe(3150);
-        expect(context.availabilityEraIds).toEqual([3150]);
+        expect(context.forceEra?.id).toBe('3150');
+        expect(context.availabilityEraIds).toEqual(['3150']);
     });
 
     it('does not roll MUL-invisible eras when only the faction filter is active', () => {
         const invisibleEra = createEra(2570, 'Age of War');
         const visibleEra = createEra(3067, 'Civil War');
         const faction = createFaction(10, 'Capellan Confederation');
-        const unit = createEmptyUnit({ mul1id: 1, name: 'Vindicator' });
+        const unit = createEmptyUnit({ mul2id: '1', name: 'Vindicator' });
         const availabilityRecord: { e: Record<string, Record<string, [number, number]>> } = {
             e: {
                 '2570': {
@@ -168,10 +166,8 @@ describe('ForceGeneratorService negative era filters', () => {
             },
         };
 
-        invisibleEra.units = new Set<number>();
-        visibleEra.units = new Set<number>([unit.mul1id!]);
         faction.eras = {
-            [visibleEra.id!]: new Set<number>([unit.mul1id!]),
+            [visibleEra.id!]: new Set<string>([unit.mul2id!]),
         };
 
         erasByName.set(invisibleEra.name, invisibleEra);

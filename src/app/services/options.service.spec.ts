@@ -3,6 +3,7 @@
 // Author: Drake
 
 import { TestBed } from '@angular/core/testing';
+import { LegacyMulCatalogService } from './catalogs/legacy-mul-catalog.service';
 import { DbService } from './db.service';
 import { OptionsService } from './options.service';
 
@@ -22,11 +23,38 @@ describe('OptionsService theme migration', () => {
             ],
         });
         const service = TestBed.inject(OptionsService);
-        await service.initOptions();
+        await service.ready;
         return service;
     }
 
     afterEach(() => TestBed.resetTestingModule());
+
+    it('loads MUL1 only on selection or when restoring that preference', async () => {
+        const initialize = spyOn(LegacyMulCatalogService.prototype, 'initialize').and.resolveTo();
+        savedOptions = {};
+        let service = await createService();
+        expect(service.options().availabilitySource).toBe('mul');
+        await service.setOption('availabilitySource', 'megamek');
+        expect(initialize).not.toHaveBeenCalled();
+
+        await service.setOption('availabilitySource', 'mul1');
+        expect(initialize).toHaveBeenCalledTimes(1);
+        savedOptions = dbService.saveOptions.calls.mostRecent().args[0];
+        TestBed.resetTestingModule();
+
+        service = await createService();
+        expect(initialize).toHaveBeenCalledTimes(2);
+        expect(service.options().availabilitySource).toBe('mul1');
+    });
+
+    it('keeps the selected catalog and saved options when the legacy download fails', async () => {
+        savedOptions = { availabilitySource: 'megamek' };
+        const service = await createService();
+        spyOn(TestBed.inject(LegacyMulCatalogService), 'initialize').and.rejectWith(new Error('offline'));
+        await expectAsync(service.setOption('availabilitySource', 'mul1')).toBeRejected();
+        expect(service.options().availabilitySource).toBe('megamek');
+        expect(dbService.saveOptions).not.toHaveBeenCalled();
+    });
 
     it('defaults old saves to wheel zoom and persists the scrolling preference across reloads', async () => {
         savedOptions = {};

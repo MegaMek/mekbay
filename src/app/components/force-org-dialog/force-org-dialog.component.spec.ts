@@ -1115,7 +1115,7 @@ describe('ForceOrgDialogComponent', () => {
 
     it('counts sidebar tags before facets and builds each facet against the opposite selection', () => {
         const faction = (id: number) => ({ id, name: `Faction ${id}`, group: 'Inner Sphere' as const, img: '', eras: {} });
-        const era = (id: number) => ({ id, name: `Era ${id}`, years: { from: 3000 + id }, factions: [], units: [] });
+        const era = (id: number) => ({ id: String(id), name: `Era ${id}`, years: { from: 3000 + id } });
         const a = createForcePreviewEntryData({ instanceId: 'a', name: 'Match A', tags: ['Scout'], faction: faction(1), era: era(1) });
         const b = createForcePreviewEntryData({ instanceId: 'b', name: 'Match B', tags: ['scout'], faction: faction(2), era: era(1) });
         const c = createForcePreviewEntryData({ instanceId: 'c', name: 'Match C', tags: ['Scout'], faction: faction(1), era: era(2) });
@@ -1126,11 +1126,11 @@ describe('ForceOrgDialogComponent', () => {
         component['sidebarSearchText'].set('match');
         component['sidebarFilter'].set('tag:scout');
         component['sidebarFactionFilter'].set(1);
-        component['sidebarEraFilter'].set(1);
+        component['sidebarEraFilter'].set('1');
 
         expect(component['sidebarForces']()).toEqual([a]);
         expect(component['sidebarFactionOptions']().map(option => [option.id, option.count])).toEqual([[1, 1], [2, 1]]);
-        expect(component['sidebarEraOptions']().map(option => [option.id, option.count])).toEqual([[1, 1], [2, 1]]);
+        expect(component['sidebarEraOptions']().map(option => [option.id, option.count])).toEqual([['1', 1], ['2', 1]]);
         expect(component['sidebarTags']()).toEqual([
             { id: 'tag:assault', label: 'Assault', count: 0 }, { id: 'tag:scout', label: 'Scout', count: 3 },
         ]);

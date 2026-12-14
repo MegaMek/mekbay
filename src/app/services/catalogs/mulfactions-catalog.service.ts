@@ -4,7 +4,13 @@
 
 import { Injectable } from '@angular/core';
 
-import { MULFACTION_NONE, type FactionEraMembership, type MULFaction, type MULFactions, type RawFactionEraMembership, type RawMULFactions } from '../../models/mulfactions.model';
+import {
+    MUL_AVAILABILITY_PATH,
+    type MulAvailabilityAsset,
+    type MULFaction,
+    type RawMULFactions,
+} from '../../models/mulfactions.model';
+import { expandMulFactions, type MulSource } from '../../utils/mul-availability-index';
 import { normalizeLooseText } from '../../utils/string.util';
 import { naturalCompare } from '../../utils/sort.util';
 import {
@@ -23,7 +29,8 @@ export interface PreparedFactionsCatalog {
 @Injectable({
     providedIn: 'root'
 })
-export class FactionsCatalogService extends CatalogBaseService<MULFactions | RawMULFactions, RawMULFactions, RawMULFactions> {
+export class FactionsCatalogService extends CatalogBaseService<RawMULFactions, RawMULFactions, MulAvailabilityAsset> {
+    protected readonly mulSource: MulSource = 'mul';
     private factions: MULFaction[] = [];
     private factionNameMap: ReadonlyMap<string, MULFaction> = new Map();
     private normalizedFactionNameMap: ReadonlyMap<string, MULFaction> = new Map();
@@ -34,7 +41,7 @@ export class FactionsCatalogService extends CatalogBaseService<MULFactions | Raw
     }
 
     protected override get repositoryAssetPath(): string {
-        return 'online-assets/static/factions.json';
+        return MUL_AVAILABILITY_PATH;
     }
 
     public getFactions(): MULFaction[] {
@@ -59,7 +66,7 @@ export class FactionsCatalogService extends CatalogBaseService<MULFactions | Raw
 
     /** Rebuilds exact runtime state from an immutable application bundle. */
     public prepareBundledCatalog(data: RawMULFactions): PreparedFactionsCatalog {
-        return this.prepareCatalog({ source: 'bundle', data: this.normalizeRawFactions(data) });
+        return this.prepareCatalog({ source: 'bundle', data });
     }
 
     public commitPreparedCatalog(candidate: PreparedFactionsCatalog): void {
@@ -74,44 +81,21 @@ export class FactionsCatalogService extends CatalogBaseService<MULFactions | Raw
         return this.factions.length > 0;
     }
 
-    protected override hydrate(data: MULFactions | RawMULFactions): void {
-        const prepared = this.prepareCatalog({ source: 'cache', data: this.normalizeRawFactions(data) });
-        this.factions = prepared.factions;
-        this.factionNameMap = new Map(prepared.factionNameMap);
-        this.normalizedFactionNameMap = new Map(prepared.normalizedFactionNameMap);
-        this.factionIdMap = new Map(prepared.factionIdMap);
-        this.transportRevision = data.assetHash || '';
+    protected override hydrate(data: RawMULFactions): void {
+        this.commitPreparedCatalog(this.prepareCatalog({ source: 'cache', data }));
     }
 
     private prepareCatalog(transport: PreparedCatalogTransport<RawMULFactions>): PreparedFactionsCatalog {
-        const rawFactions = transport.data.factions.some((faction) => faction.id === MULFACTION_NONE)
-            ? [...transport.data.factions]
-            : [...transport.data.factions, this.createNoneFaction()];
-        const ids = new Set<number>();
-        const names = new Set<string>();
-        const factions = rawFactions
-            .sort((left, right) => naturalCompare(left.name, right.name))
-            .map((faction) => {
-                if (!faction?.name || !Number.isSafeInteger(faction.id)
-                    || ids.has(faction.id) || names.has(faction.name)) {
-                    throw new Error(`Invalid or duplicate faction catalog entry: ${faction?.id ?? '<missing>'}`);
-                }
-                ids.add(faction.id);
-                names.add(faction.name);
-                return {
-                    ...faction,
-                    eras: Object.fromEntries(
-                        Object.entries(faction.eras).map(([eraId, units]) => [
-                            Number(eraId),
-                            this.hydrateEraMembership(units),
-                        ]),
-                    ) as Record<number, FactionEraMembership>,
-                };
-            });
+        const factions = expandMulFactions(transport.data, this.mulSource)
+            .sort((left, right) => naturalCompare(left.name, right.name));
         const factionNameMap = new Map<string, MULFaction>();
         const normalizedFactionNameMap = new Map<string, MULFaction>();
         const factionIdMap = new Map<number, MULFaction>();
         for (const faction of factions) {
+            if (!faction.name || !Number.isSafeInteger(faction.id)
+                || factionIdMap.has(faction.id) || factionNameMap.has(faction.name)) {
+                throw new Error(`Invalid or duplicate faction catalog entry: ${faction.id}`);
+            }
             factionNameMap.set(faction.name, faction);
 
             const normalizedName = normalizeLooseText(faction.name);
@@ -121,7 +105,6 @@ export class FactionsCatalogService extends CatalogBaseService<MULFactions | Raw
 
             factionIdMap.set(faction.id, faction);
         }
-        if (factions.length === 0) throw new Error('Faction catalog prepared to an empty array');
         return Object.freeze({
             transport,
             factions,
@@ -131,49 +114,11 @@ export class FactionsCatalogService extends CatalogBaseService<MULFactions | Raw
         });
     }
 
-    protected override normalizeFetchedData(data: RawMULFactions, assetHash: string): RawMULFactions {
-        return {
-            version: String(data.version),
-            assetHash,
-            factions: data.factions,
-        };
+    protected override normalizeFetchedData(data: MulAvailabilityAsset, assetHash: string): RawMULFactions {
+        return { ...data, assetHash };
     }
 
-    protected override getDatasetSize(data: MULFactions | RawMULFactions): number {
-        return Array.isArray(data.factions) ? data.factions.length : 0;
-    }
-
-    protected override getMinimumDatasetSize(): number {
-        return 82;
-    }
-
-    private hydrateEraMembership(units: RawFactionEraMembership): FactionEraMembership {
-        return units instanceof Set ? new Set(units) : new Set(units);
-    }
-
-    private createNoneFaction(): MULFaction {
-        return {
-            id: MULFACTION_NONE,
-            name: 'None',
-            group: 'Other',
-            img: '/images/factions/none.png',
-            eras: {},
-        };
-    }
-
-    private normalizeRawFactions(data: MULFactions | RawMULFactions): RawMULFactions {
-        return {
-            version: data.version,
-            assetHash: data.assetHash,
-            factions: data.factions.map(faction => ({
-                ...faction,
-                eras: Object.fromEntries(
-                    Object.entries(faction.eras).map(([eraId, units]) => [
-                        Number(eraId),
-                        Array.from(units),
-                    ]),
-                ),
-            })),
-        };
+    protected override getDatasetSize(data: RawMULFactions): number {
+        return data.factions.length;
     }
 }

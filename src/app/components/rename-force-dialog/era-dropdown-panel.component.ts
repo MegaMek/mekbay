@@ -12,7 +12,7 @@ export interface EraDisplayInfo {
 }
 
 export interface EraDropdownPointerHoverEvent {
-    eraId: number | null;
+    eraId: string | null;
     clientX: number;
     clientY: number;
 }
@@ -204,15 +204,15 @@ export interface EraDropdownPointerHoverEvent {
 })
 export class EraDropdownPanelComponent {
     eras = input.required<EraDisplayInfo[]>();
-    selectedEraId = input<number | null>(null);
-    activeEraId = input<number | null>(null);
+    selectedEraId = input<string | null>(null);
+    activeEraId = input<string | null>(null);
     label = input('Select era');
     optionsId = input('');
 
     selected = output<Era | null>();
     pointerHovered = output<EraDropdownPointerHoverEvent>();
 
-    visibleEraIds = computed<(number | null)[]>(() => [null, ...this.eras().map(item => item.era.id)]);
+    visibleEraIds = computed<(string | null)[]>(() => [null, ...this.eras().map(item => item.era.id)]);
 
     readonly activeOptionId = computed(() => {
         const activeIndex = this.visibleEraIds().indexOf(this.activeEraId());
@@ -231,7 +231,7 @@ export class EraDropdownPanelComponent {
         this.selected.emit(null);
     }
 
-    onOptionPointerHover(eraId: number | null, event: PointerEvent): void {
+    onOptionPointerHover(eraId: string | null, event: PointerEvent): void {
         this.pointerHovered.emit({
             eraId,
             clientX: event.clientX,

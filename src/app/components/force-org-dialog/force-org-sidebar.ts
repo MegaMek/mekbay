@@ -13,7 +13,7 @@ export const SIDEBAR_FILTER_UNTAGGED = 'untagged';
 const SIDEBAR_TAG_FILTER_PREFIX = 'tag:';
 export interface SidebarTagRecord { id: string; label: string; count: number }
 interface SidebarFactionFilterOption { id: number; name: string; img?: string; count: number }
-interface SidebarEraFilterOption { id: number; name: string; img?: string; count: number; startYear: number }
+interface SidebarEraFilterOption { id: string; name: string; img?: string; count: number; startYear: number }
 
 /** Count tags once per force, retaining the first spelling for their labels. */
 export function countSidebarFilters(forces: readonly LoadForceEntry[]) {
@@ -126,7 +126,7 @@ export function matchesSidebarFactionFilter(force: LoadForceEntry, filter: numbe
     return filter == null || force.faction?.id === filter;
 }
 
-export function matchesSidebarEraFilter(force: LoadForceEntry, filter: number | null): boolean {
+export function matchesSidebarEraFilter(force: LoadForceEntry, filter: string | null): boolean {
     return filter == null || force.era?.id === filter;
 }
 
@@ -152,7 +152,7 @@ export function buildSidebarFactionOptions(forces: readonly LoadForceEntry[]): S
 }
 
 export function buildSidebarEraOptions(forces: readonly LoadForceEntry[]): SidebarEraFilterOption[] {
-    const options = new Map<number, SidebarEraFilterOption>();
+    const options = new Map<string, SidebarEraFilterOption>();
     for (const force of forces) {
         const era = force.era;
         if (!era) continue;
@@ -170,7 +170,7 @@ export function buildSidebarEraOptions(forces: readonly LoadForceEntry[]): Sideb
         });
     }
     return Array.from(options.values())
-        .sort((a, b) => a.startYear - b.startYear || naturalCompare(a.name, b.name) || a.id - b.id);
+        .sort((a, b) => a.startYear - b.startYear || naturalCompare(a.name, b.name));
 }
 
 function getSidebarTagFilterId(tag: string): string {

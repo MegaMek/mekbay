@@ -116,11 +116,9 @@ function createEra(from: number, to: number): Era | undefined {
     }
 
     return {
-        id: -1,
+        id: '-1',
         name: `Era ${from}~${to}`,
         years: { from, to },
-        factions: [],
-        units: [],
     };
 }
 

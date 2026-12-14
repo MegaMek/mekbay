@@ -1,5 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
+import { eraMetadata } from '../../data/era-definitions';
 import type { ArtilleryLaunch } from '../rules/artillery-flight';
 
 import { isMekConvertedMode, type MekConvertedMode } from '../mek-conversion-mode';
@@ -235,8 +236,10 @@ export function decodeForceFromStorage(
     onUnreadableUnitState?: (unitId: string) => void,
 ): SerializedForce {
     const root = record(value, 'force');
-    if (root['version'] === 1) return clone(root) as unknown as SerializedForce;
-    if (root['version'] === undefined) return { ...clone(root), version: 1 } as unknown as SerializedForce;
+    if (root['version'] === 1 || root['version'] === undefined) {
+        const { eraId, ...legacy } = root;
+        return { ...clone(legacy), version: 1, ...eraMetadata(eraId) } as unknown as SerializedForce;
+    }
     if (root['version'] !== 2) throw new Error('Unsupported force persistence version');
     const metadata = unpackMetadata(root);
     const designs = decompressEmbeddedCustomDesigns(root['customDesigns']);
@@ -580,7 +583,7 @@ function unpackMetadata(root: Record<string, unknown>): Omit<SerializedForce, 'g
         ...(root['tags'] === undefined ? {} : { tags: unpackTextArray(root['tags'], 'force.tags') }),
         ...(root['factionId'] === undefined ? {} : { factionId: integer(root['factionId'], 'force.factionId') }),
         ...(root['factionLock'] === undefined ? {} : { factionLock: booleanValue(root['factionLock'], 'force.factionLock') }),
-        ...(root['eraId'] === undefined ? {} : { eraId: integer(root['eraId'], 'force.eraId') }),
+        ...eraMetadata(root['eraId']),
         ...(root['eraLock'] === undefined ? {} : { eraLock: booleanValue(root['eraLock'], 'force.eraLock') }),
         ...(root['bv'] === undefined ? {} : { bv: finiteNumber(root['bv'], 'force.bv') }),
         ...(root['pv'] === undefined ? {} : { pv: finiteNumber(root['pv'], 'force.pv') }),

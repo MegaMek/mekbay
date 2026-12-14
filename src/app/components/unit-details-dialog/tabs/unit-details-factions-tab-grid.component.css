@@ -321,6 +321,22 @@
     height: 34px;
 }
 
+/* Anchor to the crest and leave room below it for RAT badges. */
+.unique-badge {
+    position: absolute;
+    top: calc(50% - 1px);
+    left: calc(50% + 3px);
+    width: 18px;
+    height: 18px;
+    border: 1px solid #876c24;
+    border-radius: 4px;
+    background: #15120c;
+}
+
+.availability-cell-content:has(.faction-megamek-availability-badges) .unique-badge {
+    top: 2px;
+}
+
 .empty-cell {
     color: color-mix(in srgb, var(--text-color-tertiary) 42%, transparent);
     font-size: 0.75rem;

@@ -126,12 +126,14 @@ houses:
     assert.throws(() => readBloodnameData(mmDataRoot), /unknown generation Clan UNKNOWN/);
     fs.writeFileSync(path.join(bloodnameClansDirectory, 'clans.xml'), validClansXml);
 
-    const mulFactionsPath = path.join(tempDirectory, 'mulfactions.csv');
-    fs.writeFileSync(mulFactionsPath, 'id,name,group\n1,Clan Wolf,HW Clan\n2,General,Inner Sphere\n91,Scorpion Empire,Periphery\n92,Escorpión Imperio,Periphery\n');
+    const mulFactionsPath = path.join(tempDirectory, 'faction-identities.csv');
+    fs.writeFileSync(mulFactionsPath, 'id,mul_slug,group,img,rat_name\n1,clan-wolf,HW Clan,,\n2,,Inner Sphere,,General\n86,society,Other,,\n91,scorpion-empire,Other,,\n92,,Other,,Escorpión Imperio\n94,star-league-in-exile,Other,,\n');
     fs.writeFileSync(mappingPath, 'id,mul_id\nCW,1\nA,2\n');
     assert.deepEqual(buildPilotFactionProfiles({ 1: 'Clan', 2: 'General', 91: 'Clan', 92: 'Clan' }, mappingPath, mulFactionsPath, new Set(['CW', 'CGS'])), {
         1: { generator: 'Clan', isClan: true, bloodnameClan: 'CW' },
         2: { generator: 'General', isClan: false },
+        86: { generator: 'Clan', isClan: true },
+        94: { generator: 'Clan', isClan: true },
         91: { generator: 'Clan', isClan: true, bloodnameClan: 'CGS' },
         92: { generator: 'Clan', isClan: true, bloodnameClan: 'CGS' },
     });

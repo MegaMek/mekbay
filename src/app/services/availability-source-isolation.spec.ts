@@ -16,15 +16,15 @@ import { OptionsService } from './options.service';
 import { UnitAvailabilitySourceService, type MegaMekAvailabilityFilterContext } from './unit-availability-source.service';
 
 describe('MUL and MegaMek RAT availability isolation', () => {
-    const mappedUnit = createEmptyUnit({ mul1id: 42, name: 'Different MUL and RAT memberships', year: 2800 });
-    const unlistedUnits = [null, 0, -1, -37].map(mul1id => createEmptyUnit({
-        mul1id, name: `RAT unit with MUL ID ${mul1id}`, year: 3140,
+    const mappedUnit = createEmptyUnit({ mul2id: '42', name: 'Different MUL and RAT memberships', year: 2800 });
+    const unlistedUnits = [null, '', 'UNKNOWN', '037'].map(mul2id => createEmptyUnit({
+        mul2id, name: `RAT unit with MUL ID ${mul2id}`, year: 3140,
     }));
     const units = [mappedUnit, ...unlistedUnits];
-    const early: Era = { id: 100, name: 'Early', years: { from: 2500, to: 3000 }, factions: [10], units: new Set([42]) };
-    const late: Era = { id: 200, name: 'Late', years: { from: 3001, to: 3150 }, factions: [], units: new Set<number>() };
+    const early: Era = { id: '100', name: 'Early', years: { from: 2500, to: 3000 } };
+    const late: Era = { id: '200', name: 'Late', years: { from: 3001, to: 3150 } };
     const eras = [early, late];
-    const mulFaction: Faction = { id: 10, name: 'MUL faction', group: 'Other', img: '', eras: { 100: new Set([42]) } };
+    const mulFaction: Faction = { id: 10, name: 'MUL faction', group: 'Other', img: '', eras: { 100: new Set(['42']) } };
     const ratFaction: Faction = { id: 20, name: 'RAT faction', group: 'Other', img: '', eras: {} };
     const none: Faction = { id: MULFACTION_NONE, name: 'None', group: 'Other', img: '', eras: {} };
     const factions = [mulFaction, ratFaction, none];
@@ -58,7 +58,7 @@ describe('MUL and MegaMek RAT availability isolation', () => {
     afterEach(() => injector.destroy());
 
     for (const unit of unlistedUnits) {
-        it(`uses RAT lookups for MUL ID ${unit.mul1id} without consulting the MUL index`, () => {
+        it(`uses RAT lookups for MUL ID ${unit.mul2id} without consulting the MUL index`, () => {
             options.set({ availabilitySource: 'megamek' });
             const key = unit.uuid;
             const scope: MegaMekAvailabilityFilterContext = { eraIds: new Set([late.id]), factionIds: new Set([ratFaction.id]) };
