@@ -142,7 +142,7 @@ const AS_SPECIAL_TOKEN_SCHEMAS = new Map<string, ASSpecialTokenSchema>([
   ['VTS', { fieldLabels: ['Cap', 'Doors'] }],
 ]);
 
-const ARC_DAMAGE_SPECIALS = ['STD', 'CAP', 'SCAP', 'MSL'] as const;
+export const ARC_DAMAGE_SPECIALS = ['STD', 'CAP', 'SCAP', 'MSL'] as const;
 
 export function getASSpecialFilterValues(
   stats: Pick<AlphaStrikeUnitStats, 'specials' | 'frontArc' | 'rearArc' | 'leftArc' | 'rightArc'> | undefined,

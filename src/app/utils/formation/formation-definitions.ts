@@ -559,7 +559,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         { book: Rulebook.FMD, page: 82 },
       ],
       requirements:
-        'Minimum 3 units. Federated Suns only. 75% must be medium or heavy. 50% must have autocannons (including LB-X, Ultra, or Rotary). All units walk ≥ 4.',
+        'Minimum 3 units. Federated Suns only. 75% must be medium or heavy. No light units. 50% must have autocannons (including LB-X, Ultra, or Rotary). All units walk ≥ 4.',
     },
     alphaStrike: {
       effectDescription:
@@ -579,7 +579,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         { book: Rulebook.FMD, page: 82 },
       ],
       requirements:
-        'Minimum 3 units. Federated Suns only. 75% must be Size 2-3. 50% must have AC or FLK special. All units Move [[8]]+.',
+        'Minimum 3 units. Federated Suns only. 75% must be Size 2-3. No Size 1 units. 50% must have AC or FLK special. All units Move [[8]]+.',
     },
   },
 
@@ -1373,7 +1373,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         { book: Rulebook.CO, page: 66 },
         { book: Rulebook.FMK, page: 87 },
       ],
-      requirements: '5-10 units. All Size 1. All must have medium-range damage < 2.',
+      requirements: '5-10 units. All Size 1. No damage value may exceed 2 at any range or from any special ability.',
     },
   },
 
@@ -2016,6 +2016,7 @@ export const FORMATION_BLUEPRINTS: Readonly<Record<string, FormationRequirementB
   ]),
   'rifle-lance': sharedBlueprint('rifle-lance', [
     percent('rifle-medium-heavy', '75% medium/heavy or Size 2-3 units', 'rifle-medium-heavy-size', 0.75),
+    countMax('rifle-no-light', 'No light/Size 1 units', 'light-size', 0),
     percent('rifle-autocannon', '50% autocannon units', 'rifle-autocannon', 0.5),
     all('rifle-move', 'All rifle movement threshold', 'rifle-move'),
   ]),
@@ -2117,10 +2118,17 @@ export const FORMATION_BLUEPRINTS: Readonly<Record<string, FormationRequirementB
     countMin('heavy-striker-long-damage', '1 strong long damage unit', 'long-damage-strong', 1),
     countMin('heavy-striker-role-count', '2 Striker/Skirmisher units', 'striker-or-skirmisher-role', 2),
   ]),
-  horde: sharedBlueprint('horde', [
-    all('horde-all-light', 'All light/Size 1 units', 'light-size'),
-    all('horde-low-damage', 'All low medium-range damage units', 'low-medium-damage'),
-  ]),
+  horde: {
+    id: 'horde',
+    classic: [
+      all('horde-all-light', 'All units are light', 'light-size'),
+      all('horde-low-damage', 'At most 10 damage at 9 hexes', 'horde-damage'),
+    ],
+    alphaStrike: [
+      all('horde-all-light', 'All units are Size 1', 'light-size'),
+      all('horde-low-damage', 'At most 2 damage per range band or special ability', 'horde-damage'),
+    ],
+  },
   swarm: sharedBlueprint('swarm', [
     all('swarm-all-vtol', 'All VTOL units', 'vtol-unit'),
     countMax('swarm-no-heavy', 'No heavy/Size 3+ units', 'heavy-size', 0),

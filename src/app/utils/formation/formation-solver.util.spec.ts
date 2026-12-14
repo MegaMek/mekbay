@@ -3,6 +3,7 @@
 // Author: Drake
 
 import { GameSystem, Rulebook } from '../../models/common.model';
+import { createEmptyArc } from '../../models/entity/utils/alpha-strike/damage/damage-types';
 import type { Faction } from '../../models/factions.model';
 import type { ForceUnit } from '../../models/force-unit.model';
 import { createEmptyUnit, type TestUnitOverrides } from '../../testing/unit-test-helpers';
@@ -511,23 +512,75 @@ describe('FormationSolver', () => {
         expect(FormationSolver.evaluateDefinition(definition('interceptor-squadron'), threeOfSevenInterceptors, GameSystem.AS)?.valid).toBeFalse();
     });
 
-    it('validates Horde size, light unit, and low damage constraints', () => {
-        const validUnits = Array.from({ length: 5 }, (_, index) => createForceUnit(createUnit(`Horde-${index}`, {
-            weightClass: 'Light',
-            as: { SZ: 1, dmg: { _dmgM: 1 } },
-        })));
-        const tooManyUnits = [...validUnits, ...Array.from({ length: 6 }, (_, index) => createForceUnit(createUnit(`Extra-${index}`, {
-            weightClass: 'Light',
-            as: { SZ: 1, dmg: { _dmgM: 1 } },
-        })))];
-        const highDamageUnits = [
-            ...validUnits.slice(0, 4),
-            createForceUnit(createUnit('High-Damage', { weightClass: 'Light', as: { SZ: 1, dmg: { _dmgM: 2 } } })),
-        ];
+    for (const system of [GameSystem.AS, GameSystem.CBT]) {
+        it(`excludes a light fourth unit from a Rifle Lance meeting its 75% quota in ${system}`, () => {
+            const rifle = definition('rifle-lance', system);
+            const core = Array.from({ length: 3 }, (_, i) => createForceUnit(createUnit(`Medium ${i}`, {
+                walk: 4,
+                comp: [{ id: 'AC5', q: 1, n: 'AC/5', t: 'B', p: 0, l: 'RA' }],
+                as: { SZ: 2, MVm: { '': 8 }, specials: ['AC1/1/-'] },
+            }), system));
+            const light = createForceUnit(createUnit('Light', {
+                weightClass: 'Light', walk: 6, as: { SZ: 1, MVm: { '': 12 } },
+            }), system);
+            const assault = createForceUnit(createUnit('Assault', {
+                weightClass: 'Assault', walk: 4, as: { SZ: 4, MVm: { '': 8 } },
+            }), system);
+            const result = FormationSolver.evaluateDefinition(rifle, [...core, light], system)!;
+            expect(result.failedConstraintIds).toEqual(['rifle-no-light']);
+            expect(result.constraints.find(c => c.constraintId === 'rifle-no-light')?.mismatchingUnitIndexes).toEqual([3]);
+            const search = FormationSolver.prepareSearch(rifle, core, system, { maxUnits: 4 });
+            expect(search.evaluateCandidate(light).allowed).toBeFalse();
+            expect(search.evaluateCandidate(assault).allowed).toBeTrue();
+        });
+    }
 
-        expect(FormationSolver.evaluateDefinition(definition('horde'), validUnits, GameSystem.AS)?.valid).toBeTrue();
-        expect(FormationSolver.evaluateDefinition(definition('horde'), tooManyUnits, GameSystem.AS)?.valid).toBeFalse();
-        expect(FormationSolver.evaluateDefinition(definition('horde'), highDamageUnits, GameSystem.AS)?.valid).toBeFalse();
+    it('accepts 5 to 10 Size 1 Horde units with damage up to 2, ignoring non-damage ratings', () => {
+        const horde = definition('horde');
+        const units = Array.from({ length: 11 }, (_, i) => createForceUnit(createUnit(`Horde ${i}`, {
+            as: {
+                SZ: 1, dmg: { dmgS: '2', dmgM: '2', dmgL: '0*', dmgE: '-' },
+                specials: ['CAR4', 'MHQ3', 'IT5', 'C3M3', 'IF2', 'TUR(2/2/-, LRM0*/2/2)', 'ARTLTC-1'],
+            },
+        })));
+        for (const count of [4, 5, 10, 11]) {
+            expect(FormationSolver.evaluateDefinition(horde, units.slice(0, count), GameSystem.AS)?.valid)
+                .withContext(`unit count ${count}`).toBe(count === 5 || count === 10);
+        }
+        const larger = createForceUnit(createUnit('Medium', { as: { SZ: 2 } }));
+        expect(FormationSolver.evaluateDefinition(horde, [...units.slice(0, 4), larger], GameSystem.AS)?.valid).toBeFalse();
+    });
+
+    it('rejects a Horde unit with any damage value above 2, including special and turret attacks', () => {
+        const horde = definition('horde');
+        const core = Array.from({ length: 4 }, (_, i) => createForceUnit(createUnit(`Light ${i}`, { as: { SZ: 1 } })));
+        const search = FormationSolver.prepareSearch(horde, core, GameSystem.AS, { maxUnits: 5 });
+        const frontArc = createEmptyArc();
+        frontArc.STD.dmgL = '3';
+        const cases: TestUnitOverrides['as'][] = [
+            { dmg: { dmgS: '3' } }, { dmg: { dmgM: '3' } }, { dmg: { dmgL: '3' } }, { dmg: { dmgE: '3' } },
+            { usesArcs: true, frontArc },
+            { usesArcs: true, rearArc: { ...createEmptyArc(), specials: ['FLK1/3/1/-'] } },
+            ...['IF3', 'REAR3/-/-', 'FLK-/3/1', 'TUR(3/1/-)', 'TUR(2/1/-, LRM-/2/3)', 'ARTLT-1', 'ARTCM5-1']
+                .map(special => ({ specials: [special] })),
+        ];
+        for (const as of cases) {
+            const unit = createForceUnit(createUnit('High damage', { as: { SZ: 1, ...as } }));
+            const result = FormationSolver.evaluateDefinition(horde, [...core, unit], GameSystem.AS)!;
+            expect(result.failedConstraintIds).withContext(JSON.stringify(as)).toEqual(['horde-low-damage']);
+            expect(search.evaluateCandidate(unit).allowed).withContext(JSON.stringify(as)).toBeFalse();
+        }
+    });
+
+    it('keeps the Classic Horde limit at 10 damage at 9 hexes', () => {
+        const horde = definition('horde', GameSystem.CBT);
+        const light = (md: string) => createForceUnit(createUnit('Light', {
+            weightClass: 'Light',
+            comp: [{ id: 'test', q: 1, n: 'Test', t: 'E', p: 0, l: 'RA', r: '3/6/9', md }],
+        }), GameSystem.CBT);
+        const core = Array.from({ length: 4 }, () => light('10'));
+        expect(FormationSolver.evaluateDefinition(horde, [...core, light('10')], GameSystem.CBT)?.valid).toBeTrue();
+        expect(FormationSolver.evaluateDefinition(horde, [...core, light('11')], GameSystem.CBT)?.valid).toBeFalse();
     });
 
     it('validates Swarm VTOL and size constraints and exposes Coordinated Fire', () => {

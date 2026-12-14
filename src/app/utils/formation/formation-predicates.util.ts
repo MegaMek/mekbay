@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { AS_SPECIAL_ABILITIES } from '../../models/as-abilities.model';
 import { GameSystem } from '../../models/common.model';
+import { parseASDamageValue } from '../as-damage.util';
+import { ARC_DAMAGE_SPECIALS, getASSpecialToken, parseASSpecials } from '../as-special-filter.util';
 import { isClan } from '../org/org-registry.util';
 import type { FormationFactKey, FormationPredicateId } from './formation-requirement.model';
 import { formationCanDealDamage, type FormationUnitFacts } from './formation-facts.util';
@@ -12,6 +15,11 @@ type FormationPredicate = (facts: FormationUnitFacts, gameSystem: GameSystem) =>
 const FIGHTER_AS_TYPES = new Set(['AF', 'CF']);
 const TRANSPORT_AS_TYPES = new Set(['AF', 'CF', 'SC', 'DS', 'DA']);
 const EW_SPECIALS = ['PRB', 'AECM', 'BH', 'ECM', 'LPRB', 'LECM', 'LTAG', 'TAG', 'WAT'];
+const AS_HORDE_DAMAGE_LIMIT = 2;
+const DAMAGE_SPECIALS = new Set(AS_SPECIAL_ABILITIES
+    .filter(ability => ability.displaysDamage)
+    .flatMap(ability => ability.tag)
+    .map(getASSpecialToken));
 
 function isCBTFighter(facts: FormationUnitFacts): boolean {
     return facts.unitType === 'Aero'
@@ -43,6 +51,24 @@ function hasAsSpecialPrefix(facts: FormationUnitFacts, prefix: string): boolean 
 
 function hasAnyAsSpecialPrefix(facts: FormationUnitFacts, prefixes: readonly string[]): boolean {
     return prefixes.some(prefix => hasAsSpecialPrefix(facts, prefix));
+}
+
+function meetsHordeSpecialDamageLimit(specials: readonly string[]): boolean {
+    return parseASSpecials(specials).occurrences.every(({ token, values }) => {
+        // AS:CE p. 47. The ART suffix counts weapons. Only Long Tom and cruise missiles exceed 2 damage.
+        if (token === 'ARTLT' || token.startsWith('ARTCM')) return false;
+        return !DAMAGE_SPECIALS.has(token) || values.every(value => value === null || value.rank <= AS_HORDE_DAMAGE_LIMIT);
+    });
+}
+
+function meetsHordeDamageLimit(facts: FormationUnitFacts, gameSystem: GameSystem): boolean {
+    if (gameSystem === GameSystem.CBT) return !formationCanDealDamage(facts, 11, 9);
+    const standard = Math.max(facts.asShortDamage, facts.asMediumDamage, facts.asLongDamage, facts.asExtremeDamage);
+    if (standard > AS_HORDE_DAMAGE_LIMIT) return false;
+    return meetsHordeSpecialDamageLimit(facts.asSpecials) && facts.asArcs.every(arc =>
+        ARC_DAMAGE_SPECIALS.every(kind => Object.values(arc[kind]).every(value =>
+            (parseASDamageValue(value) ?? 0) <= AS_HORDE_DAMAGE_LIMIT))
+        && meetsHordeSpecialDamageLimit(arc.specials));
 }
 
 function roleIn(facts: FormationUnitFacts, roles: readonly string[]): boolean {
@@ -116,6 +142,7 @@ export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, Formati
         : facts.unitType === 'Mek' && facts.cbtIsHeavyOrLarger,
     'heavy-recon-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asAnyGroundOrJumpMove >= 8, facts.cbtWalk >= 4),
     'heavy-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize >= 3, facts.cbtIsHeavyOrLarger),
+    'horde-damage': meetsHordeDamageLimit,
     'hunter-role': (facts) => roleIn(facts, ['Ambusher', 'Juggernaut']),
     'infantry-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? facts.asType === 'CI' || facts.asType === 'BA' || facts.asType === 'PM'
@@ -135,7 +162,6 @@ export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, Formati
     'long-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage >= 2, formationCanDealDamage(facts, 10, 18)),
     'long-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 0, formationCanDealDamage(facts, 5, 18)),
     'long-damage-strong': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 1, formationCanDealDamage(facts, 5, 18)),
-    'low-medium-damage': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage < 2, !formationCanDealDamage(facts, 11, 9)),
     'medium-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage >= 2, formationCanDealDamage(facts, 10, 9)),
     'medium-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage > 1, formationCanDealDamage(facts, 5, 15)),
     'medium-heavy-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize >= 2 && facts.asSize <= 3, facts.cbtIsMedium || (facts.cbtIsHeavyOrLarger && !facts.cbtIsAssaultOrLarger)),
