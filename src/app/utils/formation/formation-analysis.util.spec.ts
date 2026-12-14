@@ -13,6 +13,7 @@ import type { FormationTypeDefinition } from './formation-type.model';
 import { FormationAnalyzer } from './formation-analysis.util';
 import { FormationSolver } from './formation-solver.util';
 import type { GroupSizeResult } from '../org/org-types';
+import { resolveFromUnits } from '../org/org-solver.util';
 
 const NOVA_REQUIREMENTS_FILTER_NOTICE = 'Battle Armor child groups are ignored for formation requirements. Mounted infantry in a Nova Formation may make weapon attacks. These mounted attacks use the attacker movement modifier of the transport along with an additional +2 Target Number modifier for being mounted.';
 
@@ -89,12 +90,13 @@ function createTestGroup(
     units: readonly UnitSummary[],
     resolvedGroups: readonly GroupSizeResult[],
     faction: Faction,
+    gameSystem = GameSystem.AS,
 ): UnitGroup<ForceUnit> {
     const force = {
         faction: () => faction,
         era: () => null,
         techBase: () => (faction.group.includes('Clan') ? 'Clan' : 'Inner Sphere'),
-        gameSystem: GameSystem.AS,
+        gameSystem,
     };
 
     const forceUnits = units.map((unit) => ({
@@ -126,6 +128,57 @@ function realFormation(id: string): FormationTypeDefinition {
 }
 
 describe('FormationAnalyzer organization-aware requirement filtering', () => {
+    for (const system of [GameSystem.CBT, GameSystem.AS]) {
+        it(`never uses fighter attachments to make up the Medium Battle ground quota in ${system}`, () => {
+            const faction = createFaction('Federated Suns', 'Inner Sphere');
+            const heavy = createUnit('Rifleman', 'Mek', 'BattleMek', 'BM');
+            const medium = createUnit('Cicada', 'Mek', 'BattleMek', 'BM', { weightClass: 'Medium', as: { SZ: 2 } });
+            const fighter = createUnit('Transit', 'Aero', 'Aerospace Fighter', 'AF', { weightClass: 'Medium' });
+            const check = (units: UnitSummary[]) => FormationAnalyzer.analyzeFormationForGroup(
+                FormationAnalyzer.getDefinitionById('medium-battle-lance', system)!,
+                createTestGroup(units, resolveFromUnits(units, faction, null, system), faction, system),
+            )!;
+            const result = check([heavy, heavy, heavy, medium, fighter, fighter]);
+            expect(result.requirementsFiltered).toBeTrue();
+            expect(result.units.length).toBe(4);
+            expect(result.evaluation.failedConstraintIds).toEqual(['medium-battle-medium-percent']);
+            expect(check([heavy, heavy, medium, medium, fighter, fighter]).evaluation.valid).toBeTrue();
+            expect(check(Array(6).fill(fighter)).evaluation.failedConstraintIds).toContain('ground-unit');
+        });
+
+        it(`checks only the carriers of a transportable Inner Sphere mechanized lance in ${system}`, () => {
+            const faction = createFaction('Federated Suns', 'Inner Sphere');
+            const carrier = createUnit('Rifleman', 'Mek', 'BattleMek', 'BM');
+            const check = (ability: string) => {
+                const ba = createUnit('Squad', 'Infantry', 'Battle Armor', 'BA', { as: { specials: [ability, 'CAR4'] } });
+                const units = [...Array(4).fill(carrier), ...Array(4).fill(ba)];
+                return FormationAnalyzer.analyzeFormationForGroup(
+                    FormationAnalyzer.getDefinitionById('heavy-battle-lance', system)!,
+                    createTestGroup(units, resolveFromUnits(units, faction, null, system), faction, system),
+                )!;
+            };
+            expect(check('XMEC').requirementsFiltered).toBeTrue();
+            expect(check('XMEC').evaluation.valid).toBeTrue();
+            expect(check('MEC').requirementsFiltered).toBeFalse();
+        });
+    }
+
+    it('requires each carried infantry unit to fit a single bay or external mount simultaneously', () => {
+        const faction = createFaction('Federated Suns', 'Inner Sphere');
+        const check = (bays: number[], omni: boolean) => {
+            const units = [
+                ...bays.map(size => createUnit('Transport', 'Tank', 'Combat Vehicle', 'CV', { as: { specials: ['IT' + size] } })),
+                createUnit('Mek', 'Mek', 'BattleMek', 'BM', { omni: omni ? 1 : 0 }),
+                createUnit('BA', 'Infantry', 'Battle Armor', 'BA', { as: { specials: ['MEC', 'CAR5'] } }),
+                ...[6, 4, 4].map(size => createUnit('CI', 'Infantry', 'Conventional Infantry', 'CI', { as: { specials: ['CAR' + size] } })),
+            ];
+            return FormationAnalyzer.getRequirementsFilterContextForGroup(createTestGroup(units, [], faction)).requirementsFiltered;
+        };
+        expect(check([8, 6], true)).toBeTrue();
+        expect(check([7, 7], true)).toBeFalse();
+        expect(check([8, 6], false)).toBeFalse();
+    });
+
     it('uses Nova org metadata to ignore only the Battle Armor child star', () => {
         const faction = createFaction('Clan Test', 'HW Clan');
         const bmUnits = Array.from({ length: 5 }, (_, index) => createUnit(`BM-${index + 1}`, 'Mek', 'BattleMek', 'BM'));

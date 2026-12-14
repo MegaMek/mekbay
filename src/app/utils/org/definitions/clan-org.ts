@@ -9,6 +9,8 @@ import type {
     OrgComposedPatternRule,
     OrgDefinition,
     OrgLeafCountRule,
+    OrgPatternSpec,
+    BuiltInTransportBucketValue,
 } from '../org-types';
 import {
     TRANSPORT_AF_CARRIER_BUCKETS,
@@ -24,13 +26,15 @@ import {
     TRANSPORT_NON_CV_NOVA_BUCKETS,
 } from './common';
 
+const singlePointTypes = ['BM', 'IM', 'BA', 'SC', 'WS', 'SS', 'JS', 'DA', 'DS', 'BD'] as const;
+
 export const CLAN_POINT: OrgLeafCountRule = {
     kind: 'leaf-count',
     type: 'Point',
     modifiers: { '': 1 },
     commandRank: 'Point Commander',
     tier: 0,
-    unitSelector: ['BM', 'IM', 'BA', 'SC', 'WS', 'SS', 'JS', 'DA', 'DS', 'BD'],
+    unitSelector: singlePointTypes,
     pointModel: 'fixed',
 };
 
@@ -97,6 +101,28 @@ export const CLAN_STAR: OrgComposedCountRule = {
     childRoles: [{ matches: ['Point'] }],
 };
 
+// CO p. 64 requires five Omni carriers and five MEC Points in a Clan Nova.
+// AS:CE pp. 38, 121 also permits XMEC to ride ordinary ground carriers.
+function novaPattern(
+    carrier: readonly BuiltInTransportBucketValue[],
+    carrierOmni: readonly BuiltInTransportBucketValue[],
+    invalid: readonly BuiltInTransportBucketValue[],
+    count: number,
+    classic: boolean,
+): OrgPatternSpec {
+    return {
+        copySize: count + 5,
+        bucketGroups: {
+            carrier, carrierOmni, invalid,
+            qualifiedBa: classic ? TRANSPORT_BA_MEC_BUCKETS : TRANSPORT_BA_QUALIFIED_BUCKETS,
+            mecBa: ['BA:mec'],
+        },
+        minSums: { carrier: count, qualifiedBa: 5, carrierOmni: classic ? 5 : 0 },
+        maxSums: { carrier: count, qualifiedBa: 5, invalid: 0 },
+        constraints: [{ left: 'sum:mecBa', op: '<=', right: 'sum:carrierOmni' }],
+    };
+}
+
 export const CLAN_NOVA: OrgComposedPatternRule = {
     kind: 'composed-pattern',
     type: 'Nova',
@@ -114,45 +140,8 @@ export const CLAN_NOVA: OrgComposedPatternRule = {
     ],
     bucketBy: 'transport',
     patterns: [
-        {
-            copySize: 10,
-            bucketGroups: {
-                carrier: TRANSPORT_BM_CARRIER_BUCKETS,
-                carrierOmni: TRANSPORT_BM_OMNI_CARRIER_BUCKETS,
-                qualifiedBa: TRANSPORT_BA_QUALIFIED_BUCKETS,
-                mecBa: TRANSPORT_BA_MEC_BUCKETS,
-                invalid: TRANSPORT_NON_BM_NOVA_BUCKETS,
-            },
-            minSums: { carrier: 5, qualifiedBa: 5 },
-            maxSums: { carrier: 5, qualifiedBa: 5, invalid: 0 },
-            constraints: [{ left: 'sum:mecBa', op: '<=', right: 'sum:carrierOmni' }],
-        },
-        {
-            copySize: 15,
-            bucketGroups: {
-                carrier: TRANSPORT_CV_CARRIER_BUCKETS,
-                carrierOmni: TRANSPORT_CV_OMNI_CARRIER_BUCKETS,
-                qualifiedBa: TRANSPORT_BA_QUALIFIED_BUCKETS,
-                mecBa: TRANSPORT_BA_MEC_BUCKETS,
-                invalid: TRANSPORT_NON_CV_NOVA_BUCKETS,
-            },
-            minSums: { carrier: 10, qualifiedBa: 5 },
-            maxSums: { carrier: 10, qualifiedBa: 5, invalid: 0 },
-            constraints: [{ left: 'sum:mecBa', op: '<=', right: 'sum:carrierOmni' }],
-        },
-        {
-            copySize: 15,
-            bucketGroups: {
-                carrier: TRANSPORT_AF_CARRIER_BUCKETS,
-                carrierOmni: TRANSPORT_AF_OMNI_CARRIER_BUCKETS,
-                qualifiedBa: TRANSPORT_BA_QUALIFIED_BUCKETS,
-                mecBa: TRANSPORT_BA_MEC_BUCKETS,
-                invalid: TRANSPORT_NON_AF_NOVA_BUCKETS,
-            },
-            minSums: { carrier: 10, qualifiedBa: 5 },
-            maxSums: { carrier: 10, qualifiedBa: 5, invalid: 0 },
-            constraints: [{ left: 'sum:mecBa', op: '<=', right: 'sum:carrierOmni' }],
-        },
+        novaPattern(TRANSPORT_BM_CARRIER_BUCKETS, TRANSPORT_BM_OMNI_CARRIER_BUCKETS, TRANSPORT_NON_BM_NOVA_BUCKETS, 5, false),
+        novaPattern(TRANSPORT_CV_CARRIER_BUCKETS, TRANSPORT_CV_OMNI_CARRIER_BUCKETS, TRANSPORT_NON_CV_NOVA_BUCKETS, 10, false),
     ],
 };
 
@@ -230,20 +219,34 @@ export const CLAN_GALAXY: OrgComposedCountRule = {
     childRoles: [{ matches: ['Cluster'] }],
 };
 
-export const CLAN_CORE_ORG: OrgDefinition = {
-    rules: [
-        CLAN_NOVA,
+function clanOrg(steelViper: boolean, classic: boolean): OrgDefinition {
+    // Battle of Tukayyid p. 26. Steel Viper fields one aerospace fighter per Point.
+    const nova: OrgComposedPatternRule = classic ? {
+        ...CLAN_NOVA,
+        childRoles: [CLAN_NOVA.childRoles[0], { ...CLAN_NOVA.childRoles[1], onlyUnitTypes: ['BM', 'CV', 'AF'] }],
+        patterns: [
+            novaPattern(TRANSPORT_BM_CARRIER_BUCKETS, TRANSPORT_BM_OMNI_CARRIER_BUCKETS, TRANSPORT_NON_BM_NOVA_BUCKETS, 5, true),
+            novaPattern(TRANSPORT_CV_CARRIER_BUCKETS, TRANSPORT_CV_OMNI_CARRIER_BUCKETS, TRANSPORT_NON_CV_NOVA_BUCKETS, 10, true),
+            novaPattern(TRANSPORT_AF_CARRIER_BUCKETS, TRANSPORT_AF_OMNI_CARRIER_BUCKETS, TRANSPORT_NON_AF_NOVA_BUCKETS, steelViper ? 5 : 10, true),
+        ],
+    } : CLAN_NOVA;
+    return { registry: DEFAULT_ORG_RULE_REGISTRY, rules: [
+        nova,
         CLAN_SUPERNOVA_BINARY,
         CLAN_SUPERNOVA_TRINARY,
         CLAN_CI_POINT,
-        CLAN_CV_POINT,
+        steelViper ? { ...CLAN_CV_POINT, unitSelector: ['CV', 'SV', 'CF'] } : CLAN_CV_POINT,
         CLAN_PM_POINT,
-        CLAN_POINT,
+        steelViper ? { ...CLAN_POINT, unitSelector: [...singlePointTypes, 'AF'] } : CLAN_POINT,
         CLAN_STAR,
         CLAN_BINARY,
         CLAN_TRINARY,
         CLAN_CLUSTER,
         CLAN_GALAXY,
-    ],
-    registry: DEFAULT_ORG_RULE_REGISTRY,
-};
+    ] };
+}
+
+export const CLAN_CORE_ORG = clanOrg(false, false);
+export const CLAN_CBT_ORG = clanOrg(false, true);
+export const STEEL_VIPER_ORG = clanOrg(true, false);
+export const STEEL_VIPER_CBT_ORG = clanOrg(true, true);

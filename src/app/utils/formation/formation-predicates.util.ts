@@ -6,9 +6,9 @@ import { AS_SPECIAL_ABILITIES } from '../../models/as-abilities.model';
 import { GameSystem } from '../../models/common.model';
 import { parseASDamageValue } from '../as-damage.util';
 import { ARC_DAMAGE_SPECIALS, getASSpecialToken, parseASSpecials } from '../as-special-filter.util';
-import { isClan } from '../org/org-registry.util';
+import { isClan, isSteelViper } from '../org/org-registry.util';
 import type { FormationFactKey, FormationPredicateId } from './formation-requirement.model';
-import { formationCanDealDamage, type FormationUnitFacts } from './formation-facts.util';
+import type { FormationUnitFacts } from './formation-facts.util';
 
 type FormationPredicate = (facts: FormationUnitFacts, gameSystem: GameSystem) => boolean;
 
@@ -62,7 +62,7 @@ function meetsHordeSpecialDamageLimit(specials: readonly string[]): boolean {
 }
 
 function meetsHordeDamageLimit(facts: FormationUnitFacts, gameSystem: GameSystem): boolean {
-    if (gameSystem === GameSystem.CBT) return !formationCanDealDamage(facts, 11, 9);
+    if (gameSystem === GameSystem.CBT) return facts.cbt.damageAt9 <= 10;
     const standard = Math.max(facts.asShortDamage, facts.asMediumDamage, facts.asLongDamage, facts.asExtremeDamage);
     if (standard > AS_HORDE_DAMAGE_LIMIT) return false;
     return meetsHordeSpecialDamageLimit(facts.asSpecials) && facts.asArcs.every(arc =>
@@ -88,25 +88,37 @@ function isClanForce(facts: FormationUnitFacts): boolean {
     return !!faction && isClan(faction);
 }
 
+function phalanxInfantry(facts: FormationUnitFacts, gameSystem: GameSystem): boolean {
+    return FORMATION_PREDICATES['battle-armor-unit'](facts, gameSystem)
+        || (isSteelViper(facts.forceUnit.force.faction()) && FORMATION_PREDICATES['infantry-unit'](facts, gameSystem));
+}
+
 export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, FormationPredicate>> = {
     'anti-air-equipment': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAnyAsSpecialPrefix(facts, ['FLK', 'AC', 'ART'])
-        : facts.cbtHasAutocannon || facts.cbtHasArtillery || facts.cbtQuirks.includes('Anti-Aircraft Targeting'),
+        : facts.cbt.antiAirAutocannon || facts.cbt.artillery || facts.cbtQuirks.includes('Anti-Aircraft Targeting'),
     'anvil-armor': (facts, gameSystem) => asOrCbt(gameSystem, facts.asArmor >= 4, facts.cbtArmor >= 105),
     'anvil-weapon': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAnyAsSpecialPrefix(facts, ['AC', 'FLK', 'LRM', 'SRM'])
-        : facts.cbtHasAutocannon || facts.cbtHasLrm || facts.cbtHasSrm,
+        : facts.cbt.autocannon || facts.cbt.lrmOrSrm,
     'artillery-equipment': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAsSpecialPrefix(facts, 'ART')
-        : facts.cbtHasArtillery,
+        : facts.cbt.artillery,
     'assault-armor': (facts, gameSystem) => asOrCbt(gameSystem, facts.asArmor >= 5, facts.cbtArmor >= 135),
-    'assault-damage': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage >= 3, formationCanDealDamage(facts, 25, 7)),
+    'assault-damage': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage >= 3, facts.cbt.damageAt7 >= 25),
     'assault-role-juggernaut': (facts) => facts.role === 'Juggernaut',
     'assault-role-sniper': (facts) => facts.role === 'Sniper',
     'assault-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize >= 4, facts.cbtIsAssaultOrLarger),
-    'aerospace-fighter-bm-ba-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? facts.asType === 'AF' || facts.asType === 'BM' || facts.asType === 'BA'
-        : facts.unitType === 'Aero' || facts.unitType === 'Mek' || facts.unitSubtype === 'Battle Armor',
+    'strategic-allowed': (facts, system) => FORMATION_PREDICATES['strategic-ground'](facts, system)
+        || FORMATION_PREDICATES['strategic-aero'](facts, system),
+    'strategic-ground': (facts, gameSystem) => FORMATION_PREDICATES['bm-or-mek-unit'](facts, gameSystem)
+        || FORMATION_PREDICATES['battle-armor-unit'](facts, gameSystem),
+    'ground-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
+        ? ['BM', 'IM', 'PM', 'CI', 'BA', 'CV', 'SV', 'MS'].includes(facts.asType ?? '') && !isSupportAircraft(facts)
+        : facts.unitType !== 'Aero' && !isSupportAircraft(facts),
+    'commander': (facts) => facts.forceUnit.commander?.() === true,
+    'ground-commander': (facts, gameSystem) => FORMATION_PREDICATES['commander'](facts, gameSystem)
+        && FORMATION_PREDICATES['strategic-ground'](facts, gameSystem),
     'aerospace-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? FIGHTER_AS_TYPES.has(facts.asType ?? '')
         : isCBTFighter(facts),
@@ -120,20 +132,22 @@ export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, Formati
         ? facts.asType === 'BM'
         : facts.unitType === 'Mek',
     'clan-force': (facts) => isClanForce(facts),
+    'steel-viper': (facts) => isSteelViper(facts.forceUnit.force.faction()),
+    'other-clan': (facts) => !isSteelViper(facts.forceUnit.force.faction()),
     'command-diverse-role': (facts) => roleIn(facts, ['Brawler', 'Striker', 'Scout']),
     'command-heavy-role': (facts) => roleIn(facts, ['Sniper', 'Missile Boat', 'Skirmisher', 'Juggernaut']),
     'combat-vehicle': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? facts.asType === 'CV' || facts.asType === 'SV'
         : facts.unitType === 'Tank' || facts.unitType === 'VTOL',
-    'direct-fire-damage': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage >= 2, formationCanDealDamage(facts, 10, 18)),
+    'direct-fire-damage': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage >= 2, facts.cbt.damageAt18 >= 10),
     'dogfighter-role': (facts) => roleIncludes(facts, ['Dogfighter']),
     'ew-equipment': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAnyAsSpecialPrefix(facts, EW_SPECIALS)
-        : facts.cbtHasEcm || facts.cbtHasBap || facts.cbtHasTag,
+        : facts.cbt.electronicWarfare,
     'fast-assault-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asGroundMove >= 10 || facts.asJumpMove > 0, facts.cbtWalk >= 5 || facts.cbtJump > 0),
     'fire-support-equipment': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAsSpecialPrefix(facts, 'IF')
-        : facts.cbtHasLrm || facts.cbtHasArtillery,
+        : facts.cbt.indirectFire,
     'fire-support-or-dogfighter-role': (facts) => roleIn(facts, ['Fire Support', 'Dogfighter']),
     'fire-support-role': (facts) => facts.role === 'Fire Support',
     'fire-role': (facts) => roleIn(facts, ['Missile Boat', 'Sniper']),
@@ -145,11 +159,8 @@ export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, Formati
     'horde-damage': meetsHordeDamageLimit,
     'hunter-role': (facts) => roleIn(facts, ['Ambusher', 'Juggernaut']),
     'infantry-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? facts.asType === 'CI' || facts.asType === 'BA' || facts.asType === 'PM'
+        ? facts.asType === 'CI' || facts.asType === 'BA'
         : facts.unitType === 'Infantry',
-    'indirect-fire-equipment': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? hasAsSpecialPrefix(facts, 'IF')
-        : facts.cbtHasLrm || facts.cbtHasArtillery,
     'interceptor-role': (facts) => facts.role === 'Interceptor',
     'jump-or-infantry': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? facts.asJumpMove > 0 || FORMATION_PREDICATES['infantry-unit'](facts, gameSystem)
@@ -159,45 +170,41 @@ export const FORMATION_PREDICATES: Readonly<Record<FormationPredicateId, Formati
         : facts.unitType === 'Mek' && facts.cbtIsLight,
     'light-fire-role': (facts) => roleIn(facts, ['Missile Boat', 'Sniper']),
     'light-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize === 1, facts.cbtIsLight),
-    'long-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage >= 2, formationCanDealDamage(facts, 10, 18)),
-    'long-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 0, formationCanDealDamage(facts, 5, 18)),
-    'long-damage-strong': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 1, formationCanDealDamage(facts, 5, 18)),
-    'medium-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage >= 2, formationCanDealDamage(facts, 10, 9)),
-    'medium-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage > 1, formationCanDealDamage(facts, 5, 15)),
+    'long-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 0, facts.cbt.singleWeaponAt18 >= 5),
+    'long-damage-strong': (facts, gameSystem) => asOrCbt(gameSystem, facts.asLongDamage > 1, facts.cbt.singleWeaponAt18 >= 5),
+    'medium-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage >= 2, facts.cbt.damageAt9 >= 10),
+    'medium-damage-positive': (facts, gameSystem) => asOrCbt(gameSystem, facts.asMediumDamage > 1, facts.cbt.singleWeaponAt15 >= 5),
     'medium-heavy-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize >= 2 && facts.asSize <= 3, facts.cbtIsMedium || (facts.cbtIsHeavyOrLarger && !facts.cbtIsAssaultOrLarger)),
     'medium-plus-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize >= 2, facts.cbtIsMediumOrLarger),
     'medium-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize === 2, facts.cbtIsMedium),
-    'phalanx-allowed-unit': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? facts.asType === 'BM' || facts.asType === 'BA' || facts.asType === 'CV'
-        : facts.unitType === 'Mek' || facts.unitSubtype === 'Battle Armor' || ['Tank', 'VTOL', 'Naval'].includes(facts.unitType),
-    'phalanx-ba-or-cv': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? facts.asType === 'BA' || facts.asType === 'CV'
-        : facts.unitSubtype === 'Battle Armor' || ['Tank', 'VTOL', 'Naval'].includes(facts.unitType),
-    'phalanx-bm-or-ba': (facts, gameSystem) => gameSystem === GameSystem.AS
-        ? facts.asType === 'BM' || facts.asType === 'BA'
-        : facts.unitType === 'Mek' || facts.unitSubtype === 'Battle Armor',
-    'phalanx-bm-or-mek': (facts, gameSystem) => FORMATION_PREDICATES['bm-or-mek-unit'](facts, gameSystem),
+    'phalanx-allowed-unit': (facts, system) => FORMATION_PREDICATES['phalanx-bm-or-mek'](facts, system)
+        || FORMATION_PREDICATES['phalanx-ba-or-cv'](facts, system),
+    'phalanx-ba-or-cv': (facts, system) => phalanxInfantry(facts, system) || FORMATION_PREDICATES['phalanx-cv'](facts, system),
+    'phalanx-bm-or-ba': (facts, system) => phalanxInfantry(facts, system) || FORMATION_PREDICATES['phalanx-bm-or-mek'](facts, system),
+    'phalanx-bm-or-mek': (facts, gameSystem) => gameSystem === GameSystem.AS
+        ? facts.asType === 'BM'
+        : facts.unitType === 'Mek' && facts.unitSubtype.includes('BattleMek'),
     'phalanx-cv': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? facts.asType === 'CV'
-        : ['Tank', 'VTOL', 'Naval'].includes(facts.unitType),
+        : ['Tank', 'VTOL', 'Naval'].includes(facts.unitType) && !facts.unitSubtype.includes('Support Vehicle'),
     'probe-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asAnyGroundOrJumpMove >= 10, facts.cbtWalk >= 6),
     'pursuit-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asAnyGroundOrJumpMove >= 12, facts.cbtWalk >= 6),
     'ranger-size': (facts, gameSystem) => asOrCbt(gameSystem, facts.asSize < 4, !facts.cbtIsAssaultOrLarger),
     'recon-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asAnyGroundOrJumpMove >= 10, facts.cbtWalk >= 5),
     'rifle-autocannon': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? hasAsSpecialPrefix(facts, 'AC') || hasAsSpecialPrefix(facts, 'FLK')
-        : facts.cbtHasAutocannon,
+        : facts.cbt.autocannon,
     'rifle-medium-heavy-size': (facts, gameSystem) => FORMATION_PREDICATES['medium-heavy-size'](facts, gameSystem),
     'rifle-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asGroundMove >= 8, facts.cbtWalk >= 4),
     'scout-or-striker-role': (facts) => roleIn(facts, ['Scout', 'Striker']),
     'scout-role': (facts) => facts.role === 'Scout',
     'security-heavy-role': (facts) => roleIn(facts, ['Sniper', 'Missile Boat']),
     'security-light-role': (facts) => roleIn(facts, ['Scout', 'Striker']),
-    'short-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asShortDamage >= 2, formationCanDealDamage(facts, 10, 6)),
+    'short-damage-2': (facts, gameSystem) => asOrCbt(gameSystem, facts.asShortDamage >= 2, facts.cbt.damageAt6 >= 10),
     'slow-urban-move': (facts, gameSystem) => asOrCbt(gameSystem, facts.asGroundMove <= 8, facts.cbtWalk <= 4),
     'strategic-aero': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? facts.asType === 'AF'
-        : facts.unitType === 'Aero',
+        : facts.unitType === 'Aero' && facts.unitSubtype.includes('Aerospace Fighter'),
     'strategic-skill-3': (facts, gameSystem) => gameSystem === GameSystem.AS
         ? (facts.pilotSkill ?? Number.POSITIVE_INFINITY) <= 3
         : (facts.gunnerySkill ?? Number.POSITIVE_INFINITY) <= 3,

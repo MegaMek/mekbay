@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import { UNIT_SUMMARY_VERSION, type UnitSummary } from '../models/unit-summary.model';
+import { emptyClassicFormationStats, UNIT_SUMMARY_VERSION, type UnitSummary } from '../models/unit-summary.model';
 import {
     asForceId,
     emptyRuntimeHistory,
@@ -20,7 +20,8 @@ type TestAlphaStrikeOverrides = Partial<Omit<UnitSummary['as'], 'dmg'>> & {
     dmg?: Partial<UnitSummary['as']['dmg']>;
 };
 
-export type TestUnitOverrides = Partial<Omit<UnitSummary, 'as' | 'uuid'>> & {
+export type TestUnitOverrides = Partial<Omit<UnitSummary, 'as' | 'uuid' | 'classicFormation'>> & {
+    classicFormation?: Partial<UnitSummary['classicFormation']>;
     uuid?: string;
     /** Hostile transport-only field used to prove persisted summaries reject prose. */
     fluff?: unknown;
@@ -80,7 +81,7 @@ function createEmptyAlphaStrikeStats(overrides: TestAlphaStrikeOverrides = {}): 
 }
 
 export function createEmptyUnit(overrides: TestUnitOverrides = {}): UnitSummary {
-    const { as: asOverrides, uuid, fluff, ...unitOverrides } = overrides;
+    const { as: asOverrides, uuid, fluff, classicFormation, ...unitOverrides } = overrides;
     const unit: UnitSummary = {
         uuid: (uuid ?? uuidv4()) as UnitSummary['uuid'],
         provider: 'mm-data' as UnitSummary['provider'],
@@ -139,6 +140,7 @@ export function createEmptyUnit(overrides: TestUnitOverrides = {}): UnitSummary 
         umu: 0,
         c3: '',
         dpt: 0,
+        classicFormation: { ...emptyClassicFormationStats(), ...classicFormation },
         comp: [],
         su: 0,
         crewSize: 1,

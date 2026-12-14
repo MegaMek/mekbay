@@ -99,8 +99,8 @@ export const IS_AIR_LANCE: OrgComposedCountRule = {
         notice: 'Flight child groups are ignored for formation requirements.',
     },
     childRoles: [
-        { matches: ['Flight'], min: 1 },
-        { matches: ['Lance'], min: 1, onlyUnitTypes: ['BM'] },
+        { matches: ['Flight'], min: 1, onlyUnitTypes: ['AF', 'CF'], identicalPair: true },
+        { matches: ['Lance'], min: 1, onlyUnitTypes: ['BM', 'IM', 'CV', 'SV'] },
     ],
 };
 

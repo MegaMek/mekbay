@@ -357,7 +357,10 @@ describe('UnitSearchComponent card virtualization', () => {
 
     it('keeps formation search context current without opening the advanced panel', () => {
         const members = signal<readonly FormationUnitLike[]>([]);
-        const force = { getRosterGroupId: () => 'selected', groups: () => [group] } as unknown as CBTForce;
+        const force = {
+            getRosterGroupId: () => 'selected', groups: () => [group],
+            gameSystem: GameSystem.CBT, faction: () => null, era: () => null,
+        } as unknown as CBTForce;
         const group = { id: 'selected', force, organizationalResult: () => ({ groups: [] }), formationUnits: members };
         const first = new CBTForceMember('first', force, new TestBipedMekEntity());
         const second = new CBTForceMember('second', force, new TestBipedMekEntity());

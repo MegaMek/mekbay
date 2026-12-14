@@ -75,6 +75,10 @@ describe('Rename group formation diagnostics', () => {
         expect(diagnostics.textContent).toContain('Fighter 5');
         fixture.componentInstance.selectedFormation.set(getFormationDefinition('support-lance', GameSystem.AS)!);
         fixture.detectChanges();
+        expect(fixture.nativeElement.querySelector('.formation-warning').textContent).toContain('At least 1 ground unit');
+        const ground = createEmptyUnit({ name: 'Ground support', as: { TP: 'BM' } });
+        members.set(members().map(({ force }) => ({ force, getFormationSummary: () => ground })));
+        fixture.detectChanges();
         expect(fixture.nativeElement.querySelector('.formation-warning')).toBeNull();
     });
 

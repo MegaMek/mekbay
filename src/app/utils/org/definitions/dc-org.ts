@@ -9,6 +9,7 @@ import type {
     OrgLeafCountRule,
 } from '../org-types';
 import {
+    IS_AIR_LANCE,
     IS_BA_PLATOON,
     IS_BATTALION,
     IS_BA_SQUAD,
@@ -43,20 +44,14 @@ export const DC_FLIGHT: OrgComposedCountRule = {
 };
 
 export const DC_AIR_LANCE: OrgComposedCountRule = {
-    kind: 'composed-count',
-    type: 'Air Lance',
-    priority: 1,
-    countsAs: 'Lance',
-    modifiers: { '': 2 },
-    commandRank: 'Lieutenant',
-    tier: 1.5,
+    ...IS_AIR_LANCE,
     formationMatching: {
         ignoredChildRoles: [{ matches: ['Aero Lance'] }],
         notice: 'Aerospace Lance child groups are ignored for formation requirements.',
     },
     childRoles: [
-        { matches: ['Aero Lance'], min: 1 },
-        { matches: ['Lance'], min: 1, onlyUnitTypes: ['BM'] },
+        { ...IS_AIR_LANCE.childRoles[0], matches: ['Aero Lance'] },
+        IS_AIR_LANCE.childRoles[1],
     ],
 };
 

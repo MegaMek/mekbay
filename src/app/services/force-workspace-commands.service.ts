@@ -17,7 +17,6 @@ import {
     type UnitGroup,
 } from '../models/force.model';
 import {
-    forceMemberCommander,
     forceMemberPresentationUnit,
     isCBTForceMember,
     type CBTForceMember,
@@ -573,7 +572,7 @@ export class ForceWorkspaceCommandsService {
                         force: newForce,
                         summary,
                         group: newGroup,
-                        commander: forceMemberCommander(sourceUnit),
+                        commander: sourceUnit.commander(),
                     });
 
                     // Transfer pilot data cross-system

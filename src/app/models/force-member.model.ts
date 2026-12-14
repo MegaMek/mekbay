@@ -242,6 +242,10 @@ export class CBTForceMember {
         return this.entity;
     }
 
+    public commander(): boolean {
+        return this.force.isUnitCommander(this.id);
+    }
+
     public gunnerySkill(): number {
         this.#runtime();
         const primary = this.force.getUnitCrewProfile(this.id)?.positions[0];
@@ -335,9 +339,4 @@ export function forceMemberAdjustedPreSkillValue(
     return damageMode === 'pristine'
         ? value.pristineAdjustedPreSkillBattleValue() ?? value.pristineBattleValue()
         : value.adjustedPreSkillBattleValue() ?? value.pristineBattleValue();
-}
-
-export function forceMemberCommander(value: ForceMember): boolean {
-    if (!isCBTForceMember(value)) return value.commander();
-    return value.force.isUnitCommander(value.id);
 }

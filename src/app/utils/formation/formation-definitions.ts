@@ -151,7 +151,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         "Enemy Units in base-to-base contact with an Anti-'Mech Lance suffer a +1 To-Hit Modifier penalty to any weapon attacks made by that enemy Unit.",
       minUnits: 3,
       rulesRef: [{ book: Rulebook.FMK, page: 87 }],
-      requirements: 'Minimum 3 units. All units must be Infantry (CI, BA, or PM).',
+      requirements: 'Minimum 3 units. All units must be Infantry (CI or BA).',
     },
   },
 
@@ -508,7 +508,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 63 }],
       requirements:
-        'Minimum 3 units. 50% must be heavy or assault. No light units. Vehicle formations require 2 matched pairs of heavy units.',
+        'Minimum 3 units. 50% must be heavy or assault. No light units. Vehicle formations require 2 matched pairs of heavy or larger units.',
     },
     alphaStrike: {
       effectDescription:
@@ -649,7 +649,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 63 }],
       requirements:
-        'Minimum 3 units. 50% must have Sniper, Missile Boat, Skirmisher, or Juggernaut role. At least 1 additional Brawler, Striker, or Scout.',
+        'Minimum 3 units. 50% must have Sniper, Missile Boat, Skirmisher, or Juggernaut role. At least 1 additional Brawler, Striker, or Scout. Designate a commander or key lieutenant.',
     },
     alphaStrike: {
       effectDescription:
@@ -665,7 +665,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.ASCE, page: 120 }],
       requirements:
-        'Minimum 3 units. 50% must have Sniper, Missile Boat, Skirmisher, or Juggernaut role. At least 1 additional Brawler, Striker, or Scout.',
+        'Minimum 3 units. 50% must have Sniper, Missile Boat, Skirmisher, or Juggernaut role. At least 1 additional Brawler, Striker, or Scout. Designate a commander or key lieutenant.',
     },
   },
 
@@ -741,7 +741,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 63 }],
       requirements:
-        'Minimum 3 units. All must be combat vehicles. At least two units must have the Sniper, Missile Boat, Skirmisher, or Juggernaut role.',
+        'Minimum 3 units. Designate a commander. All must be combat vehicles. At least two units must have the Sniper, Missile Boat, Skirmisher, or Juggernaut role.',
     },
     alphaStrike: {
       effectDescription:
@@ -757,7 +757,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.ASCE, page: 120 }],
       requirements:
-        'Minimum 3 units. All must be combat vehicles. At least two units must have the Sniper, Missile Boat, Skirmisher, or Juggernaut role.',
+        'Minimum 3 units. Designate a commander. All must be combat vehicles. At least two units must have the Sniper, Missile Boat, Skirmisher, or Juggernaut role.',
     },
   },
 
@@ -972,7 +972,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 65 }],
       requirements:
-        'Minimum 3 units. All light or medium. 75% must have walk ≥ 6. At least 1 unit dealing 5+ damage at 15 hexes.',
+        'Minimum 3 units. All light or medium. 75% must have walk ≥ 6. At least 1 unit must have a single weapon dealing 5+ damage at 15 or more hexes.',
     },
     alphaStrike: {
       effectDescription:
@@ -1307,7 +1307,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 66 }],
       requirements:
-        'Minimum 3 units. All walk ≥ 5. No heavy or assault units. At least 2 deal 5+ damage at 18 hexes. At least 2 Striker or Skirmisher roles.',
+        'Minimum 3 units. All walk ≥ 5. No heavy or assault units. At least 2 units must each have a single weapon dealing 5+ damage at 18 or more hexes. At least 2 Striker or Skirmisher roles.',
     },
     alphaStrike: {
       effectDescription: '75% of the units (round normally) receive the Speed Demon SPA.',
@@ -1333,7 +1333,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.CO, page: 66 }],
       requirements:
-        'Minimum 3 units. All walk ≥ 4. At least 3 heavy or assault. No light units. At least 1 deals 5+ damage at 18 hexes. At least 2 Striker or Skirmisher roles.',
+        'Minimum 3 units. All walk ≥ 4. At least 3 heavy or assault. No light units. At least 1 unit must have a single weapon dealing 5+ damage at 18 or more hexes. At least 2 Striker or Skirmisher roles.',
     },
     alphaStrike: {
       effectDescription: '75% of the units (round normally) receive the Speed Demon SPA.',
@@ -1581,7 +1581,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.BOT, page: 27 }],
       requirements:
-        'Clan only. Minimum 2 combat vehicles or BattleMeks. Remainder must be Elementals, combat vehicles, or BattleMeks. Must be at least two different unit types.',
+        'Clan only. Minimum 2 combat vehicles or BattleMeks. Remainder must be Elementals, combat vehicles, or BattleMeks. Must be at least two different unit types. Clan Steel Viper may substitute conventional infantry for battle armor.',
     },
     alphaStrike: {
       effectDescription:
@@ -1597,7 +1597,7 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
       minUnits: 3,
       rulesRef: [{ book: Rulebook.BOT, page: 27 }],
       requirements:
-        'Clan only. Minimum 2 combat vehicles or BattleMeks. Remainder must be Elementals, combat vehicles, or BattleMeks. Must be at least two different unit types.',
+        'Clan only. Minimum 2 combat vehicles or BattleMeks. Remainder must be Elementals, combat vehicles, or BattleMeks. Must be at least two different unit types. Clan Steel Viper may substitute conventional infantry for battle armor.',
     },
   },
 
@@ -1656,10 +1656,11 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         },
         { abilityIds: ['tactical_genius'], selection: 'all', distribution: 'commander' },
       ],
-      minUnits: 3,
+      minUnits: 5,
+      maxUnits: 6,
       rulesRef: [{ book: Rulebook.BOT, page: 27 }],
       requirements:
-        'Minimum 3 units. All must have Gunnery Skill 3 or lower. Must have 1 Aerospace Point. Others must be Mek or Battle Armor. If Mek, at least 2 units heavy or assault, and no lights.',
+        '4 Mek or Battle Armor Points and 1 aerospace fighter Point (2 fighters, or 1 for Clan Steel Viper). Gunnery 3 or better for all. If using Meks, at least 2 heavy or assault and no lights. Designate a ground commander.',
     },
     alphaStrike: {
       effectDescription:
@@ -1674,10 +1675,11 @@ export const FORMATION_RUNTIME_DEFINITIONS: FormationTypeDefinitionSource[] = [
         },
         { abilityIds: ['tactical_genius'], selection: 'all', distribution: 'commander' },
       ],
-      minUnits: 3,
+      minUnits: 5,
+      maxUnits: 6,
       rulesRef: [{ book: Rulebook.BOT, page: 27 }],
       requirements:
-        'Minimum 3 units. All must have skill 3 or lower. Must have 2 AF. Others must be BM, IM, or BA. If BM or IM, at least 2 units Size 3+ and no Size 1.',
+        '4 BM or BA Points and 1 AF Point (2 fighters, or 1 for Clan Steel Viper). Skill 3 or better for all. If using BM, at least 2 Size 3+ and no Size 1. Designate a ground commander.',
     },
   },
 
@@ -2012,7 +2014,7 @@ export const FORMATION_BLUEPRINTS: Readonly<Record<string, FormationRequirementB
   'heavy-battle-lance': sharedBlueprint('heavy-battle-lance', [
     percent('heavy-battle-heavy-percent', '50% heavy/Size 3+ units', 'heavy-size', 0.5),
     countMax('heavy-battle-no-light', 'No light/Size 1 units', 'light-size', 0),
-    matchedPairs('heavy-battle-vehicle-pairs', '2 matched heavy vehicle pairs', 'heavy-size', 2, 'combat-vehicle'),
+    matchedPairs('heavy-battle-vehicle-pairs', '2 matched pairs of heavy or larger vehicles', 'heavy-size', 2, 'combat-vehicle'),
   ]),
   'rifle-lance': sharedBlueprint('rifle-lance', [
     percent('rifle-medium-heavy', '75% medium/heavy or Size 2-3 units', 'rifle-medium-heavy-size', 0.75),
@@ -2162,15 +2164,17 @@ export const FORMATION_BLUEPRINTS: Readonly<Record<string, FormationRequirementB
   'strategic-command-star': sharedBlueprint('strategic-command-star', [
     ...clanOnlyConstraints,
     all('strategic-skill', 'All skill 3 or lower', 'strategic-skill-3'),
-    all('strategic-allowed', 'All strategic command unit types', 'aerospace-fighter-bm-ba-unit'),
-    countExact('strategic-aero-count', 'Exactly 2 aerospace units', 'strategic-aero', 2),
+    all('strategic-allowed', 'Only Meks, battle armor and aerospace fighters', 'strategic-allowed'),
+    countExact('strategic-ground-count', 'Exactly 4 Mek or battle armor Points', 'strategic-ground', 4),
+    conditional('strategic-viper', 'Clan Steel Viper fighter Point', 'steel-viper', [
+      countExact('strategic-viper-aero-count', 'Exactly 1 aerospace fighter', 'strategic-aero', 1),
+    ]),
+    conditional('strategic-standard', 'Aerospace fighter Point', 'other-clan', [
+      countExact('strategic-aero-count', 'Exactly 2 aerospace fighters', 'strategic-aero', 2),
+    ]),
     conditional('strategic-mek-conditions', 'BM/Mek heavy and no-light conditions', 'bm-or-mek-unit', [
       countMin('strategic-heavy-mek-count', '2 heavy BM/Mek units', 'heavy-bm-or-mek', 2),
       countMax('strategic-light-mek-count', 'No light BM/Mek units', 'light-bm-or-mek', 0),
-    ]),
-    anyOf('strategic-core', 'BM/Mek or BA core', [
-      countMin('strategic-bm-count', '2 BM/Mek units', 'bm-or-mek-unit', 2),
-      countMin('strategic-ba-count', '1 BA unit', 'battle-armor-unit', 1),
     ]),
   ]),
   'interceptor-squadron': sharedBlueprint('interceptor-squadron', [

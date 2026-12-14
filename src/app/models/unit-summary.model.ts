@@ -13,7 +13,17 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 47 as const;
+export const UNIT_SUMMARY_VERSION = 48 as const;
+
+/** Design ratings at the distances used by Campaign Operations pp. 61–66. */
+export function emptyClassicFormationStats() {
+  return {
+    damageAt6: 0, damageAt7: 0, damageAt9: 0, damageAt18: 0,
+    singleWeaponAt15: 0, singleWeaponAt18: 0,
+    autocannon: false, antiAirAutocannon: false, artillery: false,
+    lrmOrSrm: false, indirectFire: false, electronicWarfare: false,
+  };
+}
 
 /** One distinct parse or validation issue, with how many times the unit has it. */
 export interface UnitIssue {
@@ -275,6 +285,7 @@ export interface UnitSummary {
   c3: string;
   /** Ten-turn Core design rating shared by search and every force ruleset. */
   dpt: number;
+  classicFormation: ReturnType<typeof emptyClassicFormationStats>;
   comp: UnitSummaryComponent[];
   equipmentSearch?: UnitEquipmentSearchFacts;
   su: number;

@@ -202,7 +202,7 @@ describe('Formation solver invariants', () => {
         }
     });
 
-    it('finds an actual completion and proves the three-identical-vehicle dead end', () => {
+    it('can complete two disjoint vehicle pairs using four copies of a design', () => {
         const vehicles = [
             unit({ type: 'Tank', role: 'Sniper', weightClass: 'Heavy' }),
             unit({ type: 'Tank', role: 'Sniper', weightClass: 'Heavy' }),
@@ -221,15 +221,15 @@ describe('Formation solver invariants', () => {
                 GameSystem.CBT,
             )?.valid,
         ).toBeTrue();
-        expect(complete.candidateIndexes.filter((index) => index === 0).length).toBe(2);
-        const impossible = Engine.findCompletion(
+        const fourth = Engine.findCompletion(
             def,
             [vehicles[0], vehicles[0], vehicles[0]],
             vehicles,
             GameSystem.CBT,
             { minUnits: 4, maxUnits: 4, allowRepeatedCandidates: true },
         );
-        expect(impossible.status).toBe('impossible');
+        expect(fourth.status).toBe('complete');
+        expect(fourth.candidateIndexes).toEqual([0]);
     });
 
     it('respects candidate reuse and never reports a work limit as impossibility', () => {

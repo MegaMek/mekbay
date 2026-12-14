@@ -343,6 +343,7 @@ export interface GroupFacts {
     readonly childTypeCounts: ReadonlyMap<OrgChildTypeCountKey, number>;
     readonly unitTypeCounts: ReadonlyMap<ASUnitTypeCode, number>;
     readonly unitClassCounts: ReadonlyMap<UnitClassKey, number>;
+    readonly identicalPair?: boolean;
     readonly unitTagCounts: ReadonlyMap<UnitFactTag, number>;
     readonly descendantUnitBucketCounts: ReadonlyMap<OrgUnitBucketName, ReadonlyMap<OrgBucketValue, number>>;
 }
@@ -375,6 +376,7 @@ export interface OrgFormationMatchingSpec {
 
 export interface OrgChildRoleSpec {
     readonly matches: readonly OrgType[];
+    readonly identicalPair?: boolean;
     readonly min?: number;
     readonly max?: number;
     readonly onlyUnitTypes?: readonly ASUnitTypeCode[];

@@ -23,13 +23,13 @@ import { MULFACTION_EXTINCT, MULFACTION_MERCENARY, MULFACTION_NONE } from '../mo
 import type { ForceGeneratorOptions } from '../models/options.model';
 import { getUnitsAverageTechBase } from '../models/tech.model';
 import type { UnitSummary } from '../models/unit-summary.model';
-import { resolveOrgDefinition } from '../utils/org/org-registry.util';
+import { isSteelViper, resolveOrgDefinition } from '../utils/org/org-registry.util';
 import { resolveFromGroups, resolveFromUnits } from '../utils/org/org-solver.util';
 import { FormationAnalyzer, type FormationGroupLike } from '../utils/formation/formation-analysis.util';
 import { FormationSolver } from '../utils/formation/formation-solver.util';
 import type { FormationConstraint, FormationConstraintEvaluation, FormationEvaluation, FormationSearchDecision } from '../utils/formation/formation-requirement.model';
 import { getFormationBlueprint } from '../utils/formation/formation-definitions';
-import type { FormationTypeDefinition } from '../utils/formation/formation-type.model';
+import { isCommandFormation, type FormationTypeDefinition } from '../utils/formation/formation-type.model';
 import type { FormationUnitLike } from '../utils/formation/formation-facts.util';
 import { collectGroupUnits } from '../utils/org/org-facts.util';
 import type { GroupSizeResult, OrgDefinition, OrgRuleDefinition, OrgType, OrgUnit } from '../utils/org/org-types';
@@ -752,10 +752,12 @@ function createGeneratedPreviewGroup(
     gameSystem: GameSystem,
     formationId?: string,
 ): ForcePreviewGroup {
-    const requiresCommander = generatedUnits.length >= 4;
-    let commanderIndex = generatedUnits.findIndex((unit) => unit.commander);
+    const requiresCommander = generatedUnits.length >= 4 || (!!formationId && isCommandFormation(formationId));
+    const canCommand = (unit: GeneratedForceUnit) => formationId !== 'strategic-command-star' || unit.unit.as.TP !== 'AF';
+    let commanderIndex = generatedUnits.findIndex((unit) => unit.commander && canCommand(unit));
     if (requiresCommander && commanderIndex < 0) {
         commanderIndex = generatedUnits.reduce((bestIndex, unit, index) => {
+            if (!canCommand(unit)) return bestIndex;
             const best = generatedUnits[bestIndex];
             if (!best) return index;
             if (gameSystem === GameSystem.AS) {
@@ -772,7 +774,7 @@ function createGeneratedPreviewGroup(
                     : bestIndex;
             }
             return bestIndex;
-        }, 0);
+        }, -1);
     }
     return {
         formationId,
@@ -843,7 +845,7 @@ function getBestPreviewFormationMatch(
         gameSystem: context.gameSystem,
     };
     const formationUnits = generatedUnits.map((generatedUnit) => createPreviewFormationUnit(generatedUnit, forceContext));
-    if (!hasGroupDependentPreviewFormationFiltering(resolvedGroup)) {
+    if (!hasGroupDependentPreviewFormationFiltering(resolvedGroup) && !units.some(unit => unit.type === 'Infantry')) {
         return FormationAnalyzer.getBestMatch(
             formationUnits,
             techBase,
@@ -1037,6 +1039,7 @@ function searchOptimizedPreviewGroupPlan(
                         childGeneratedUnits.map((generatedUnit) => generatedUnit.unit),
                         context.faction,
                         context.era,
+                        context.gameSystem,
                     );
                     resolvedGroupsBySelectionCache.set(selectionCacheKey, resolvedChildGroups);
                 }
@@ -1188,9 +1191,10 @@ function buildPreviewGroups(
         generatedUnits.map((generatedUnit) => generatedUnit.unit),
         context.faction,
         context.era,
+        context.gameSystem,
     );
     const resolvedGroups = resolvedUnitGroups.length > 1
-        ? resolveFromGroups(resolvedUnitGroups, context.faction, context.era)
+        ? resolveFromGroups(resolvedUnitGroups, context.faction, context.era, context.gameSystem)
         : resolvedUnitGroups;
     const unitIndexByGeneratedUnit = new Map(generatedUnits.map((generatedUnit, index) => [generatedUnit, index]));
     const optimizedTopLevelPlan = tryBuildOptimizedPreviewPlanForGroups(
@@ -2568,7 +2572,7 @@ export class ForceGeneratorService implements OnDestroy {
                 && selectionAttempt.selectedCandidates.length <= maxUnitCount
                 && isBudgetWithinRange(totalCost, budgetRange);
             if (isValid) {
-                const structureEvaluation = this.evaluateSelectionStructure(selectionAttempt, options.context);
+                const structureEvaluation = this.evaluateSelectionStructure(selectionAttempt, options);
                 if (structureEvaluation) {
                     selectionAttempt.structureEvaluation = structureEvaluation;
                 }
@@ -4649,7 +4653,7 @@ export class ForceGeneratorService implements OnDestroy {
         attemptsElapsedMs?: number,
     ): ForceGenerationPreview {
         if (!selectionAttempt.structureEvaluation) {
-            const structureEvaluation = this.evaluateSelectionStructure(selectionAttempt, options.context);
+            const structureEvaluation = this.evaluateSelectionStructure(selectionAttempt, options);
             if (structureEvaluation) {
                 selectionAttempt.structureEvaluation = structureEvaluation;
             }
@@ -5473,7 +5477,7 @@ export class ForceGeneratorService implements OnDestroy {
             for (let index = 0; index < count; index += 1) {
                 instances.push({
                     definition,
-                    preferredUnitCount: this.getPreferredTargetFormationUnitCount(definition),
+                    preferredUnitCount: this.getPreferredTargetFormationUnitCount(definition, options),
                 });
             }
         }
@@ -5483,14 +5487,15 @@ export class ForceGeneratorService implements OnDestroy {
 
     private getPreferredTargetFormationUnitCount(
         definition: FormationTypeDefinition,
-        options?: Pick<ForceGenerationRequest, 'context'>,
+        options: Pick<ForceGenerationRequest, 'context' | 'gameSystem'>,
         candidates: readonly ForceGenerationCandidateUnit[] = [],
     ): number {
+        if (definition.id === 'strategic-command-star') {
+            return isSteelViper(options.context.forceFaction) ? 5 : 6;
+        }
         const minUnitCount = Math.max(1, definition.minUnits ?? 1);
         const maxUnitCount = Math.min(FORCE_MAX_UNITS, definition.maxUnits ?? FORCE_MAX_UNITS);
-        const regularOrgUnitCount = options
-            ? this.resolveRegularOrgTargetUnitCount(options.context, candidates, minUnitCount, maxUnitCount)
-            : null;
+        const regularOrgUnitCount = this.resolveRegularOrgTargetUnitCount(options, candidates, minUnitCount, maxUnitCount);
         if (regularOrgUnitCount !== null) {
             return regularOrgUnitCount;
         }
@@ -5507,7 +5512,7 @@ export class ForceGeneratorService implements OnDestroy {
     }
 
     private resolveRegularOrgTargetUnitCount(
-        context: ForceGenerationContext,
+        { context, gameSystem }: Pick<ForceGenerationRequest, 'context' | 'gameSystem'>,
         candidates: readonly ForceGenerationCandidateUnit[],
         minUnitCount: number,
         maxUnitCount: number,
@@ -5521,7 +5526,7 @@ export class ForceGeneratorService implements OnDestroy {
             const bucketMaxProbeUnitCount = Math.min(maxProbeUnitCount, candidateBucket.length);
             for (let unitCount = minUnitCount; unitCount <= bucketMaxProbeUnitCount; unitCount += 1) {
                 const sampleUnits = candidateBucket.slice(0, unitCount).map((candidate) => candidate.unit);
-                const resolvedGroups = resolveFromUnits(sampleUnits, context.forceFaction, context.forceEra);
+                const resolvedGroups = resolveFromUnits(sampleUnits, context.forceFaction, context.forceEra, gameSystem);
                 if (resolvedGroups.length !== 1) {
                     continue;
                 }
@@ -7678,7 +7683,7 @@ export class ForceGeneratorService implements OnDestroy {
 
     private evaluateSelectionStructure(
         selectionAttempt: ForceGenerationSelectionAttempt,
-        context: ForceGenerationContext,
+        { context, gameSystem }: Pick<ForceGenerationRequest, 'context' | 'gameSystem'>,
     ): ForceGenerationStructureEvaluation | null {
         const evaluationStartedAt = getForceGeneratorNow();
         this.formationComputationAttempts += 1;
@@ -7693,6 +7698,7 @@ export class ForceGeneratorService implements OnDestroy {
                 selectionAttempt.selectedCandidates.map((candidate) => candidate.unit),
                 context.forceFaction,
                 context.forceEra,
+                gameSystem,
             ).sort(compareResolvedOrgGroups);
             if (resolvedGroups.length === 0) {
                 return {

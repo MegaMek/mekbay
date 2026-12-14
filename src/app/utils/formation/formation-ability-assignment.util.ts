@@ -11,6 +11,7 @@ import { clearInvalidFormationTargetSelection, resolveFormationTargetGroup } fro
 import { FormationAnalyzer } from './formation-analysis.util';
 import {
     formationInheritsParentEffects,
+    isCommandFormation,
     isFormationTargetCopyEffectGroup,
     type FormationAssignmentEffectGroup,
     type FormationEffectGroup,
@@ -550,12 +551,6 @@ function buildChooseEachAssignments(
     }
 
     return nextAssignments;
-}
-
-function isCommandFormation(formationId: string): boolean {
-    return formationId === 'command-lance'
-        || formationId === 'vehicle-command-lance'
-        || formationId === 'strategic-command-star';
 }
 
 function resolveTargetCopyEffectDescriptor(

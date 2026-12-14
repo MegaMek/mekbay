@@ -225,6 +225,12 @@ export function getFormationNameMatchStrings(definition: FormationTypeDefinition
     ].map(normalizeFormationNameMatchText).filter(Boolean))];
 }
 
+export function isCommandFormation(formationId: string): boolean {
+    return formationId === 'command-lance'
+        || formationId === 'vehicle-command-lance'
+        || formationId === 'strategic-command-star';
+}
+
 export function getFormationDropdownDisplayName(definition: FormationTypeDefinition): string {
     return definition.id.endsWith('-squadron')
         ? `${definition.name} [Aero]`

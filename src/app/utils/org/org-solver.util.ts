@@ -4,6 +4,7 @@
 
 /** Organization solve orchestration: allocation, repair, promotion, and final selection. */
 
+import type { GameSystem } from '../../models/common.model';
 import type { Era } from '../../models/eras.model';
 import type { Faction } from '../../models/factions.model';
 import {
@@ -222,8 +223,9 @@ export function evaluateFactionOrgDefinition(
     units: readonly OrgUnit[],
     groups: readonly GroupSizeResult[] = [],
     era?: Era | null,
+    system?: GameSystem,
 ): OrgDefinitionEvaluationResult {
-    return evaluateOrgDefinition(resolveOrgDefinition(faction, era), units, groups);
+    return evaluateOrgDefinition(resolveOrgDefinition(faction, era, system), units, groups);
 }
 
 function compareGroupScore(left: GroupSizeResult, right: GroupSizeResult): number {
@@ -1975,17 +1977,19 @@ export function resolveFromUnits(
     units: readonly OrgUnit[],
     faction: Faction,
     era: Era | null = null,
+    system?: GameSystem,
 ): GroupSizeResult[] {
-    return runOrgSolve(guard => resolveWithDefinition(resolveOrgDefinition(faction, era), units, [], guard));
+    return runOrgSolve(guard => resolveWithDefinition(resolveOrgDefinition(faction, era, system), units, [], guard));
 }
 
 export function resolveFromGroups(
     groupResults: readonly GroupSizeResult[],
     faction: Faction,
     era: Era | null = null,
+    system?: GameSystem,
 ): GroupSizeResult[] {
     return runOrgSolve(guard => {
-        const definition = resolveOrgDefinition(faction, era);
+        const definition = resolveOrgDefinition(faction, era, system);
         const context = getResolveContext(definition);
         if (groupResults.length === 1 && isStableSingleGroupResolveResult(groupResults[0], context)) {
             return [groupResults[0]];

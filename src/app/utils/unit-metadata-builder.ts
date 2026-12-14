@@ -19,6 +19,7 @@ import { alphaStrikeUnitType } from '../models/entity/utils/alpha-strike/foundat
 import { createUnitIconResolver, type UnitIconResolver } from './unit-sprite-resolver';
 import {
   armorTypeDisplayName,
+  exportWeightClass,
   equipmentFireControlFeature,
 } from './unit-summary-display-facts';
 import { buildUnitRulesRefs } from './unit-rules-ref-builder';
@@ -26,7 +27,7 @@ import { buildUnitRulesRefs } from './unit-rules-ref-builder';
 /** Entity-derived export fields, before catalog identity and presentation enrichment. */
 export type UnitMetadata = Omit<UnitSummary,
   | 'provider' | 'origin' | 'hash' | 'summaryVersion' | 'loadIssues'
-  | 'baseChassis' | 'clanName' | 'entityType' | 'pv' | 'dpt'
+  | 'baseChassis' | 'clanName' | 'entityType' | 'pv' | 'dpt' | 'classicFormation'
   | `_${string}`
 >;
 
@@ -80,7 +81,7 @@ export class UnitMetadataBuilder {
         ? Math.round(entity.totalArmorPoints() / entity.maximumArmorPoints() * 100)
         : 0,
       c3: entity.c3System(),
-      weightClass: this.buildWeightClass(entity),
+      weightClass: exportWeightClass(entity),
       capital: this.buildCapitalData(entity),
       cargo: buildUnitCargoMetadata(entity.transporters()),
       comp: buildUnitComponentMetadata(entity),
@@ -215,34 +216,6 @@ export class UnitMetadataBuilder {
   private exportsEngine(entity: BaseEntity): boolean {
     if (!entity.mountedEngine().installed) return false;
     return !ENGINELESS_EXPORT_TYPES.has(entity.entityType);
-  }
-
-  private buildWeightClass(entity: BaseEntity): UnitSummary['weightClass'] {
-    switch (entity.weightClass()) {
-      case 'Ultra Light': return 'Ultra Light/PA(L)/Exoskeleton';
-      case 'Light': return 'Light';
-      case 'Medium': return 'Medium';
-      case 'Heavy': return 'Heavy';
-      case 'Assault': return 'Assault';
-      case 'Super Heavy': return 'Colossal/Super-Heavy';
-      case 'Small Craft': return 'Small Craft';
-      case 'Small DropShip': return 'Small DropShip';
-      case 'Medium DropShip': return 'Medium DropShip';
-      case 'Large DropShip': return 'Large DropShip';
-      case 'Small Support': return 'Small Support Vehicle';
-      case 'Medium Support': return 'Medium Support Vehicle';
-      case 'Large Support': return 'Large Support Vehicle';
-      case 'Small Capital': return this.buildCapitalWeightClass(entity, 'Small');
-      case 'Large Capital': return this.buildCapitalWeightClass(entity, 'Large');
-    }
-  }
-
-  private buildCapitalWeightClass(entity: BaseEntity, size: 'Small' | 'Large'): UnitSummary['weightClass'] {
-    switch (entity.entityType) {
-      case 'WarShip': return `${size} WarShip`;
-      case 'SpaceStation': return `${size} Space Station`;
-      default: return `${size} JumpShip`;
-    }
   }
 
   private buildCapitalData(entity: BaseEntity): UnitSummary['capital'] {

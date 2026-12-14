@@ -32,15 +32,15 @@ export function getOrgFromGroup(group: UnitGroup | ForcePreviewGroup, options: O
 		const resolvedFaction = force.faction() ?? DEFAULT_FACTION;
 		const resolvedEra = force.era();
 		const allUnits = group.formationUnits().map(orgUnitFromFormationUnit);
-		const rawGroups = resolveFromUnits(allUnits, resolvedFaction, resolvedEra);
-		return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra));
+		const rawGroups = resolveFromUnits(allUnits, resolvedFaction, resolvedEra, force.gameSystem);
+		return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra, force.gameSystem));
 	}
 
 	const force = group.force ?? null;
 	const resolvedFaction = force?.faction ?? DEFAULT_FACTION;
 	const resolvedEra = force?.era ?? null;
 	const rawGroups = getGroupResultsFromForcePreviewGroup(group, resolvedFaction, resolvedEra);
-	return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra));
+	return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra, force?.type));
 }
 
 export function getOrgFromForce(force: Force, options?: OrgNamingOptions): OrgSizeResult;
@@ -52,8 +52,8 @@ export function getOrgFromForce(forceOrEntry: Force | ForcePreviewEntry, options
 		const groupResults = forceOrEntry.groups
 			.filter((group) => group.units.some((unit) => unit.unit !== undefined))
 			.flatMap((group) => getGroupResultsFromForcePreviewGroup(group, resolvedFaction, resolvedEra));
-		const rawGroups = resolveFromGroups(groupResults, resolvedFaction, resolvedEra);
-		return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra));
+		const rawGroups = resolveFromGroups(groupResults, resolvedFaction, resolvedEra, forceOrEntry.type);
+		return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra, forceOrEntry.type));
 	}
 
 	const resolvedFaction = forceOrEntry.faction() ?? DEFAULT_FACTION;
@@ -61,8 +61,8 @@ export function getOrgFromForce(forceOrEntry: Force | ForcePreviewEntry, options
 	const groupResults = forceOrEntry.groups()
 		.filter((group) => group.formationUnits().length > 0)
 		.flatMap((group) => group.organizationalResult().groups);
-	const rawGroups = resolveFromGroups(groupResults, resolvedFaction, resolvedEra);
-	return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra));
+	const rawGroups = resolveFromGroups(groupResults, resolvedFaction, resolvedEra, forceOrEntry.gameSystem);
+	return getOrgFromResolvedGroups(rawGroups, options, resolveOrgDefinition(resolvedFaction, resolvedEra, forceOrEntry.gameSystem));
 }
 
 export function getOrgFromForceCollection(
@@ -77,9 +77,9 @@ export function getOrgFromForceCollection(
 		? [...childGroupResults]
 		: entries.flatMap((entry) => getOrgFromForce(entry).groups);
 	const finalGroups = inputGroups.length > 1
-		? resolveFromGroups(inputGroups, resolvedFaction, era)
+		? resolveFromGroups(inputGroups, resolvedFaction, era, entries[0]?.type)
 		: [...inputGroups];
-	return getOrgFromResolvedGroups(finalGroups, options, resolveOrgDefinition(resolvedFaction, era));
+	return getOrgFromResolvedGroups(finalGroups, options, resolveOrgDefinition(resolvedFaction, era, entries[0]?.type));
 }
 
 function getGroupResultsFromForcePreviewGroup(
@@ -90,5 +90,5 @@ function getGroupResultsFromForcePreviewGroup(
 	const units = group.units
 		.filter((entry): entry is typeof entry & { unit: UnitSummary } => entry.unit !== undefined)
 		.map((entry) => entry.unit);
-	return resolveFromUnits(units, faction, era);
+	return resolveFromUnits(units, faction, era, group.force?.type);
 }

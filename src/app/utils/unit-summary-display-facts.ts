@@ -1,6 +1,9 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { BaseEntity } from '../models/entity/base-entity';
+import type { EntityType } from '../models/entity/types';
+import type { WeightClass } from '../models/unit-summary.model';
 import type { EquipmentFlag } from '../models/equipment-flags.type';
 import { fireControlFeatureFromFlagLookup } from '../models/entity/utils/fire-control';
 
@@ -69,4 +72,30 @@ export function equipmentFireControlFeature(
   hasEquipmentFlag: (flag: EquipmentFlag) => boolean,
 ): 'Advanced Fire Control' | 'Basic Fire Control' | undefined {
   return fireControlFeatureFromFlagLookup(hasEquipmentFlag);
+}
+
+export function exportWeightClass(entity: BaseEntity): WeightClass {
+  switch (entity.weightClass()) {
+    case 'Ultra Light': return 'Ultra Light/PA(L)/Exoskeleton';
+    case 'Light': return 'Light';
+    case 'Medium': return 'Medium';
+    case 'Heavy': return 'Heavy';
+    case 'Assault': return 'Assault';
+    case 'Super Heavy': return 'Colossal/Super-Heavy';
+    case 'Small Craft': return 'Small Craft';
+    case 'Small DropShip': return 'Small DropShip';
+    case 'Medium DropShip': return 'Medium DropShip';
+    case 'Large DropShip': return 'Large DropShip';
+    case 'Small Support': return 'Small Support Vehicle';
+    case 'Medium Support': return 'Medium Support Vehicle';
+    case 'Large Support': return 'Large Support Vehicle';
+    case 'Small Capital': return capitalWeightClass(entity.entityType, 'Small');
+    case 'Large Capital': return capitalWeightClass(entity.entityType, 'Large');
+  }
+}
+
+function capitalWeightClass(entityType: EntityType, size: 'Small' | 'Large'): WeightClass {
+  if (entityType === 'WarShip') return `${size} WarShip`;
+  if (entityType === 'SpaceStation') return `${size} Space Station`;
+  return `${size} JumpShip`;
 }

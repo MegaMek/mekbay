@@ -282,17 +282,18 @@ describe('CoreUnitCatalogService', () => {
         expect(synchronizer.preparePinnedRelease).toHaveBeenCalledTimes(1);
     });
 
-    it('publishes a stale summary generation before rebuilding it in the background', async () => {
+    it('reprojects an old summary schema from local sources before exposing it to search', async () => {
         const local = generation('Local Unit', LOCAL_HASH, UNIT_SUMMARY_VERSION - 1);
+        const repaired = generation();
         database.readActiveCatalog.and.resolveTo(local);
-        synchronizer.preparePinnedRelease.and.returnValue(new Promise(() => undefined));
+        synchronizer.recoverCachedCatalog.and.resolveTo({ ...synchronization(repaired), assetsManifest: undefined });
         const service = TestBed.inject(CoreUnitCatalogService);
 
         await service.initialize();
 
-        expect(service.pendingActivation()?.generation).toBe(local);
-        expect(service.pendingActivation()?.snapshot.summaries[0].summaryVersion)
-            .toBe(UNIT_SUMMARY_VERSION - 1);
+        expect(synchronizer.recoverCachedCatalog).toHaveBeenCalledOnceWith(local, jasmine.anything(), jasmine.any(Object));
+        expect(service.pendingActivation()?.generation).toBe(repaired);
+        expect(service.pendingActivation()?.snapshot.summaries[0].summaryVersion).toBe(UNIT_SUMMARY_VERSION);
         expect(synchronizer.preparePinnedRelease).not.toHaveBeenCalled();
     });
 

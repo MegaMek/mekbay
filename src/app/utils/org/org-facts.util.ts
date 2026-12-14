@@ -157,7 +157,7 @@ function getCIMoveClassTag(unit: OrgUnit): CIMoveClassTag | null {
     return moveClass ? `ci:${moveClass}` as CIMoveClassTag : null;
 }
 
-function hasTransportSpecial(unit: OrgUnit, special: OrgTransportSpecial): boolean {
+export function hasTransportSpecial(unit: OrgUnit, special: OrgTransportSpecial): boolean {
     return 'transportSpecials' in unit
         ? unit.transportSpecials.includes(special)
         : unit.as.specials.includes(special);
@@ -409,7 +409,7 @@ export function compileGroupFacts(
 
 /** The same unit aggregates are used by concrete groups and lazy planned groups. */
 export function summarizeGroupUnitFacts(units: readonly UnitFacts[]): Pick<GroupFacts,
-    'unitTypeCounts' | 'unitClassCounts' | 'unitTagCounts' | 'descendantUnitBucketCounts'
+    'unitTypeCounts' | 'unitClassCounts' | 'unitTagCounts' | 'descendantUnitBucketCounts' | 'identicalPair'
 > {
     const unitTypeCounts = new Map<OrgUnit['as']['TP'], number>();
     const unitClassCounts = new Map<UnitClassKey, number>();
@@ -426,7 +426,8 @@ export function summarizeGroupUnitFacts(units: readonly UnitFacts[]): Pick<Group
             incrementCount(descendantUnitBucketCounts.get(bucketName)!, value);
         }
     }
-    return { unitTypeCounts, unitClassCounts, unitTagCounts, descendantUnitBucketCounts };
+    const identicalPair = units.length === 2 && units[0].unit.uuid === units[1].unit.uuid;
+    return { unitTypeCounts, unitClassCounts, unitTagCounts, descendantUnitBucketCounts, identicalPair };
 }
 
 /** Preserve infantry quantities while ignoring the units aliases of allocations. */

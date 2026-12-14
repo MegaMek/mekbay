@@ -15,7 +15,6 @@ import { getFactionImg } from '../../models/factions.model';
 import { formatForceMembersBvPv } from '../../utils/force-viewer-bv-pv-display.util';
 import {
     forceMemberAlias,
-    forceMemberCommander,
     forceMemberDestroyed,
     forceMemberModel,
     forceMemberPilotStats,
@@ -66,7 +65,7 @@ import {
                         @let presentationUnit = forceMemberPresentationUnit(fu);
                         @let alias = forceMemberAlias(fu);
                         <div class="unit-square compact-mode" [class.destroyed]="forceMemberDestroyed(fu)">
-                            @if (forceMemberCommander(fu)) {
+                            @if (fu.commander()) {
                                 <div class="group-commander-indicator" aria-hidden="true">
                                     <commander-icon />
                                 </div>
@@ -332,7 +331,6 @@ export class ForcePreviewComponent {
         );
     });
     protected readonly forceMemberAlias = forceMemberAlias;
-    protected readonly forceMemberCommander = forceMemberCommander;
     protected readonly forceMemberDestroyed = forceMemberDestroyed;
     protected readonly forceMemberModel = forceMemberModel;
     protected readonly forceMemberPilotStats = forceMemberPilotStats;

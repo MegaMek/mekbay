@@ -5,8 +5,8 @@
 import type { Faction } from '../../models/factions.model';
 import { GameSystem } from '../../models/common.model';
 import type { BaseEntity } from '../../models/entity/base-entity';
-import { isEcmEquipment } from '../../models/ecm-mode.model';
-import { isBapEquipment } from '../../models/bap-equipment.model';
+import { classicFormationStats } from './classic-formation-stats';
+import { exportWeightClass } from '../unit-summary-display-facts';
 import { CBT_WEIGHT_CLASS_ORDINALS, type AlphaStrikeArcStats, type UnitSummary } from '../../models/unit-summary.model';
 import { isGroundMovementMode, normalizedASMovement } from '../as-common.util';
 import { parseASDamageValue } from '../as-damage.util';
@@ -43,21 +43,10 @@ export interface FormationUnitFacts {
     readonly cbtIsLight: boolean;
     readonly cbtIsMedium: boolean;
     readonly cbtIsMediumOrLarger: boolean;
-    readonly cbtIsLightOrMedium: boolean;
     readonly cbtIsHeavyOrLarger: boolean;
     readonly cbtIsAssaultOrLarger: boolean;
-    readonly cbtHasAutocannon: boolean;
-    readonly cbtHasArtillery: boolean;
-    readonly cbtHasLrm: boolean;
-    readonly cbtHasSrm: boolean;
-    readonly cbtHasEcm: boolean;
-    readonly cbtHasBap: boolean;
-    readonly cbtHasTag: boolean;
+    readonly cbt: UnitSummary['classicFormation'];
     readonly cbtQuirks: readonly string[];
-    readonly cbtWeapons: readonly Readonly<{
-        readonly maxRange: number;
-        readonly maximumDamage: number;
-    }>[];
     readonly pilotSkill?: number;
     readonly gunnerySkill?: number;
 }
@@ -70,6 +59,7 @@ export interface FormationUnitLike {
     readonly force: FormationUnitForceContext;
     getFormationEntity?(): BaseEntity;
     getFormationSummary?(): UnitSummary;
+    commander?(): boolean;
     pilotSkill?(): number;
     gunnerySkill?(): number;
 }
@@ -102,25 +92,13 @@ function asGetMaxGroundMove(unit: UnitSummary): number {
     return maxMove;
 }
 
-function cbtHasAutocannon(unit: UnitSummary): boolean {
-    return unit.comp?.some(component => (
-        component.n?.includes('AC/')
-        || component.n?.includes('LB ')
-        || component.n?.includes('LB-')
-    )) || false;
-}
-
-function cbtHasArtillery(unit: UnitSummary): boolean {
-    return unit.comp?.some(component => component.t === 'A') || false;
-}
-
 export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSystem = GameSystem.CBT): FormationUnitFacts {
     const classic = gameSystem === GameSystem.CBT;
     const entity = forceUnit.getFormationEntity?.();
     const summary = entity ? undefined : forceUnit.getFormationSummary?.();
     if (!entity && !summary) throw new Error('Formation unit has neither Entity nor catalog facts');
     const cbtWeightClass = CBT_WEIGHT_CLASS_ORDINALS.get(
-        (entity?.weightClass() ?? summary!.weightClass) as UnitSummary['weightClass'],
+        entity ? exportWeightClass(entity) : summary!.weightClass,
     ) ?? -1;
     const pilotSkill = forceUnit.pilotSkill?.();
     const gunnerySkill = forceUnit.gunnerySkill?.();
@@ -129,30 +107,11 @@ export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSyst
     const asJumpMove = as?.MVm?.['j'] ?? 0;
     // A freshly rebuilt card has the printed ratings but no numeric search fields.
     const asDamage = as?.dmg;
-    const rangedWeapons = classic ? entity?.rangedWeapons() ?? [] : [];
-    const weapons = !classic ? [] : entity
-        ? rangedWeapons.map(mount => Object.freeze({
-            maxRange: Math.max(0, ...mount.equipment.ratedRanges),
-            maximumDamage: entity.resolveMountedWeaponDamage(mount).maximum,
-        }))
-        : summary!.comp.flatMap(component => {
-            if (!component.r) return [];
-            const maxRange = Math.max(0, ...component.r.split('/').map(value => Number.parseInt(value, 10) || 0));
-            const damage = Number.parseInt(component.md ?? '', 10);
-            return Number.isFinite(damage)
-                ? Array.from({ length: component.q }, () => Object.freeze({
-                    maxRange,
-                    maximumDamage: damage,
-                }))
-                : [];
-        });
-    const equipment = classic ? entity?.equipment().map(mount => mount.equipment) ?? [] : [];
-    const summaryComponents = classic ? summary?.comp ?? [] : [];
 
     return {
         forceUnit,
         uuid: entity === undefined ? summary!.uuid : entity.uuid(),
-        chassis: entity?.chassis() ?? summary!.chassis,
+        chassis: entity?.fullChassis() ?? summary!.chassis,
         role: entity?.role() ?? summary!.role,
         unitType: entity?.unitType() ?? summary!.type,
         unitSubtype: entity?.unitSubtype() ?? summary!.subtype,
@@ -180,49 +139,13 @@ export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSyst
         cbtIsLight: cbtWeightClass === CBT_LIGHT_WEIGHT_CLASS,
         cbtIsMedium: cbtWeightClass === CBT_MEDIUM_WEIGHT_CLASS,
         cbtIsMediumOrLarger: cbtWeightClass >= CBT_MEDIUM_WEIGHT_CLASS,
-        cbtIsLightOrMedium: cbtWeightClass <= CBT_MEDIUM_WEIGHT_CLASS,
         cbtIsHeavyOrLarger: cbtWeightClass >= CBT_HEAVY_WEIGHT_CLASS,
         cbtIsAssaultOrLarger: cbtWeightClass >= CBT_ASSAULT_WEIGHT_CLASS,
-        cbtHasAutocannon: classic && (entity
-            ? rangedWeapons.some(mount => mount.equipment.hasFlag('F_AC'))
-            : cbtHasAutocannon(summary!)),
-        cbtHasArtillery: classic && (entity
-            ? rangedWeapons.some(mount => mount.equipment.hasFlag('F_ARTILLERY'))
-            : cbtHasArtillery(summary!)),
-        cbtHasLrm: entity
-            ? rangedWeapons.some(mount => mount.equipment.hasFlag('F_LRM'))
-            : summaryComponents.some(component => component.n?.includes('LRM')),
-        cbtHasSrm: entity
-            ? rangedWeapons.some(mount => mount.equipment.hasFlag('F_SRM'))
-            : summaryComponents.some(component => component.n?.includes('SRM')),
-        cbtHasEcm: entity
-            ? equipment.some(isEcmEquipment)
-            : summaryComponents.some(component => isEcmEquipment(component.eq)),
-        cbtHasBap: entity
-            ? equipment.some(isBapEquipment)
-            : summaryComponents.some(component => isBapEquipment(component.eq)),
-        cbtHasTag: entity
-            ? rangedWeapons.some(mount => mount.equipment.hasFlag('F_TAG'))
-            : summaryComponents.some(component => component.eq?.hasFlag('F_TAG') === true),
+        cbt: entity ? classicFormationStats(entity) : summary!.classicFormation,
         cbtQuirks: entity
             ? Object.freeze(entity.applicableQuirks().flatMap(quirk => [quirk.quirk.key, quirk.quirk.name]))
             : summary!.quirks,
-        cbtWeapons: Object.freeze(weapons),
         pilotSkill,
         gunnerySkill,
     };
-}
-
-export function formationCanDealDamage(
-    facts: FormationUnitFacts,
-    minDamage: number,
-    atRange: number,
-): boolean {
-    let total = 0;
-    for (const weapon of facts.cbtWeapons) {
-        if (weapon.maxRange < atRange) continue;
-        total += weapon.maximumDamage;
-        if (total >= minDamage) return true;
-    }
-    return false;
 }

@@ -88,7 +88,7 @@ describe('FormationSolver', () => {
         const alphaStrikeUnits = [
             createForceUnit(createUnit('BA-1', { type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA' } })),
             createForceUnit(createUnit('CI-1', { type: 'Infantry', subtype: 'Conventional Infantry', as: { TP: 'CI' } })),
-            createForceUnit(createUnit('PM-1', { type: 'ProtoMek', subtype: 'ProtoMek', as: { TP: 'PM' } })),
+            createForceUnit(createUnit('BA-2', { type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA' } })),
         ];
         const cbtUnits = [
             createForceUnit(createUnit('Inf-1', { type: 'Infantry', subtype: 'Conventional Infantry' }), GameSystem.CBT),
@@ -97,7 +97,7 @@ describe('FormationSolver', () => {
         ];
         const invalidUnits = [
             ...alphaStrikeUnits.slice(0, 2),
-            createForceUnit(createUnit('Mek-1', { as: { TP: 'BM' } })),
+            createForceUnit(createUnit('PM-1', { type: 'ProtoMek', subtype: 'ProtoMek', as: { TP: 'PM' } })),
         ];
 
         expect(FormationSolver.evaluateDefinition(definition('anti-mech-lance'), alphaStrikeUnits, GameSystem.AS)?.valid).toBeTrue();
@@ -411,6 +411,62 @@ describe('FormationSolver', () => {
         expect(FormationSolver.prepareSearch(definition('rogue-star'), invalidUnits, GameSystem.AS).current.status).toBe('partial');
     });
 
+    for (const system of [GameSystem.AS, GameSystem.CBT]) {
+        it(`checks designation on command rosters while keeping candidates searchable in ${system}`, () => {
+            for (const id of ['command-lance', 'vehicle-command-lance']) {
+                const target = definition(id, system);
+                const units = ['Sniper', 'Missile Boat', 'Brawler', 'Scout'].map((role, i) =>
+                    Object.assign(createForceUnit(createUnit(role, {
+                        role, type: 'Tank', subtype: 'Combat Vehicle', as: { TP: 'CV' },
+                    }), system), { commander: () => i === leader }));
+                let leader = -1;
+                expect(FormationSolver.evaluateDefinition(target, units, system)?.failedConstraintIds)
+                    .toEqual(['designated-commander']);
+                expect(FormationSolver.prepareSearch(target, units, system).current.valid).toBeTrue();
+                leader = 0;
+                expect(FormationSolver.evaluateDefinition(target, units, system)?.valid).toBeTrue();
+            }
+        });
+
+        it(`allows Steel Viper infantry substitution only in a BattleMech or combat vehicle Phalanx in ${system}`, () => {
+            const target = definition('phalanx-star', system);
+            const viper = { ...CLAN_FACTION, name: 'Clan Steel Viper' };
+            const valid = (faction: Faction, core: TestUnitOverrides, support: TestUnitOverrides) => {
+                const units = [core, core, core, core, support].map((unit, i) =>
+                    createForceUnit(createUnit(String(i), unit), system, { faction }));
+                return FormationSolver.evaluateDefinition(target, units, system)?.valid;
+            };
+            const ci = { type: 'Infantry', subtype: 'Conventional Infantry', as: { TP: 'CI' } } as const;
+            const ba = { type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA' } } as const;
+            expect(valid(viper, {}, ci)).toBeTrue();
+            expect(valid(CLAN_FACTION, {}, ci)).toBeFalse();
+            expect(valid(CLAN_FACTION, {}, ba)).toBeTrue();
+            expect(valid(CLAN_FACTION, { subtype: 'Industrial Mek', as: { TP: 'IM' } }, ba)).toBeFalse();
+            expect(valid(CLAN_FACTION, {}, { type: 'Tank', subtype: 'Support Vehicle', as: { TP: 'SV' } })).toBeFalse();
+        });
+
+        it(`requires four ground Points, a ground commander and one aerospace fighter Point in ${system}`, () => {
+            const target = definition('strategic-command-star', system);
+            const viper = { ...CLAN_FACTION, name: 'Clan Steel Viper' };
+            const star = (faction: Faction, fighters: number, leader: number, dropShip = false) => {
+                const members = Array.from({ length: 4 + fighters }, (_, i) => {
+                    const unit = createUnit(String(i), i < 4 ? { weightClass: 'Heavy', as: { SZ: 3 } } : {
+                        type: 'Aero', subtype: dropShip ? 'Aerodyne DropShip' : 'Aerospace Fighter', as: { TP: dropShip ? 'DS' : 'AF' },
+                    });
+                    return Object.assign(createForceUnit(unit, system, { faction, pilotSkill: 3, gunnerySkill: 3 }),
+                        { commander: () => i === leader });
+                });
+                return FormationSolver.evaluateDefinition(target, members, system);
+            };
+            expect(star(CLAN_FACTION, 2, 0)?.valid).toBeTrue();
+            expect(star(CLAN_FACTION, 1, 0)?.valid).toBeFalse();
+            expect(star(CLAN_FACTION, 2, 5)?.failedConstraintIds).toEqual(['designated-commander']);
+            expect(star(CLAN_FACTION, 2, 0, true)?.valid).toBeFalse();
+            expect(star(viper, 1, 0)?.valid).toBeTrue();
+            expect(star(viper, 2, 0)?.valid).toBeFalse();
+        });
+    }
+
     it('validates Strategic Command Star aerospace, skill, and heavy Mek constraints', () => {
         const validUnits = [
             createForceUnit(createUnit('Timber Wolf', { weightClass: 'Heavy', as: { TP: 'BM', SZ: 3 } }), GameSystem.AS, { faction: CLAN_FACTION, pilotSkill: 3 }),
@@ -419,6 +475,8 @@ describe('FormationSolver', () => {
             createForceUnit(createUnit('Batu', { type: 'Aero', subtype: 'Aerospace Fighter', role: 'Fast Dogfighter', as: { TP: 'AF' } }), GameSystem.AS, { faction: CLAN_FACTION, pilotSkill: 3 }),
             createForceUnit(createUnit('Elemental', { type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA' } }), GameSystem.AS, { faction: CLAN_FACTION, pilotSkill: 3 }),
         ];
+        const shortStar = [...validUnits];
+        validUnits.push(createForceUnit(createUnit('Mad Dog', { weightClass: 'Heavy', as: { SZ: 3 } }), GameSystem.AS, { faction: CLAN_FACTION, pilotSkill: 3 }));
         const oneAeroUnit = [
             validUnits[0],
             validUnits[1],
@@ -442,6 +500,7 @@ describe('FormationSolver', () => {
         ];
 
         expect(FormationSolver.evaluateDefinition(definition('strategic-command-star'), validUnits, GameSystem.AS)?.valid).toBeTrue();
+        expect(FormationSolver.evaluateDefinition(definition('strategic-command-star'), shortStar, GameSystem.AS)?.valid).toBeFalse();
         expect(FormationSolver.evaluateDefinition(definition('strategic-command-star'), oneAeroUnit, GameSystem.AS)?.valid).toBeFalse();
         expect(FormationSolver.evaluateDefinition(definition('strategic-command-star'), lowSkillUnits, GameSystem.AS)?.valid).toBeFalse();
         expect(FormationSolver.evaluateDefinition(definition('strategic-command-star'), warshipUnits, GameSystem.AS)?.valid).toBeFalse();
@@ -517,7 +576,7 @@ describe('FormationSolver', () => {
             const rifle = definition('rifle-lance', system);
             const core = Array.from({ length: 3 }, (_, i) => createForceUnit(createUnit(`Medium ${i}`, {
                 walk: 4,
-                comp: [{ id: 'AC5', q: 1, n: 'AC/5', t: 'B', p: 0, l: 'RA' }],
+                classicFormation: { autocannon: true },
                 as: { SZ: 2, MVm: { '': 8 }, specials: ['AC1/1/-'] },
             }), system));
             const light = createForceUnit(createUnit('Light', {
@@ -576,7 +635,7 @@ describe('FormationSolver', () => {
         const horde = definition('horde', GameSystem.CBT);
         const light = (md: string) => createForceUnit(createUnit('Light', {
             weightClass: 'Light',
-            comp: [{ id: 'test', q: 1, n: 'Test', t: 'E', p: 0, l: 'RA', r: '3/6/9', md }],
+            classicFormation: { damageAt9: Number(md) },
         }), GameSystem.CBT);
         const core = Array.from({ length: 4 }, () => light('10'));
         expect(FormationSolver.evaluateDefinition(horde, [...core, light('10')], GameSystem.CBT)?.valid).toBeTrue();

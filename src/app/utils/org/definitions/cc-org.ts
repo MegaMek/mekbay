@@ -113,8 +113,8 @@ export const CC_AIR_LANCE: OrgComposedCountRule = {
         notice: 'Element child groups are ignored for formation requirements.',
     },
     childRoles: [
-        { matches: ['Element'], min: 1, max: 1 },
-        { matches: ['Lance'], min: 1, onlyUnitTypes: ['BM'] },
+        { ...IS_AIR_LANCE.childRoles[0], matches: ['Element'] },
+        IS_AIR_LANCE.childRoles[1],
     ],
 };
 

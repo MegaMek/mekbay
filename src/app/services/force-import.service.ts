@@ -17,7 +17,6 @@ import {
 import type { LoadForceEntry } from '../models/load-force-entry.model';
 import { isForcePreviewEntry } from '../models/force-preview.model';
 import {
-    forceMemberCommander,
     isCBTForceMember,
     resolveForceMemberCatalogSummary,
     type ForceMember,
@@ -351,7 +350,7 @@ export class ForceImportService {
                             force: targetForce,
                             uuid,
                             group: newGroup,
-                            commander: forceMemberCommander(sourceUnit),
+                            commander: sourceUnit.commander(),
                         });
                     }
                 } else {
@@ -364,7 +363,7 @@ export class ForceImportService {
                             force: targetForce,
                             summary: unitData,
                             group: newGroup,
-                            commander: forceMemberCommander(sourceUnit),
+                            commander: sourceUnit.commander(),
                         });
                     }
                 }

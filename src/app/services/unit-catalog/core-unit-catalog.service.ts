@@ -3,7 +3,7 @@
 
 import { DestroyRef, Injectable, Injector, computed, inject, signal } from '@angular/core';
 import { AppUpdateService } from '../app-update.service';
-import type { UnitSummary } from '../../models/unit-summary.model';
+import { UNIT_SUMMARY_VERSION, type UnitSummary } from '../../models/unit-summary.model';
 import { CORE_CATALOG_ARCHIVE_WORKER_FACTORY } from '../../utils/core-catalog-archive-worker-factory.util';
 import { UNIT_SUMMARY_PROJECTION_WORKERS } from '../../utils/unit-summary-projection-worker-factory.util';
 import { CatalogDownloadTrackerService } from '../catalogs/catalog-base.service';
@@ -246,7 +246,9 @@ export class CoreUnitCatalogService {
                     progress => this.setProgress(progress),
                 );
                 if (dependencies) {
-                    if (sameSummaryDependencyHashes(active.summaryDependencyHashes, dependencies.assetHashes)) {
+                    // An older projection can lack fields needed immediately by search and force validation.
+                    if (active.summary.summaryVersion === UNIT_SUMMARY_VERSION
+                        && sameSummaryDependencyHashes(active.summaryDependencyHashes, dependencies.assetHashes)) {
                         this.queueActivation(active, dependencies, undefined);
                     } else {
                         const recovered = await this.synchronizer.recoverCachedCatalog(active, dependencies, {

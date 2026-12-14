@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
+import { GameSystem } from '../../models/common.model';
 import type { Era } from '../../models/eras.model';
 import type { Faction } from '../../models/factions.model';
 import type { FactionAffinity } from '../../models/mulfactions.model';
@@ -247,7 +248,8 @@ function createContubernium(name: string, tag: 'infantry' | 'non-infantry', unit
 }
 
 function createAero(name: string, isOmni = false, specials: string[] = []): UnitSummary {
-    return createUnit(name, 'Aero', isOmni ? 'Aerospace Fighter Omni' : 'Aerospace Fighter', isOmni, specials);
+    const fighter = createUnit(name, 'Aero', isOmni ? 'Aerospace Fighter Omni' : 'Aerospace Fighter', isOmni, specials);
+    return { ...fighter, uuid: name as UnitSummary['uuid'] };
 }
 
 function createFlightEligibleUnit(
@@ -844,7 +846,7 @@ describe('org-solver.util', () => {
         expect(result.leftoverGroupFacts).toEqual([]);
     });
 
-    it('accepts Nova composed-pattern rules when battle armor is transport-qualified', () => {
+    it('allows the aerospace Nova variant in Classic with five Omni fighters', () => {
         const battleArmorStar = resolveFromUnits([
             createUnit('BA 1', 'Infantry', 'Battle Armor', false, ['MEC'], 5),
             createUnit('BA 2', 'Infantry', 'Battle Armor', false, ['MEC'], 5),
@@ -869,11 +871,34 @@ describe('org-solver.util', () => {
         expect(battleArmorStar[0].type).toBe('Star');
         expect(carrierStar[0].name).toBe('Star');
         expect(carrierStar[0].type).toBe('Star');
-        const result = evaluateComposedPatternRule(CLAN_NOVA, [battleArmorStar[0], carrierStar[0]]
-            .map(group => compileGroupFacts(group)));
+        const faction = createFaction('Clan Wolf', 'HW Clan');
+        const groups = [battleArmorStar[0], carrierStar[0]];
+        expect(resolveFromGroupsForFixture(groups, faction, null, GameSystem.CBT)[0].type).toBe('Nova');
+        expect(resolveFromGroupsForFixture(groups, faction, null, GameSystem.AS)[0].type).not.toBe('Nova');
+    });
 
-        expect(result.emitted).toEqual([{modifierKey: '', perGroupCount: 2, copies: 1, tier: 1.9, compositionIndex: 0 }]);
-        expect(result.leftoverCount).toBe(0);
+    it('requires Omni carriers and MEC armor for Classic Clan Novas', () => {
+        const faction = createFaction('Clan Wolf', 'HW Clan');
+        const nova = (system: GameSystem, omni: boolean, ability: string) => {
+            const members = [
+                ...Array.from({ length: 5 }, (_, i) => createUnit('Mek ' + i, 'Mek', 'BattleMek', omni)),
+                ...Array.from({ length: 5 }, (_, i) => createUnit('BA ' + i, 'Infantry', 'Battle Armor', false, [ability], 5)),
+            ];
+            return resolveFromUnitsForFixture(members, faction, null, system)[0].type === 'Nova';
+        };
+        expect(nova(GameSystem.CBT, true, 'MEC')).toBeTrue();
+        expect(nova(GameSystem.CBT, false, 'XMEC')).toBeFalse();
+        expect(nova(GameSystem.CBT, true, 'XMEC')).toBeFalse();
+        expect(nova(GameSystem.AS, false, 'XMEC')).toBeTrue();
+        expect(nova(GameSystem.AS, false, 'MEC')).toBeFalse();
+    });
+
+    it('counts one Steel Viper aerospace fighter per Point', () => {
+        const units = [createBM('A'), createBM('B'), createBM('C'), createBM('D'), createAero('E')];
+        for (const system of [GameSystem.AS, GameSystem.CBT]) {
+            const groups = resolveFromUnitsForFixture(units, createFaction('Clan Steel Viper', 'IS Clan'), null, system);
+            expect(groups.map(g => g.name)).toEqual(['Star']);
+        }
     });
 
     it('rejects non-5-and-5 Nova formations even when Stars are otherwise eligible', () => {
@@ -1103,7 +1128,7 @@ describe('org-solver.util', () => {
 
     it('evaluates Air Lance from one Flight and one Lance', () => {
         const groups = [
-            createFlight('Flight A', ['A1', 'A2']),
+            createFlight('Flight A', ['A1', 'A1']),
             createLance('Lance A', ['L1', 'L2', 'L3', 'L4']),
         ].map((group) => compileGroupFacts(group));
 
@@ -1123,7 +1148,7 @@ describe('org-solver.util', () => {
             modifierKey: '',
             countsAsType: null,
             tier: 1,
-            units: ['A1', 'A2'].map((unitName) => createUnit(unitName, 'Aero', 'Aerospace Fighter')),
+            units: Array(2).fill(createAero('A1')),
         };
         const groups = [
             aeroLance,
@@ -1158,7 +1183,7 @@ describe('org-solver.util', () => {
         expect(result.emitted).toEqual([]);
     });
 
-    it('rejects Air Lance when the lance child includes non-BM units', () => {
+    it('allows Air Lance with a mixed ground lance and exactly two identical fighters', () => {
         const mixedLance: GroupSizeResult = {
             name: 'Mixed Lance',
             type: 'Lance',
@@ -1174,14 +1199,21 @@ describe('org-solver.util', () => {
         };
 
         const groups = [
-            createFlight('Flight A', ['A1', 'A2']),
+            createFlight('Flight A', ['A1', 'A1']),
             mixedLance,
         ].map((group) => compileGroupFacts(group));
 
         const result = evaluateComposedCountRule(IS_AIR_LANCE, groups);
 
-        expect(result.emitted).toEqual([]);
-        expect(result.leftoverCount).toBe(1);
+        expect(result.emitted).toHaveSize(1);
+        for (const flight of [['A1', 'A2'], ['A1', 'A1', 'A1']]) {
+            expect(evaluateComposedCountRule(IS_AIR_LANCE, [
+                compileGroupFacts(createFlight('Flight', flight)), groups[1],
+            ]).emitted).toEqual([]);
+        }
+        expect(evaluateComposedCountRule(IS_AIR_LANCE, [
+            groups[0], compileGroupFacts({ ...mixedLance, units: [createUnit('BA', 'Infantry', 'Battle Armor')] }),
+        ]).emitted).toEqual([]);
     });
 
     it('evaluates Level II from Level I groups', () => {
@@ -1576,7 +1608,7 @@ describe('org-solver.util', () => {
             createUnit('CI 1', 'Infantry', 'Conventional Infantry', false, [], 24),
         ];
         const groups = [
-            createFlight('Flight A', ['A1', 'A2']),
+            createFlight('Flight A', ['A1', 'A1']),
             createLance('Lance A', ['L1', 'L2', 'L3', 'L4']),
             createLance('Lance B', ['L5', 'L6', 'L7', 'L8']),
             createLance('Lance C', ['L9', 'L10', 'L11', 'L12']),
@@ -2626,7 +2658,7 @@ function buildAirLanceCompanyForPerf(companyIndex: number): GroupSizeResult {
         );
         const flightResult = resolveFromUnits([
             createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-1`),
-            createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-2`),
+            createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-1`),
         ], 'Federated Suns', 'Inner Sphere');
 
         const airLancePass1 = resolveFromGroups('Federated Suns', 'Inner Sphere', [lanceResult[0], flightResult[0]]);
@@ -2672,7 +2704,7 @@ function buildVerifiedMixedRoleRegiments(): GroupSizeResult[] {
             );
             const flightResult = resolveFromUnits([
                 createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-1`),
-                createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-2`),
+                createAero(`IS-AF-${companyIndex + 1}-${airLanceIndex + 1}-1`),
             ], 'Federated Suns', 'Inner Sphere');
 
             expect(lanceResult.length).toBe(1);
@@ -3161,7 +3193,7 @@ describe('org-solver.util resolve parity', () => {
             createBM('BM1'),
             createBM('BM2'),
             createAero('AF1'),
-            createAero('AF2'),
+            createAero('AF1'),
         ], 'Federated Suns', 'Inner Sphere');
 
         expect(result.length).toBe(1);

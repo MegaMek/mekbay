@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { GameSystem } from '../../models/common.model';
-import type { FormationTypeDefinition } from './formation-type.model';
+import { isCommandFormation, type FormationTypeDefinition } from './formation-type.model';
 import { getFormationBlueprint, hasFormationBlueprint } from './formation-definitions';
 import type {
     FormationConstraint,
@@ -67,9 +67,18 @@ export class FormationSolver {
         bounds: FormationEvaluationOptions = {},
     ): FormationEvaluation | null {
         const blueprint = getFormationBlueprint(definition.id, gameSystem);
-        return blueprint
-            ? this.evaluatePrepared(this.requirements(blueprint, definition), definition, facts, gameSystem, bounds)
-            : null;
+        if (!blueprint) return null;
+        const constraints = this.requirements(blueprint, definition);
+        // Roster members have personnel assignments. Search and generation candidates do not.
+        if (isCommandFormation(definition.id) && facts.some(f => f.forceUnit.commander)) {
+            const strategic = definition.id === 'strategic-command-star';
+            constraints.push({
+                id: 'designated-commander', kind: 'count-min', count: 1,
+                predicate: strategic ? 'ground-commander' : 'commander',
+                label: strategic ? 'Designate a non-aerospace commander' : 'Designate a commander or key lieutenant',
+            });
+        }
+        return this.evaluatePrepared(constraints, definition, facts, gameSystem, bounds);
     }
 
     public static evaluateBlueprint(
@@ -193,7 +202,7 @@ export class FormationSolver {
     private static requirements(
         blueprint: FormationRequirementBlueprint,
         definition: Definition,
-    ): readonly FormationConstraint[] {
+    ): FormationConstraint[] {
         return definition.idealRole
             ? [
                   {
@@ -216,7 +225,7 @@ export class FormationSolver {
                       ],
                   },
               ]
-            : blueprint.constraints;
+            : [...blueprint.constraints];
     }
 
     private static evaluatePrepared(
@@ -230,6 +239,12 @@ export class FormationSolver {
         const max = Math.min(definition.maxUnits ?? Infinity, bounds.maxUnits ?? Infinity);
         const slots = Math.max(0, max - facts.length);
         const evaluations = constraints.map((c) => this.evaluateConstraint(c, facts, gameSystem, slots, min));
+        // Allow combined formations, but a squadron alone cannot be a ground formation.
+        if (facts.length && (definition.id.endsWith('-lance') || definition.id === 'horde' || definition.id === 'swarm')) {
+            evaluations.push(this.evaluateConstraint({
+                id: 'ground-unit', kind: 'count-min', count: 1, predicate: 'ground-unit', label: 'At least 1 ground unit',
+            }, facts, gameSystem, slots, min));
+        }
         if (bounds.unavailableReason)
             evaluations.unshift({
                 constraintId: 'eligibility',
@@ -412,13 +427,12 @@ export class FormationSolver {
                     groups.set(facts[index].uuid, group);
                 }
                 valueGroups = [...groups].map(([value, unitIndexes]) => ({ value, unitIndexes }));
-                // Preserve the current rule: distinct paired models, not unit-instance identity.
-                actual = valueGroups.filter((group) => group.unitIndexes.length >= 2).length;
+                actual = valueGroups.reduce((pairs, group) => pairs + Math.floor(group.unitIndexes.length / 2), 0);
                 required = constraint.count;
                 const missing = Math.max(0, required - actual);
                 minimumAdditions =
                     missing * 2 -
-                    Math.min(missing, valueGroups.filter((group) => group.unitIndexes.length === 1).length);
+                    Math.min(missing, valueGroups.filter((group) => group.unitIndexes.length % 2 === 1).length);
                 if (constraint.onlyWhenAll && missing > 0) minimumAdditions = Math.min(minimumAdditions, 1);
                 break;
             }

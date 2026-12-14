@@ -8,6 +8,7 @@ import { type FormationTypeDefinition, type FormationMatch, getFormationNameMatc
 import { getFormationDefinition, getFormationDefinitionSource, getFormationDefinitions } from './formation-definitions';
 import type { FormationEvaluation } from './formation-requirement.model';
 import { FormationSolver } from './formation-solver.util';
+import { mechanizedCarriers } from './mechanized-formation.util';
 import { normalizeLooseText } from '../string.util';
 import type { Era } from '../../models/eras.model';
 import type { TechBase } from '../../models/tech.model';
@@ -116,26 +117,23 @@ export class FormationAnalyzer {
         }
 
         const resolvedGroups = group.organizationalResult().groups;
-        if (resolvedGroups.length !== 1) {
-            return {};
-        }
-
-        const [resolvedGroup] = resolvedGroups;
-        const hasChildren = !!resolvedGroup.children && resolvedGroup.children.length > 0;
-        const hasExplicitIgnoredUnits = !!resolvedGroup.formationMatchingIgnoredUnits
-            && resolvedGroup.formationMatchingIgnoredUnits.length > 0;
-        if (!resolvedGroup.type || (!hasChildren && !hasExplicitIgnoredUnits)) {
-            return {};
+        const resolvedFaction = targetForce.faction() ?? this.DEFAULT_FACTION;
+        const resolvedGroup = resolvedGroups.length === 1 ? resolvedGroups[0] : undefined;
+        const orgDefinition = resolveOrgDefinition(resolvedFaction, targetForce.era(), targetForce.gameSystem);
+        const matchedRule = orgDefinition.rules.find(candidate => candidate.type === resolvedGroup?.type);
+        if (!resolvedGroup || !this.hasFormationMatchingRule(matchedRule)) {
+            // Mixed Stars and Level IIs can have infantry as full members.
+            if (resolvedGroup?.type === 'Star' || resolvedGroup?.type === 'Level II') return {};
+            const filteredUnits = mechanizedCarriers(this.groupUnits(group), targetForce.gameSystem, resolvedFaction);
+            if (!filteredUnits) return {};
+            return {
+                filteredUnits,
+                requirementsFilterCompositionName: resolvedGroup?.type === 'Choir' ? 'Choir' : 'Mechanized',
+                requirementsFilterNotice: 'Only the non-infantry units count toward the base formation requirements.',
+            };
         }
 
         if ((resolvedGroup.leftoverUnits?.length ?? 0) > 0 || (resolvedGroup.leftoverUnitAllocations?.length ?? 0) > 0) {
-            return {};
-        }
-
-        const resolvedFaction = targetForce.faction() ?? this.DEFAULT_FACTION;
-        const orgDefinition = resolveOrgDefinition(resolvedFaction, targetForce.era());
-        const matchedRule = orgDefinition.rules.find((candidate) => candidate.type === resolvedGroup.type);
-        if (!this.hasFormationMatchingRule(matchedRule)) {
             return {};
         }
 
@@ -304,22 +302,20 @@ export class FormationAnalyzer {
         gameSystem: GameSystem,
         options: FormationIdentificationOptions = {},
     ): FormationAnalysis[] {
-        const facts = FormationSolver.compileFacts(units, gameSystem);
         const filteredUnits = options.filteredUnits?.length && options.filteredUnits.length < units.length
             ? options.filteredUnits
             : undefined;
-        const filteredFacts = filteredUnits && FormationSolver.compileFacts(filteredUnits, gameSystem);
+        const facts = FormationSolver.compileFacts(filteredUnits ?? units, gameSystem);
         return definitions.flatMap<FormationAnalysis>(definition => {
             const bounds = {
                 unavailableReason: this.getFormationUnavailableReason(definition, techBase, faction),
             };
             const evaluation = FormationSolver.evaluateFacts(definition, facts, gameSystem, bounds);
-            const filtered = filteredFacts && FormationSolver.evaluateFacts(definition, filteredFacts, gameSystem, bounds);
-            if (filtered && (filtered.valid || !evaluation?.valid)) {
+            if (filteredUnits && evaluation) {
                 return [{
                     definition,
-                    units: filteredUnits!,
-                    evaluation: filtered,
+                    units: filteredUnits,
+                    evaluation,
                     requirementsFiltered: true,
                     requirementsFilterCompositionName: options.requirementsFilterCompositionName,
                     requirementsFilterNotice: options.requirementsFilterNotice,

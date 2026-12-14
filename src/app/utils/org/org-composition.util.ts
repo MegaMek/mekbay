@@ -314,6 +314,7 @@ export function getGroupFactsSignatureKey(group: GroupFacts): string {
         group.modifierKey,
         String(group.tier),
         group.isFragment ? 'fragment' : 'non-fragment',
+        group.identicalPair ? 'pair' : '',
         group.provenance,
         group.tag ?? '',
         String(group.priority ?? 0),

@@ -4,7 +4,8 @@
 
 import { BaseEntity } from '../models/entity/base-entity';
 import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-emplacement-entity';
-import type { EntityType } from '../models/entity/types';
+import { classicFormationStats } from './formation/classic-formation-stats';
+import { exportWeightClass } from './unit-summary-display-facts';
 import type { CBTRuleset } from '../models/cbt-ruleset.model';
 import { UNIT_SUMMARY_VERSION } from '../models/unit-summary.model';
 import type {
@@ -14,7 +15,6 @@ import type {
   UnitSummary,
   UnitComponent,
   UnitSummaryComponent,
-  WeightClass,
 } from '../models/unit-summary.model';
 import type {
   CatalogEntryKey,
@@ -127,6 +127,7 @@ export class UnitSummaryBuilder {
       umu: metadata.umu,
       c3: metadata.c3,
       dpt: calculateUnitSustainedDamage(entity),
+      classicFormation: classicFormationStats(entity),
       comp: components,
       su: metadata.su,
       crewSize: metadata.crewSize,
@@ -202,7 +203,7 @@ export class UnitSummaryBuilder {
       heat: null,
       dissipation: null,
       moveType: 'None',
-      walk: 0,
+      walk: entity.walkMP(),
       walk2: 0,
       run: 0,
       run2: 0,
@@ -211,6 +212,7 @@ export class UnitSummaryBuilder {
       umu: 0,
       c3: entity.c3System(),
       dpt: calculateUnitSustainedDamage(entity),
+      classicFormation: classicFormationStats(entity),
       comp: components,
       su: 0,
       crewSize: entity.crewSlotCount(),
@@ -312,30 +314,4 @@ function buildStaticName(entity: StaticEmplacementEntity): string {
     .replace(/[^a-zA-Z0-9_]/gu, '')
     .replace(/_+/gu, '_')
     .replace(/^_+|_+$/gu, '');
-}
-
-function exportWeightClass(entity: BaseEntity): WeightClass {
-  switch (entity.weightClass()) {
-    case 'Ultra Light': return 'Ultra Light/PA(L)/Exoskeleton';
-    case 'Light': return 'Light';
-    case 'Medium': return 'Medium';
-    case 'Heavy': return 'Heavy';
-    case 'Assault': return 'Assault';
-    case 'Super Heavy': return 'Colossal/Super-Heavy';
-    case 'Small Craft': return 'Small Craft';
-    case 'Small DropShip': return 'Small DropShip';
-    case 'Medium DropShip': return 'Medium DropShip';
-    case 'Large DropShip': return 'Large DropShip';
-    case 'Small Support': return 'Small Support Vehicle';
-    case 'Medium Support': return 'Medium Support Vehicle';
-    case 'Large Support': return 'Large Support Vehicle';
-    case 'Small Capital': return capitalWeightClass(entity.entityType, 'Small');
-    case 'Large Capital': return capitalWeightClass(entity.entityType, 'Large');
-  }
-}
-
-function capitalWeightClass(entityType: EntityType, size: 'Small' | 'Large'): WeightClass {
-  if (entityType === 'WarShip') return `${size} WarShip`;
-  if (entityType === 'SpaceStation') return `${size} Space Station`;
-  return `${size} JumpShip`;
 }

@@ -1866,6 +1866,13 @@ describe('ForceGeneratorService', () => {
         expect(preview.explanationLines.join('\n')).toContain('Generation context: Free Worlds League - ilClan.');
     });
 
+    function strategicArmor() {
+        return Array.from({ length: 4 }, (_, i) => createUnit({
+            name: `Strategic BA ${i}`, chassis: `Strategic BA ${i}`, type: 'Infantry', subtype: 'Battle Armor',
+            as: { TP: 'BA', SZ: 1, PV: 20 } as UnitSummary['as'],
+        }));
+    }
+
     it('infers a Clan faction for Clan-only target formations when no faction is selected', () => {
         const era = createEra(3150, 'ilClan');
         const clanWolf = createFaction(24, 'Clan Wolf', 'IS Clan');
@@ -1882,7 +1889,7 @@ describe('ForceGeneratorService', () => {
         const strategicUnits = [
             createUnit({ name: 'Strategic Aero A', type: 'Aero', as: { TP: 'AF', SZ: 2, PV: 10 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Aero B', type: 'Aero', as: { TP: 'AF', SZ: 2, PV: 10 } as UnitSummary['as'] }),
-            createUnit({ name: 'Strategic BA A', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 10 } as UnitSummary['as'] }),
+            ...strategicArmor(),
         ];
         for (const unit of [...phalanxUnits, ...strategicUnits]) {
             units.push(unit);
@@ -2013,8 +2020,8 @@ describe('ForceGeneratorService', () => {
         const strategicWarShip = createUnit({ name: 'Strategic WarShip', type: 'Aero', subtype: 'WarShip', as: { TP: 'WS', SZ: 5, PV: 30 } as UnitSummary['as'] });
         const strategicAeroA = createUnit({ name: 'Strategic Aero A', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] });
         const strategicAeroB = createUnit({ name: 'Strategic Aero B', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] });
-        const strategicBA = createUnit({ name: 'Strategic BA', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 30 } as UnitSummary['as'] });
-        const eligibleUnits = [strategicWarShip, strategicAeroA, strategicAeroB, strategicBA];
+        const armor = strategicArmor();
+        const eligibleUnits = [strategicWarShip, strategicAeroA, strategicAeroB, ...armor];
         for (const unit of eligibleUnits) {
             units.push(unit);
             addMegaMekAvailability(unit, clanWolf, era);
@@ -2026,8 +2033,8 @@ describe('ForceGeneratorService', () => {
             context: createContext(clanWolf, era),
             gameSystem: GameSystem.AS,
             budgetRange: { min: 0, max: 0 },
-            minUnitCount: 3,
-            maxUnitCount: 3,
+            minUnitCount: 6,
+            maxUnitCount: 6,
             gunnery: 3,
             piloting: 3,
             targetFormationId: 'strategic-command-star',
@@ -2036,8 +2043,8 @@ describe('ForceGeneratorService', () => {
         expect(preview.error).toBeNull();
         expect(preview.targetFormationId).toBe('strategic-command-star');
         expect(preview.units.map((unit) => unit.unit.name)).not.toContain(strategicWarShip.name);
-        expect(preview.units).toHaveSize(3);
-        expect(preview.units.some((unit) => unit.unit.name === strategicBA.name)).toBeTrue();
+        expect(preview.units).toHaveSize(6);
+        expect(preview.units.filter(unit => unit.unit.as.TP === 'BA')).toHaveSize(4);
     });
 
     it('does not let Mek-only ruleset guidance starve Strategic Command target formation candidates', () => {
@@ -2048,6 +2055,7 @@ describe('ForceGeneratorService', () => {
         const eligibleUnits = [
             createUnit({ name: 'Strategic Ruleset Mek A', chassis: 'Strategic Ruleset Mek A', weightClass: 'Heavy', as: { TP: 'BM', SZ: 3, PV: 50 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Ruleset Mek B', chassis: 'Strategic Ruleset Mek B', weightClass: 'Assault', as: { TP: 'BM', SZ: 4, PV: 55 } as UnitSummary['as'] }),
+            createUnit({ name: 'Strategic Ruleset Mek C', chassis: 'Strategic Ruleset Mek C', weightClass: 'Heavy', as: { TP: 'BM', SZ: 3, PV: 20 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Ruleset Aero A', chassis: 'Strategic Ruleset Aero A', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 40 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Ruleset Aero B', chassis: 'Strategic Ruleset Aero B', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 45 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Ruleset BA', chassis: 'Strategic Ruleset BA', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 20 } as UnitSummary['as'] }),
@@ -2076,7 +2084,7 @@ describe('ForceGeneratorService', () => {
         expect(preview.targetFormationId).toBe('strategic-command-star');
         expect(selectedNames).toContain('Strategic Ruleset Aero A');
         expect(selectedNames).toContain('Strategic Ruleset Aero B');
-        expect(preview.units).toHaveSize(5);
+        expect(preview.units).toHaveSize(6);
         expect(preview.explanationLines.some((line) => line.includes('Ruleset guidance: Clan Jade Falcon, echelon STAR.'))).toBeTrue();
     });
 
@@ -2087,6 +2095,8 @@ describe('ForceGeneratorService', () => {
         const eligibleUnits = [
             createUnit({ name: 'Strategic BM A', chassis: 'Strategic BM A', weightClass: 'Heavy', as: { TP: 'BM', SZ: 3, PV: 50 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic BM B', chassis: 'Strategic BM B', weightClass: 'Assault', as: { TP: 'BM', SZ: 4, PV: 55 } as UnitSummary['as'] }),
+            createUnit({ name: 'Strategic BM C', chassis: 'Strategic BM C', weightClass: 'Heavy', as: { TP: 'BM', SZ: 3, PV: 35 } as UnitSummary['as'] }),
+            createUnit({ name: 'Strategic BM D', chassis: 'Strategic BM D', weightClass: 'Heavy', as: { TP: 'BM', SZ: 3, PV: 35 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Aero A', chassis: 'Strategic Aero A', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 40 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic Aero B', chassis: 'Strategic Aero B', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 45 } as UnitSummary['as'] }),
             createUnit({ name: 'Strategic BA', chassis: 'Strategic BA', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 20 } as UnitSummary['as'] }),
@@ -2102,8 +2112,8 @@ describe('ForceGeneratorService', () => {
             context: createContext(clanWolf, era),
             gameSystem: GameSystem.AS,
             budgetRange: { min: 0, max: 0 },
-            minUnitCount: 4,
-            maxUnitCount: 4,
+            minUnitCount: 6,
+            maxUnitCount: 6,
             gunnery: 3,
             piloting: 3,
             preventDuplicateChassis: true,
@@ -2115,6 +2125,8 @@ describe('ForceGeneratorService', () => {
         expect(preview.units.map((unit) => unit.unit.name)).toEqual([
             'Strategic BM A',
             'Strategic BM B',
+            'Strategic BM C',
+            'Strategic BM D',
             'Strategic Aero A',
             'Strategic Aero B',
         ]);
@@ -2127,7 +2139,7 @@ describe('ForceGeneratorService', () => {
         const eligibleUnits = [
             createUnit({ name: 'Skill Forced Aero A', chassis: 'Skill Forced Aero A', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] }),
             createUnit({ name: 'Skill Forced Aero B', chassis: 'Skill Forced Aero B', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] }),
-            createUnit({ name: 'Skill Forced BA', chassis: 'Skill Forced BA', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 20 } as UnitSummary['as'] }),
+            ...strategicArmor(),
         ];
         for (const unit of eligibleUnits) {
             units.push(unit);
@@ -2140,8 +2152,8 @@ describe('ForceGeneratorService', () => {
             context: createContext(clanWolf, era),
             gameSystem: GameSystem.AS,
             budgetRange: { min: 0, max: 0 },
-            minUnitCount: 3,
-            maxUnitCount: 3,
+            minUnitCount: 6,
+            maxUnitCount: 6,
             gunnery: 5,
             piloting: 5,
             skillRanges: {
@@ -2152,7 +2164,7 @@ describe('ForceGeneratorService', () => {
 
         expect(preview.error).toBeNull();
         expect(preview.targetFormationId).toBe('strategic-command-star');
-        expect(preview.units.map((unit) => unit.skill)).toEqual([3, 3, 3]);
+        expect(preview.units.map((unit) => unit.skill)).toEqual([3, 3, 3, 3, 3, 3]);
     });
 
     it('clips Strategic Command target skills to the valid overlap of the requested range', () => {
@@ -2162,7 +2174,7 @@ describe('ForceGeneratorService', () => {
         const eligibleUnits = [
             createUnit({ name: 'Skill Clipped Aero A', chassis: 'Skill Clipped Aero A', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] }),
             createUnit({ name: 'Skill Clipped Aero B', chassis: 'Skill Clipped Aero B', type: 'Aero', subtype: 'Aerospace Fighter', as: { TP: 'AF', SZ: 2, PV: 30 } as UnitSummary['as'] }),
-            createUnit({ name: 'Skill Clipped BA', chassis: 'Skill Clipped BA', type: 'Infantry', subtype: 'Battle Armor', as: { TP: 'BA', SZ: 1, PV: 20 } as UnitSummary['as'] }),
+            ...strategicArmor(),
         ];
         for (const unit of eligibleUnits) {
             units.push(unit);
@@ -2175,8 +2187,8 @@ describe('ForceGeneratorService', () => {
             context: createContext(clanWolf, era),
             gameSystem: GameSystem.AS,
             budgetRange: { min: 0, max: 0 },
-            minUnitCount: 3,
-            maxUnitCount: 3,
+            minUnitCount: 6,
+            maxUnitCount: 6,
             gunnery: 0,
             piloting: 5,
             skillRanges: {

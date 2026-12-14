@@ -5,14 +5,14 @@
 import type { GroupFacts, OrgChildRoleSpec } from './org-types';
 
 export function groupMatchesChildRole(
-    group: Pick<GroupFacts, 'type' | 'countsAsType' | 'unitTypeCounts' | 'unitTagCounts' | 'tag'>,
+    group: Pick<GroupFacts, 'type' | 'countsAsType' | 'unitTypeCounts' | 'unitTagCounts' | 'tag' | 'identicalPair'>,
     role: OrgChildRoleSpec,
 ): boolean {
     const groupType = group.type;
     const countsAsType = group.countsAsType;
     const matchesType = (groupType !== null && role.matches.includes(groupType))
         || (countsAsType !== null && role.matches.includes(countsAsType));
-    if (!matchesType) {
+    if (!matchesType || (role.identicalPair && !group.identicalPair)) {
         return false;
     }
 
