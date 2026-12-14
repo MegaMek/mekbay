@@ -7,7 +7,10 @@ import { Subject } from 'rxjs';
 import { asArmorFaceId,asComponentId,asCrewPositionId,asLocationId } from '../../../models/entity/entity-identifiers';
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../../../models/cbt-ruleset.model';
 import { gameRulesFor } from '../../../models/rules/game-rules';
-import { TestBattleArmorEntity,TestInfantryEntity,TestTankEntity,TestAeroSpaceFighterEntity,TestVtolEntity } from '../../../models/entity/testing/test-entities';
+import {
+    TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestDropShipEntity, TestInfantryEntity, TestSmallCraftEntity,
+    TestSupportVtolEntity, TestTankEntity, TestVtolEntity, TestWarShipEntity,
+} from '../../../models/entity/testing/test-entities';
 import { addTestEquipmentWithFlags } from '../../../models/entity/testing/test-mounted-equipment';
 import type { ChoicePickerConfig } from '../../../services/picker-factory.service';
 import type { CBTForceMember } from '../../../models/force-member.model';
@@ -269,12 +272,11 @@ describe('PageViewerNonMekRuntimeService ammo loadout navigation', () => {
 });
 
 describe('PageViewerNonMekRuntimeService random hits', () => {
-    it('rolls a current vehicle hit, highlights its location, and discards stale picker results', () => {
-        const entity = new TestTankEntity();
-        const originalContext = { owner: {}, state: createPristineNonMekUnitState(entity) };
-        let context = originalContext;
-        let config: DirectionalPickerConfig | undefined;
-        const destroy = jasmine.createSpy('destroy');
+    let config: DirectionalPickerConfig;
+    let destroy: jasmine.Spy;
+
+    beforeEach(() => {
+        destroy = jasmine.createSpy('destroy');
         TestBed.configureTestingModule({ providers: [
             PageViewerNonMekRuntimeService,
             { provide: OptionsService, useValue: { options: () => ({ colorScheme: 'day' }) } },
@@ -291,6 +293,12 @@ describe('PageViewerNonMekRuntimeService random hits', () => {
                 OverlayManagerService, ToastService, UnitNameService,
             ].map(provide => ({ provide, useValue: {} })),
         ] });
+    });
+
+    it('rolls a current vehicle hit, highlights its location, and discards stale picker results', () => {
+        const entity = new TestTankEntity();
+        const originalContext = { owner: {}, state: createPristineNonMekUnitState(entity) };
+        let context = originalContext;
         const service = TestBed.inject(PageViewerNonMekRuntimeService);
         const member = { id: 'tank', entity, nonMekRecordSheetSnapshot: () => ({
             editContext: context, locations: [{ code: 'Front', sheetCode: 'FR' }],
@@ -302,21 +310,74 @@ describe('PageViewerNonMekRuntimeService random hits', () => {
         spyOn(Math, 'random').and.returnValue(0.4);
         service.handle(member, { kind: 'random-hit', element: button, context }, new PointerEvent('pointerdown'));
         expect(button.classList.contains('picker-active')).toBeTrue();
-        config!.onPick({ label: 'Front', value: 'front' });
+        config.onPick({ label: 'Front', value: 'front' });
         expect(destroy).toHaveBeenCalledTimes(1);
         expect(button.classList.contains('picker-active')).toBeFalse();
         expect(svg.querySelector('.unitLocation')?.classList.contains('random-hit-location-highlight')).toBeTrue();
         expect(svg.querySelector('.mek-random-hit-result-location')?.textContent).toBe('FR');
+        expect(svg.querySelector('.mek-random-hit-result-warning')).toBeNull();
         service.clear();
         expect(svg.querySelector('.mek-random-hit-result')).toBeNull();
 
         service.handle(member, { kind: 'random-hit', element: button, context }, new PointerEvent('pointerdown'));
         context = { ...originalContext, owner: {} };
-        config!.onPick({ label: 'Front', value: 'front' });
+        config.onPick({ label: 'Front', value: 'front' });
         expect(svg.querySelector('.random-hit-location-highlight')).toBeNull();
         expect(svg.querySelector('.mek-random-hit-result')).toBeNull();
         service.clear();
     });
+
+    for (const [Family, arc, dice, expected] of [
+        [TestTankEntity, 'front', [1, 1], ['THROUGH ARMOR', 'CRITICAL HIT CHECK']],
+        [TestTankEntity, 'left', [4, 4], ['CRITICAL HIT CHECK']],
+        [TestTankEntity, 'front', [1, 2], ['MOTIVE DAMAGE']],
+        [TestVtolEntity, 'front', [1, 2], ['ROTOR HIT']],
+        [TestVtolEntity, 'front', [6, 6], ['ROTOR HIT', 'CRITICAL HIT CHECK']],
+        [TestSupportVtolEntity, 'rear', [5, 5], ['ROTOR HIT']],
+        [TestAeroSpaceFighterEntity, 'front', [3, 3], ['POTENTIAL CRITICAL', 'AVIONICS']],
+        [TestSmallCraftEntity, 'rear', [4, 4], ['POTENTIAL CRITICAL', 'DOCKING COLLAR']],
+        [TestDropShipEntity, 'rear', [1, 1], ['POTENTIAL CRITICAL', 'LIFE SUPPORT']],
+        [TestWarShipEntity, 'rear', [1, 1], []],
+    ] as const) {
+        it(`shows ${expected.join(' / ') || 'no warning'} on the generated ${Family.name} sheet`, async () => {
+            const entity = new Family();
+            const context = { owner: {}, state: createPristineNonMekUnitState(entity) };
+            const member = { id: 'unit', entity, nonMekRecordSheetSnapshot: () => ({
+                editContext: context, locations: entity.damageLocations(),
+            }) } as unknown as CBTForceMember;
+            const service = TestBed.inject(PageViewerNonMekRuntimeService);
+            const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: TOTAL_WARFARE_RULESET, format: 'auto' });
+            svg.classList.add('mekbay-sheet', 'interactive-sheet');
+            document.body.append(svg);
+            try {
+                const button = svg.querySelector<SVGElement>('[data-mekbay-random-hit]')!;
+                const random = spyOn(Math, 'random').and.returnValues(...dice.map(value => (value - 0.5) / 6));
+                service.handle(member, { kind: 'random-hit', element: button, context }, new PointerEvent('pointerdown'));
+                config.onPick({ label: arc, value: arc });
+                expect(random).toHaveBeenCalledTimes(2);
+                expect(svg.querySelector('.mek-random-hit-result-location')).not.toBeNull();
+                if (!expected.length) {
+                    expect(svg.querySelector('.mek-random-hit-result-warning')).toBeNull();
+                    return;
+                }
+                const warning = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
+                const lines = [...warning.querySelectorAll('tspan')];
+                expect(lines.map(line => line.textContent)).toEqual([...expected]);
+                expect(getComputedStyle(warning).fill).toBe('rgb(255, 0, 0)');
+                expect(getComputedStyle(lines[0]).pointerEvents).not.toBe('none');
+                const armor = svg.querySelector<SVGGElement>('[data-mekbay-paperdoll][data-type="armor"]')!;
+                expect(warning.getBBox().width).toBeLessThanOrEqual(Number(armor.dataset['artWidth']));
+                if (lines.length === 2) {
+                    expect(lines[1].getBBox().y - lines[0].getBBox().y).toBeGreaterThan(20);
+                }
+                lines[0].dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+                expect(svg.querySelector('.mek-random-hit-result')).toBeNull();
+            } finally {
+                service.clear();
+                svg.remove();
+            }
+        });
+    }
 });
 
 describe('PageViewerNonMekRuntimeService async heat edits', () => {

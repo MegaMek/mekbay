@@ -66,7 +66,8 @@ type MekRecordSheetCommandSource,
 } from '../mek-record-sheet-interaction.util';
 import { type UnitStateDropdownChoice } from '../unit-state-dropdown.component';
 import { nextHeat } from '../../../models/runtime/cbt-unit-runtime';
-import { PageViewerOverlayService, type RecordSheetRandomHit } from './page-viewer-overlay.service';
+import { THROUGH_ARMOR, type RecordSheetRandomHit } from '../record-sheet-random-hit-result';
+import { PageViewerOverlayService } from './page-viewer-overlay.service';
 
 const CRITICAL_CHANCE_ACTION = 'critical-chance';
 const CRITICAL_ROLL_ACTION = 'critical-roll';
@@ -252,7 +253,7 @@ export class PageViewerMekInteractionService {
         return Object.freeze({
             locationCode,
             rear: result.rear && MEK_TORSO_LOCATIONS.has(locationCode),
-            throughArmorCritical: result.throughArmorCritical,
+            warningLines: result.throughArmorCritical ? [THROUGH_ARMOR] : [],
             ...(locationCode === sourceCode ? {} : { transferredFrom: sourceCode }),
         });
     }

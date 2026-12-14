@@ -888,7 +888,7 @@ describe('PageViewerMekInteractionService', () => {
 
         expect(svg.querySelector('.unitLocation')?.classList).toContain('random-hit-location-highlight');
         expect(svg.querySelector('.mek-random-hit-result-location')?.textContent).toBe('CT');
-        const throughArmor = svg.querySelector<SVGTextElement>('.mek-random-hit-result-through-armor')!;
+        const throughArmor = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
         expect(throughArmor.textContent).toBe('THROUGH ARMOR');
         expect(throughArmor.getAttribute('x')).toBe('110');
         expect(throughArmor.getAttribute('y')).toBe('140');
@@ -912,7 +912,8 @@ describe('PageViewerMekInteractionService', () => {
     for (const covered of [false, true]) it(`floats a front through-armor hit to the head (partial cover: ${covered})`, () => {
         floatingCriticals = true;
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.innerHTML = '<g data-mekbay-random-hit="1"></g><g data-mekbay-paperdoll="1" data-type="armor">'
+        svg.innerHTML = '<g data-mekbay-random-hit="1"></g><g data-mekbay-paperdoll="1" data-type="armor" '
+            + 'data-art-x="0" data-art-y="0" data-art-width="200" data-art-height="300">'
             + '<path class="unitLocation armor" data-loc="HD"></path></g>';
         const control = svg.querySelector<SVGElement>('[data-mekbay-random-hit="1"]')!;
         waterCover = covered;
@@ -923,7 +924,7 @@ describe('PageViewerMekInteractionService', () => {
         directionalConfig!.onPick({ label: 'Front', value: 'front' });
         expect(rng).toHaveBeenCalledTimes(covered ? 6 : 4);
         expect(svg.querySelector('.mek-random-hit-result-location')?.textContent).toBe('HD');
-        expect(svg.querySelector('.mek-random-hit-result-through-armor')?.textContent).toBe('THROUGH ARMOR');
+        expect(svg.querySelector('.mek-random-hit-result-warning')?.textContent).toBe('THROUGH ARMOR');
     });
 
     it('transfers a random hit past a destroyed location', () => {

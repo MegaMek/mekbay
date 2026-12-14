@@ -22,6 +22,8 @@ import type { UnitConditionKey } from '../../../models/unit-condition.model';
 import { projectNonMekMovementCapabilities } from '../../../models/runtime/non-mek-unit-instance';
 import { hasNonMekRuntime } from '../../../models/cbt-unit-snapshot';
 import { isCumulativeSystemDamage } from '../../../models/rules/system-damage-rules';
+import { AERO_CRITICAL_LABELS } from '../../../models/rules/aero-critical-rules';
+import { THROUGH_ARMOR } from '../record-sheet-random-hit-result';
 
 import {
 crewStateDefinitions,
@@ -410,7 +412,15 @@ export class PageViewerNonMekRuntimeService {
             const snapshot = this.snapshot(member, interaction.context);
             const hit = snapshot && resolveNonMekHitLocation(member.entity, snapshot, arc as NonMekHitArc,
                 rollD6() + rollD6(), () => rollD6());
-            return hit ? { ...hit, rear: false, throughArmorCritical: false } : null;
+            if (!hit) return null;
+            const warningLines: string[] = [];
+            if (hit.effects?.includes('through-armor')) warningLines.push(THROUGH_ARMOR);
+            if (hit.effects?.includes('motive')) {
+                warningLines.push(member.entity.unitType() === 'VTOL' ? 'ROTOR HIT' : 'MOTIVE DAMAGE');
+            }
+            if (hit.effects?.includes('critical')) warningLines.push('CRITICAL HIT CHECK');
+            if (hit.aeroCritical) warningLines.push('POTENTIAL CRITICAL', AERO_CRITICAL_LABELS[hit.aeroCritical].toUpperCase());
+            return { locationCode: hit.locationCode, transferredFrom: hit.transferredFrom, rear: false, warningLines };
         });
     }
 

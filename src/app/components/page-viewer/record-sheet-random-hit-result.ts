@@ -1,7 +1,17 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { appendTspan, fitRecordSheetTextLine, setAttributes, svgElement } from '../../utils/sheets/record-sheet-svg-rendering';
+
 const RANDOM_HIT_RESULT_DURATION_MS = 4000;
+export const THROUGH_ARMOR = 'THROUGH ARMOR';
+
+export interface RecordSheetRandomHit {
+    readonly locationCode: string;
+    readonly rear: boolean;
+    readonly transferredFrom?: string;
+    readonly warningLines: readonly string[];
+}
 
 /** Shared paperdoll hit highlight and badge, scoped to one displayed unit. */
 export class RecordSheetRandomHitResult {
@@ -13,10 +23,7 @@ export class RecordSheetRandomHitResult {
         unitId: string,
         svg: SVGSVGElement,
         button: SVGElement,
-        locationCode: string,
-        rear: boolean,
-        throughArmorCritical: boolean,
-        transferredFrom?: string,
+        { locationCode, rear, transferredFrom, warningLines }: RecordSheetRandomHit,
     ): void {
         this.clear();
         // The hit location's contours on the armor paperdolls: its armor and, where that diagram draws them inside
@@ -28,25 +35,20 @@ export class RecordSheetRandomHitResult {
         const highlighted = matchingZones.length > 0 ? matchingZones : zones;
         highlighted.forEach(element => element.classList.add('random-hit-location-highlight'));
 
-        const result = document.createElementNS('http://www.w3.org/2000/svg', 'g');
-        result.setAttribute('class', 'mek-random-hit-result');
-        result.setAttribute('role', 'status');
-        const badge = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        const result = svgElement('g');
+        setAttributes(result, { class: 'mek-random-hit-result', role: 'status' });
+        const badge = svgElement('g');
         badge.setAttribute('class', 'mek-random-hit-result-badge');
-        const background = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        background.setAttribute('class', 'mek-random-hit-result-background');
-        background.setAttribute('r', '17');
+        const background = svgElement('circle');
+        setAttributes(background, { class: 'mek-random-hit-result-background', r: 17 });
         badge.appendChild(background);
-        const locationText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        locationText.setAttribute('class', 'mek-random-hit-result-location');
-        locationText.setAttribute('y', transferredFrom ? '-4' : '0');
-        locationText.setAttribute('dy', '.35em');
+        const locationText = svgElement('text');
+        setAttributes(locationText, { class: 'mek-random-hit-result-location', y: transferredFrom ? -4 : 0, dy: '.35em' });
         locationText.textContent = locationCode;
         badge.appendChild(locationText);
         if (transferredFrom) {
-            const transferText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            transferText.setAttribute('class', 'mek-random-hit-result-transferred-from');
-            transferText.setAttribute('y', '7');
+            const transferText = svgElement('text');
+            setAttributes(transferText, { class: 'mek-random-hit-result-transferred-from', y: 7 });
             transferText.textContent = `from ${transferredFrom}`;
             badge.appendChild(transferText);
         }
@@ -59,38 +61,38 @@ export class RecordSheetRandomHitResult {
             badge.setAttribute('transform', this.rootRelativeTransform(svgMatrix, center));
         }
         result.appendChild(badge);
+        svg.appendChild(result);
         const armorLayer = svg.querySelector<SVGGraphicsElement>('[data-mekbay-paperdoll-view="front"]')
             ?? svg.querySelector<SVGGraphicsElement>('[data-mekbay-paperdoll][data-type="armor"]');
-        if (throughArmorCritical && armorLayer) {
-            const criticalText = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-            criticalText.setAttribute('class', 'mek-random-hit-result-through-armor');
-            const artX = Number(armorLayer.dataset['artX']);
-            const artY = Number(armorLayer.dataset['artY']);
+        if (warningLines.length && armorLayer) {
+            const warning = svgElement('text');
             const artWidth = Number(armorLayer.dataset['artWidth']);
-            const artHeight = Number(armorLayer.dataset['artHeight']);
-            criticalText.setAttribute('x', String(artX + artWidth / 2));
-            criticalText.setAttribute('y', String(artY + artHeight * 2 / 5));
-            criticalText.setAttribute('text-anchor', 'middle');
-            criticalText.setAttribute('dominant-baseline', 'central');
+            const x = Number(armorLayer.dataset['artX']) + artWidth / 2;
+            const y = Number(armorLayer.dataset['artY']) + Number(armorLayer.dataset['artHeight']) * 2 / 5;
             const armorMatrix = armorLayer.getCTM();
-            if (armorMatrix && svgMatrix) {
-                criticalText.setAttribute('transform', this.rootRelativeTransform(svgMatrix, armorMatrix));
-            }
-            criticalText.setAttribute('role', 'button');
-            criticalText.setAttribute('tabindex', '0');
-            criticalText.textContent = 'THROUGH ARMOR';
+            setAttributes(warning, {
+                class: 'mek-random-hit-result-warning',
+                x, y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+                transform: armorMatrix && svgMatrix ? this.rootRelativeTransform(svgMatrix, armorMatrix) : undefined,
+                role: 'button', tabindex: 0, 'aria-label': `Dismiss ${warningLines.join(' — ')}`,
+            });
+            result.appendChild(warning);
+            // Fit each line in the mounted sheet's font, leaving space for the outline on narrow hulls.
+            warningLines.forEach((value, index) => {
+                const line = appendTspan(warning, value, x, y);
+                line.setAttribute('dy', `${(index - (warningLines.length - 1) / 2) * 1.1}em`);
+                fitRecordSheetTextLine(line, value, artWidth - 6, warning);
+            });
             const dismissResult = (event: Event): void => {
                 event.preventDefault();
                 event.stopPropagation();
                 this.clear();
             };
-            criticalText.addEventListener('pointerdown', dismissResult, { passive: false });
-            criticalText.addEventListener('keydown', event => {
+            warning.addEventListener('pointerdown', dismissResult, { passive: false });
+            warning.addEventListener('keydown', event => {
                 if (event.key === 'Enter' || event.key === ' ') dismissResult(event);
             });
-            result.appendChild(criticalText);
         }
-        svg.appendChild(result);
         const timeout = window.setTimeout(() => this.clear(), RANDOM_HIT_RESULT_DURATION_MS);
         this.randomHitResult = Object.freeze({ unitId, svg, timeout });
     }

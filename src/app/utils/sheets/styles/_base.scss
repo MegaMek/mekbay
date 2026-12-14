@@ -209,12 +209,13 @@
       font-size: 5px;
     }
 
-    .mek-random-hit-result-through-armor {
+    .mek-random-hit-result-warning {
       fill: var(--damage-color);
       font-family: 'Roboto Condensed', serif;
       font-size: 25px;
       stroke: #000;
       stroke-width: 4;
+      stroke-linejoin: round;
       paint-order: stroke fill;
     }
   }

@@ -39,7 +39,7 @@ import { InputDialogComponent } from '../../input-dialog/input-dialog.component'
 import { isChoicePickerInstance, type PickerChoice, type PickerInstance, type PickerTargetType } from '../../picker/picker.interface';
 import { recordSheetEventPosition } from '../mek-record-sheet-interaction.util';
 import type { RecordSheetInteraction } from '../record-sheet-interaction';
-import { RecordSheetRandomHitResult } from '../record-sheet-random-hit-result';
+import { RecordSheetRandomHitResult, type RecordSheetRandomHit } from '../record-sheet-random-hit-result';
 import { UnitStateDropdownComponent } from '../unit-state-dropdown.component';
 
 function applyAbsoluteFillLayout(element: HTMLElement): void {
@@ -59,14 +59,6 @@ export interface RecordSheetHeatPreview {
 
 /** Sheet menus; each is open at most once, for the unit that opened it. */
 export type RecordSheetMenu = 'unit-condition' | 'location-condition' | 'crew-state' | 'weapon-target';
-
-/** Where a rolled random hit landed, for the paperdoll badge. */
-export interface RecordSheetRandomHit {
-    readonly locationCode: string;
-    readonly rear: boolean;
-    readonly throughArmorCritical: boolean;
-    readonly transferredFrom?: string;
-}
 
 export type CrewSkillField = 'gunnery' | 'piloting' | 'aeroGunnery' | 'aeroPiloting';
 
@@ -496,10 +488,7 @@ export class PageViewerOverlayService {
                 this.closePicker();
                 const svg = button.ownerSVGElement;
                 const hit = svg ? roll(String(choice.value)) : null;
-                if (svg && hit) {
-                    this.randomHitResult.show(unitId, svg, button, hit.locationCode, hit.rear,
-                        hit.throughArmorCritical, hit.transferredFrom);
-                }
+                if (svg && hit) this.randomHitResult.show(unitId, svg, button, hit);
             },
             onCancel: () => this.closePicker(),
         }));

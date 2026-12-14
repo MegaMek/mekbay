@@ -21,10 +21,12 @@ describe('RecordSheetRandomHitResult', () => {
         document.body.appendChild(svg);
         const display = new RecordSheetRandomHitResult();
         try {
-            expect(svg.querySelector('.mek-random-hit-result-through-armor')).toBeNull();
+            expect(svg.querySelector('.mek-random-hit-result-warning')).toBeNull();
             for (const buttonId of ['rear-button', 'external-button']) {
-                display.show('unit', svg, svg.querySelector<SVGElement>(`#${buttonId}`)!, 'CT', true, true);
-                const label = svg.querySelector<SVGTextElement>('.mek-random-hit-result-through-armor')!;
+                display.show('unit', svg, svg.querySelector<SVGElement>(`#${buttonId}`)!, {
+                    locationCode: 'CT', rear: true, warningLines: ['THROUGH ARMOR'],
+                });
+                const label = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
                 expect(label.textContent).toBe('THROUGH ARMOR');
                 expect(label.parentNode).toBe(svg.lastElementChild);
                 expect(label.getAttribute('x')).toBe('110');
@@ -33,12 +35,12 @@ describe('RecordSheetRandomHitResult', () => {
                 expect(label.getAttribute('dominant-baseline')).toBe('central');
                 // The front art's local anchor is (375,370) in the sheet, independently of root viewport scaling.
                 expect(label.getAttribute('transform')).toBe('matrix(3 0 0 2.25 45 55)');
-                expect(svg.querySelectorAll('.mek-random-hit-result-through-armor')).toHaveSize(1);
+                expect(svg.querySelectorAll('.mek-random-hit-result-warning')).toHaveSize(1);
                 expect(svg.querySelector('[data-rear]')?.classList.contains('random-hit-location-highlight')).toBeTrue();
             }
-            svg.querySelector('.mek-random-hit-result-through-armor')!
+            svg.querySelector('.mek-random-hit-result-warning')!
                 .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
-            expect(svg.querySelector('.mek-random-hit-result-through-armor')).toBeNull();
+            expect(svg.querySelector('.mek-random-hit-result-warning')).toBeNull();
         } finally {
             display.clear();
             svg.remove();
@@ -59,8 +61,8 @@ describe('RecordSheetRandomHitResult', () => {
         const button = svg.querySelector<SVGElement>('#button')!;
         try {
             expect(svg.querySelector('text')).toBeNull();
-            display.show('vehicle', svg, button, 'FR', false, true);
-            const label = svg.querySelector<SVGTextElement>('.mek-random-hit-result-through-armor')!;
+            display.show('vehicle', svg, button, { locationCode: 'FR', rear: false, warningLines: ['CRITICAL HIT CHECK'] });
+            const label = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
             expect(label.getAttribute('x')).toBe('80');
             expect(label.getAttribute('y')).toBe('220');
             expect(label.getAttribute('transform')).toBe('matrix(2 0 0 0.5 20 30)');
@@ -70,8 +72,8 @@ describe('RecordSheetRandomHitResult', () => {
             art.dataset['artY'] = '50';
             art.dataset['artWidth'] = '100';
             art.dataset['artHeight'] = '200';
-            display.show('vehicle', svg, button, 'FR', false, true);
-            const nextLabel = svg.querySelector<SVGTextElement>('.mek-random-hit-result-through-armor')!;
+            display.show('vehicle', svg, button, { locationCode: 'FR', rear: false, warningLines: ['CRITICAL HIT CHECK'] });
+            const nextLabel = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
             expect(nextLabel).not.toBe(label);
             expect(nextLabel.getAttribute('x')).toBe('80');
             expect(nextLabel.getAttribute('y')).toBe('130');
@@ -88,7 +90,9 @@ describe('RecordSheetRandomHitResult', () => {
         document.body.appendChild(svg);
         const display = new RecordSheetRandomHitResult();
         try {
-            display.show('unit', svg, svg.querySelector<SVGElement>('#button')!, 'LS', false, false);
+            display.show('unit', svg, svg.querySelector<SVGElement>('#button')!, {
+                locationCode: 'LS', rear: false, warningLines: [],
+            });
             expect(svg.querySelector('.mek-random-hit-result-badge')?.getAttribute('transform'))
                 .toBe('matrix(2 0 0 2 128 158)');
         } finally {
@@ -113,11 +117,11 @@ describe('RecordSheetRandomHitResult', () => {
         const display = new RecordSheetRandomHitResult();
         const button = svg.querySelector<SVGElement>('#button')!;
         try {
-            display.show('unit', svg, button, 'RT', false, false);
+            display.show('unit', svg, button, { locationCode: 'RT', rear: false, warningLines: [] });
             expect(svg.querySelectorAll('.random-hit-location-highlight')).toHaveSize(3);
             expect(svg.querySelector('.pip')?.classList.contains('random-hit-location-highlight')).toBeFalse();
             expect(svg.querySelector('#structure-diagram')?.classList.contains('random-hit-location-highlight')).toBeFalse();
-            display.show('unit', svg, button, 'RT', true, false);
+            display.show('unit', svg, button, { locationCode: 'RT', rear: true, warningLines: [] });
             expect(svg.querySelectorAll('.random-hit-location-highlight')).toHaveSize(1);
             expect(svg.querySelector('[data-rear]')?.classList.contains('random-hit-location-highlight')).toBeTrue();
             jasmine.clock().tick(4000);
