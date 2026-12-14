@@ -50,6 +50,25 @@ describe('source hash canary', () => {
         expect(await nativeSourceHashCanary(source.replace('100', '95'), 'mtf')).not.toBe(baseline);
     });
 
+    it('keeps standard MTF fingerprints but detects reordered sections that renumber mounts', async () => {
+        const left = 'Left Torso:\nHeat Sink\nMedium Laser\n\n';
+        const right = 'Right Torso:\nHeat Sink\n\n';
+        const scalar = 'Config:Biped\nMass:50\n\n';
+        const standard = await nativeSourceHashCanary(scalar + left + right, 'mtf');
+        expect(await nativeSourceHashCanary('Mass:50\nConfig:Biped\n\n' + left + right, 'mtf')).toBe(standard);
+        expect(await nativeSourceHashCanary(scalar + right + left, 'mtf')).not.toBe(standard);
+        const quad = 'Config:Quad\n\n';
+        const front = 'Front Left Leg:\nHeat Sink\n\n';
+        expect(await nativeSourceHashCanary(quad + left + front, 'mtf'))
+            .not.toBe(await nativeSourceHashCanary(quad + front + left, 'mtf'));
+    });
+
+    it('detects a BLK change to automatic Clan CASE', async () => {
+        const tank = '<UnitType>\nTank\n</UnitType>\n<type>\nClan Level 2\n</type>\n';
+        const optOut = '<clancaseoptedoutlocs>\nBody\n</clancaseoptedoutlocs>\n';
+        expect(await nativeSourceHashCanary(tank + optOut, 'blk')).not.toBe(await nativeSourceHashCanary(tank, 'blk'));
+    });
+
     it('preserves the old critical-row packing safeguard when recognizing legacy saves', async () => {
         // State saved while MekBay read rows where the file puts them names other slots once the parser packs them, so
         // that file must lose the canary it had then (287k); one whose empty rows only precede placed systems keeps it.

@@ -1293,6 +1293,19 @@ function armorWholeComponent(mount: EntityMountedEquipment, rowArmored: boolean,
   return mount.armored ? mount : mount.clone({ armored: true });
 }
 
+/** The parser numbers mounts in file order. A tripod has the biped order plus a final center leg. */
+export function mtfSectionsInStandardOrder(headers: readonly string[], config: string): boolean {
+  const locations = mtfLocationMap(config);
+  const order = mtfCriticalSectionOrder({ chassisConfig: locations === QUAD_LOCATION_MAP ? 'Quad' : 'Tripod' });
+  let last = -1;
+  for (const header of headers) {
+    const index = order.indexOf(locations[header]);
+    if (index <= last) return false;
+    last = index;
+  }
+  return true;
+}
+
 function mtfLocationMap(config: string): Readonly<Record<string, MekLocation>> {
   return config.toLowerCase().includes('quad') ? QUAD_LOCATION_MAP : BIPED_LOCATION_MAP;
 }

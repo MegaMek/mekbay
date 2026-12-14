@@ -4,6 +4,7 @@
 import type { NativeUnitFormat } from '../services/unit-catalog/unit-catalog.types';
 import { BuildingBlock } from './entity/parsers/building-block';
 import { isMtfLocationHeader } from './entity/parsers/entity-fluff-parser';
+import { mtfSectionsInStandardOrder } from './entity/parsers/mtf-parser';
 import { parseBlkTechLevel } from './entity/parsers/blk-codec';
 
 // The save names the unit by UUID. Only changes to the playable design need to invalidate equipment state.
@@ -49,6 +50,11 @@ function mtfFields(source: string): Fields {
             }
         }
     }
+    // Preserve existing fingerprints for standard files. A different section order can reassign mount IDs.
+    const sections = [...fields.keys()].filter(isMtfLocationHeader);
+    if (!mtfSectionsInStandardOrder(sections, fields.get('config')?.[0] ?? '')) {
+        fields.set('section order', sections);
+    }
     return fields;
 }
 
@@ -57,6 +63,7 @@ const BLK_FIELDS = new Set([
     'armor', 'armor_type', 'armor_tech', 'armor_tech_level', 'armor_tech_rating', 'barrating', 'internal_type',
     'engine_type', 'clan_engine', 'engine_tech_rating', 'structural_tech_rating', 'heatsinks', 'sink_type',
     'omnipodheatsinks', 'cruisemp', 'jumpingmp', 'fuel', 'fueltype', 'trailer', 'hasnocontrolsystems',
+    'clancaseoptedoutlocs',
     'turret', 'turret2', 'extra_seats', 'extraseats', 'transporters', 'slotless_equipment',
     'cockpit_type', 'interface_cockpit', 'isglider', 'isquad', 'vstol', 'safethrust', 'structural_integrity',
     'designtype', 'docking_collar', 'collartype', 'kf_boom', 'kf_core', 'sail', 'lithium-fusion', 'hpg',
