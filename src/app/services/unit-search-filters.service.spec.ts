@@ -1192,7 +1192,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
         expectOptionAvailability(service.advOptions()['faction']?.options ?? [], FEDERATED_SUNS_FACTION, false);
     });
 
-    function createUniqueFixture() {
+    function createUniqueFixture(twoTags = false) {
         const bundle = createStandaloneBundle();
         bundle.eras.eras = [
             { id: 'CLAN', name: 'Clan Invasion', years: { from: 3050, to: 3061 } },
@@ -1202,7 +1202,7 @@ describe('UnitSearchFiltersService search telemetry', () => {
             { id: 27, name: 'Draconis Combine', group: 'Inner Sphere', img: '',
                 eras: { CLAN: new Set(['1', '2']), JIHAD: new Set(['1', '2']) }, unique: { CLAN: ['1'] } },
             { id: 34, name: 'Mercenary', group: 'Mercenary', img: '',
-                eras: { CLAN: new Set(['1', '2']), JIHAD: new Set(['1', '2']) }, unique: { JIHAD: ['2'] } },
+                eras: { CLAN: new Set(['1', '2']), JIHAD: new Set(['1', '2']) }, unique: { JIHAD: twoTags ? ['1', '2'] : ['2'] } },
         ];
         return createService(bundle);
     }
@@ -1246,6 +1246,69 @@ describe('UnitSearchFiltersService search telemetry', () => {
         expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
         service.setSearchText('era="Clan Invasion" (faction=Mercenary or (type=BM faction="Draconis Combine")) unique=yes');
         expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Mek']);
+    });
+
+    it('requires one Unique membership to satisfy sibling OR groups', () => {
+        const { service, dataService } = createUniqueFixture(true);
+        stubMegaMekAvailabilityRecords(dataService, [
+            { n: 'Test Mek', e: { CLAN: { 27: [65, 0] }, JIHAD: { 34: [0, 5] } } },
+        ]);
+        const jihad = '(era=Jihad or (era="Clan Invasion" type=Tank))';
+        const combine = '(faction="Draconis Combine" or (faction=Mercenary type=Tank))';
+        const names = (query: string) => {
+            service.setSearchText('type=Mek ' + query);
+            return service.filteredUnits().map(u => u.name);
+        };
+        expect(names('unique=yes ' + jihad + ' ' + combine)).toEqual([]);
+        expect(names('unique=yes ' + jihad + ' (from=Requisition or (from=Salvage type=Tank))')).toEqual([]);
+        expect(names('unique=yes ' + jihad + ' (rarity=Common or (rarity="Very Rare" type=Tank))')).toEqual([]);
+        expect(names('unique=yes ' + jihad + ' (faction=Mercenary or (faction="Draconis Combine" type=Tank))')).toEqual(['Test Mek']);
+        expect(names('unique=yes ' + jihad + ' (from=Salvage or (from=Requisition type=Tank))')).toEqual(['Test Mek']);
+        service.setSearchText('type=Mek ' + jihad + ' ' + combine);
+        service.setFilter('unique', 'or');
+        expect(service.filteredUnits()).toEqual([]);
+    });
+
+    it('uses Unknown at the Unique entry even when a different entry has RAT data', () => {
+        const { service, dataService } = createUniqueFixture();
+        stubMegaMekAvailabilityRecords(dataService, [
+            { n: 'Test Mek', e: { CLAN: { 27: [0, 5] } } },
+            { n: 'Test Tank', e: { CLAN: { 34: [65, 0] } } },
+        ]);
+        for (const field of ['from', 'rarity']) {
+            service.setSearchText(field + '=Unknown');
+            expect(service.filteredUnits()).toEqual([]);
+            service.setSearchText('unique=yes ' + field + '=Unknown');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            service.setSearchText('unique=yes ' + field + '=Unknown faction=Mercenary');
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+        }
+        for (const query of ['from=Unknown,Requisition', '(from=Unknown or from=Requisition)', 'from=Unknown rarity=Unknown']) {
+            service.setSearchText('unique=yes ' + query);
+            expect(service.filteredUnits().map(u => u.name)).withContext(query).toEqual(['Test Tank']);
+        }
+        for (const query of ['from=Unknown rarity=Common', 'from=Unknown from=Requisition', 'rarity=Unknown rarity=Common']) {
+            service.setSearchText('unique=yes ' + query);
+            expect(service.filteredUnits()).withContext(query).toEqual([]);
+        }
+        service.resetFilters();
+        service.setFilter('unique', 'or');
+        for (const key of ['availabilityFrom', 'availabilityRarity']) {
+            expectOptionAvailability(service.advOptions()[key]?.options ?? [], 'Unknown', true);
+            service.setFilter(key, ['Unknown']);
+            expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+            expect(service.getMegaMekAvailabilityBadges(service.filteredUnits()[0])).toEqual([
+                { source: 'Unknown', rarity: 'Unknown', score: -1 },
+            ]);
+        }
+        service.resetFilters();
+        service.setSearchText('from=Unknown');
+        service.setFilter('unique', 'or');
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
+        service.resetFilters();
+        service.setSearchText('unique=yes');
+        service.setFilter('availabilityFrom', ['Unknown']);
+        expect(service.filteredUnits().map(u => u.name)).toEqual(['Test Tank']);
     });
 
     it('requires the selected RAT source and rarity on the actual Unique membership', () => {

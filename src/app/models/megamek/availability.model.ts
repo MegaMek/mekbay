@@ -11,6 +11,12 @@ export interface AvailabilityFilterScope {
     bridgeThroughMulMembership?: boolean;
 }
 
+/** MUL1 tags only the era. MUL2 tags one faction in that era. */
+export interface UniqueMembership {
+    readonly eraId: string;
+    readonly factionId?: number;
+}
+
 export type MegaMekWeightedAvailabilityValue = [number, number];
 
 export const MEGAMEK_AVAILABILITY_UNKNOWN_SCORE = -1;

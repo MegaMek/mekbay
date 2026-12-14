@@ -98,7 +98,11 @@ function blkFields(source: string): Fields {
     return fields;
 }
 
-export function nativeGameplaySource(source: string, format: NativeUnitFormat): string {
+export type GameplayFingerprintVersion = 'current' | 'v46';
+
+export function nativeGameplaySource(source: string, format: NativeUnitFormat, version: GameplayFingerprintVersion = 'current'): string {
     const fields = format === 'mtf' ? mtfFields(source) : blkFields(source);
+    // The first gameplay fingerprint (summary v46) omitted these two inputs.
+    if (version === 'v46') fields.delete(format === 'mtf' ? 'section order' : 'clancaseoptedoutlocs');
     return JSON.stringify([format, Array.from(fields.keys()).sort().map(key => [key, fields.get(key)])]);
 }

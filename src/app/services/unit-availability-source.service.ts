@@ -9,6 +9,7 @@ import type { Faction } from '../models/factions.model';
 import { isMegaMekFactionActiveInYearRange } from '../models/megamek/factions.model';
 import {
     type MegaMekWeightedAvailabilityRecord,
+    type UniqueMembership,
     type MegaMekAvailabilityFromFilter,
     MEGAMEK_AVAILABILITY_UNKNOWN_SCORE,
     MEGAMEK_AVAILABILITY_UNKNOWN,
@@ -351,29 +352,34 @@ export class UnitAvailabilitySourceService {
         ));
     }
 
-    public unitIsUnique(
+    public getUniqueMemberships(
         unit: Pick<UnitSummary, 'uuid'>,
         context: MegaMekAvailabilityFilterContext,
-        matchesRat?: (eraId: string, factionId?: number) => boolean,
-    ): boolean {
+    ): readonly UniqueMembership[] {
         const source = this.source;
         const index = this.dataService.getMulAvailabilityIndex(source);
         const pairs = index.getUniqueMemberships(unit.uuid);
-        if (!pairs.length) return false;
-        const rat = source === 'megamek' ? this.getMegaMekAvailabilityEntries(unit) : undefined;
-        return pairs.some(({ eraId, factionId }) => {
-            if (context.eraIds && !context.eraIds.has(eraId)) return false;
-            if (source === 'mul1') {
-                // The original flag only describes the era. Check co-listed factions in that same era.
-                if (!context.factionIds) return matchesRat?.(eraId) ?? true;
-                for (const id of context.factionIds) {
-                    if (index.getFactionEraUnitUuids(id, eraId).has(unit.uuid)
-                        && (!matchesRat || matchesRat(eraId, id))) return true;
+        if (!pairs.length) return pairs;
+        if (source === 'mul1') {
+            // The original flag only describes the era. Check co-listed factions in that same era.
+            const memberships: UniqueMembership[] = [];
+            for (const { eraId } of pairs) {
+                if (context.eraIds && !context.eraIds.has(eraId)) continue;
+                if (!context.factionIds) {
+                    memberships.push({ eraId });
+                    continue;
                 }
-                return false;
+                for (const factionId of context.factionIds) {
+                    if (index.getFactionEraUnitUuids(factionId, eraId).has(unit.uuid)) memberships.push({ eraId, factionId });
+                }
             }
+            return memberships;
+        }
+        const rat = source === 'megamek' ? this.getMegaMekAvailabilityEntries(unit) : undefined;
+        if (!rat && !context.eraIds && !context.factionIds) return pairs;
+        return pairs.filter(({ eraId, factionId }) => {
+            if (context.eraIds && !context.eraIds.has(eraId)) return false;
             if (context.factionIds && !context.factionIds.has(factionId)) return false;
-            if (matchesRat && !matchesRat(eraId, factionId)) return false;
             return !rat || rat.some(entry => entry.eraId === eraId && entry.factionId === factionId
                 && this.entryHasAnyAvailability(entry));
         });

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { AvailabilityFilterScope } from '../models/megamek/availability.model';
+import type { AvailabilityFilterScope, UniqueMembership } from '../models/megamek/availability.model';
 
 import { Injectable, inject } from '@angular/core';
 import type { AvailabilitySource } from '../models/options.model';
@@ -111,19 +111,27 @@ export class UnitSearchAvailabilityService {
     }
 
     unitIsUnique(unit: UnitSummary, scope?: AvailabilityFilterScope): boolean {
+        return this.getUniqueMemberships(unit, scope).length > 0;
+    }
+
+    getUniqueMemberships(unit: UnitSummary, scope?: AvailabilityFilterScope): readonly UniqueMembership[] {
         const context = this.resolveContext(scope);
-        if (context === null) return false;
+        if (context === null) return [];
+        const pairs = this.unitAvailabilitySource.getUniqueMemberships(unit, context);
         const from = scope?.availabilityFromNames ?? [];
         const rarity = (scope?.availabilityRarityNames ?? []) as readonly MegaMekAvailabilityRarity[];
-        if (!from.length && !rarity.length) return this.unitAvailabilitySource.unitIsUnique(unit, context);
+        if (!pairs.length || (!from.length && !rarity.length)) return pairs;
 
         // A RAT match in another era or for another faction cannot qualify a Unique membership.
-        return this.unitAvailabilitySource.unitIsUnique(unit, context, (eraId, factionId) =>
-            this.getAvailabilityMatcher({
-                bridgeThroughMulMembership: context.bridgeThroughMulMembership,
-                eraIds: new Set([eraId]),
-                factionIds: factionId === undefined ? undefined : new Set([factionId]),
-            }, from, rarity)(unit));
+        return pairs.filter(pair => this.getAvailabilityMatcher(this.membershipContext(pair, context), from, rarity)(unit));
+    }
+
+    private membershipContext(pair: UniqueMembership, context: MegaMekAvailabilityFilterContext): MegaMekAvailabilityFilterContext {
+        return {
+            bridgeThroughMulMembership: context.bridgeThroughMulMembership,
+            eraIds: new Set([pair.eraId]),
+            factionIds: pair.factionId === undefined ? undefined : new Set([pair.factionId]),
+        };
     }
 
     unitMatchesAvailabilityFrom(unit: UnitSummary, availabilityFromName: string, scope: AvailabilityFilterScope | undefined, useAllScopedOptions: boolean): boolean {
@@ -770,25 +778,26 @@ export class UnitSearchAvailabilityService {
             const from = kind === 'availabilityFrom' ? [name] : scope.availabilityFromNames ?? [];
             const rarity = kind === 'availabilityRarity' ? [name] : scope.availabilityRarityNames ?? [];
             const candidate = { ...scope, availabilityFromNames: from, availabilityRarityNames: rarity };
+            if (unique) return { name, available: contextUnits.some(unit => this.unitIsUnique(unit, candidate)) };
+
             const matches = this.getAvailabilityMatcher(baseContext, from, rarity as readonly MegaMekAvailabilityRarity[]);
             return {
                 name,
-                available: contextUnits.some(unit => matches(unit)
-                    && (unique === undefined || this.unitIsUnique(unit, candidate) === unique)),
+                available: contextUnits.some(unit => matches(unit) && (unique === undefined || !this.unitIsUnique(unit, candidate))),
             };
         });
     }
 
-    getBadges(unit: UnitSummary, selectionScope: AvailabilityFilterScope, useAllScopedOptions: boolean): readonly MegaMekUnitAvailabilityDetail[] {
-        const baseScope = {
-            eraNames: selectionScope.eraNames,
-            factionNames: selectionScope.factionNames,
-            bridgeThroughMulMembership: selectionScope.bridgeThroughMulMembership,
-        };
-        const baseContext = this.resolveContext(baseScope);
+    getBadges(
+        unit: UnitSummary, selectionScope: AvailabilityFilterScope, useAllScopedOptions: boolean, uniqueOnly = false,
+    ): readonly MegaMekUnitAvailabilityDetail[] {
+        const baseContext = this.buildMegaMekAvailabilityBaseContext(selectionScope);
         if (baseContext === null) {
             return [];
         }
+        const contexts = uniqueOnly
+            ? this.getUniqueMemberships(unit, selectionScope).map(pair => this.membershipContext(pair, baseContext))
+            : [baseContext];
 
         const selectedAvailabilityFromNames = selectionScope.availabilityFromNames ?? [];
         const selectedAvailabilityRarityNames = (selectionScope.availabilityRarityNames ?? []) as readonly MegaMekAvailabilityRarity[];
@@ -810,14 +819,14 @@ export class UnitSearchAvailabilityService {
                 : [];
 
         for (const source of activeSources) {
-            const context = this.resolveContext({
-                ...(baseScope ?? {}),
-                availabilityFromNames: [source],
-                ...(useAllScopedOptions && selectedPositiveRarities.size > 0
-                    ? { availabilityRarityNames: [...selectedPositiveRarities] }
-                    : {}),
-            }, useAllScopedOptions);
-            const score = context === null ? 0 : this.unitAvailabilitySource.getMegaMekAvailabilityScore(unit, context);
+            const availabilityFrom = new Set([source]);
+            const availabilityRarities = useAllScopedOptions && selectedPositiveRarities.size ? selectedPositiveRarities : undefined;
+            let score = 0;
+            for (const context of contexts) {
+                score = Math.max(score, this.unitAvailabilitySource.getMegaMekAvailabilityScore(unit, {
+                    ...context, availabilityFrom, availabilityRarities,
+                }));
+            }
             if (score <= 0) {
                 continue;
             }
@@ -839,8 +848,8 @@ export class UnitSearchAvailabilityService {
         }
 
         if (
-            this.unitAvailabilitySource.unitMatchesAvailabilityFrom(unit, MEGAMEK_AVAILABILITY_UNKNOWN, baseContext)
-            && (includesUnknownSelection || badges.length === 0)
+            (includesUnknownSelection || badges.length === 0)
+            && contexts.some(context => this.unitAvailabilitySource.unitMatchesAvailabilityFrom(unit, MEGAMEK_AVAILABILITY_UNKNOWN, context))
         ) {
             badges.unshift({
                 source: MEGAMEK_AVAILABILITY_UNKNOWN,

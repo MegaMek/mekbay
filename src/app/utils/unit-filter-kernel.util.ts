@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { AvailabilityFilterScope } from '../models/megamek/availability.model';
+import type { AvailabilityFilterScope, UniqueMembership } from '../models/megamek/availability.model';
 
 import type { MultiStateOption, MultiStateSelection } from '../components/multi-select-dropdown/multi-select-dropdown.component';
 import type { UnitSummary } from '../models/unit-summary.model';
@@ -50,7 +50,7 @@ export interface UnitFilterKernelDependencies {
         selectedFactionEntries: MultiStateSelection,
         wildcardPatterns?: WildcardPattern[],
     ) => string[];
-    unitIsUnique?: (unit: UnitSummary, scope?: AvailabilityFilterScope) => boolean;
+    getUniqueMemberships?: (unit: UnitSummary, scope?: AvailabilityFilterScope) => readonly UniqueMembership[];
     unitMatchesAvailabilityFrom: (unit: UnitSummary, availabilityFromName: string, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityRarity: (unit: UnitSummary, rarityName: string, scope?: AvailabilityFilterScope) => boolean;
     getForcePackLookupSet: (packName: string) => ReadonlySet<string> | undefined;
@@ -279,14 +279,16 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
     };
 
     const unique = normalizeTriStateBooleanFilterValue(activeFilters['unique']);
-    if (unique !== null && dependencies.unitIsUnique) {
-        const matches = dependencies.unitIsUnique;
+    if (unique !== null && dependencies.getUniqueMemberships) {
+        const memberships = dependencies.getUniqueMemberships;
         const uniqueScope = selectedAvailabilityRarityNames.length
             ? { ...availabilityScope, availabilityRarityNames: selectedAvailabilityRarityNames } : availabilityScope;
-        results = results.filter(unit => matches(unit, uniqueScope) === (unique === 'or'));
+        results = results.filter(unit => (memberships(unit, uniqueScope).length > 0) === (unique === 'or'));
     }
 
-    if (selectedAvailabilityFromNames.length > 0) {
+    // A positive Unique match already checked both RAT filters on the tagged membership.
+    const checkRat = unique !== 'or' || !dependencies.getUniqueMemberships;
+    if (checkRat && selectedAvailabilityFromNames.length > 0) {
         results = results.filter(unit => (
             selectedAvailabilityFromNames.some(availabilityFromName => (
                 dependencies.unitMatchesAvailabilityFrom(unit, availabilityFromName, availabilityScope)
@@ -294,7 +296,7 @@ export function applyFilterStateToUnits(request: ApplyUnitFilterStateRequest): U
         ));
     }
 
-    if (selectedAvailabilityRarityNames.length > 0) {
+    if (checkRat && selectedAvailabilityRarityNames.length > 0) {
         results = results.filter(unit => (
             selectedAvailabilityRarityNames.some(rarityName => (
                 dependencies.unitMatchesAvailabilityRarity(unit, rarityName, availabilityScope)

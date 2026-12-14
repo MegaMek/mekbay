@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { NativeUnitFormat } from '../services/unit-catalog/unit-catalog.types';
-import { nativeGameplaySource } from './native-gameplay-source';
+import { nativeGameplaySource, type GameplayFingerprintVersion } from './native-gameplay-source';
 import { sha1Base64Url } from '../utils/sha1.util';
 import { BuildingBlock } from './entity/parsers/building-block';
 import { isMtfLocationHeader, isNativeFluffField } from './entity/parsers/entity-fluff-parser';
@@ -43,9 +43,11 @@ export function sourceHashCanaryChanged(
 }
 
 /** Shared by generated summaries, runtime restores, and custom-unit saves. */
-export async function nativeSourceHashCanary(source: string, format: NativeUnitFormat): Promise<SourceHashCanary> {
+export async function nativeSourceHashCanary(
+    source: string, format: NativeUnitFormat, version: GameplayFingerprintVersion = 'current',
+): Promise<SourceHashCanary> {
     const clean = extractNativeUnitArtwork(source, format).source;
-    return sourceHashCanary(await sha1Base64Url(new TextEncoder().encode(nativeGameplaySource(clean, format))))!;
+    return sourceHashCanary(await sha1Base64Url(new TextEncoder().encode(nativeGameplaySource(clean, format, version))))!;
 }
 
 /**

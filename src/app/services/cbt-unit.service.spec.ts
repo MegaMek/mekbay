@@ -160,7 +160,25 @@ describe('CBTUnitService restore warnings', () => {
             expect(pinned.unit.serialize().componentState).toEqual(saved.componentState);
             expect(pinned.unit.serialize().sourceHashCanary).toBe(saved.sourceHashCanary);
 
-            source = source.replace('2850', '2848');
+            // v46 hashed reordered MTF sections and BLK CASE opt-outs like their default counterparts.
+            const original = source;
+            const left = 'Left Torso:\nHeat Sink\n\n';
+            const right = 'Right Torso:\nMedium Laser\n\n';
+            const previous = await nativeSourceHashCanary(original + (format === 'mtf' ? left + right : ''), format);
+            source += format === 'mtf' ? right + left : '<clancaseoptedoutlocs>\nBody\n</clancaseoptedoutlocs>\n';
+            const v46 = { ...saved, sourceHashCanary: previous };
+            const upgraded = await service.restore({ ...v46, customSource: { ...pin, source } }, scenario);
+            expect(upgraded.migratedSourceCanary).toBeTrue();
+            expect(upgraded.warnings).toEqual([]);
+            expect(upgraded.unit.serialize().componentState).toEqual(saved.componentState);
+            expect(upgraded.unit.serialize().sourceHashCanary).toBe(await nativeSourceHashCanary(source, format));
+            expect((await service.restore(upgraded.unit.serialize(), scenario)).migratedSourceCanary).toBeUndefined();
+            // The same mismatch on a live revision is a real change.
+            const changed = await service.restore(v46, scenario);
+            expect(changed.warnings.map(w => w.code)).toContain('SOURCE_REVISION_CHANGED');
+            expect(changed.unit.serialize().componentState).toBeUndefined();
+
+            source = original.replace('2850', '2848');
             source += format === 'blk'
                 ? '<mul id:>\n5050\n</mul id:>\n<mul2_id>\nAM3RBV7PXH\n</mul2_id>\n'
                 : 'mul id:174\nmul2_id:RH6GF7K36W\n';

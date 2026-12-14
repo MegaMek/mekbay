@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { AvailabilityFilterScope } from '../models/megamek/availability.model';
+import type { AvailabilityFilterScope, UniqueMembership } from '../models/megamek/availability.model';
 
 /**
  * AST-based Semantic Filter Parser with Nested Bracket Support
@@ -1067,8 +1067,9 @@ export interface EvaluatorContext<TUnit extends object = object> {
     unitBelongsToEra?: (unit: TUnit, eraName: string, scope?: AvailabilityFilterScope) => boolean;
     /** Check if a unit belongs to a specific faction (external filter) */
     unitBelongsToFaction?: (unit: TUnit, factionName: string, eraNames?: readonly string[]) => boolean;
+    /** A shared Unique condition can constrain several branches to one tagged membership. */
+    getUniqueMemberships?: (unit: TUnit, scope?: AvailabilityFilterScope) => readonly UniqueMembership[];
     /** Check if a unit matches a MegaMek availability source (requisition or salvage). */
-    unitIsUnique?: (unit: TUnit, scope?: AvailabilityFilterScope) => boolean;
     unitMatchesAvailabilityFrom?: (unit: TUnit, availabilityFromName: string, scope?: AvailabilityFilterScope) => boolean;
     /** Check if a unit matches a MegaMek availability rarity in the active scope. */
     unitMatchesAvailabilityRarity?: (unit: TUnit, rarityName: string, scope?: AvailabilityFilterScope) => boolean;
@@ -1634,7 +1635,7 @@ function evaluateSingleFilterConfig<TUnit extends object>(
     activeScope?: AvailabilityFilterScope,
 ): boolean {
     if (conf.key === 'unique') {
-        return evaluateBooleanFilter(context.unitIsUnique?.(unit, activeScope), operator, values, conf);
+        return evaluateBooleanFilter(!!context.getUniqueMemberships?.(unit, activeScope).length, operator, values, conf);
     }
     // Handle external filters (era, faction) - these use ID-based lookups
     if (conf.external) {
@@ -2476,9 +2477,15 @@ function evaluateSemanticFilter(
     return operator === '!=';
 }
 
-function hasUniqueCondition(node: ASTNode): boolean {
-    return node.type === 'filter' ? node.token.field === 'unique'
-        : node.type === 'group' && node.children.some(hasUniqueCondition);
+function isPositiveUnique(node: ASTNode): boolean {
+    return node.type === 'filter' && node.token.field === 'unique' && node.token.values.length === 1
+        && parseBooleanFilterSemanticValue(node.token.values[0]) === (node.token.operator !== '!=');
+}
+
+export function requiresUnique(node: ASTNode): boolean {
+    if (node.type !== 'group') return isPositiveUnique(node);
+    return node.operator === 'AND' ? node.children.some(requiresUnique)
+        : node.children.length > 0 && node.children.every(requiresUnique);
 }
 
 function hasAvailabilityCondition(node: ASTNode): boolean {
@@ -2510,13 +2517,18 @@ function scopeUniqueBranches(node: ASTNode, inherited: readonly FilterASTNode[] 
         scoped = true;
         return scopeUniqueBranches(child, unique);
     });
-    if (!scoped) children.push(...unique);
+    // Keep a positive condition above sibling alternatives to bind them to one actual membership.
+    children.push(...(scoped ? unique.filter(isPositiveUnique) : unique));
     return { type: 'group', operator: 'AND', start: node.start, end: node.end, children };
 }
 
 interface PreparedASTNode<TUnit> {
-    matches(unit: TUnit): boolean;
-    matchingText(unit: TUnit): string[];
+    matches(unit: TUnit, membership?: UniqueMembership): boolean;
+    matchingText(unit: TUnit, membership?: UniqueMembership): string[];
+}
+
+function matchesMembership(pair: UniqueMembership, parent?: UniqueMembership): boolean {
+    return !parent || (pair.eraId === parent.eraId && (parent.factionId === undefined || pair.factionId === parent.factionId));
 }
 
 /**
@@ -2547,15 +2559,51 @@ function prepareASTNode<TUnit extends object>(
 
     const isAnd = node.operator === 'AND';
     const scope = isAnd ? getAndGroupAvailabilityScope(node, context, activeScope) : activeScope;
-    const children = node.children.map(child => prepareASTNode(child, context, scope));
-    return {
+    const unique = isAnd && node.children.some(isPositiveUnique) ? context.getUniqueMemberships : undefined;
+    const children: PreparedASTNode<TUnit>[] = [];
+    for (const child of node.children) {
+        if (unique && isPositiveUnique(child)) continue;
+        // Positive RAT choices are checked on the tagged membership. A unit-wide check can
+        // reject Unknown or a lower rarity because another faction has a record.
+        if (unique && child.type === 'filter' && child.token.operator === '='
+            && (child.token.field === 'from' || child.token.field === 'rarity')) {
+            const from = child.token.field === 'from';
+            const key = from ? 'availabilityFromNames' : 'availabilityRarityNames';
+            const names = getPositiveScopedNamesFromFilter(child.token, context, from ? 'availabilityFrom' : 'availabilityRarity');
+            if (names && scope?.[key]?.length) {
+                // The group scope combines choices. Separate clauses must each match the same entry.
+                if (scope[key].some(name => !names.includes(name))) {
+                    const clause = { ...scope, [key]: names };
+                    children.push({
+                        matches: (unit, pair) => unique(unit, clause).some(candidate => matchesMembership(candidate, pair)),
+                        matchingText: () => [],
+                    });
+                }
+                continue;
+            }
+        }
+        children.push(prepareASTNode(child, context, scope));
+    }
+    const group: PreparedASTNode<TUnit> = {
         matches: isAnd
-            ? unit => children.every(child => child.matches(unit))
-            : unit => children.some(child => child.matches(unit)),
+            ? (unit, membership) => children.every(child => child.matches(unit, membership))
+            : (unit, membership) => children.some(child => child.matches(unit, membership)),
         matchingText: isAnd
-            ? unit => children.flatMap(child => child.matchingText(unit))
+            ? (unit, membership) => children.flatMap(child => child.matchingText(unit, membership))
             // Relevance uses the first matching OR branch, as filtering does.
-            : unit => children.find(child => child.matches(unit))?.matchingText(unit) ?? [],
+            : (unit, membership) => children.find(child => child.matches(unit, membership))?.matchingText(unit, membership) ?? [],
+    };
+    if (!unique) return group;
+
+    // Walk the unit's actual tags instead of expanding the Cartesian product of OR branches.
+    const matchingMembership = (unit: TUnit, parent?: UniqueMembership) =>
+        unique(unit, scope).find(pair => matchesMembership(pair, parent) && group.matches(unit, pair));
+    return {
+        matches: (unit, parent) => matchingMembership(unit, parent) !== undefined,
+        matchingText: (unit, parent) => {
+            const membership = matchingMembership(unit, parent);
+            return membership ? group.matchingText(unit, membership) : [];
+        },
     };
 }
 
@@ -2569,7 +2617,7 @@ export function prepareASTSearch<TUnit extends object>(
     context: EvaluatorContext<TUnit>,
     initialScope?: AvailabilityFilterScope,
 ): { filter(units: TUnit[]): TUnit[]; matchingText(unit: TUnit): string[] } {
-    const root = isComplexQuery(ast) && hasUniqueCondition(ast) ? scopeUniqueBranches(ast) : ast;
+    const root = isComplexQuery(ast) && hasFilterNodes(ast, 'unique') ? scopeUniqueBranches(ast) : ast;
     const evaluation = prepareASTNode(root, context, initialScope);
     const candidateIds = context.getIndexedUnitIds && context.getIndexedFilterValues
         ? getIndexedCandidateIdsForNode(root, context, initialScope)
@@ -2583,9 +2631,9 @@ export function prepareASTSearch<TUnit extends object>(
     };
 }
 
-function hasFilterNodes(node: ASTNode): boolean {
-    return node.type === 'filter'
-        || (node.type === 'group' && node.children.some(hasFilterNodes));
+function hasFilterNodes(node: ASTNode, field?: string): boolean {
+    return node.type === 'filter' ? !field || node.token.field === field
+        : node.type === 'group' && node.children.some(child => hasFilterNodes(child, field));
 }
 
 function hasTextNodes(node: ASTNode): boolean {

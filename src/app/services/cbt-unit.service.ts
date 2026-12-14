@@ -28,7 +28,7 @@ DEFAULT_NON_MEK_INITIAL_STATE_PROFILE_ID,
 type DeploymentConfiguration,
 type ScenarioRules,
 } from '../models/runtime/unit-state-initializer';
-import { legacyNativeSourceHashCanary, sourceHashCanaryChanged } from '../models/source-hash-canary';
+import { legacyNativeSourceHashCanary, nativeSourceHashCanary, sourceHashCanaryChanged } from '../models/source-hash-canary';
 import {
 NativeEntityService,
 nativeSourceHandleForLoadedEntity,
@@ -126,9 +126,10 @@ export class CBTUnitService {
         };
         let migratedSourceCanary = false;
         if (nativeSource && sourceHashCanaryChanged(saved.sourceHashCanary, nativeSource.sourceHashCanary)) {
-            // Only a mismatch needs the old algorithm. Custom forces load their exact pinned bytes.
-            const legacy = await legacyNativeSourceHashCanary(new TextDecoder().decode(nativeSource.bytes), nativeSource.format);
-            if (saved.sourceHashCanary === legacy) {
+            const source = new TextDecoder().decode(nativeSource.bytes);
+            // Only embedded designs pin the exact revision. On live files v46 could hide reordered mounts or a CASE change.
+            if (saved.sourceHashCanary === await legacyNativeSourceHashCanary(source, nativeSource.format)
+                || (saved.customSource && saved.sourceHashCanary === await nativeSourceHashCanary(source, nativeSource.format, 'v46'))) {
                 migratedSourceCanary = true;
             } else {
                 saved = withoutEquipmentState(saved);

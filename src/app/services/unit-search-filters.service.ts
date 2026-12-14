@@ -36,7 +36,7 @@ import { GameService } from './game.service';
 import { UrlService } from './url.service';
 import { adjustPointValueForSkill } from '../utils/pv-skill-adjustment.util';
 import { filterStateToSemanticText, tokensToFilterState } from '../utils/semantic-filter.util';
-import { parseSemanticQueryAST, stripSemanticFieldsFromParseResult, type ParseResult, type ParseError, isComplexQuery } from '../utils/semantic-filter-ast.util';
+import { parseSemanticQueryAST, requiresUnique, stripSemanticFieldsFromParseResult, type ParseResult, type ParseError, isComplexQuery } from '../utils/semantic-filter-ast.util';
 import { getSnapshotForcePackNames, type AdvOptionsContextSnapshot } from '../utils/unit-search-adv-options.util';
 import { AVAILABILITY_CASCADE_FILTER_KEYS, buildUnitSearchAdvOptions } from '../utils/unit-search-adv-options-builder.util';
 import type { UnitSearchDropdownValuesDependencies } from '../utils/unit-search-dropdown-values.util';
@@ -784,13 +784,15 @@ export class UnitSearchFiltersService {
     }
 
     public getMegaMekAvailabilityBadges(unit: UnitSummary, scope?: AvailabilityFilterScope): readonly MegaMekUnitAvailabilityDetail[] {
-        const currentSelection = this.getAvailabilitySelectionScopeParts(this.getApplicableFilterState(this.effectiveFilterState()));
+        const state = this.getApplicableFilterState(this.effectiveFilterState());
+        const currentSelection = this.getAvailabilitySelectionScopeParts(state);
+        const uniqueOnly = state['unique']?.interactedWith && normalizeTriStateBooleanFilterValue(state['unique'].value) === 'or';
         const selectionScope = scope ?? this.megaMekAvailabilityDisplayScope();
         return this.availabilityQueries.getBadges(unit, {
             ...selectionScope,
             availabilityFromNames: selectionScope?.availabilityFromNames ?? currentSelection.availabilityFromNames,
             availabilityRarityNames: selectionScope?.availabilityRarityNames ?? currentSelection.availabilityRarityNames,
-        }, this.useAllScopedMegaMekAvailabilityOptions());
+        }, this.useAllScopedMegaMekAvailabilityOptions(), uniqueOnly);
     }
 
     public getDropdownOptionsForFormationTarget(
@@ -959,7 +961,7 @@ export class UnitSearchFiltersService {
                 && this.isFormationAvailableForAnyFaction(activeFormation, [option.name]);
             if (available && unique !== undefined && candidateUnitIds) {
                 const scope = this.buildUniqueScope({ ...formationConstrainedState, [conf.key]: candidateFilterState });
-                const rat = state['availabilityFrom']?.interactedWith || state['availabilityRarity']?.interactedWith
+                const rat = !unique && (state['availabilityFrom']?.interactedWith || state['availabilityRarity']?.interactedWith)
                     ? this.getMegaMekOptionScopeUnitIds(scope, state) : undefined;
                 available = contextUnits.some(unit => candidateUnitIds.has(unit.uuid) && (!rat || rat.has(unit.uuid))
                     && this.availabilityQueries.unitIsUnique(unit, scope) === unique);
@@ -1808,7 +1810,7 @@ export class UnitSearchFiltersService {
         return this.availabilityQueries.getUnitIdsForSelection(resolvedEras, resolvedFactions);
     }
 
-    private getUnitFilterKernelDependencies(uniqueScope?: AvailabilityFilterScope): UnitFilterKernelDependencies {
+    private getUnitFilterKernelDependencies(): UnitFilterKernelDependencies {
         return {
             getProperty,
             getAdjustedBV: (unit: UnitSummary) => this.getAdjustedBV(unit),
@@ -1819,7 +1821,7 @@ export class UnitSearchFiltersService {
                 const allFactionNames = this.dataService.getFactions().map(faction => faction.name);
                 return getPositiveDropdownNamesFromFilter(selectedFactionEntries, allFactionNames, wildcardPatterns);
             },
-            unitIsUnique: (unit, scope) => this.availabilityQueries.unitIsUnique(unit, uniqueScope ?? scope),
+            getUniqueMemberships: (unit, scope) => this.availabilityQueries.getUniqueMemberships(unit, scope),
             unitMatchesAvailabilityFrom: (unit, availabilityFromName, scope) =>
                 this.availabilityQueries.unitMatchesAvailabilityFrom(unit, availabilityFromName, scope, this.useAllScopedMegaMekAvailabilityOptions()),
             unitMatchesAvailabilityRarity: (unit, rarityName, scope) =>
@@ -1853,7 +1855,7 @@ export class UnitSearchFiltersService {
             this.units.length,
             () => this.semanticParsedAST(),
         );
-        const executionParsedQuery = options.ignoreFormationTarget
+        let executionParsedQuery = options.ignoreFormationTarget
             ? stripSemanticFieldsFromParseResult(parsedQuery, FORMATION_TARGET_SEMANTIC_FIELDS)
             : parsedQuery;
         const uiOnlyFilterState = this.stripFormationTargetFilterState(
@@ -1861,8 +1863,27 @@ export class UnitSearchFiltersService {
         );
         const resolvedUiEras = this.resolveEraNamesFromFilter(uiOnlyFilterState['era']);
         const uiEraNames = [...new Set([...resolvedUiEras.or, ...resolvedUiEras.and])];
-        const uiUniqueScope = this.semanticFilterKeys().has('unique')
+        const manualUnique = normalizeTriStateBooleanFilterValue(uiOnlyFilterState['unique']?.value);
+        const uiUniqueScope = manualUnique !== null || this.semanticFilterKeys().has('unique')
             ? this.buildUniqueScope(uiOnlyFilterState) : undefined;
+        // A manual Unique selection applies to each typed alternative, just like an outer unique= clause.
+        if (manualUnique !== null) {
+            const ast = executionParsedQuery.ast;
+            const value = manualUnique === 'or' ? 'yes' : 'no';
+            const token = { field: 'unique', operator: '=' as const, values: [value], rawText: 'unique=' + value };
+            executionParsedQuery = { ...executionParsedQuery, ast: {
+                ...ast, operator: 'AND', children: [
+                    ...(ast.operator === 'AND' ? ast.children : [ast]),
+                    { type: 'filter', token, start: ast.end, end: ast.end },
+                ],
+            } };
+            delete uiOnlyFilterState['unique'];
+        }
+        if (uiUniqueScope && requiresUnique(executionParsedQuery.ast)) {
+            // Already checked on the matching tag, including Unknown when other memberships have RAT data.
+            delete uiOnlyFilterState['availabilityFrom'];
+            delete uiOnlyFilterState['availabilityRarity'];
+        }
         const megaMekRaritySortScope = this.megaMekRaritySortScope();
         const megaMekRaritySortContext = this.megaMekRaritySortContext();
         const megaMekRaritySortScoreResolver = megaMekRaritySortContext === null
@@ -1875,9 +1896,7 @@ export class UnitSearchFiltersService {
             parsedQuery: executionParsedQuery,
             searchTokens: this.searchTokens(),
             uiOnlyFilterState,
-            // Manual Unique is evaluated after typed filters. Retain those filters' scope.
-            uiOnlyFilterDependencies: this.getUnitFilterKernelDependencies(uiOnlyFilterState['unique']?.interactedWith
-                ? this.buildUniqueScope(this.effectiveFilterState()) : undefined),
+            uiOnlyFilterDependencies: this.getUnitFilterKernelDependencies(),
             // A typed Unique condition also uses the UI's era, faction and RAT selections.
             initialAvailabilityScope: uiEraNames.length ? { ...uiUniqueScope, eraNames: uiEraNames } : uiUniqueScope,
             gameSystem: this.gameService.currentGameSystem(),

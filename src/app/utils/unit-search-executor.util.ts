@@ -221,7 +221,7 @@ export function executeUnitSearch(request: UnitSearchExecutionRequest): UnitSear
         ...countableSearchContext,
         unitBelongsToEra: request.unitBelongsToEra,
         unitBelongsToFaction: request.unitBelongsToFaction,
-        unitIsUnique: request.uiOnlyFilterDependencies?.unitIsUnique,
+        getUniqueMemberships: request.uiOnlyFilterDependencies?.getUniqueMemberships,
         unitMatchesAvailabilityFrom: request.unitMatchesAvailabilityFrom,
         unitMatchesAvailabilityRarity: request.unitMatchesAvailabilityRarity,
         unitBelongsToForcePack: request.unitBelongsToForcePack,
