@@ -6,6 +6,7 @@ import { Signal, computed, signal } from '@angular/core';
 import { firstCriticalSlots } from '../../utils/critical-slot-allocation';
 import type { MountPlacement } from '../../types/equipment';
 import { EquipmentRegistry } from '../../../equipment-lookup';
+import { mekConversionModes } from '../../../mek-conversion-mode';
 import { AmmoEquipment, type ArmorEquipment, MiscEquipment } from '../../../equipment.model';
 import { modularArmorMovementPenalty } from '../../../modular-armor.model';
 import {
@@ -665,6 +666,7 @@ export abstract class MekEntity extends BaseEntity {
     return buildMekIntrinsicActions({
       tonnage: this.tonnage(),
       config: this.chassisConfig,
+      hasAirMekMode: mekConversionModes(this).includes('airmek'),
       installedJumpMp: this.installedJumpJetMP(),
       lowerArmActuators,
       handActuators,

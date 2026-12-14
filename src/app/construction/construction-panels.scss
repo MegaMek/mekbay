@@ -57,6 +57,29 @@
 .system-fields .full-row {
   grid-column: 1 / -1;
 }
+.lam-thrust {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  font-size: 12px;
+
+  output {
+    display: flex;
+    align-items: baseline;
+    gap: 16px;
+  }
+  strong {
+    margin-right: auto;
+  }
+  b {
+    color: var(--bt-yellow);
+    font-size: 16px;
+    font-variant-numeric: tabular-nums;
+  }
+  p {
+    margin-top: 6px;
+    color: var(--text-color-secondary);
+  }
+}
 .system-fields input:not(.bt-checkbox),
 .system-fields select {
   width: 100%;

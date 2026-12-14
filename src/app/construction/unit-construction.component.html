@@ -1716,6 +1716,19 @@
                       </label>
                     }
                   }
+                  @if (group.name === 'Systems' && lamThrust(); as thrust) {
+                    <div class="lam-thrust full-row">
+                      <output aria-label="Fighter thrust" aria-describedby="lam-thrust-hint">
+                        <strong>Fighter thrust</strong>
+                        <span>Safe <b>{{ thrust.safe }}</b></span>
+                        <span>Max <b>{{ thrust.max }}</b></span>
+                      </output>
+                      <p id="lam-thrust-hint">
+                        Safe Thrust equals Jump MP. Add standard jump jets from the Warehouse up to Walk MP.
+                        To go higher, remove them all in Loadout and add improved jets up to Run MP.
+                      </p>
+                    </div>
+                  }
                 </div>
                 @if (group.name === 'Chassis' && refitReference(); as reference) {
                   <div class="refit-source">

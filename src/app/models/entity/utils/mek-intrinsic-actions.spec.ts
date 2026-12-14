@@ -106,6 +106,7 @@ function facts(overrides: Partial<MekIntrinsicActionFacts> = {}): MekIntrinsicAc
   return {
     tonnage: 55,
     config: 'Biped',
+    hasAirMekMode: overrides.config === 'LAM',
     installedJumpMp: 0,
     lowerArmActuators: { left: true, right: true },
     handActuators: { left: true, right: true },

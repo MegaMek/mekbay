@@ -1492,7 +1492,9 @@ describe('RecordSheetSvgGenerator', () => {
     });
 
     it('keeps LAM-only movement, systems, transfer, compass, and heat in the Mek family owner', async () => {
-        const svg = await RecordSheetSvgGenerator.generate(new TestLamEntity(), { ruleset: 'total-warfare' });
+        const entity = new TestLamEntity();
+        for (let jet = 0; jet < 5; jet++) addTestEquipmentWithFlags(entity, 'F_JUMP_JET', { location: 'LT' });
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
         const masthead = svg.querySelector<SVGTextElement>('.record-sheet-masthead > text');
         const systemDamage = svg.querySelector<SVGGElement>('.lam-system-damage');
         const transfer = svg.querySelector<SVGGElement>('.damage-transfer-diagram');
@@ -1505,7 +1507,11 @@ describe('RecordSheetSvgGenerator', () => {
         expect(svg.querySelector('[data-source="/images/paperdolls/biped-armor.svg"]')).not.toBeNull();
         expect(svg.querySelector('.lam-advanced-movement-compass')).not.toBeNull();
         expect(svg.querySelector('#mpAirMekWalk')).not.toBeNull();
-        expect(svg.querySelector('#mpSafeThrust')).not.toBeNull();
+        expect(svg.querySelector('#mpAirMekCruise')?.textContent).toBe('15');
+        expect(svg.querySelector('#mpAirMekFlank')?.textContent).toBe('23');
+        expect(svg.querySelector('#mpSafeThrust')?.textContent).toBe('5');
+        expect(svg.querySelector('#mpMaxThrust')?.textContent).toBe('8');
+        expect(svg.querySelector('#unitDataPanel')?.textContent).toContain('AirMek Ram');
         expect(systemDamage).not.toBeNull();
         expect(systemDamage?.querySelector('#avionics_hit_3')).not.toBeNull();
         expect(systemDamage?.querySelector('#landing_gear_hit_1')).not.toBeNull();
@@ -1528,6 +1534,29 @@ describe('RecordSheetSvgGenerator', () => {
         expect(movementHeat?.querySelector('#minus5MP')?.textContent).toBe('-5 Movement Points');
         expect(movementHeat?.textContent).toContain('/Rand. Movement 10+');
         expect(svg.querySelector('#heatDataPanel')?.textContent).toContain('(AirMech +3)');
+    });
+
+    it('prints only BattleMech and Fighter modes on a Bimodal LAM, including controls, attacks and heat', async () => {
+        const entity = new TestLamEntity();
+        entity.originalWalkMP.set(5);
+        for (let jet = 0; jet < 3; jet++) addTestEquipmentWithFlags(entity, 'F_JUMP_JET', { location: 'LT' });
+        expect(entity.intrinsicWeapons().some(attack => attack.kind === 'airmek-ram')).toBeTrue();
+        entity.lamType.set('Bimodal');
+        expect(entity.intrinsicWeapons().some(attack => attack.kind === 'airmek-ram')).toBeFalse();
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
+        expect([...svg.querySelectorAll('[data-mekbay-conversion-mode]')].map(heading => heading.textContent))
+            .toEqual(['BattleMech', 'Fighter']);
+        expect([...svg.querySelectorAll('[data-mekbay-conversion-control]')].map(control =>
+            control.getAttribute('data-mekbay-conversion-control'))).toEqual(['mek', 'fighter']);
+        expect(svg.querySelector('[id^="mpAirMek"], [data-mekbay-move-conversion="airmek"]')).toBeNull();
+        expect(svg.querySelector('#mpWalk')?.textContent).toBe('5');
+        expect(svg.querySelector('#mpJump')?.textContent).toBe('3');
+        expect(svg.querySelector('#mpSafeThrust')?.textContent).toBe('3');
+        expect(svg.querySelector('#mpMaxThrust')?.textContent).toBe('5');
+        expect(svg.querySelector('#unitDataPanel')?.textContent).not.toContain('AirMek Ram');
+        expect(svg.querySelector('#heatDataPanel')?.textContent).not.toContain('(AirMech +3)');
+        expect(svg.querySelector('#heatDataPanel')?.textContent).toContain('/Rand. Movement 10+');
+        expect(svg.querySelector('.lam-system-damage #avionics_hit_3')).not.toBeNull();
     });
 
     it('keeps QuadVee movement and paperdoll variants in the Mek family owner', async () => {

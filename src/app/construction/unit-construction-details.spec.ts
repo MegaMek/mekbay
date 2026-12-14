@@ -10,6 +10,7 @@ import { ConstructionForceService } from './construction-force.service';
 import { ConstructionBreakdownComponent } from './components/construction-breakdown.component';
 import { STANDARD_ARMOR_EQUIPMENT, STANDARD_STRUCTURE_EQUIPMENT } from '../models/entity/components';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
+import { LamEntity } from '../models/entity/entities/mek/lam-entity';
 import { parseEntity } from '../models/entity/parse-entity';
 import { addTestEquipment, addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';
 import { WeaponEquipment } from '../models/equipment.model';
@@ -73,6 +74,30 @@ describe('responsive construction details', () => {
         sidebar()!.querySelectorAll<HTMLButtonElement>('.validation-panel button')[index].click();
         await render();
     };
+
+    it('shows derived fighter thrust and jump jet guidance only for LAMs in Configuration', async () => {
+        editor.panel.set('systems');
+        const thrust = () => root().querySelector('[data-system-group="Systems"] .lam-thrust');
+        await render();
+        expect(thrust()).toBeNull();
+
+        const lam = createConstructionEntity('LAM', registry) as LamEntity;
+        editor.entity.set(lam);
+        for (let jet = 0; jet < 3; jet++) addTestEquipmentWithFlags(lam, 'F_JUMP_JET', { location: 'LT' });
+        await render();
+        expect(thrust()?.querySelector('output')?.textContent).toMatch(/Safe\s*3\s*Max\s*5/);
+        expect(thrust()?.textContent).toContain('Warehouse');
+        expect(thrust()?.textContent).toContain('Loadout');
+        expect(thrust()?.textContent).toContain('jump jets');
+
+        lam.lamType.set('Bimodal');
+        const fourth = addTestEquipmentWithFlags(lam, 'F_JUMP_JET', { location: 'RT' });
+        await render();
+        expect(thrust()?.querySelector('output')?.textContent).toMatch(/Safe\s*4\s*Max\s*6/);
+        lam.removeEquipment(fourth);
+        await render();
+        expect(thrust()?.querySelector('output')?.textContent).toMatch(/Safe\s*3\s*Max\s*5/);
+    });
 
     for (const pixels of [1920, 390]) {
         it(`navigates from an issue to the chassis input and transfers focus at ${pixels}px`, async () => {

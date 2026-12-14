@@ -56,7 +56,9 @@ import { CdkVirtualScrollViewport, ScrollingModule } from '@angular/cdk/scrollin
 import { BaseEntity } from '../models/entity/base-entity';
 import { asComponentId, type ComponentId } from '../models/entity/entity-identifiers';
 import { EntityMountedEquipment, type EntityMountedEquipmentInit } from '../models/entity/types/equipment';
+import { LamEntity } from '../models/entity/entities/mek/lam-entity';
 import { MekEntity, type MekStructureDonor } from '../models/entity/entities/mek/mek-entity';
+import { mekConvertedMovementPoints } from '../models/mek-conversion-mode';
 import { isMekLocation, TECH_RATINGS, type EntityValidationMessage, type TechRating } from '../models/entity/types';
 import { BattleArmorEntity } from '../models/entity/entities/infantry/battle-armor-entity';
 import { VehicleEntity } from '../models/entity/entities/vehicle/vehicle-entity';
@@ -1347,6 +1349,12 @@ export class UnitConstructionComponent {
     this.locations().find((location) => location.id === this.selectedLocation()),
   );
   readonly isMek = computed(() => this.entity() instanceof MekEntity);
+  readonly lamThrust = computed(() => {
+    const entity = this.entity();
+    if (!(entity instanceof LamEntity)) return null;
+    const fighter = mekConvertedMovementPoints('fighter', true, entity.walkMP(), entity.jumpMP());
+    return { safe: fighter.walkMp, max: fighter.runMp };
+  });
   readonly locationLayout = computed(() => constructionLocationLayout(this.entity()));
   readonly locationCase = computed(() => {
     const entity = this.entity();

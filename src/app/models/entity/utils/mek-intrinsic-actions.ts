@@ -29,6 +29,7 @@ export interface MekIntrinsicEquipmentFact {
 export interface MekIntrinsicActionFacts {
   readonly tonnage: number;
   readonly config: MekConfig;
+  readonly hasAirMekMode: boolean;
   readonly installedJumpMp: number;
   readonly lowerArmActuators: Readonly<{ left: boolean; right: boolean }>;
   readonly handActuators: Readonly<{ left: boolean; right: boolean }>;
@@ -46,7 +47,6 @@ export function buildMekIntrinsicActions(
   facts: MekIntrinsicActionFacts,
 ): readonly IntrinsicWeapon[] {
   const attacks: IntrinsicWeapon[] = [];
-  const isLam = facts.config === 'LAM';
   const hasArms = ARMED_CONFIGS.has(facts.config);
   const tsm = facts.equipment.some(item =>
     tripleStrengthMyomerKindFromFlags(item.flags) === 'standard');
@@ -132,7 +132,7 @@ export function buildMekIntrinsicActions(
     bonus: spikeCount * 2,
   }), 'versus'));
 
-  if (isLam) attacks.push(action('airmek-ram', 'airmek-ram', 'AirMek Ram', [], Object.freeze({
+  if (facts.hasAirMekMode) attacks.push(action('airmek-ram', 'airmek-ram', 'AirMek Ram', [], Object.freeze({
     kind: 'per-hex', coefficient: facts.tonnage / 5, bonus: 0,
   }), 'versus'));
 

@@ -4,6 +4,7 @@ import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/ar
 
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../../models/rules/physical-attack-rules';
 import { mekMovesOnTracks } from '../../../models/chassis-equipment.model';
+import { mekConversionModeLabel, mekConversionModes, mekConvertedMovementPoints, type MekConversionMode } from '../../../models/mek-conversion-mode';
 import { isModularArmorEquipment, MODULAR_ARMOR_POINTS_PER_MOUNT } from '../../../models/modular-armor.model';
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
 import { addInventoryText, appendInventoryBadges, appendInventoryRowButtons, appendRangeModifiers, INVENTORY_RANGE_VALUE_WIDTH, inventoryRangeButtons, INVENTORY_RANGE_CLASSES, inventoryRangeHeadings, inventoryExtremeColumnShift, standardInventoryColumns, type InventoryRangeColumns, fitInventoryText, inventoryHeadingLift, inventoryCellLines, inventoryRowSpan, inventoryRowLineCount } from '../inventory-text-layout';
@@ -423,53 +424,43 @@ function drawLamMekDataHeader(
         role,
     ], { x, y, font });
     condenseDataPanelCaption(addText(group, 'Movement Points:', x(6), y(56), { size: font(RECORD_SHEET_FONT.body), weight: 700 })).id = 'movementPointsLabel';
-    // The mode columns print smaller than body text.
     group.setAttribute('data-mekbay-movement-badge-scale', formatNumber(scale.fontScale));
     // The headings select the conversion mode on a live sheet.
-    condenseDataPanelCaption(addText(group, 'BattleMech', x(6), y(65), { size: font(RECORD_SHEET_FONT.body), weight: 700 }))
-        .setAttribute(CONVERSION_MODE_ATTRIBUTE, 'mek');
-    condenseDataPanelCaption(addText(group, 'AirMech', x(105.312), y(65), { size: font(RECORD_SHEET_FONT.body), weight: 700, anchor: 'middle' }))
-        .setAttribute(CONVERSION_MODE_ATTRIBUTE, 'airmek');
-    condenseDataPanelCaption(addText(group, 'Fighter', x(163.968), y(65), { size: font(RECORD_SHEET_FONT.body), weight: 700 }))
-        .setAttribute(CONVERSION_MODE_ATTRIBUTE, 'fighter');
-    const standard = { ...STANDARD_MOVEMENT_CALCULATION, ruleset };
-    const walkMp = entity.computeWalkMP(standard);
-    const airWalk = Math.ceil(walkMp * 0.33);
-    const airRun = Math.ceil(airWalk * 1.5);
-    const fighterCruise = entity.jumpMP() * 3;
-    const fighterFlank = Math.ceil(fighterCruise * 1.5);
-    const movementRows: readonly [string, string, string, string, string, string, string][] = [
-        ['Walking:', String(walkMp), 'Walking:', String(airWalk), 'Cruising:', String(fighterCruise), 'Safe Thrust:'],
-        ['Running:', String(entity.computeRunMP({ ...RUN_WITHOUT_MASC_CALCULATION, ruleset })), 'Running:', String(airRun), 'Flanking:', String(fighterFlank), 'Max Thrust:'],
-        ['Jumping:', String(entity.jumpMP()), '', '', '', '', ''],
-    ];
-    // BattleMech, AirMech, fighter and thrust columns; each one's values start a space after its widest caption.
-    const modeColumns = [6, 58.656, 111.312, 163.968].map(captionX => ({ captionX: x(captionX), captions: [] as SVGTextElement[], values: [] as SVGTextElement[] }));
-    const movementFont = font(7.1);
-    const appendMode = (column: number, label: string, value: string, baseline: number): SVGTextElement => {
-        const { captionX, captions, values } = modeColumns[column];
-        captions.push(condenseDataPanelCaption(addText(group, label, captionX, baseline, { size: movementFont, weight: 700 })));
-        const node = addText(group, value, 0, baseline, { size: movementFont });
-        values.push(node);
-        return node;
+    const heading = (mode: MekConversionMode, left: number, anchor: 'start' | 'middle' = 'start') => {
+        condenseDataPanelCaption(addText(group, mekConversionModeLabel(mode), x(left), y(65), {
+            size: font(RECORD_SHEET_FONT.body), weight: 700, anchor,
+        })).setAttribute(CONVERSION_MODE_ATTRIBUTE, mode);
     };
-    movementRows.forEach(([label, battleMek, airLabel, airMek, fighterLabel, fighterValue, thrustLabel], index) => {
-        const baseline = y(index === 2 ? 91.966 : 74 + index * 9);
-        const battle = appendMode(0, label, battleMek, baseline);
-        if (index === 0) { battle.id = 'mpWalk'; battle.setAttribute('data-mekbay-field', 'walk'); }
-        if (index === 1) { battle.id = 'mpRun'; battle.setAttribute('data-mekbay-field', 'run'); }
-        if (index === 2) { battle.id = 'mpJump'; battle.setAttribute('data-mekbay-field', 'jump'); }
-        if (airLabel) appendMode(1, airLabel, airMek, baseline).id = index === 0 ? 'mpAirMekWalk' : 'mpAirMekRun';
-        if (fighterLabel) appendMode(2, fighterLabel, fighterValue, baseline).id = index === 0 ? 'mpAirMekCruise' : 'mpAirMekFlank';
-        if (thrustLabel) {
-            const thrust = index === 0 ? entity.jumpMP() : Math.ceil(entity.jumpMP() * 1.5);
-            appendMode(3, thrustLabel, String(thrust), baseline).id = index === 0 ? 'mpSafeThrust' : 'mpMaxThrust';
-        }
-    });
-    for (const { captions, values } of modeColumns) {
-        const valueX = formatNumber(valueXAfterCaptions(captions));
-        values.forEach(value => value.setAttribute('x', valueX));
+    const walk = entity.computeWalkMP({ ...STANDARD_MOVEMENT_CALCULATION, ruleset });
+    const run = entity.computeRunMP({ ...RUN_WITHOUT_MASC_CALCULATION, ruleset });
+    const jump = entity.jumpMP();
+    heading('mek', 6);
+    const movement: DataPanelFact[] = [
+        { label: 'Walking:', value: String(walk), baseline: 74, labelX: 6, id: 'mpWalk', field: 'walk' },
+        { label: 'Running:', value: String(run), baseline: 83, labelX: 6, id: 'mpRun', field: 'run' },
+        { label: 'Jumping:', value: String(jump), baseline: 91.966, labelX: 6, id: 'mpJump', field: 'jump' },
+    ];
+    const hasAirMek = mekConversionModes(entity).includes('airmek');
+    if (hasAirMek) {
+        heading('airmek', 105.312, 'middle');
+        const ground = mekConvertedMovementPoints('airmek', false, walk, jump);
+        const air = mekConvertedMovementPoints('airmek', true, walk, jump);
+        movement.push(
+            { label: 'Walking:', value: String(ground.walkMp), baseline: 74, labelX: 58.656, id: 'mpAirMekWalk' },
+            { label: 'Running:', value: String(ground.runMp), baseline: 83, labelX: 58.656, id: 'mpAirMekRun' },
+            { label: 'Cruising:', value: String(air.walkMp), baseline: 74, labelX: 111.312, id: 'mpAirMekCruise' },
+            { label: 'Flanking:', value: String(air.runMp), baseline: 83, labelX: 111.312, id: 'mpAirMekFlank' },
+        );
     }
+    // Bimodal LAMs use the two full-width columns of the facts above.
+    const fighterX = hasAirMek ? 163.968 : 115.7;
+    heading('fighter', fighterX);
+    const fighter = mekConvertedMovementPoints('fighter', true, walk, jump);
+    movement.push(
+        { label: 'Safe Thrust:', value: String(fighter.walkMp), baseline: 74, labelX: fighterX, id: 'mpSafeThrust' },
+        { label: 'Max Thrust:', value: String(fighter.runMp), baseline: 83, labelX: fighterX, id: 'mpMaxThrust' },
+    );
+    appendDataPanelFacts(group, movement, { x, y, font: hasAirMek ? () => font(7.1) : font });
 }
 
 function drawQuadVeeMekDataHeader(
@@ -2201,7 +2192,7 @@ function drawMekHeatDataContents(group: SVGGElement, entity: MekEntity, box: Box
     });
     appendHeatSinkData(group, { count: entity.heatSinkCount(), type: entity.heatSinkType() }, { x, y, font },
         { rightX: 152, pipsX: 131.478 });
-    if (family === 'lam') {
+    if (mekConversionModes(entity).includes('airmek')) {
         addText(group, '(AirMech +3)', x(152), y(37), { size: font(5.8), anchor: 'end' });
     }
 }
