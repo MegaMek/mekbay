@@ -21,6 +21,7 @@ import { isPpcCapacitorEquipment, PPC_CAPACITOR_DAMAGE_BONUS, PPC_CAPACITOR_HEAT
 import { isLaserInsulatorEquipment, laserInsulatorAdjustedHeat } from '../../models/laser-insulator.model';
 import { isRiscLaserPulseModule, RISC_LASER_PULSE_HEAT_BONUS } from '../../models/risc-laser-mode.model';
 import { isWeaponEnhancementEquipment } from '../../models/weapon-enhancement.model';
+import { isAntiPersonnelWeaponMount } from '../../models/rules/conventional-infantry-combat-rules';
 import { ppcCapacitorWeaponDamage, ppcCapacitorWeaponTypes } from '../../models/runtime/component-ppc-capacitor';
 import { isCoolantPodEquipment } from '../../models/runtime/component-coolant-pod';
 import { buildNonMekRuntimeIndex } from '../../models/runtime/non-mek-runtime-index';
@@ -367,7 +368,12 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
   readonly aerospace: AerospaceAttackValues | null;
 }[] {
   return Object.freeze(recordSheetInventoryWeaponMounts(entity).map((mount) => {
-    const semanticDamage = defaultRecordSheetWeaponDamageText(mount.equipment, entity.getEquipmentRegistry());
+    // Battle armor AP attacks use the carried weapon's damage per trooper and infantry bands (TW p. 218, TM p. 271).
+    const ap = isAntiPersonnelWeaponMount(entity, mount) ? mount.equipment.infantry : undefined;
+    const semanticDamage = ap
+      ? formatRecordSheetWeaponDamageText(mount.equipment, String(ap.damage))
+      : defaultRecordSheetWeaponDamageText(mount.equipment, entity.getEquipmentRegistry());
+    const ranges = ap ? [...mount.equipment.ratedRanges, 0] : mount.equipment.ranges;
     const { heat, insulated, linkedEquipment } = recordSheetWeaponAttachments(entity, mount, semanticDamage);
     // Any of the unit's bins can feed a weapon not in a bay
     const bins = entity.equipment().flatMap(bin => bin.equipment instanceof AmmoEquipment
@@ -375,7 +381,7 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
     const artemis = (munition: AmmoWeaponProfile | null) => recordSheetWeaponArtemis(entity, mount, bins, munition);
     const ammoModes = recordSheetAlternativeModes(mount.equipment, artemis);
     return Object.freeze({
-      name: recordSheetInventoryMountName(entity, mount),
+      name: recordSheetInventoryMountName(entity, mount) + (ap ? ' (AP)' : ''),
       location: recordSheetMountLocationCodes(mount),
       heat: recordSheetInsulatedHeatText(heat, insulated),
       damage: ammoModes.length > 0 ? (semanticDamage.match(/\[[^\]]+\]\s*$/u)?.[0] ?? '') : semanticDamage,
@@ -385,7 +391,7 @@ export function recordSheetInventoryWeapons(entity: BaseEntity): readonly {
       ranges:
         ammoModes.length > 0
           ? Object.freeze(['', '', '', ''])
-          : mount.equipment.artilleryRange?.rangeTexts ?? recordSheetRangeTexts(mount.equipment.ranges),
+          : mount.equipment.artilleryRange?.rangeTexts ?? recordSheetRangeTexts(ranges),
       componentIds: Object.freeze([mount.mountId]),
       mountKey: recordSheetWeaponMountKey(mount),
       linkedEquipment,

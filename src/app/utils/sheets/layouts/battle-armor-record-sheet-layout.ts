@@ -67,8 +67,6 @@ import {
 } from './record-sheet-reference-table-components';
 
 const MASTHEAD_ART_ID = 'mekbay-battle-armor-masthead-art';
-/** Inventory names start where the Mek and vehicle names do (only bays print a quantity) and keep their right edge. */
-const BA_NAME_RIGHT = 91.1;
 const REFERENCE_X = 405;
 const TRANSPORT_TABLE = { x: REFERENCE_X, y: 597.726, width: 184, height: 157.274 };
 const FRAME_GAP = 10;
@@ -426,12 +424,8 @@ function drawCompactBattleArmorInventory(
     request: RecordSheetLayoutRequest,
 ): void {
     const { x, y, font } = scale;
-    const rawWeapons = recordSheetInventoryWeapons(entity);
-    const weaponComponentIds = new Set(rawWeapons.flatMap(row => row.componentIds));
-    const antiPersonnelWeaponIds = new Set<string>(entity.equipment()
-        .filter(mount => mount.isAPM)
-        .map(mount => mount.mountId));
-    const weapons = rawWeapons.filter(row => row.componentIds.every(id => !antiPersonnelWeaponIds.has(id)));
+    const weapons = recordSheetInventoryWeapons(entity);
+    const weaponComponentIds = new Set(weapons.flatMap(row => row.componentIds));
     const armorName = (entity.uniformArmor()?.armor.name ?? '').toLowerCase();
     const miscRows: { name: string; damage: string; ranges: readonly string[]; componentIds: readonly string[] }[] = [];
     entity.equipment().forEach(mount => {
@@ -444,7 +438,6 @@ function drawCompactBattleArmorInventory(
             || isJumpJetEquipment(equipment)
             || isJumpBoosterEquipment(equipment)
             || isUmuEquipment(equipment)
-            || mount.isAPM
             || isRecordSheetInventorySupport(equipment)
             || isBattleArmorStructuralEquipment(equipment)) return;
         miscRows.push({
@@ -472,10 +465,10 @@ function drawCompactBattleArmorInventory(
     const showQuantity = stateKey !== null || rows.some(row => (row.quantity ?? 1) > 1);
     const nameX = showQuantity ? 12.1 : 8.41;
     const columns = inventoryRangeColumns(3.966, 186.54, request.extremeRange === true);
-    // An Ext column takes its room from the names: damage moves left by it and keeps its width.
-    const shift = inventoryExtremeColumnShift(columns);
-    const damageX = 94 - shift;
-    const nameWidth = BA_NAME_RIGHT - shift - nameX;
+    // Leave room for the AP designation. The optional Ext column takes its space from the names.
+    const damageX = 103.5 - inventoryExtremeColumnShift(columns);
+    const damageWidth = 31;
+    const nameWidth = damageX - 2 - nameX;
     const ammo = recordSheetAmmoProfile(entity);
     // MegaMekLab's notes, then quirks, follow the ammo line
     const footer = [
@@ -485,30 +478,34 @@ function drawCompactBattleArmorInventory(
             italic: false, class: 'mapsheetRangeFootnote' },
     ].filter(line => line.text.length > 0);
     const footerLines = (size: number) => footer.map(line => inventoryCellLines(line.text, x(178), font(size)));
-    const damageWidth = 31;
     const rowLines = (row: { name: string; damage: string; minimumRange: string; ranges: readonly string[] }, size: number) =>
         inventoryRowLineCount([[row.name, x(nameWidth)], [row.damage, x(damageWidth)], [row.minimumRange, x(INVENTORY_RANGE_VALUE_WIDTH)],
             ...row.ranges.map(value => [value, x(INVENTORY_RANGE_VALUE_WIDTH)] as const)], font(size));
-    const firstBaseline = 66.666;
-    const ammoProfile = { width: x(178), fontSize: font(RECORD_SHEET_FONT.inventory) };
-    // The fit always leaves the ammo profile one row; a longer one grows upward, so the rows give up one for each more line
-    const ammoLines = measureRecordSheetAmmoProfile(ammo, ammoProfile).lines.length;
-    const metrics = fitInventoryText(105.2 - firstBaseline, fontSize => ({
-        lineCount: rows.reduce((sum, row) => sum + rowLines(row, fontSize)
+    // Fit the first row below the headings and the ammo and notes above the capability boxes.
+    const headingY = 54.5;
+    const inventoryTop = headingY + 1.75;
+    const lastBaseline = 106.5;
+    const ammoProfile = (size: number) => ({ width: x(178), fontSize: font(size) });
+    const metrics = fitInventoryText(lastBaseline - inventoryTop, fontSize => {
+        const badgeRows = rows.map(row => rowLines(row, fontSize));
+        const ammoLines = measureRecordSheetAmmoProfile(ammo, ammoProfile(fontSize)).lines.length;
+        const lineCount = rows.reduce((sum, row, index) => sum + badgeRows[index]
             + row.alternativeModes.reduce((count, mode) => count + rowLines(mode, fontSize), 0), 0)
-            + footerLines(fontSize).flat().length + Math.max(0, ammoLines - 1),
-        badgeRows: rows.map(row => rowLines(row, fontSize)), content: undefined }));
+            + footerLines(fontSize).flat().length + ammoLines;
+        return { lineCount, badgeRows, content: undefined };
+    });
     const lineStep = metrics.lineStep;
+    const firstBaseline = inventoryTop + lineStep;
     const rowFont = metrics.fontSize;
     const addCell = (parent: SVGElement, value: string, x: number, yPos: number, options: Parameters<typeof addText>[4] = {}) =>
         addInventoryText(parent, value, x, yPos, { ...options, lineHeight: y(lineStep) });
 
     if (showQuantity) {
-        addText(group, '#', x(7.55), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor: 'middle' });
+        addText(group, '#', x(7.55), y(headingY), { size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor: 'middle' });
     }
-    addText(group, 'Type', x(nameX), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    addText(group, 'Dmg', x(damageX), y(56.766), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
-    inventoryRangeHeadings(columns).forEach(([label, position]) => addText(group, label, x(position), y(56.766), {
+    addText(group, 'Type', x(nameX), y(headingY), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
+    addText(group, 'Dmg', x(damageX), y(headingY), { size: font(RECORD_SHEET_FONT.inventory), weight: 700 });
+    inventoryRangeHeadings(columns).forEach(([label, position]) => addText(group, label, x(position), y(headingY), {
         size: font(RECORD_SHEET_FONT.inventory), weight: 700, anchor: 'middle',
     }));
 
@@ -559,8 +556,8 @@ function drawCompactBattleArmorInventory(
             alternative.setAttribute('data-mekbay-mode', mode.name);
             appendInventoryRowButtons(alternative, y(modeBaselineValue), badgeScale, y(lineStep), modeLineCount,
                 buttons.band, buttons.ranges, 'alternativeModeButton');
-            addCell(alternative, mode.name, x(12.1), y(modeBaselineValue), {
-                class: 'name', size: font(rowFont), maxWidth: x(79 - shift),
+            addCell(alternative, mode.name, x(nameX), y(modeBaselineValue), {
+                class: 'name', size: font(rowFont), maxWidth: x(nameWidth),
             });
             modeDamageLines.forEach((value, damageIndex) => addCell(alternative, value, x(damageX),
                 y(modeBaselineValue + damageIndex * lineStep), { size: font(rowFont), maxWidth: x(damageWidth) }));
@@ -579,11 +576,11 @@ function drawCompactBattleArmorInventory(
     const footerTexts = footerLines(rowFont);
     const footerCount = footerTexts.flat().length;
     appendRecordSheetAmmoProfile(group, ammo, {
-        ...ammoProfile, x: x(7.55), y: y(104.783 - footerCount * lineStep), lineHeight: y(lineStep),
+        ...ammoProfile(rowFont), x: x(7.55), y: y(lastBaseline - footerCount * lineStep), lineHeight: y(lineStep),
     });
     footerTexts.flatMap((lines, index) => lines.map(line => ({ line, ...footer[index] })))
         .forEach(({ line, italic, class: className }, index) => {
-            const text = addText(group, line, x(7.55), y(104.783 - (footerCount - 1 - index) * lineStep), {
+            const text = addText(group, line, x(7.55), y(lastBaseline - (footerCount - 1 - index) * lineStep), {
                 size: font(rowFont), class: className,
             });
             if (italic) text.setAttribute('font-style', 'italic');

@@ -1687,31 +1687,33 @@ describe('RecordSheetSvgGenerator', () => {
             .toBe('2');
     });
 
-    it('keeps AP-mount weapons out of the Battle Armor inventory', async () => {
+    it('prints a glove-carried AP rifle with its infantry damage and ranges alongside Battle Armor weapons', async () => {
         const entity = new TestBattleArmorEntity();
         const primary = addTestEquipment(entity, new WeaponEquipment({
-            id: 'Test BA SRM',
-            name: 'SRM 2 (Body)',
+            id: 'Test BA SRM', name: 'SRM 2',
             type: 'weapon',
             flags: ['F_MISSILE'],
             weapon: { ammoType: 'SRM', rackSize: 2, damage: 2, ranges: [3, 6, 9] },
-        }), { location: 'Body' });
+        }), { location: 'Squad', baMountLocation: 'Body' });
+        addTestEquipmentWithFlags(entity, ['F_ARMORED_GLOVE', 'F_BA_MANIPULATOR', 'F_AP_MOUNT'],
+            { location: 'Squad', baMountLocation: 'RA' });
         const antiPersonnel = addTestEquipment(entity, new WeaponEquipment({
-            id: 'Test BA APM Rifle',
-            name: 'Auto-Rifle',
-            type: 'weapon',
-            weapon: { damage: 1, ranges: [1, 2, 3] },
-        }), { location: 'LA', isAPM: true });
+            id: 'Test BA APM Rifle', name: 'Laser Rifle (Mauser 960)', type: 'weapon',
+            flags: ['F_INFANTRY', 'F_ENERGY', 'F_DIRECT_FIRE'],
+            weapon: { ranges: [0, 0, 6, 8] }, infantry: { damage: 0.93, range: 2 },
+        }), { location: 'Squad', baMountLocation: 'RA', isAPM: true });
 
-        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format: 'compact' });
-        const primaryRow = svg.querySelector<SVGGElement>(
-            `.inventoryEntry[data-mekbay-component-ids="${primary.mountId}"]`,
-        );
-
-        expect(primaryRow).not.toBeNull();
-        expect(svg.querySelector(
-            `.inventoryEntry[data-mekbay-component-ids="${antiPersonnel.mountId}"]`,
-        )).toBeNull();
+        const svg = await RecordSheetSvgGenerator.generate(entity, {
+            ruleset: 'total-warfare', format: 'compact', extremeRange: true,
+        });
+        const row = (id: string) => svg.querySelector(`.inventoryEntry[data-mekbay-component-ids="${id}"]`)!;
+        expect(row(primary.mountId).querySelector('.name')?.textContent).toBe('SRM 2 (Body)');
+        const rifle = row(antiPersonnel.mountId);
+        expect(rifle.querySelector('.name')?.textContent).toBe('Laser Rifle (Mauser 960) (AP)');
+        expect(rifle.querySelector('.damage')?.textContent).toBe('0.93 [DE]');
+        expect(['min', 'short', 'medium', 'long', 'extreme'].map(band =>
+            rifle.querySelector(`.range_${band}`)?.textContent)).toEqual(['—', '2', '4', '6', '—']);
+        expect(svg.querySelector('[data-capability="ap"] path')).not.toBeNull();
         expect(svg.textContent).toContain("Anti-'Mech Skill:");
     });
 

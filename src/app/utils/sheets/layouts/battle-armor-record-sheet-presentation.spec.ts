@@ -98,6 +98,32 @@ describe('Battle Armor record-sheet presentation', () => {
         expect(Math.min(...ammo) - Math.max(...rows)).toBeGreaterThan((rows[1] - rows[0]) * 0.9);
     });
 
+    it('fits the AP rifle, six individual tasers and ammo on a Phalanx B Level I', async () => {
+        const entity = new TestBattleArmorEntity();
+        entity.trooperCount.set(6);
+        const taser = new WeaponEquipment({ id: 'Taser', name: 'Battle Armor Taser', type: 'weapon' });
+        for (let trooper = 1; trooper <= 6; trooper++) {
+            addTestEquipment(entity, taser, { location: `Trooper ${trooper}` });
+        }
+        addTestEquipment(entity, new WeaponEquipment({
+            id: 'Rifle', name: 'Auto-Rifle', type: 'weapon', flags: ['F_INFANTRY'],
+            infantry: { damage: 0.52, range: 1 },
+        }), { location: 'Squad', isAPM: true });
+        addTestEquipment(entity, new WeaponEquipment({ id: 'SRM 4', name: 'SRM 4', type: 'weapon' }), { location: 'Squad' });
+        addTestEquipmentWithFlags(entity, 'F_ARMORED_GLOVE', { location: 'Squad' });
+        addTestEquipmentWithFlags(entity, 'F_BATTLE_CLAW', { location: 'Squad' });
+        addTestEquipment(entity, new AmmoEquipment({
+            id: 'SRM 4 Ammo', name: 'SRM 4 Ammo', type: 'ammo', ammo: { type: 'SRM', rackSize: 4, shots: 2 },
+        }), { location: 'Squad', shotsCount: 2 });
+
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare', format: 'compact' });
+        const rows = [...svg.querySelectorAll('.inventoryEntry > .name')];
+        const ammo = svg.querySelector('#ammoProfile text')!;
+        expect(rows.length).toBe(10);
+        const last = Number(rows.at(-1)!.getAttribute('y'));
+        expect(Number(ammo.getAttribute('y')) - last).toBeGreaterThan(Number(ammo.getAttribute('font-size')) * 0.85);
+    });
+
     it('derives AP capability from installed anti-personnel mounts', async () => {
         const entity = new TestBattleArmorEntity();
         const mount = addTestEquipmentWithFlags(entity, 'F_AP_MOUNT', { location: 'Squad' });
