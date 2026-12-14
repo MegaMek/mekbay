@@ -34,6 +34,7 @@ import {
     createDirectCommandConsoleRuntimeFixture,
     createDirectCompleteLegAesRuntimeFixture,
     createDirectDroneRuntimeFixture,
+    createDirectEngineHeatRuntimeFixture,
     createDirectEscalatingFailureRuntimeFixture,
     createDirectJetBoosterRuntimeFixture,
     createDirectLaserInsulatorRuntimeFixture,
@@ -1085,6 +1086,32 @@ describe('direct Mek entity/runtime projections', () => {
         expect(mekAttackMovementModifier('run', false, 'vehicle')).toBe(2);
         expect(mekAttackMovementModifier('walk', false)).toBe(1);
     });
+
+    for (const ruleset of ['total-warfare', 'core-2026'] as const) {
+        it(`shows the IndustrialMech +1 only on weapon attacks without advanced fire control in ${ruleset}`, () => {
+            const fixture = createDirectEngineHeatRuntimeFixture('Fusion', true, ruleset);
+            const target = {
+                id: asEncounterTargetId('target:short'), letter: 'A', name: 'Target', color: '#123456',
+                distance: 3, tnModifier: 0,
+            };
+            const label = 'IndustrialMech without Advanced FCS';
+            for (const [cockpit, penalty] of [['Industrial', 1], ['Standard', 0]] as const) {
+                fixture.entity.cockpitType.set(cockpit);
+                const unit = fixture.createInstance(`unit:${cockpit}`);
+                const panel = projectMekEquipmentPanel(
+                    fixture.entity, fixture.index, ruleset, unit.query(), emptyCBTEncounterSnapshot(), {},
+                );
+                const laser = panel.components.find(row => row.label === 'Medium Laser')!;
+                const shot = projectWeaponTargetPresentation(laser, target, stationaryAttack(4), ruleset);
+                expect(laser.weapon?.toHitModifier).toBe(penalty);
+                expect(shot.targetNumberText).toBe(String(4 + penalty));
+                expect(shot.targetNumberBreakdown?.lines.filter(line => line.label === label).map(line => line.value))
+                    .toEqual(penalty ? ['+1'] : []);
+                expect(panel.physicalAttacks.flatMap(row => row.hitModifierBreakdown.map(entry => entry.label)))
+                    .not.toContain(label);
+            }
+        });
+    }
 
     it('composes ruleset bases with sparse Spotting and Skidding attack modifiers once', () => {
         const tw = createDirectMekRuntimeFixture('total-warfare');

@@ -116,6 +116,10 @@ function commonRangedModifiers(
     legs: readonly MekLimbProfile[],
 ): readonly ToHitModifierBreakdownEntry[] {
     const modifiers: ToHitModifierBreakdownEntry[] = [];
+    // TW, Weapon Attacks Only: the advanced FCS upgrade uses a non-industrial cockpit.
+    if (profile.cockpit.industrial) {
+        modifiers.push(modifier('IndustrialMech without Advanced FCS', 1));
+    }
     if (profile.form === 'tripod'
         && facts.dedicatedGunneryOfficerPresent
         && !facts.dedicatedGunneryOfficerFunctional) {
