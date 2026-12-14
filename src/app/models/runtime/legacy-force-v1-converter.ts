@@ -985,8 +985,8 @@ function matchLegacyNonMekDamageTrack(
 
 /** V1 wire tokens are decoded here; neither rules nor current state interpret them. */
 function legacySystemDamageToken(track: SystemDamageDefinition): string {
-    if (track.system === 'heat-sink' || track.system === 'bay-door') return track.id;
-    const tokens: Readonly<Record<Exclude<SystemDamageKind, 'heat-sink' | 'bay-door'>, string>> = {
+    if (track.system === 'heat-sink' || track.system === 'bay-door' || track.system === 'grav-deck') return track.id;
+    const tokens: Readonly<Record<Exclude<SystemDamageKind, 'heat-sink' | 'bay-door' | 'grav-deck'>, string>> = {
         commander: 'commander_hit', driver: 'driver_hit', pilot: 'pilot_hit', copilot: 'copilot_hit',
         engine: 'engine_hit', sensors: 'sensor_hit', avionics: 'avionics_hit', 'fire-control': 'fcs_hit',
         'combat-information': 'cic_hit', 'fuel-tank': 'fuel_tank_hit', 'docking-collar': 'docking_collar_hit',

@@ -36,7 +36,12 @@ export function isAeroEntity(entity: BaseEntity): entity is AeroEntity {
         || entity.entityType === 'FixedWingSupport'
         || entity.entityType === 'SmallCraft'
         || entity.entityType === 'DropShip'
-        || entity.entityType === 'JumpShip'
+        || isCapitalAeroVessel(entity);
+}
+
+/** The three ship classes using capital-scale armor and the SO:AA p.83 hit table. */
+export function isCapitalAeroVessel(entity: BaseEntity): entity is JumpShipEntity {
+    return entity.entityType === 'JumpShip'
         || entity.entityType === 'WarShip'
         || entity.entityType === 'SpaceStation';
 }

@@ -4,9 +4,11 @@
 import type { BaseEntity } from '../entity/base-entity';
 import {
     TestAeroSpaceFighterEntity,
+    TestJumpShipEntity,
     TestLargeSupportTankEntity,
     TestProtoMekEntity,
     TestSmallCraftEntity,
+    TestSpaceStationEntity,
     TestSupportVtolEntity,
     TestTankEntity,
     TestVtolEntity,
@@ -110,4 +112,26 @@ describe('non-Mek paperdoll hit locations', () => {
         expect(rolls(warship, 'right')).toEqual(['NOS', 'FRS', 'FRS', 'FRS', 'FRS', 'ARS', 'ARS', 'ARS', 'ARS', 'AFT', 'AFT']);
         expect(rolls(warship, 'rear')).toEqual(['AFT', 'AFT', 'ARS', 'ARS', 'AFT', 'AFT', 'AFT', 'ALS', 'ALS', 'AFT', 'AFT']);
     });
+
+    for (const Family of [TestJumpShipEntity, TestWarShipEntity, TestSpaceStationEntity]) {
+        it(`reads every ${Family.name} critical from the original facing roll (SO:AA p.83)`, () => {
+            const entity = new Family();
+            const state = snapshot(entity);
+            const extraDie = jasmine.createSpy('extraDie');
+            expect(nonMekHitArcs(entity)).toEqual(['front', 'right', 'rear', 'left']);
+            const side = ['avionics', 'sensors', 'front-side-weapon', 'docking-collar', 'kf-drive',
+                'broadside-weapon', 'grav-deck', 'door', 'aft-side-weapon', 'cargo', 'engine'];
+            const criticals = (arc: NonMekHitArc): (string | undefined)[] => Array.from({ length: 11 }, (_, i) =>
+                resolveNonMekHitLocation(entity, state, arc, i + 2, extraDie)?.aeroCritical);
+            expect(criticals('front')).toEqual(['life-support', 'control', 'weapon', 'thruster', 'cic',
+                'weapon', 'sensors', 'thruster', 'weapon', 'crew', 'kf-drive']);
+            expect(criticals('rear')).toEqual(['fuel', 'avionics', 'weapon', 'thruster', 'engine',
+                'weapon', 'engine', 'thruster', 'weapon', 'control', 'kf-drive']);
+            expect(criticals('left')).toEqual(side);
+            expect(criticals('right')).toEqual(side);
+            expect(rolls(entity, 'front')).toEqual(['NOS', 'NOS', 'FRS', 'FRS', 'NOS', 'NOS', 'NOS', 'FLS', 'FLS', 'NOS', 'NOS']);
+            expect(rolls(entity, 'left')).toEqual(['NOS', 'FLS', 'FLS', 'FLS', 'FLS', 'ALS', 'ALS', 'ALS', 'ALS', 'AFT', 'AFT']);
+            expect(extraDie).not.toHaveBeenCalled();
+        });
+    }
 });

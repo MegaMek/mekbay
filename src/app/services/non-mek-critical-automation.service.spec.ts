@@ -9,9 +9,15 @@ import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-e
 import { buildingLocationName } from '../models/entity/types/building';
 import { MountedArmor } from '../models/entity/components/armor';
 import { MountedEngine } from '../models/entity/components/engine';
-import type { VehicleEntity } from '../models/entity/entities/vehicle/vehicle-entity';
+import type { BaseEntity } from '../models/entity/base-entity';
+import type { JumpShipEntity } from '../models/entity/entities/largecraft/jumpship-entity';
 import type { LocationId } from '../models/entity/entity-identifiers';
-import { TestAeroSpaceFighterEntity, TestDropShipEntity, TestInfantryEntity, TestProtoMekEntity, TestSupportTankEntity, TestSupportVtolEntity, TestTankEntity } from '../models/entity/testing/test-entities';
+import {
+    TestAeroSpaceFighterEntity, TestDropShipEntity, TestInfantryEntity, TestJumpShipEntity, TestProtoMekEntity,
+    TestSpaceStationEntity, TestSupportTankEntity, TestSupportVtolEntity, TestTankEntity, TestWarShipEntity,
+} from '../models/entity/testing/test-entities';
+import type { CBTForceMember } from '../models/force-member.model';
+import { attackDamagePreview, readAttackHitLocation } from '../models/runtime/attack-hit-location';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { addTestEquipment, addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';
 import type { ArmorType } from '../models/entity/types';
@@ -86,12 +92,12 @@ describe('NonMekCriticalAutomationService', () => {
         for (const location of entity.locationOrder) entity.setArmorValue(location, 'front', caseFlag ? 20 : 10);
         const ammoId = withAmmo ? componentIdForMount(addTestEquipment(entity, ammo, { location: 'Rear', shotsCount: caseFlag ? 20 : 2 })) : null;
         const acId = withAutocannon ? componentIdForMount(addTestEquipment(entity, autocannon, { location: 'Rear' })) : null;
-        return { ...vehicleRuntime(entity, ruleset), ammoId, acId };
+        return { ...criticalRuntime(entity, ruleset), ammoId, acId };
     }
 
-    function vehicleRuntime<T extends VehicleEntity>(entity: T, ruleset: CBTRuleset) {
+    function criticalRuntime<T extends BaseEntity>(entity: T, ruleset: CBTRuleset) {
         entity.uuid.set(UUID);
-        const runtime = createNonMekUnit(entity, { instanceId: 'critical-tank', uuid: UUID,
+        const runtime = createNonMekUnit(entity, { instanceId: 'critical-unit', uuid: UUID,
             scenario: { id: 'megamek', ruleset, options: {} }, deployment: { id: 'default' }, initialStateProfileId: 'pristine' });
         const force = { getUnitSnapshot: () => ({ instanceId: runtime.instanceId, entity,
             index: runtime.getIndex(), uuid: UUID, ruleset: runtime.ruleset(), crewAssignment: runtime.getCrewAssignment(),
@@ -198,7 +204,7 @@ describe('NonMekCriticalAutomationService', () => {
             entity.setArmorValue('Rear', 'front', 10);
             entity.barRating.set(5);
             entity.mountedEngine.set(new MountedEngine({ type: 'Battery', rating: 0, techBase: 'IS' }));
-            const unit = vehicleRuntime(entity, 'total-warfare');
+            const unit = criticalRuntime(entity, 'total-warfare');
             const track = systemDamageId(result, 1);
             rolls(6, 6);
             expect(await unit.apply([group(unit.location('Rear'), 1, { effects: ['critical'] })], 'pending')).toBeTrue();
@@ -718,6 +724,127 @@ describe('NonMekCriticalAutomationService', () => {
         expect(aeroCriticalType(unit.entity, 'front', 6)).toBe('avionics');
         expect(aeroCriticalType(unit.entity, 'rear', 4)).toBe('fuel');
         expect(aeroCriticalType(unit.entity, 'left', 8)).toBe('bomb');
+    });
+
+    function capital(entity: JumpShipEntity) {
+        entity.setTonnage(100000);
+        entity.structuralIntegrity.set(20);
+        for (const code of entity.locationOrder) entity.setArmorValue(code, 'front', 20);
+        const unit = criticalRuntime(entity, 'total-warfare');
+        const locations = entity.damageLocations().map(row => ({ ...row, locationId: unit.location(row.code) }));
+        const member = { id: unit.runtime.instanceId, force: unit.force, entity,
+            nonMekRecordSheetSnapshot: () => ({ locations }) } as unknown as CBTForceMember;
+        const hit = (arc: 'front' | 'rear' | 'left' | 'right', roll: number, damage = 3) => {
+            const location = readAttackHitLocation(member, arc, [Math.floor(roll / 2), Math.ceil(roll / 2)], 1);
+            if (location?.kind !== 'non-mek') throw new Error('Missing capital ship hit');
+            return { ...location, damage, source: { kind: 'weapon', types: ['DE'], capitalScale: true } } as const;
+        };
+        return { ...unit, member, hit };
+    }
+
+    it('rounds standard hits once per facing and compares each hit to the threshold in its own scale', async () => {
+        const unit = capital(new TestWarShipEntity());
+        const standard = (arc: 'front' | 'rear', damage: number) => ({
+            ...unit.hit(arc, 6, damage), source: { kind: 'weapon', types: ['DE'] } as const,
+        });
+        const groups = [standard('front', 4), standard('rear', 4), standard('front', 1),
+            unit.hit('front', 6, 2), standard('front', 20), standard('front', 21)];
+        const preview = attackDamagePreview(unit.member, 'total-warfare');
+        expect(groups.map(hit => preview(hit, hit.damage, hit.source))).toEqual([0, 0, 1, 2, 2, 2]);
+        rolls(4, 4);
+        expect(await unit.apply(groups)).toBeTrue();
+        const armor = (code: string) => unit.runtime.query().remainingArmor(
+            unit.runtime.getIndex().locations.get(unit.location(code))!.armorFaceIds[0]!);
+        expect(armor('Nose')).toBe(13);
+        expect(armor('Aft')).toBe(20);
+        expect(Math.random).toHaveBeenCalledTimes(2);
+        expect(unit.hits(systemDamageId('combat-information', 1))).toBe(1);
+    });
+
+    it('applies capital CIC criticals only for successful checks and stops weapon fire after three', async () => {
+        const unit = capital(new TestSpaceStationEntity());
+        const cic = unit.hit('front', 6);
+        rolls(3, 4, 4, 4, 5, 5, 6, 6);
+        expect(await unit.apply([unit.hit('front', 6, 2), cic])).toBeTrue();
+        expect(Math.random).toHaveBeenCalledTimes(2);
+        expect(unit.hits(systemDamageId('combat-information', 1))).toBe(0);
+        expect(await unit.apply([cic, cic, cic])).toBeTrue();
+        expect(unit.hits(systemDamageId('combat-information', 3))).toBe(1);
+        expect(unit.runtime.query().projection().aero!.fireControlDestroyed).toBeTrue();
+        expect(unit.runtime.query().destroyed()).toBeFalse();
+    });
+
+    it('damages drive integrity and individual collars, preserving pending state across save and undo', async () => {
+        const ship = new TestJumpShipEntity();
+        ship.transporters.set([1, 2].map(collarNumber => ({
+            id: 'collar-' + collarNumber, kind: 'docking-collar', collarNumber, omni: false,
+        })));
+        const unit = capital(ship);
+        const drive = unit.location('KF');
+        const collars = unit.location('DC');
+        rolls(4, 4, 4, 4);
+        expect(await unit.apply([unit.hit('rear', 12), unit.hit('right', 5)], 'pending')).toBeTrue();
+        const restored = restoreNonMekRuntimeForTest(unit.runtime.serialize(), ship, 'total-warfare');
+        expect(restored.query().remainingInternal(drive, 'preview')).toBe(ship.kfIntegrity() - 1);
+        expect(restored.query().remainingInternal(collars, 'preview')).toBe(1);
+        restored.dispatch({ type: 'cancel-pending' });
+        expect(restored.query().remainingInternal(drive, 'preview')).toBe(ship.kfIntegrity());
+        expect(restored.query().remainingInternal(collars, 'preview')).toBe(2);
+        unit.runtime.dispatch({ type: 'end-phase' });
+        expect(unit.runtime.query().remainingInternal(drive)).toBe(ship.kfIntegrity() - 1);
+        expect(unit.runtime.query().remainingInternal(collars)).toBe(1);
+    });
+
+    it('leaves SI intact for absent drives, collars, decks and broadside bays', async () => {
+        const unit = capital(new TestSpaceStationEntity());
+        rolls(4, 4, 4, 4, 4, 4, 4, 4);
+        expect(await unit.apply([unit.hit('front', 12), unit.hit('left', 5), unit.hit('left', 8), unit.hit('left', 7)])).toBeTrue();
+        expect(unit.runtime.query().remainingInternal(unit.location('SI'))).toBe(20);
+        expect(unit.runtime.snapshot().damageTracks.size).toBe(0);
+        expect(Math.random).toHaveBeenCalledTimes(8);
+    });
+
+    it('chooses a working grav deck, excluding other pending losses, and persists the individual hits', async () => {
+        const ship = new TestWarShipEntity();
+        ship.gravDecks.set([70, 80]);
+        const unit = capital(ship);
+        const deck = unit.hit('right', 8);
+        const first = systemDamageId('grav-deck', undefined, '1');
+        const second = systemDamageId('grav-deck', undefined, '2');
+        rolls(4, 4, 6, 4, 4, 6, 4, 4);
+        expect(await unit.apply([deck], 'pending')).toBeTrue();
+        expect(unit.runtime.snapshot().pendingCombat.damageTrackHits.has(second)).toBeTrue();
+        expect(await unit.apply([deck, deck], 'pending')).toBeTrue();
+        expect(Math.random).toHaveBeenCalledTimes(8);
+        const restored = restoreNonMekRuntimeForTest(unit.runtime.serialize(), ship, 'total-warfare');
+        restored.dispatch({ type: 'end-phase' });
+        expect(restored.snapshot().damageTracks.get(first)?.hits).toBe(1);
+        expect(restored.snapshot().damageTracks.get(second)?.hits).toBe(1);
+    });
+
+    it('uses the fore and aft facing codes for left and right thruster hits', async () => {
+        const unit = capital(new TestWarShipEntity());
+        rolls(4, 4, 4, 4, 4, 4, 4, 4);
+        expect(await unit.apply([unit.hit('front', 9), unit.hit('rear', 9), unit.hit('front', 5), unit.hit('rear', 5)])).toBeTrue();
+        expect(unit.hits(systemDamageId('left-thruster', 2))).toBe(1);
+        expect(unit.hits(systemDamageId('right-thruster', 2))).toBe(1);
+    });
+
+    it('takes out one entire broadside bay while striking the aft-side armor and keeps adjacent arcs separate', async () => {
+        const laser = new WeaponEquipment({ id: 'TestCapitalLaser', name: 'Capital Laser', type: 'weapon',
+            weapon: { atClass: 'CAPITAL_LASER', capital: true, damage: 1, ranges: [12, 24, 40, 50], av: [1, 1, 1, 0] } });
+        const ship = new TestWarShipEntity(createTestEquipmentRegistry({ [laser.id]: laser }));
+        const [left, other, right, fore, aft] = ['Left Broadside', 'Left Broadside', 'Right Broadside', 'FLS', 'ALS']
+            .map(location => componentIdForMount(addTestEquipment(ship, laser, { location })));
+        const unit = capital(ship);
+        const broadside = unit.hit('left', 7);
+        expect(broadside.locationId).toBe(unit.location('ALS'));
+        rolls(4, 4, 3, 4, 4, 4, 4, 4, 3);
+        expect(await unit.apply([broadside])).toBeTrue();
+        const status = (id: typeof left) => unit.runtime.query().componentStatus(id);
+        expect([left, other, right, fore, aft].map(status)).toEqual(['destroyed', 'destroyed', 'available', 'available', 'available']);
+        expect(await unit.apply([unit.hit('left', 4), unit.hit('left', 10)])).toBeTrue();
+        expect([right, fore, aft].map(status)).toEqual(['available', 'destroyed', 'destroyed']);
     });
 
     it('rolls an aerospace critical for a hit over the Damage Threshold, and again for a lucky natural 12', async () => {

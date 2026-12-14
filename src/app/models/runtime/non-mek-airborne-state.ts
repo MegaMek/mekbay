@@ -3,7 +3,7 @@
 
 import type { BaseEntity } from '../entity/base-entity';
 import type { MotiveType } from '../entity/types/motive';
-import { isAeroEntity, isInfantryEntity } from '../entity/utils/entity-type-guards';
+import { isAeroEntity, isCapitalAeroVessel, isInfantryEntity } from '../entity/utils/entity-type-guards';
 
 export type NonMekAirGroundCapability = 'only-airborne' | 'switchable' | 'only-grounded';
 
@@ -15,10 +15,7 @@ export function isSatelliteEntity(entity: BaseEntity): boolean {
 
 /** Space-only craft have no grounded movement state to select or display. */
 export function isOnlyAirborne(entity: BaseEntity): boolean {
-    return entity.entityType === 'JumpShip'
-        || entity.entityType === 'WarShip'
-        || entity.entityType === 'SpaceStation'
-        || isSatelliteEntity(entity);
+    return isCapitalAeroVessel(entity) || isSatelliteEntity(entity);
 }
 
 /** The motive type a unit moves by: a beast-mounted platoon moves as its creature does (TO:AUE p. 107). */

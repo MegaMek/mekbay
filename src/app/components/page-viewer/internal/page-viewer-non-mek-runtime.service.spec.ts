@@ -8,8 +8,8 @@ import { asArmorFaceId,asComponentId,asCrewPositionId,asLocationId } from '../..
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../../../models/cbt-ruleset.model';
 import { gameRulesFor } from '../../../models/rules/game-rules';
 import {
-    TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestDropShipEntity, TestInfantryEntity, TestSmallCraftEntity,
-    TestSupportVtolEntity, TestTankEntity, TestVtolEntity, TestWarShipEntity,
+    TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestDropShipEntity, TestInfantryEntity, TestJumpShipEntity,
+    TestSmallCraftEntity, TestSpaceStationEntity, TestSupportVtolEntity, TestTankEntity, TestVtolEntity, TestWarShipEntity,
 } from '../../../models/entity/testing/test-entities';
 import { addTestEquipmentWithFlags } from '../../../models/entity/testing/test-mounted-equipment';
 import type { ChoicePickerConfig } from '../../../services/picker-factory.service';
@@ -337,9 +337,13 @@ describe('PageViewerNonMekRuntimeService random hits', () => {
         [TestAeroSpaceFighterEntity, 'front', [3, 3], ['POTENTIAL CRITICAL', 'AVIONICS']],
         [TestSmallCraftEntity, 'rear', [4, 4], ['POTENTIAL CRITICAL', 'DOCKING COLLAR']],
         [TestDropShipEntity, 'rear', [1, 1], ['POTENTIAL CRITICAL', 'LIFE SUPPORT']],
-        [TestWarShipEntity, 'rear', [1, 1], []],
+        [TestWarShipEntity, 'rear', [1, 1], ['POTENTIAL CRITICAL', 'FUEL']],
+        [TestWarShipEntity, 'left', [3, 4], ['POTENTIAL CRITICAL', 'BROADSIDE WEAPON']],
+        [TestJumpShipEntity, 'front', [6, 6], ['POTENTIAL CRITICAL', 'K-F DRIVE']],
+        [TestSpaceStationEntity, 'front', [3, 3], ['POTENTIAL CRITICAL', 'CIC']],
+        [TestSpaceStationEntity, 'right', [4, 4], ['POTENTIAL CRITICAL', 'GRAV DECK']],
     ] as const) {
-        it(`shows ${expected.join(' / ') || 'no warning'} on the generated ${Family.name} sheet`, async () => {
+        it(`shows ${expected.join(' / ')} on the generated ${Family.name} sheet`, async () => {
             const entity = new Family();
             const context = { owner: {}, state: createPristineNonMekUnitState(entity) };
             const member = { id: 'unit', entity, nonMekRecordSheetSnapshot: () => ({
@@ -356,10 +360,6 @@ describe('PageViewerNonMekRuntimeService random hits', () => {
                 config.onPick({ label: arc, value: arc });
                 expect(random).toHaveBeenCalledTimes(2);
                 expect(svg.querySelector('.mek-random-hit-result-location')).not.toBeNull();
-                if (!expected.length) {
-                    expect(svg.querySelector('.mek-random-hit-result-warning')).toBeNull();
-                    return;
-                }
                 const warning = svg.querySelector<SVGTextElement>('.mek-random-hit-result-warning')!;
                 const lines = [...warning.querySelectorAll('tspan')];
                 expect(lines.map(line => line.textContent)).toEqual([...expected]);

@@ -28,7 +28,7 @@ import {
     infernoMissilesStruck,
     type InfernoMissile,
 } from '../models/rules/inferno-rules';
-import { infernoMissilesThisTurn, struckArmorFace } from '../models/runtime/attack-hit-location';
+import { infernoMissilesThisTurn, standardHitOnCapitalArmor, struckArmorFace } from '../models/runtime/attack-hit-location';
 import { resolveNonMekHitLocation, type NonMekHitArc, type NonMekHitEffect } from '../models/runtime/non-mek-hit-location';
 import { aeroExplosionStructuralIntegrityDamage, type AeroCriticalType } from '../models/rules/aero-critical-rules';
 import { projectAeroRuntimeRules } from '../models/rules/aero-runtime-rules';
@@ -99,6 +99,8 @@ export interface NonMekDamageGroup {
 
 /** What one applied damage group did, for the critical and motive rules that follow it. */
 export interface NonMekDamageGroupOutcome {
+    /** Standard weapon damage converted to the ship's armor scale, including a possible zero. */
+    readonly capitalDamage?: number;
     /** Locations whose internal structure took damage, in the order struck. */
     readonly structureDamaged: readonly LocationId[];
     /** Aerospace: points of structural integrity lost. */
@@ -222,11 +224,12 @@ export class DirectNonMekAutomationService {
         weaponHeat = 0,
     ): Promise<boolean> {
         const pilotWounds = new Map<number, { wounded: boolean }>();
+        const standardDamage = new Map<LocationId, number>();
         for (const group of groups) {
             const before = this.nonMekSnapshot(force, instanceId);
             const pilot = group.attackIndex === undefined ? { wounded: false } : pilotWounds.get(group.attackIndex) ?? { wounded: false };
             if (group.attackIndex !== undefined) pilotWounds.set(group.attackIndex, pilot);
-            const outcome = await this.applyDamageGroup(force, instanceId, group, target, dispatch);
+            const outcome = await this.applyDamageGroup(force, instanceId, group, target, dispatch, standardDamage);
             if (outcome && !await this.checkNavalHull(force, instanceId, group, outcome, target, dispatch)) return false;
             if (!outcome || !group.effects.includes('rotor-destroyed') && !await this.criticals.resolveDamageGroup(force, instanceId, group, outcome, target, dispatch, pilot)) {
                 return false;
@@ -335,6 +338,7 @@ export class DirectNonMekAutomationService {
         group: NonMekDamageGroup,
         target: 'committed' | 'pending',
         dispatch: CBTForceUnitCommandDispatch,
+        standardDamage: Map<LocationId, number>,
     ): Promise<NonMekDamageGroupOutcome | null> {
         const perspective = target === 'pending' ? 'preview' : 'committed';
         const structureDamaged: LocationId[] = [];
@@ -357,10 +361,13 @@ export class DirectNonMekAutomationService {
                 armor: struckArmor,
             })
             : group.damage;
+        const capitalDamage = struck
+            ? standardHitOnCapitalArmor(struck.entity, group.source, standardDamage, group.locationId, weaponDamage)
+            : undefined;
         // TW p.197: a weapon striking a VTOL's rotors deals 1 point per 10 (or fraction) of its damage value.
         let damage = group.source.kind === 'weapon' && struckLocation?.code === 'Rotor'
             ? Math.ceil(weaponDamage / 10)
-            : weaponDamage;
+            : capitalDamage ?? weaponDamage;
         let locationId: LocationId | null = group.locationId;
         while (locationId !== null && damage > 0) {
             const snapshot = this.nonMekSnapshot(force, instanceId);
@@ -417,6 +424,7 @@ export class DirectNonMekAutomationService {
         }
         return Object.freeze({
             structureDamaged: Object.freeze(structureDamaged),
+            ...(capitalDamage === undefined ? {} : { capitalDamage }),
             structuralIntegrityDamage,
             struckArmor,
             armorHit,

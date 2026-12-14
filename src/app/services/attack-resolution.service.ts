@@ -54,7 +54,7 @@ import {
     weaponAttackProfile,
     type WeaponAttackProfile,
 } from '../models/rules/weapon-attack-resolution';
-import { isInfantryFamilyEntity, isMekEntity, isVehicleEntity } from '../models/entity/utils/entity-type-guards';
+import { isCapitalAeroVessel, isInfantryFamilyEntity, isMekEntity, isVehicleEntity } from '../models/entity/utils/entity-type-guards';
 import {
     aimedShotLocations,
     attackHeatHits,
@@ -558,7 +558,8 @@ export class AttackResolutionService {
             // A heat weapon's effect depends on what it strikes: the linked unit, or the target's declared type. A
             // platoon's attack, declared on its primary weapon's row, takes its heat from whichever weapon is a flamer.
             const heatEquipment = weapon.platoon ? weapon.platoon.heatOrDamageWeapon : row.equipment;
-            const struck = heatWeaponTarget(this.opfor.resolveOpforTarget(target.targetId)?.member.entity, targeting.unitType);
+            const defender = this.opfor.resolveOpforTarget(target.targetId)?.member;
+            const struck = heatWeaponTarget(defender?.entity, targeting.unitType);
             const heatWeapon = heatEquipment === null ? undefined : attackHeatWeapon(heatEquipment, row.mode,
                 fired.ruleset, optionalRules, struck);
             if (presentation.outOfRange || targetNumber === undefined) continue;
@@ -637,8 +638,7 @@ export class AttackResolutionService {
                 aerospaceFiringRate: !!weapon.aerospace && (member.force.getUnitSnapshot(member.id)?.state.turn.airborne === true || !!bayJamChecks),
                 ...(useAv ? { aerospace: { attackValue: av, heatWeapons: contributions, jamChecks: bayJamChecks,
                     grouping: ultra ? 'ultra' : clustered ? 'cluster' : 'single',
-                    scale: weapon.aerospace!.capital && !['WarShip', 'JumpShip', 'SpaceStation'].includes(
-                        this.opfor.resolveOpforTarget(target.targetId)?.member.entity.entityType ?? '') ? 10 : 1 } } : {}),
+                    scale: weapon.aerospace!.capital && (!defender || !isCapitalAeroVessel(defender.entity)) ? 10 : 1 } } : {}),
                 artemis: weapon.artemis,
                 apollo: weapon.apollo,
                 narcGuided: ammo?.hasMunitionType('M_NARC_CAPABLE') && resolveTargetGuidance(targeting.tnCalculator,
@@ -674,7 +674,7 @@ export class AttackResolutionService {
                 ...(adjacentBuilding ? { automaticBuildingHit: true as const, targetNumber: 2, allHit: !profile.apolloSaturation } : {}),
                 ...(targeting.tnCalculator?.buildingCover && (partialCover || protectedCf || adjacentShelter)
                     ? { buildingCover: true as const, shelteringBuilding: shelter } : {}),
-                ...infantryBuildingFacts(targeting, fired.ruleset, this.opfor.resolveOpforTarget(target.targetId)?.member),
+                ...infantryBuildingFacts(targeting, fired.ruleset, defender),
                 ...(infantryBurstDice > 0 ? { infantryBurstDice } : {}),
                 infantryClass: weapon.platoon ? 'infantry' : infantryHitClass(row.equipment, weapon.attackerIsBattleArmor === true, ammo),
             }]);

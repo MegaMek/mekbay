@@ -18,6 +18,7 @@ import { createTestEquipmentRegistry } from '../../models/entity/testing/test-eq
 import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import { AmmoEquipment,ArmorEquipment,MiscEquipment,StructureEquipment,WeaponEquipment } from '../../models/equipment.model';
 import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET } from '../../models/cbt-ruleset.model';
+import { systemDamageId } from '../../models/rules/system-damage-rules';
 import { createNonMekRuntimeForTest } from '../../models/runtime/testing/unit-runtime-owner-fixture';
 import { createNonMekUnit } from '../../models/runtime/cbt-non-mek-unit';
 import { projectNonMekEquipmentPanel } from '../../models/runtime/non-mek-equipment-panel';
@@ -771,6 +772,33 @@ describe('bindNonMekRecordSheet', () => {
             binding.destroy();
             jasmine.clock().uninstall();
         }
+    });
+
+    it('marks and binds individual grav decks on a generated capital sheet', async () => {
+        const entity = new testEntities.TestWarShipEntity();
+        entity.gravDecks.set([70, 80]);
+        const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e5');
+        entity.uuid.set(uuid);
+        const unit = createNonMekUnit(entity, { instanceId: 'grav-decks', uuid,
+            scenario: { id: 'megamek', ruleset: TOTAL_WARFARE_RULESET }, deployment: { id: 'default' }, initialStateProfileId: 'pristine' });
+        const recordSheet = () => ({ ...projectNonMekRecordSheet(entity, unit.getIndex(), unit.snapshot(), unit.ruleset(),
+            unit.query(), 0, 0), editContext: { owner: unit, state: unit.snapshot() } });
+        const svg = await RecordSheetSvgGenerator.generate(entity, { ruleset: unit.ruleset() });
+        const interactions: RecordSheetInteraction[] = [];
+        const binding = bindNonMekRecordSheet(svg, recordSheet(), interaction => interactions.push(interaction));
+        const decks = [...svg.querySelectorAll('text')].filter(label => label.textContent?.startsWith('Grav Deck #'));
+        expect(decks).toHaveSize(2);
+        const damageTrackId = systemDamageId('grav-deck', undefined, '2');
+        decks[1].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        expect(interactions[0]).toEqual(jasmine.objectContaining({ kind: 'damage-track', damageTrackId }));
+        unit.dispatch({ type: 'damage-track', damageTrackId, amount: 1, target: 'pending', timestamp: 1 });
+        binding.render(recordSheet());
+        expect(decks[1].classList.contains('willChange')).toBeTrue();
+        unit.dispatch({ type: 'end-phase' });
+        binding.render(recordSheet());
+        expect(decks[1].classList.contains('damaged')).toBeTrue();
+        expect(decks[0].classList.contains('damaged')).toBeFalse();
+        binding.destroy();
     });
 
     it('binds every generated capital block backdrop to its armor or integrity location', async () => {

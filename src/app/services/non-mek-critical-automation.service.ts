@@ -12,7 +12,7 @@ import type { ComponentId, LocationId } from '../models/entity/entity-identifier
 import { asComponentId } from '../models/entity/entity-identifiers';
 import { supportVehicleBarRating } from '../models/entity/entities/support-vehicle';
 import type { VehicleMotiveType } from '../models/entity/types/motive';
-import { isAeroEntity, isProtoMekEntity, isVehicleEntity } from '../models/entity/utils/entity-type-guards';
+import { isAeroEntity, isCapitalAeroVessel, isProtoMekEntity, isVehicleEntity } from '../models/entity/utils/entity-type-guards';
 import { AmmoEquipment, WeaponEquipment } from '../models/equipment.model';
 import {
     AERO_CRITICAL_LABELS,
@@ -47,6 +47,7 @@ import {
 } from '../models/rules/vehicle-critical-rules';
 import type { CBTRuntimeLocation, RuntimeStatePerspective } from '../models/runtime/cbt-unit-runtime';
 import { rollD6, roll2D6, twoD6Total } from '../models/runtime/mek-automation-rules';
+import { nonMekWeaponAttackGroups } from '../models/runtime/non-mek-weapon-attack-groups';
 import { nonMekHitDestroysComponent, vehicleExplosionProtection, vehicleInternalExplosionDamage } from '../models/runtime/non-mek-unit-instance';
 import {
     ammoExplosionDamagePerShot,
@@ -197,10 +198,11 @@ export class NonMekCriticalAutomationService {
         }
         const aeroCritical = group.aeroCritical;
         if (isAeroEntity(entity) && aeroCritical) {
+            const applied = outcome.capitalDamage === undefined ? group : { ...group, damage: outcome.capitalDamage };
             return aeroCriticalChances(snapshot, group, outcome).map(check => ({
                 event: 'Critical Hit',
                 plan: (current: CBTNonMekUnitSnapshot) =>
-                    this.planAeroCritical(force, current, group, aeroCritical, check.reason, check.modifier, target),
+                    this.planAeroCritical(force, current, applied, aeroCritical, check.reason, check.modifier, target),
             }));
         }
         if (isProtoMekEntity(entity)) {
@@ -287,7 +289,7 @@ export class NonMekCriticalAutomationService {
         const destroyLocation = (): CBTUnitCommand => ({
             type: 'damage-internal', locationId: location.id, amount: snapshot.query.remainingInternal(location.id, perspective), target,
         });
-        const weapons = locationWeapons(snapshot, location, perspective);
+        const weapons = locationWeapons(snapshot, location.code, perspective);
         const airborne = snapshot.state.turn.airborne === true;
         switch (effect) {
             case 'driver-hit':
@@ -313,7 +315,7 @@ export class NonMekCriticalAutomationService {
                 });
             }
             case 'weapon-destroyed': {
-                const { choice, weapon } = chooseDestroyedWeapon(weapons)!;
+                const { choice, weapon } = chooseDestroyedWeapon(weapons.filter(weapon => weapon.status !== 'destroyed'))!;
                 const hit = weaponCriticalHit(snapshot, weapon, target);
                 const explosion = hit.destroyed && weapon.explosionDamage > 0
                     ? this.explosion(snapshot, location, weapon.explosionDamage, facts, target)
@@ -535,7 +537,7 @@ export class NonMekCriticalAutomationService {
 
     /**
      * One possible aerospace critical: on 8+ the damage the hit-location roll threatens takes effect on the
-     * system tracks (TW pp.238-240). Effects with no tracked state are reported for the players to apply.
+     * system tracks (TW pp.238-240, SO:AA pp.82-83). Effects with no tracked state are reported for the players to apply.
      */
     private planAeroCritical(
         force: CBTForce,
@@ -572,15 +574,33 @@ export class NonMekCriticalAutomationService {
         };
         switch (type) {
             case 'avionics': return advance('avionics', ['+1 to Control Rolls (third hit: +5)', 'Make a Control Roll']);
-            case 'fcs': return advance('fire-control', ['+2 to-hit (third hit: no weapon attacks)']);
+            case 'fcs':
+            case 'cic': return advance(type === 'cic' ? 'combat-information' : 'fire-control',
+                ['+2 to-hit (third hit: no weapon attacks)']);
             case 'sensors': return advance('sensors', ['+1 to-hit (third hit: +5)']);
             case 'engine': return advance('engine', ['Safe Thrust reduced']);
             case 'life-support': return advance('life-support', ['+2 to Control Rolls']);
             case 'gear': return advance('landing-gear', ['+5 to landing Control Rolls']);
-            case 'docking-collar': return advance('docking-collar', ['The craft cannot dock']);
+            case 'docking-collar':
+            case 'kf-drive': {
+                if (type === 'docking-collar' && !isCapitalAeroVessel(snapshot.entity)) {
+                    return advance('docking-collar', ['The craft cannot dock']);
+                }
+                // Capital ships count individual collars and K-F integrity on the armor diagram.
+                const code = type === 'kf-drive' ? 'KF' : 'DC';
+                const track = [...snapshot.index.locations.values()].find(row => row.code === code);
+                const remaining = track && snapshot.query.remainingInternal(track.id, perspective);
+                if (!track || !remaining) return none([`No operational ${AERO_CRITICAL_LABELS[type]} remains`]);
+                const effect = type === 'kf-drive'
+                    ? remaining === 1 ? 'K-F drive disabled. The ship cannot jump' : `K-F drive integrity reduced to ${remaining - 1}`
+                    : `One docking collar disabled. ${remaining - 1} remain`;
+                return { description, effects: [effect], apply: dispatch => dispatchAll(dispatch, [
+                    { type: 'damage-internal', locationId: track.id, amount: 1, target },
+                ]) };
+            }
             case 'kf-boom': return advance('kf-boom', ['The craft cannot be carried through hyperspace']);
             case 'thruster':
-                return advance(location.code.includes('Left') ? 'left-thruster' : 'right-thruster',
+                return advance(['Left Side', 'FLS', 'ALS'].includes(location.code) ? 'left-thruster' : 'right-thruster',
                     ['Turning away from this side costs 1 more thrust']);
             case 'fuel': {
                 const explosion = roll2D6();
@@ -600,23 +620,29 @@ export class NonMekCriticalAutomationService {
                     effects: Object.freeze(['The crew takes 1 hit']),
                     apply: (dispatch: CBTForceUnitCommandDispatch) => this.applyPilotHits(force, snapshot.instanceId, 1, dispatch),
                 });
+            case 'front-side-weapon':
+            case 'broadside-weapon':
+            case 'aft-side-weapon':
             case 'weapon': {
-                const chosen = chooseDestroyedWeapon(locationWeapons(snapshot, location, perspective));
-                if (!chosen) return none(['No weapon in this location: no effect']);
-                const hit = weaponCriticalHit(snapshot, chosen.weapon, target);
+                const arc = type === 'broadside-weapon'
+                    ? group.arc === 'left' ? 'Left Broadside' : 'Right Broadside'
+                    : location.code;
+                const hit = chooseAeroWeaponHit(snapshot, arc, target);
+                if (!hit) return none([`No weapon in ${arc}: no effect`]);
                 // A destroyed weapon that can explode is an ammunition explosion where it is mounted (TW p.240): it
                 // costs structural integrity (TW p.161) and 1 pilot hit (TW p.41)
-                const si = hit.destroyed && chosen.weapon.explosionDamage > 0
+                const si = hit.explosions.length > 0
                     ? [...snapshot.index.locations.values()].find(candidate => candidate.code === 'SI')
                     : undefined;
-                const siDamage = si === undefined ? 0 : Math.min(
-                    aeroExplosionStructuralIntegrityDamage(chosen.weapon.explosionDamage, snapshot.entity.ammoCaseProtection(
-                        location.code, mount => snapshot.query.componentStatus(asComponentId(mount.mountId), perspective) === 'available')),
-                    snapshot.query.remainingInternal(si.id, perspective));
+                const protection = si && snapshot.entity.ammoCaseProtection(arc,
+                    mount => snapshot.query.componentStatus(asComponentId(mount.mountId), perspective) === 'available');
+                const siDamage = si === undefined ? 0 : Math.min(hit.explosions.reduce((sum, damage) =>
+                    sum + aeroExplosionStructuralIntegrityDamage(damage, protection ?? null), 0),
+                snapshot.query.remainingInternal(si.id, perspective));
                 return Object.freeze({
                     description,
                     effects: Object.freeze([
-                        `1D6 ${chosen.choice}: the ${chosen.choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`,
+                        `1D6 ${hit.choice}: the ${hit.choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`,
                         ...(si === undefined ? [] : [`It explodes: ${siDamage} structural integrity damage, 1 pilot hit`]),
                     ]),
                     apply: async (dispatch: CBTForceUnitCommandDispatch) => await dispatchAll(dispatch, [
@@ -645,13 +671,18 @@ export class NonMekCriticalAutomationService {
                 return { description, effects: [`${lost} heat sink${lost === 1 ? '' : 's'} destroyed`],
                     apply: dispatch => dispatchAll(dispatch, [{ type: 'damage-track', damageTrackId: id, amount: lost, target, timestamp }]) };
             }
+            case 'grav-deck':
             case 'door': {
-                const doors = [...snapshot.index.damageTracks.values()].filter(track => track.system === 'bay-door')
+                const system = type === 'door' ? 'bay-door' : 'grav-deck';
+                const working = [...snapshot.index.damageTracks.values()].filter(track => track.system === system)
                     .flatMap(track => Array<typeof track>(Math.max(0, track.maximumHits - trackHits(snapshot, track.id, perspective))).fill(track));
-                if (doors.length === 0) return none(['No operational bay door remains']);
-                const door = doors[Math.floor(Math.random() * doors.length)]!;
-                return { description, effects: [`${systemDamageStageCaption(snapshot.entity, door)} lost one door`],
-                    apply: dispatch => dispatchAll(dispatch, [{ type: 'damage-track', damageTrackId: door.id, amount: 1, target, timestamp }]) };
+                if (working.length === 0) return none([type === 'door' ? 'No operational bay door remains' : 'No operational grav deck remains']);
+                const track = working[Math.floor(Math.random() * working.length)]!;
+                const effect = type === 'door' ? `${systemDamageStageCaption(snapshot.entity, track)} lost one door`
+                    : `Grav deck #${track.scope} is inoperative`;
+                return { description, effects: [effect], apply: dispatch => dispatchAll(dispatch, [
+                    { type: 'damage-track', damageTrackId: track.id, amount: 1, target, timestamp },
+                ]) };
             }
             case 'cargo': {
                 const si = [...snapshot.index.locations.values()].find(row => row.code === 'SI');
@@ -765,8 +796,12 @@ function aeroCriticalChances(
         ? armorPiercingCheck(snapshot, group, outcome) : null;
     const swarmArmor = outcome.struckArmor > 0 ? entity.armorAt(location.code).type : null;
     const swarm = swarmCriticalModifier(snapshot.ruleset, swarmArmor, group.source);
+    // TW p.239 (Texas example): 234 capital armor has a threshold of 24 capital or 234 standard points.
+    // Rounding several attacks together for armor loss must not create a critical check for any of them.
+    const threshold = outcome.capitalDamage === undefined
+        ? entity.armorDamageThreshold(location.code) : entity.getArmorValue(location.code);
     return [
-        ...(group.damage > entity.armorDamageThreshold(location.code) ? [{ reason: 'damage threshold', modifier: 0 }] : []),
+        ...(group.damage > threshold ? [{ reason: 'damage threshold', modifier: 0 }] : []),
         ...(outcome.structuralIntegrityDamage > 0 ? [{ reason: 'SI damage', modifier: 0 }] : []),
         ...(group.luckyHit ? [{ reason: 'lucky hit', modifier: 0 }] : []),
         ...(swarm === null ? [] : [{ reason: 'swarm attack', modifier: swarm }]),
@@ -775,9 +810,9 @@ function aeroCriticalChances(
 }
 
 /** TW: on 1-3 the defender picks the weapon, on 4-6 the attacker; each picks the least or most valuable (MegaMek). */
-function chooseDestroyedWeapon(weapons: ReturnType<typeof locationWeapons>) {
-    const intact = weapons.filter(weapon => weapon.status !== 'destroyed').sort((left, right) => left.bv - right.bv);
-    if (intact.length === 0) return null;
+function chooseDestroyedWeapon<T extends { readonly bv: number }>(intact: T[]) {
+    if (!intact.length) return null;
+    intact.sort((left, right) => left.bv - right.bv);
     const choice = rollD6();
     return Object.freeze({ choice, weapon: (choice <= 3 ? intact[0] : intact[intact.length - 1])! });
 }
@@ -884,7 +919,7 @@ function vehicleCriticalFacts(
             !snapshot.query.crewState(positionId).isDeathCommitted()),
         driverHit: hit(vtol ? 'pilot' : 'driver'),
         commanderHit: hit(vtol ? 'copilot' : 'commander'),
-        weaponStatuses: Object.freeze(locationWeapons(snapshot, location, perspective).map(weapon => weapon.status)),
+        weaponStatuses: Object.freeze(locationWeapons(snapshot, location.code, perspective).map(weapon => weapon.status)),
         stabilizerHit: hit('stabilizer', undefined, location.code),
         sensorHits,
         engineHit: hit('engine', 1),
@@ -915,11 +950,36 @@ function weaponCriticalHit(
     });
 }
 
-function locationWeapons(snapshot: CBTNonMekUnitSnapshot, location: CBTRuntimeLocation, perspective: RuntimeStatePerspective) {
+/** TW p.240: a capital vessel loses a bay in the indicated arc, including every intact member of that bay. */
+function chooseAeroWeaponHit(snapshot: CBTNonMekUnitSnapshot, arc: string, target: Target) {
+    const intact = locationWeapons(snapshot, arc, perspectiveOf(target)).filter(weapon => weapon.status !== 'destroyed');
+    if (!isCapitalAeroVessel(snapshot.entity)) {
+        const chosen = chooseDestroyedWeapon(intact);
+        if (!chosen) return null;
+        const hit = weaponCriticalHit(snapshot, chosen.weapon, target);
+        return { ...hit, choice: chosen.choice,
+            explosions: hit.destroyed && chosen.weapon.explosionDamage > 0 ? [chosen.weapon.explosionDamage] : [] };
+    }
+    const byId = new Map(intact.map(weapon => [weapon.componentId, weapon]));
+    const chosen = chooseDestroyedWeapon(nonMekWeaponAttackGroups(snapshot.entity, snapshot.index, snapshot.state).flatMap(bay => {
+        const members = bay.memberIds.flatMap(id => byId.get(id) ?? []);
+        return members.length ? [{ members, name: bay.label, bv: members.reduce((sum, member) => sum + member.bv, 0) }] : [];
+    }));
+    if (!chosen) return null;
+    const { members, name } = chosen.weapon;
+    return {
+        choice: chosen.choice,
+        effect: `${arc} ${name} is destroyed`,
+        command: { type: 'set-component-statuses', componentIds: members.map(member => member.componentId), status: 'destroyed', target } as const,
+        explosions: members.flatMap(member => member.explosionDamage > 0 ? [member.explosionDamage] : []),
+    };
+}
+
+function locationWeapons(snapshot: CBTNonMekUnitSnapshot, code: string, perspective: RuntimeStatePerspective) {
     const rules = gameRulesFor(snapshot.ruleset);
     return [...snapshot.index.components.values()].flatMap(component => {
         const equipment = component.mount.equipment;
-        if (!(equipment instanceof WeaponEquipment) || !component.mount.getOccupiedLocations().includes(location.code)) return [];
+        if (!(equipment instanceof WeaponEquipment) || !component.mount.getOccupiedLocations().includes(code)) return [];
         return [Object.freeze({
             componentId: component.id as ComponentId,
             name: equipment.name,

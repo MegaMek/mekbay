@@ -3,12 +3,14 @@
 
 import type { CaseEquipmentKind } from '../case-equipment.model';
 import type { BaseEntity } from '../entity/base-entity';
+import { isCapitalAeroVessel } from '../entity/utils/entity-type-guards';
 import type { NonMekHitArc } from '../runtime/non-mek-hit-location';
 
-/** The critical damage a hit-location result threatens (TW p.237 Aerospace Units Hit Location Table). */
+/** The critical damage a hit-location result threatens (TW p.237, SO:AA p.83). */
 export type AeroCriticalType =
     | 'weapon' | 'sensors' | 'heat-sink' | 'avionics' | 'control' | 'fcs' | 'gear' | 'fuel' | 'engine'
-    | 'crew' | 'bomb' | 'life-support' | 'thruster' | 'door' | 'cargo' | 'docking-collar' | 'kf-boom';
+    | 'crew' | 'bomb' | 'life-support' | 'thruster' | 'door' | 'cargo' | 'docking-collar' | 'kf-boom'
+    | 'cic' | 'kf-drive' | 'grav-deck' | 'front-side-weapon' | 'broadside-weapon' | 'aft-side-weapon';
 
 type Column = 'nose' | 'aft' | 'side';
 
@@ -25,10 +27,20 @@ const SMALL_CRAFT_CRITICALS: Readonly<Record<Column, readonly AeroCriticalType[]
     side: ['weapon', 'fcs', 'sensors', 'thruster', 'cargo', 'weapon', 'door', 'thruster', 'avionics', 'engine', 'weapon'],
 };
 
+/** SO:AA p.83. A side 7 strikes aft-side armor but threatens a broadside bay. */
+const CAPITAL_CRITICALS: Readonly<Record<Column, readonly AeroCriticalType[]>> = {
+    nose: ['life-support', 'control', 'weapon', 'thruster', 'cic', 'weapon', 'sensors', 'thruster', 'weapon', 'crew', 'kf-drive'],
+    aft: ['fuel', 'avionics', 'weapon', 'thruster', 'engine', 'weapon', 'engine', 'thruster', 'weapon', 'control', 'kf-drive'],
+    side: ['avionics', 'sensors', 'front-side-weapon', 'docking-collar', 'kf-drive', 'broadside-weapon', 'grav-deck',
+        'door', 'aft-side-weapon', 'cargo', 'engine'],
+};
+
 export const AERO_CRITICAL_LABELS: Readonly<Record<AeroCriticalType, string>> = {
     weapon: 'Weapon', sensors: 'Sensors', 'heat-sink': 'Heat Sink', avionics: 'Avionics', control: 'Control',
     fcs: 'FCS', gear: 'Gear', fuel: 'Fuel', engine: 'Engine', crew: 'Crew', bomb: 'Bomb', 'life-support': 'Life Support',
     thruster: 'Thruster', door: 'Door', cargo: 'Cargo', 'docking-collar': 'Docking Collar', 'kf-boom': 'K-F Boom',
+    cic: 'CIC', 'kf-drive': 'K-F Drive', 'grav-deck': 'Grav Deck', 'front-side-weapon': 'Front Side Weapon',
+    'broadside-weapon': 'Broadside Weapon', 'aft-side-weapon': 'Aft-Side Weapon',
 };
 
 /**
@@ -40,18 +52,14 @@ export function aeroExplosionStructuralIntegrityDamage(rawDamage: number, protec
     return protection === 'case-ii' ? 1 : Math.max(1, Math.floor(rawDamage / (protection !== null ? 20 : 10)));
 }
 
-/** A possible critical takes effect on 8 or more (TW p.238, standard-scale armor). */
+/** Ordinary aerospace critical checks use 8+ (TW p.238, SO:AA p.82). */
 export const AERO_CRITICAL_TARGET = 8;
 
-/**
- * The critical damage one hit-location roll threatens on fighters and on DropShips and small craft. Capital
- * ships use the StratOps tables, which are not covered here.
- */
+/** The critical damage threatened by the same 2D6 roll that selected the armor facing. */
 export function aeroCriticalType(entity: BaseEntity, arc: NonMekHitArc, roll: number): AeroCriticalType | undefined {
-    if (['JumpShip', 'WarShip', 'SpaceStation'].includes(entity.entityType)) return undefined;
-    const table = entity.entityType === 'SmallCraft' || entity.entityType === 'DropShip'
-        ? SMALL_CRAFT_CRITICALS
-        : FIGHTER_CRITICALS;
+    const table = isCapitalAeroVessel(entity) ? CAPITAL_CRITICALS
+        : entity.entityType === 'SmallCraft' || entity.entityType === 'DropShip' ? SMALL_CRAFT_CRITICALS
+            : FIGHTER_CRITICALS;
     if (table === FIGHTER_CRITICALS && (arc === 'above' || arc === 'below') && roll === 8) return 'weapon';
     return table[arc === 'front' ? 'nose' : arc === 'rear' ? 'aft' : 'side'][roll - 2];
 }

@@ -13,13 +13,11 @@ const SYSTEM_LAYOUT_NAMES: Readonly<Record<SystemDamageKind, string>> = Object.f
     'landing-gear': 'landing_gear_hit', 'life-support': 'life_support_hit', motive: 'motive_system_hit',
     'hull-breach': 'hull_breach', 'turret-jam': 'turret_jam', 'turret-jam-cleared': 'turret_jam_cleared', 'turret-lock': 'turret_locked', stabilizer: 'stabilizer_hit', 'flight-stabilizer': 'flight_stabilizer_hit',
     rotor: 'rotor', head: 'head_hit', torso: 'torso_hit', 'left-arm': 'la_hit', 'right-arm': 'ra_hit',
-    legs: 'legs_hit', 'main-gun': 'gun_hit', 'heat-sink': 'heat_sink_hit', 'bay-door': 'bay_door_hit',
+    legs: 'legs_hit', 'main-gun': 'gun_hit', 'heat-sink': 'heat_sink_hit', 'bay-door': 'bay_door_hit', 'grav-deck': 'grav_deck_hit',
 });
 
 /** Explicit bindings to existing authored layout elements; never used by game rules. */
-export function systemDamagePresentation(entity: BaseEntity, track: SystemDamageDefinition): Readonly<{
-    sheetId: string; label: string; visibleHitPips?: number;
-}> {
+export function systemDamageSheetId(track: Pick<SystemDamageDefinition, 'system' | 'stage' | 'scope'>): string {
     let suffix = track.stage === undefined ? '' : `_${track.stage}`;
     if (track.scope !== undefined) {
         const location = ({ Front: 'front', Rear: 'rear', Left: 'left', Right: 'right',
@@ -29,7 +27,13 @@ export function systemDamagePresentation(entity: BaseEntity, track: SystemDamage
             ? track.scope === 'Front Turret' ? '_f' : track.scope === 'Rear Turret' ? '_r' : ''
             : `_${location ?? track.scope}`;
     }
-    const sheetId = `${SYSTEM_LAYOUT_NAMES[track.system]}${suffix}`;
+    return `${SYSTEM_LAYOUT_NAMES[track.system]}${suffix}`;
+}
+
+export function systemDamagePresentation(entity: BaseEntity, track: SystemDamageDefinition): Readonly<{
+    sheetId: string; label: string; visibleHitPips?: number;
+}> {
+    const sheetId = systemDamageSheetId(track);
     if (track.system === 'bay-door') {
         return Object.freeze({ sheetId, label: `${systemDamageStageCaption(entity, track)} doors` });
     }

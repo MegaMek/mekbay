@@ -14,7 +14,7 @@ import type { CBTRuntimeArmorFace, CBTUnitRuntimeIndex } from './cbt-unit-runtim
 import type { AeroCriticalType } from '../rules/aero-critical-rules';
 import { getMekLocationParent, getTopologyFor, isMekLegLocation, MEK_TORSO_LOCATIONS } from '../entity/types/mek';
 import { structureConstructionKind } from '../construction-equipment.model';
-import { isMekEntity, isProtoMekEntity } from '../entity/utils/entity-type-guards';
+import { isCapitalAeroVessel, isMekEntity, isProtoMekEntity } from '../entity/utils/entity-type-guards';
 import type { CBTForceMember } from '../force-member.model';
 import type { HitTable } from '../rules/physical-attack-rules';
 import { damageGroups, PLATOON_DAMAGE_GROUP, type HitLocationDice, type TwoDice } from '../rules/weapon-attack-resolution';
@@ -495,10 +495,26 @@ export interface AttackDamageLedger {
     readonly armor: Map<ArmorFaceId, number>;
     readonly internal: Map<LocationId, number>;
     readonly modular: Map<LocationId, number>;
+    readonly standardDamage: Map<LocationId, number>;
 }
 
 export function attackDamageLedger(from?: AttackDamageLedger): AttackDamageLedger {
-    return { armor: new Map(from?.armor), internal: new Map(from?.internal), modular: new Map(from?.modular) };
+    return { armor: new Map(from?.armor), internal: new Map(from?.internal), modular: new Map(from?.modular),
+        standardDamage: new Map(from?.standardDamage) };
+}
+
+/**
+ * TW p.238: one attacker rounds its standard damage once per capital facing. Apply the increase in the
+ * rounded total so each group keeps its own hit location, critical result and order. Other hits need no conversion.
+ */
+export function standardHitOnCapitalArmor(
+    entity: BaseEntity, source: DamageSource, totals: Map<LocationId, number>, location: LocationId, damage: number,
+): number | undefined {
+    if (source.kind !== 'weapon' || source.capitalScale || !isCapitalAeroVessel(entity)) return undefined;
+    const previous = totals.get(location) ?? 0;
+    const total = previous + damage;
+    totals.set(location, total);
+    return Math.round(total / 10) - Math.round(previous / 10);
 }
 
 /** Modular armor points left on a Mek location's panels, which take a hit before the location's armor. */
@@ -546,9 +562,10 @@ export function attackDamagePreview(
         const face = struckArmorFace(snapshot.index, struck.id, rear(struck));
         if (!face) return damage;
         const armorOf = (faceId: ArmorFaceId) => ledger.armor.get(faceId) ?? snapshot.query.remainingArmor(faceId, 'preview');
-        const dealt = rifle
+        const raw = rifle
             ? rifleHitDamage(snapshot.ruleset, damage, { entity: snapshot.entity, location: struck.code, armor: armorOf(face.id) })
             : damage;
+        const dealt = standardHitOnCapitalArmor(snapshot.entity, source, ledger.standardDamage, struck.id, raw) ?? raw;
         const topology = location?.kind === 'mek' ? getTopologyFor(sections.map(section => section.code)) : undefined;
         // When a hit destroys a ProtoMek limb, later damage to it reaches the torso.
         const protoTorso = isProtoMekEntity(snapshot.entity) ? sections.find(section => section.code === 'Torso') : undefined;

@@ -4,7 +4,7 @@
 import type { BaseEntity } from '../entity/base-entity';
 import type { EntityTransportBay } from '../entity/types/transport';
 import { asSystemDamageTrackId,type SystemDamageTrackId } from '../entity/entity-identifiers';
-import { isAeroEntity,isProtoMekEntity,isVehicleEntity } from '../entity/utils/entity-type-guards';
+import { isAeroEntity, isCapitalAeroVessel, isProtoMekEntity, isVehicleEntity } from '../entity/utils/entity-type-guards';
 
 export type SystemDamageKind =
     | 'commander' | 'driver' | 'pilot' | 'copilot' | 'engine' | 'sensors'
@@ -12,7 +12,7 @@ export type SystemDamageKind =
     | 'docking-collar' | 'kf-boom' | 'left-thruster' | 'right-thruster'
     | 'landing-gear' | 'life-support' | 'motive' | 'turret-lock' | 'turret-jam' | 'turret-jam-cleared' | 'hull-breach' | 'stabilizer'
     | 'flight-stabilizer' | 'rotor' | 'head' | 'torso' | 'left-arm' | 'right-arm'
-    | 'legs' | 'main-gun' | 'heat-sink' | 'bay-door';
+    | 'legs' | 'main-gun' | 'heat-sink' | 'bay-door' | 'grav-deck';
 
 /** Independently authored system damage; Mek system damage remains slot-backed. */
 export interface SystemDamageDefinition {
@@ -20,7 +20,7 @@ export interface SystemDamageDefinition {
     readonly system: SystemDamageKind;
     /** A selected damage stage, not an index into a rendered pip array. */
     readonly stage?: number;
-    /** Canonical construction location, where the system is location-scoped. */
+    /** Construction location, transport bay id or grav deck number for independently hit systems. */
     readonly scope?: string;
     readonly maximumHits: number;
     readonly motiveLevel?: number;
@@ -80,13 +80,14 @@ export function systemDamageDefinitions(entity: BaseEntity): readonly SystemDama
         ]);
     }
     if (isAeroEntity(entity)) {
-        const capital = ['JumpShip', 'WarShip', 'SpaceStation'].includes(entity.entityType);
+        const capital = isCapitalAeroVessel(entity);
         const large = capital || ['SmallCraft', 'DropShip'].includes(entity.entityType);
         const sinks = entity.engineHeatSinks();
         return Object.freeze([
             ...(sinks > 0 ? [{ ...definition('heat-sink'), maximumHits: sinks }] : []),
             ...entity.transporters().flatMap(bay => bay.kind === 'bay' && bay.doors > 0
                 ? [{ ...definition('bay-door', undefined, bay.id), maximumHits: bay.doors }] : []),
+            ...(capital ? entity.gravDecks().map((_, index) => definition('grav-deck', undefined, String(index + 1))) : []),
             ...stages('avionics', 3), ...stages(capital ? 'combat-information' : 'fire-control', 3),
             ...stages('sensors', 3), ...stages('engine', large ? 6 : 3),
             definition('life-support', 1), definition('fuel-tank', 1),

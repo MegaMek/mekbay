@@ -4,6 +4,7 @@
 import type { BaseEntity } from '../entity/base-entity';
 import {
     isAeroEntity,
+    isCapitalAeroVessel,
     isProtoMekEntity,
     isVehicleEntity,
 } from '../entity/utils/entity-type-guards';
@@ -31,14 +32,14 @@ const FRONT_BACK_ARCS: readonly NonMekHitArc[] = ['front', 'right', 'rear', 'lef
 const SIX_ARCS: readonly NonMekHitArc[] = ['front', 'front-right', 'rear-right', 'rear', 'rear-left', 'front-left'];
 
 export function nonMekHitArcs(entity: BaseEntity): readonly NonMekHitArc[] {
-    if (isAeroEntity(entity) && !['JumpShip', 'WarShip', 'SpaceStation'].includes(entity.entityType)) {
+    if (isAeroEntity(entity) && !isCapitalAeroVessel(entity)) {
         return [...FRONT_BACK_ARCS, 'above', 'below'];
     }
     return isVehicleEntity(entity) && entity.locationOrder.includes('Front Left')
         ? SIX_ARCS : FRONT_BACK_ARCS;
 }
 
-/** Normal attacks, using MegaMek's Tank/VTOL/ProtoMek/Aero/SmallCraft/Jumpship rollHitLocation tables. */
+/** Normal attacks, including the capital vessel facings from SO:AA p.83. */
 export function resolveNonMekHitLocation(
     entity: BaseEntity,
     snapshot: NonMekRecordSheetSnapshot,
@@ -102,7 +103,8 @@ export function resolveNonMekHitLocation(
                 ?? entity.componentLocationLabel(code) } : null;
         }
     } else if (isAeroEntity(entity)) {
-        const capital = ['JumpShip', 'WarShip', 'SpaceStation'].includes(entity.entityType);
+        const capital = isCapitalAeroVessel(entity);
+        if (capital && !FRONT_BACK_ARCS.includes(arc)) return null;
         const smallCraft = entity.entityType === 'SmallCraft' || entity.entityType === 'DropShip';
         const left = capital ? 'FLS' : smallCraft ? 'Left Side' : 'Left Wing';
         const right = capital ? 'FRS' : smallCraft ? 'Right Side' : 'Right Wing';

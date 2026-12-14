@@ -5,7 +5,7 @@ import { aeroValueColumns, fitAeroValueColumns } from './aero-inventory-columns'
 import { RECORD_SHEET_FONT } from '../record-sheet-typography';
 import { measureSvgTextCanvas } from '../../svg-text.util';
 import type { SystemDamageKind } from '../../../models/rules/system-damage-rules';
-import { systemDamageControls } from '../../../models/runtime/system-damage-presentation';
+import { systemDamageControls, systemDamageSheetId } from '../../../models/runtime/system-damage-presentation';
 
 import { isMobileHpgEquipment } from '../../../models/aerospace-support-equipment.model';
 import { isApolloEquipment } from '../../../models/apollo-mode.model';
@@ -17,7 +17,7 @@ import { SmallCraftEntity } from '../../../models/entity/entities/aero/small-cra
 import { JumpShipEntity } from '../../../models/entity/entities/largecraft/jumpship-entity';
 import type { EntityMountedEquipment, EntityMountedWeapon } from '../../../models/entity/types';
 import { heatSinkTypeDissipation } from '../../../models/entity/types';
-import { isAeroEntity } from '../../../models/entity/utils/entity-type-guards';
+import { isAeroEntity, isCapitalAeroVessel } from '../../../models/entity/utils/entity-type-guards';
 import { AmmoEquipment, MiscEquipment, ammoMatchesWeapon } from '../../../models/equipment.model';
 import { isPrintableLargeCraftMisc, largeCraftMiscFeatureName } from '../../../models/entity/utils/large-craft-features';
 import {
@@ -101,12 +101,6 @@ createLargeAeroReverseMovementCompassArt,
 createLargeAeroVelocityRecordArt,
 } from './large-aero-reverse-reference-art';
 import type { RecordSheetLayout,RecordSheetLayoutRequest } from './record-sheet-layout';
-
-function isCapitalAeroVessel(entity: AeroEntity): boolean {
-    return entity.entityType === 'JumpShip'
-        || entity.entityType === 'WarShip'
-        || entity.entityType === 'SpaceStation';
-}
 
 /** Shared bay tables, reverse-page planning and vessel composition for DropShips and capital ships. */
 export abstract class LargeAeroRecordSheetLayout implements RecordSheetLayout {
@@ -656,11 +650,12 @@ function drawGravDecks(
     gravDecks.forEach((diameter, index) => {
         const column = index >= rows ? 1 : 0;
         const row = column === 0 ? index : index - rows;
-        addText(group, `Grav Deck #${index + 1}: ${formatWholeNumber(diameter)}-meters`,
+        const label = addText(group, `Grav Deck #${index + 1}: ${formatWholeNumber(diameter)}-meters`,
             x(column === 0 ? columns.sectionX : columns.gravDeckSecondColumnX),
             y(startY + rowStep * (row + 1)), {
-                size: font(textSize), maxWidth: x(columns.gravDeckColumnWidth),
+                class: 'critLoc', size: font(textSize), maxWidth: x(columns.gravDeckColumnWidth),
             });
+        label.setAttribute('critId', systemDamageSheetId({ system: 'grav-deck', scope: String(index + 1) }));
     });
     return startY + rowStep * (rows + 2);
 }
