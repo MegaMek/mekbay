@@ -34,7 +34,7 @@ import {
     resolveCriticalHitRollResultEffects,
     resolveASAbilityEffects,
 } from '../utils/as-ability-effect-engine.util';
-import { isAerospace, isAerospaceMovementMode, isGroundMovementMode } from '../utils/as-common.util';
+import { isAerospace, isAerospaceMovementMode, isGroundMovementMode, normalizedASMovement } from '../utils/as-common.util';
 import {
     resolveAlphaStrikeTagEcmCapabilitySummary,
     type UnitTagEcmCapabilitySummary,
@@ -755,18 +755,9 @@ export class ASForceUnit implements ForceUnit {
         effectMode: ASAbilityEffectMode = 'committed',
         isShutdown: boolean = false,
     ): { [mode: string]: number } {
-        const mvm = this.unit.as.MVm;
-        if (!mvm) return {};
-
-        const entries = Object.entries(mvm);
+        if (!this.unit.as.MVm) return {};
+        const entries = Object.entries(normalizedASMovement(this.unit.as));
         if (entries.length === 0) return {};
-
-        // Normalize: ensure ground movement ('') exists when only jump is present
-        if (mvm[''] === undefined && mvm['j'] !== undefined) {
-            if (this.unit.as.TP === 'BM' || (entries.length === 1 && entries[0][0] === 'j')) {
-                entries.unshift(['', mvm['j']]);
-            }
-        }
 
         // Build result with '' first if present
         const result: { [mode: string]: number } = {};

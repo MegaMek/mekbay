@@ -8,7 +8,8 @@ import type { BaseEntity } from '../../models/entity/base-entity';
 import { isEcmEquipment } from '../../models/ecm-mode.model';
 import { isBapEquipment } from '../../models/bap-equipment.model';
 import { CBT_WEIGHT_CLASS_ORDINALS, type UnitSummary } from '../../models/unit-summary.model';
-import { isGroundMovementMode } from '../as-common.util';
+import { isGroundMovementMode, normalizedASMovement } from '../as-common.util';
+import { parseASDamageValue } from '../as-damage.util';
 import type { UnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 
 const CBT_LIGHT_WEIGHT_CLASS = CBT_WEIGHT_CLASS_ORDINALS.get('Light') ?? 1;
@@ -88,11 +89,10 @@ export function formationUnitTechBaseFacts(unit: FormationUnitLike): Readonly<{
 }
 
 function asGetMaxGroundMove(unit: UnitSummary): number {
-    const movementModes = unit.as?.MVm;
-    if (!movementModes) return 0;
+    if (!unit.as?.MVm) return 0;
 
     let maxMove = 0;
-    for (const [mode, value] of Object.entries(movementModes)) {
+    for (const [mode, value] of Object.entries(normalizedASMovement(unit.as))) {
         if (!isGroundMovementMode(mode)) continue;
         if (value > maxMove) maxMove = value;
     }
@@ -124,6 +124,8 @@ export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSyst
     const gunnerySkill = forceUnit.gunnerySkill?.();
     const asGroundMove = summary ? asGetMaxGroundMove(summary) : 0;
     const asJumpMove = summary?.as?.MVm?.['j'] ?? 0;
+    // A freshly rebuilt card has the printed ratings but no numeric search fields.
+    const asDamage = summary?.as?.dmg;
     const rangedWeapons = classic ? entity?.rangedWeapons() ?? [] : [];
     const weapons = !classic ? [] : entity
         ? rangedWeapons.map(mount => Object.freeze({
@@ -157,9 +159,9 @@ export function compileFormationUnitFacts(forceUnit: FormationUnitLike, gameSyst
         asGroundMove,
         asJumpMove,
         asAnyGroundOrJumpMove: Math.max(asGroundMove, asJumpMove),
-        asShortDamage: summary?.as?.dmg?._dmgS ?? 0,
-        asMediumDamage: summary?.as?.dmg?._dmgM ?? 0,
-        asLongDamage: summary?.as?.dmg?._dmgL ?? 0,
+        asShortDamage: asDamage?._dmgS ?? parseASDamageValue(asDamage?.dmgS) ?? 0,
+        asMediumDamage: asDamage?._dmgM ?? parseASDamageValue(asDamage?.dmgM) ?? 0,
+        asLongDamage: asDamage?._dmgL ?? parseASDamageValue(asDamage?.dmgL) ?? 0,
         asSpecials: summary?.as?.specials ?? [],
         cbtArmor: !classic ? 0 : entity
             ? entity.damageLocations().reduce((total, location) =>

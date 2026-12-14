@@ -20,6 +20,7 @@ import {
   type UnitBucketStats,
   type UnitStatKey,
 } from '../models/unit-statistics';
+import { normalizedASMovement } from '../utils/as-common.util';
 import { parseASDamageValue } from '../utils/as-damage.util';
 import {
   AS_MOVEMENT_MODE_DISPLAY_NAMES,
@@ -430,12 +431,7 @@ export class UnitSearchIndexService {
         unit.as.dmg._dmgM = parseASDamageValue(unit.as.dmg.dmgM) ?? undefined;
         unit.as.dmg._dmgL = parseASDamageValue(unit.as.dmg.dmgL) ?? undefined;
         unit.as.dmg._dmgE = parseASDamageValue(unit.as.dmg.dmgE) ?? undefined;
-        if (unit.as.MVm['j'] !== undefined && unit.as.MVm[''] === undefined) {
-          const mvmKeys = Object.keys(unit.as.MVm);
-          if (unit.as.TP === 'BM' || (mvmKeys.length === 1 && mvmKeys[0] === 'j')) {
-            unit.as.MVm = { '': unit.as.MVm['j'], ...unit.as.MVm };
-          }
-        }
+        unit.as.MVm = normalizedASMovement(unit.as);
       }
 
       // Custom designs participate in search, but never influence reference

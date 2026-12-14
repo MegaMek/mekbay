@@ -2,7 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Author: Drake
 
-import type { ASUnitTypeCode, UnitSummary } from '../models/unit-summary.model';
+import type { AlphaStrikeUnitStats, ASUnitTypeCode, UnitSummary } from '../models/unit-summary.model';
+
+/** A single jump rating also represents ground Move. A BattleMech may list other modes alongside it. */
+export function normalizedASMovement({ TP, MVm }: AlphaStrikeUnitStats): Record<string, number> {
+    if (MVm[''] === undefined && MVm['j'] !== undefined && (TP === 'BM' || Object.keys(MVm).length === 1)) {
+        return { '': MVm['j'], ...MVm };
+    }
+    return MVm;
+}
 
 /** Station-keeping ratings are stored in tenths. WarShips have thrust with an empty movement code. */
 export function asThrustPoints(value: number, mode: string, type?: ASUnitTypeCode): number | undefined {

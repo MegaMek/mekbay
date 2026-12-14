@@ -104,6 +104,32 @@ describe('FormationSolver', () => {
         expect(FormationSolver.evaluateDefinition(definition('anti-mech-lance'), invalidUnits, GameSystem.AS)?.valid).toBeFalse();
     });
 
+    it('checks Assault and Direct Fire Stars from card values rebuilt by Unit Details', () => {
+        const star = ([
+            ['Kodiak', 'Brawler', 4, 9, '7', '1'],
+            ['Behemoth 2', 'Juggernaut', 4, 10, '5', '3'],
+            ['Viper', 'Skirmisher', 3, 7, '4', '3'],
+            ['Thunder Stallion', 'Missile Boat', 4, 9, '5', '4'],
+            ['Atlas C', 'Juggernaut', 4, 10, '6', '2'],
+        ] as const).map(([name, role, SZ, Arm, dmgM, dmgL]) => createForceUnit(
+            createUnit(name, { role, as: { SZ, Arm, dmg: { dmgM, dmgL } } }),
+            GameSystem.AS, { faction: CLAN_FACTION },
+        ));
+
+        expect(FormationSolver.evaluateDefinition(definition('assault-lance'), star, GameSystem.AS)?.valid).toBeTrue();
+        const directFire = definition('direct-fire-lance');
+        const result = FormationSolver.evaluateDefinition(directFire, star, GameSystem.AS)!;
+        expect(result.valid).toBeFalse();
+        expect(result.constraints.find(c => c.predicate === 'direct-fire-damage')?.mismatchingUnitIndexes).toEqual([0]);
+        const replacement = createForceUnit(
+            createUnit('Replacement', { as: { SZ: 3, Arm: 5, dmg: { dmgM: '2', dmgL: '2' } } }),
+            GameSystem.AS, { faction: CLAN_FACTION },
+        );
+        const revised = [replacement, ...star.slice(1)];
+        expect(FormationSolver.evaluateDefinition(directFire, revised, GameSystem.AS)?.valid).toBeTrue();
+        expect(FormationSolver.evaluateDefinition(definition('assault-lance'), revised, GameSystem.AS)?.valid).toBeTrue();
+    });
+
     it('validates flattened Anti-Air Lance parent and equipment requirements', () => {
         const validUnits = [
             createForceUnit(createUnit('Fire-1', { role: 'Missile Boat', as: { specials: ['FLK1/1/1'] } })),
