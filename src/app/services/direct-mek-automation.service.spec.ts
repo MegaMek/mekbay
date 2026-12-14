@@ -25,6 +25,7 @@ import type { AutomationReviewEvent } from '../models/automation-review.model';
 import type { SerializedCBTUnitV2 } from '../models/runtime/persistence-v2';
 import { CBTForceUnitCommandDispatcher } from '../models/runtime/cbt-force-unit-command-dispatcher';
 import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
+import { MEK_TORSO_CRIPPLING_RULE_CHECK_KEY } from '../models/runtime/mek-destruction-state-v2';
 import { mekLocationId } from '../models/entity/mek-entity-conventions';
 import { parseMtf } from '../models/entity/parsers/mtf-parser';
 import { ParseContext } from '../models/entity/parsers/parse-context';
@@ -2677,46 +2678,41 @@ describe('DirectMekAutomationService', () => {
         }));
     });
 
-    it('reviews and resolves the durable Core torso check at the phase boundary', async () => {
-        const harness = createHarness('core-2026');
-        const torso = [...harness.fixture.index.locations.values()]
-            .find(location => location.code === 'LT')!;
-        expect(harness.fixture.instance.dispatch({
-            type: 'damage-internal',
+    for (const { mode, target, status } of [
+        { mode: 'no', target: 'pending', status: 'pending' },
+        { mode: 'yes', target: 'pending', status: 'success' },
+        { mode: 'ask', target: 'committed', status: 'failed' },
+    ] as const) {
+        it(`closes the phase after right torso and arm loss with Core piloting checks set to ${mode}`, async () => {
+            const harness = createHarness('core-2026');
+            const { instance } = harness.fixture;
+            const torso = mekLocationId('RT')!;
+            automationModes['pilotSkillCheck'] = mode;
+            if (mode === 'no') resolveChecksAutomation.and.resolveTo([]);
+            else spyOn(Math, 'random').and.returnValue(d6Random(status === 'success' ? 6 : 1));
+            expect(instance.dispatch({
+                type: 'damage-internal', locationId: torso, amount: instance.query().remainingInternal(torso), target,
+            }).changed).toBeTrue();
+            expect(instance.query().hasPendingPhaseChanges()).toBeTrue();
 
-            locationId: torso.id,
-            amount: torso.internalPoints,
-            target: 'committed',
-        }).accepted).toBeTrue();
-        spyOn(Math, 'random').and.returnValue(0);
-        const command: CBTUnitCommand = {
-            type: 'end-phase',
+            const prepared = await service.prepareCommand(harness.force, harness.instanceId, { type: 'end-phase' });
+            const settled = await service.settleBeforeCommand(harness.force, harness.instanceId, prepared, harness.dispatch);
+            expect(settled).not.toBeNull();
+            expect(instance.dispatch(settled!.command).accepted).toBeTrue();
 
-        };
-
-        const prepared = await service.prepareCommand(
-            harness.force,
-            harness.instanceId,
-            command,
-        );
-        const settled = await service.settleBeforeCommand(
-            harness.force,
-            harness.instanceId,
-            prepared,
-            harness.dispatch,
-        );
-        expect(settled).not.toBeNull();
-        const result = harness.fixture.instance.dispatch(settled!.command);
-        expect(result.accepted).toBeTrue();
-
-        expect(harness.fixture.instance.query().hasCondition('crippled')).toBeTrue();
-        const events = resolveChecksAutomation.calls.allArgs()
-            .filter(args => args[0] === 'pilotSkillCheck')
-            .flatMap(args => args[1] as readonly { readonly label: string }[]);
-        expect(events).toContain(jasmine.objectContaining({
-            label: 'Crippling Destruction Check',
-        }));
-    });
+            const query = instance.query();
+            expect(query.locationStatus(torso)).toBe('destroyed');
+            expect(query.locationStatus(mekLocationId('RA')!)).toBe('destroyed');
+            expect(query.hasPendingCombat()).toBeFalse();
+            expect(query.hasPendingPhaseChanges()).toBeFalse();
+            expect(query.mekRuleCheck(MEK_TORSO_CRIPPLING_RULE_CHECK_KEY)?.status).toBe(status);
+            expect(query.hasCondition('crippled')).toBe(status === 'failed');
+            const events = resolveChecksAutomation.calls.allArgs()
+                .filter(args => args[0] === 'pilotSkillCheck')
+                .flatMap(args => args[1] as readonly { readonly label: string }[]);
+            expect(events).toContain(jasmine.objectContaining({ label: 'Crippling Destruction Check' }));
+        });
+    }
 
     it('skips a destroyed-location critical chance when no explosive slot remains', async () => {
         const harness = createHarness();

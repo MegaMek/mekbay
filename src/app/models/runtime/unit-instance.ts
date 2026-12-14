@@ -4729,13 +4729,12 @@ function hasPending(pending: PendingCombatOverlay): boolean {
         || pending.locationConditions.size > 0 || (pending.outsideHeat ?? 0) > 0;
 }
 
-/** All runtime facts that require the current phase to be closed. */
+/** Torso checks survive phase changes, including when rolls are disabled. Their damage marks the phase dirty. */
 function hasPendingMekPhaseChanges(state: MekUnitRuntimeState): boolean {
     return hasPending(state.pendingCombat)
         || state.movementPsr.damageThisPhase > 0
         || state.movementPsr.checks.some(check => check.status === 'pending')
         || state.movementPsr.automaticFalls.length > 0
-        || state.ruleChecks.size > 0
         || state.turn.phaseStateChanged;
 }
 
