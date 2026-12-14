@@ -259,7 +259,7 @@ function addUnitSpecials(
     if (entity.chassisConfig === 'QuadVee') specials.add('QV');
     if (entity.isSuperHeavy()) specials.add('LG');
     if (entity.isIndustrial()) {
-      specials.add(entity.mountedCockpit().isIndustrial ? 'BFC' : 'AFC');
+      specials.add(entity.hasIndustrialAdvancedFireControl() ? 'AFC' : 'BFC');
     }
   }
   if ((entity instanceof MekEntity || entity instanceof VehicleEntity) && entity.omni()) {

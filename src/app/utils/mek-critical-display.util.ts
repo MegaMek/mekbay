@@ -7,7 +7,7 @@ import type { MekLocation } from '../models/entity/types/locations';
 import type { MekSystemType } from '../models/entity/types/mek';
 import { isCoolantPodEquipment } from '../models/runtime/component-coolant-pod';
 import { recordSheetAmmoName } from './record-sheet-ammo.util';
-import { COCKPIT_CREW_ROLES } from '../models/entity/components/cockpit-data';
+import { COCKPIT_CREW_ROLES, COCKPIT_DATA } from '../models/entity/components/cockpit-data';
 import { caseKindLabel } from '../models/case-equipment.model';
 
 /** CASE annotation shared by Mek critical-slot presentations, from the entity's CASE resolution that play uses */
@@ -110,6 +110,12 @@ export function mekSystemSlotLabel(entity: MekEntity, system: MekSystemType, loc
     const station = (entity.criticalSlotGrid().get(location as MekLocation) ?? []).slice(0, slotIndex)
         .filter(slot => slot?.type === 'system' && slot.systemType === 'Cockpit').length;
     const cockpit = entity.cockpitType();
+    // The upgrade belongs to the pilot's cockpit, even when the next slot is a command console.
+    if (station === 0 && entity.hasIndustrialAdvancedFireControl()) {
+        const name = cockpit === 'Standard' || cockpit === 'Command Console'
+            ? COCKPIT_DATA.Industrial.fullName : mekSystemLabel(system, entity);
+        return `${name} (adv. FCS)`;
+    }
     if (cockpit === 'Command Console' && station === 0) return 'Cockpit';
     if (cockpit === 'Dual' || cockpit === 'QuadVee') {
         return COCKPIT_CREW_ROLES[entity.mountedCockpit().crewType][station] ?? mekSystemLabel(system, entity);

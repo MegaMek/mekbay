@@ -193,7 +193,7 @@ export abstract class MekEntity extends BaseEntity {
       this.mountedCockpit().tech,
       this.mountedGyro().tech,
     ];
-    if (this.isIndustrial() && !this.mountedCockpit().isIndustrial) {
+    if (this.hasIndustrialAdvancedFireControl()) {
       sources.push(getIndustrialAdvancedFireControlTech());
     }
     if (this.hasFullHeadEjectionSystem()) {
@@ -334,6 +334,11 @@ export abstract class MekEntity extends BaseEntity {
   isIndustrial = computed(
     () => isIndustrialStructureEquipment(this.structureAt('CT').structure)
   );
+
+  /** TM p. 69: a non-industrial cockpit on an IndustrialMech represents the advanced fire control upgrade. */
+  hasIndustrialAdvancedFireControl(): boolean {
+    return this.isIndustrial() && !this.mountedCockpit().isIndustrial;
+  }
 
   /** An IndustrialMek mounts BattleMek armor only under experimental rules (MegaMekLab TestMek.legalArmorsFor). */
   override armorRulesLevel(armor: ArmorEquipment): ComponentTechLevel {

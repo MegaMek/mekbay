@@ -3,11 +3,39 @@
 
 import { TestBipedMekEntity, TestTripodMekEntity } from '../../../models/entity/testing/test-entities';
 import { addTestEquipment, addTestEquipmentWithFlags } from '../../../models/entity/testing/test-mounted-equipment';
-import { AmmoEquipment, ArmorEquipment, MiscEquipment, WeaponEquipment } from '../../../models/equipment.model';
+import { AmmoEquipment, ArmorEquipment, MiscEquipment, StructureEquipment, WeaponEquipment } from '../../../models/equipment.model';
 import { MountedArmor } from '../../../models/entity/components/armor';
+import { MountedStructure } from '../../../models/entity/components/structure';
 import { RecordSheetSvgGenerator } from '../record-sheet-svg-generator';
 
 describe('Mek printed equipment and movement alternatives', () => {
+    it('marks advanced fire control only on the IndustrialMech pilot cockpit, including specialized layouts', async () => {
+        const entity = new TestBipedMekEntity();
+        const sheet = () => RecordSheetSvgGenerator.generate(entity, { ruleset: 'total-warfare' });
+        const pilot = '.critSlot[data-loc="HD"][slot="2"] text';
+        expect((await sheet()).querySelector(pilot)?.textContent).toBe('Cockpit');
+
+        entity.setUniformStructure(new MountedStructure({ tonnage: 50, techBase: 'IS', structure: new StructureEquipment({
+            id: 'Industrial Structure', name: 'Industrial', type: 'structure',
+            flags: ['F_INDUSTRIAL_STRUCTURE'], structure: { typeId: 1 },
+        }) }));
+        entity.cockpitType.set('Industrial');
+        expect((await sheet()).querySelector(pilot)?.textContent).toBe('Industrial Cockpit');
+
+        entity.cockpitType.set('Standard');
+        expect((await sheet()).querySelector(pilot)?.textContent).toBe('Industrial Cockpit (adv. FCS)');
+
+        entity.cockpitType.set('Command Console');
+        const command = await sheet();
+        expect(command.querySelector(pilot)?.textContent).toBe('Industrial Cockpit (adv. FCS)');
+        expect(command.querySelector('.critSlot[data-loc="HD"][slot="3"] text')?.textContent).toBe('Command Console');
+
+        entity.cockpitType.set('Torso-Mounted');
+        const torso = await sheet();
+        expect(torso.querySelector('.critSlot[data-loc="CT"][slot="10"] text')?.textContent)
+            .toBe('Torso-Mounted Cockpit (adv. FCS)');
+    });
+
     for (const Entity of [TestBipedMekEntity, TestTripodMekEntity]) {
         it(`prints shield-limited walking and running MP by ruleset for ${Entity.name}`, async () => {
             const entity = new Entity();
