@@ -340,7 +340,9 @@ describe('PageViewerNonMekRuntimeService random hits', () => {
         [TestWarShipEntity, 'rear', [1, 1], ['POTENTIAL CRITICAL', 'FUEL']],
         [TestWarShipEntity, 'left', [3, 4], ['POTENTIAL CRITICAL', 'BROADSIDE WEAPON']],
         [TestJumpShipEntity, 'front', [6, 6], ['POTENTIAL CRITICAL', 'K-F DRIVE']],
+        [TestJumpShipEntity, 'left', [3, 4], ['POTENTIAL CRITICAL', 'AFT-SIDE WEAPON']],
         [TestSpaceStationEntity, 'front', [3, 3], ['POTENTIAL CRITICAL', 'CIC']],
+        [TestSpaceStationEntity, 'right', [3, 4], ['POTENTIAL CRITICAL', 'AFT-SIDE WEAPON']],
         [TestSpaceStationEntity, 'right', [4, 4], ['POTENTIAL CRITICAL', 'GRAV DECK']],
     ] as const) {
         it(`shows ${expected.join(' / ')} on the generated ${Family.name} sheet`, async () => {

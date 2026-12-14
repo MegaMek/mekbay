@@ -795,7 +795,7 @@ describe('NonMekCriticalAutomationService', () => {
         expect(unit.runtime.query().remainingInternal(collars)).toBe(1);
     });
 
-    it('leaves SI intact for absent drives, collars, decks and broadside bays', async () => {
+    it('leaves SI intact for absent drives, collars, decks and aft-side bays', async () => {
         const unit = capital(new TestSpaceStationEntity());
         rolls(4, 4, 4, 4, 4, 4, 4, 4);
         expect(await unit.apply([unit.hit('front', 12), unit.hit('left', 5), unit.hit('left', 8), unit.hit('left', 7)])).toBeTrue();
@@ -830,12 +830,28 @@ describe('NonMekCriticalAutomationService', () => {
         expect(unit.hits(systemDamageId('right-thruster', 2))).toBe(1);
     });
 
+    const capitalLaser = new WeaponEquipment({ id: 'TestCapitalLaser', name: 'Capital Laser', type: 'weapon',
+        weapon: { atClass: 'CAPITAL_LASER', capital: true, damage: 1, ranges: [12, 24, 40, 50], av: [1, 1, 1, 0] } });
+
+    for (const Family of [TestJumpShipEntity, TestSpaceStationEntity]) {
+        it(`hits the matching aft-side bay on a side 7 for ${Family.name}`, async () => {
+            const ship = new Family(createTestEquipmentRegistry({ [capitalLaser.id]: capitalLaser }));
+            const [left, right] = ['ALS', 'ARS']
+                .map(location => componentIdForMount(addTestEquipment(ship, capitalLaser, { location })));
+            const unit = capital(ship);
+            rolls(4, 4, 3, 4, 4, 3);
+            expect(await unit.apply([unit.hit('left', 7)])).toBeTrue();
+            expect(unit.runtime.query().componentStatus(left)).toBe('destroyed');
+            expect(unit.runtime.query().componentStatus(right)).toBe('available');
+            expect(await unit.apply([unit.hit('right', 7)])).toBeTrue();
+            expect(unit.runtime.query().componentStatus(right)).toBe('destroyed');
+        });
+    }
+
     it('takes out one entire broadside bay while striking the aft-side armor and keeps adjacent arcs separate', async () => {
-        const laser = new WeaponEquipment({ id: 'TestCapitalLaser', name: 'Capital Laser', type: 'weapon',
-            weapon: { atClass: 'CAPITAL_LASER', capital: true, damage: 1, ranges: [12, 24, 40, 50], av: [1, 1, 1, 0] } });
-        const ship = new TestWarShipEntity(createTestEquipmentRegistry({ [laser.id]: laser }));
+        const ship = new TestWarShipEntity(createTestEquipmentRegistry({ [capitalLaser.id]: capitalLaser }));
         const [left, other, right, fore, aft] = ['Left Broadside', 'Left Broadside', 'Right Broadside', 'FLS', 'ALS']
-            .map(location => componentIdForMount(addTestEquipment(ship, laser, { location })));
+            .map(location => componentIdForMount(addTestEquipment(ship, capitalLaser, { location })));
         const unit = capital(ship);
         const broadside = unit.hit('left', 7);
         expect(broadside.locationId).toBe(unit.location('ALS'));

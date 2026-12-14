@@ -119,8 +119,9 @@ describe('non-Mek paperdoll hit locations', () => {
             const state = snapshot(entity);
             const extraDie = jasmine.createSpy('extraDie');
             expect(nonMekHitArcs(entity)).toEqual(['front', 'right', 'rear', 'left']);
+            const sideSeven = Family === TestWarShipEntity ? 'broadside-weapon' : 'aft-side-weapon';
             const side = ['avionics', 'sensors', 'front-side-weapon', 'docking-collar', 'kf-drive',
-                'broadside-weapon', 'grav-deck', 'door', 'aft-side-weapon', 'cargo', 'engine'];
+                sideSeven, 'grav-deck', 'door', 'aft-side-weapon', 'cargo', 'engine'];
             const criticals = (arc: NonMekHitArc): (string | undefined)[] => Array.from({ length: 11 }, (_, i) =>
                 resolveNonMekHitLocation(entity, state, arc, i + 2, extraDie)?.aeroCritical);
             expect(criticals('front')).toEqual(['life-support', 'control', 'weapon', 'thruster', 'cic',

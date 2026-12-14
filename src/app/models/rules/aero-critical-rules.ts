@@ -27,7 +27,7 @@ const SMALL_CRAFT_CRITICALS: Readonly<Record<Column, readonly AeroCriticalType[]
     side: ['weapon', 'fcs', 'sensors', 'thruster', 'cargo', 'weapon', 'door', 'thruster', 'avionics', 'engine', 'weapon'],
 };
 
-/** SO:AA p.83. A side 7 strikes aft-side armor but threatens a broadside bay. */
+/** SO:AA p.83. The capital ship hit table lists a broadside weapon for a side 7. */
 const CAPITAL_CRITICALS: Readonly<Record<Column, readonly AeroCriticalType[]>> = {
     nose: ['life-support', 'control', 'weapon', 'thruster', 'cic', 'weapon', 'sensors', 'thruster', 'weapon', 'crew', 'kf-drive'],
     aft: ['fuel', 'avionics', 'weapon', 'thruster', 'engine', 'weapon', 'engine', 'thruster', 'weapon', 'control', 'kf-drive'],
@@ -61,5 +61,7 @@ export function aeroCriticalType(entity: BaseEntity, arc: NonMekHitArc, roll: nu
         : entity.entityType === 'SmallCraft' || entity.entityType === 'DropShip' ? SMALL_CRAFT_CRITICALS
             : FIGHTER_CRITICALS;
     if (table === FIGHTER_CRITICALS && (arc === 'above' || arc === 'below') && roll === 8) return 'weapon';
-    return table[arc === 'front' ? 'nose' : arc === 'rear' ? 'aft' : 'side'][roll - 2];
+    const critical = table[arc === 'front' ? 'nose' : arc === 'rear' ? 'aft' : 'side'][roll - 2];
+    // Follow MegaMek for JumpShips and stations, which lack broadside arcs (SO:AA p.133).
+    return critical === 'broadside-weapon' && entity.entityType !== 'WarShip' ? 'aft-side-weapon' : critical;
 }
