@@ -53,6 +53,7 @@
     >
   </ng-template>
   <ng-template #systemNumber let-field>
+    @let sinkCount = field.id === 'baseChassisHeatSinks' || field.id === 'heatSinkCount';
     <input
       #numberControl="ngModel"
       class="bt-input"
@@ -63,8 +64,8 @@
       [step]="field.step ?? 1"
       [placeholder]="field.placeholder ?? ''"
       [ngModel]="field.get()"
-      [ngModelOptions]="{ updateOn: field.id === 'baseChassisHeatSinks' || field.id === 'heatSinkCount' ? 'blur' : 'change' }"
-      (ngModelChange)="setField(field, $event, numberControl)"
+      (ngModelChange)="sinkCount ? editHeatSinkCount(field, numberControl) : setField(field, $event, numberControl)"
+      (change)="sinkCount && editHeatSinkCount(field, numberControl, true)"
       [disabled]="!canEditField(field)"
     />
   </ng-template>

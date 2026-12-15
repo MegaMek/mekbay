@@ -21,6 +21,7 @@ import { MekEntity } from '../models/entity/entities/mek/mek-entity';
 import type { MekSystemType } from '../models/entity/types';
 import { parseEntity } from '../models/entity/parse-entity';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
+import { calculateMekWeightBreakdown } from '../models/entity/utils/weight/mek-weight';
 import { encodeNativeEntity } from '../models/entity/write-entity';
 import {
   AmmoEquipment,
@@ -1982,6 +1983,38 @@ describe('construction component blocks', () => {
     expect(f.systems('Life Support', 'HD').length).toBeGreaterThan(0);
   });
 
+  it('adds and removes sinks in Configuration without leaving the input or stripping mounts mid-entry', async () => {
+    const f = await create();
+    const mek = () => f.editor.entity() as MekEntity;
+    f.editor.install(sinks, 'RT');
+    const installed = f.editor.selectedMount()!;
+    f.editor.panel.set('systems');
+    f.view.detectChanges();
+    await f.view.whenStable();
+    const input = f.root.querySelector<HTMLInputElement>('[aria-label="Heat sinks"]')!;
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input'));
+      f.view.detectChanges();
+    };
+    expect(input.valueAsNumber).toBe(11);
+    type('1');
+    expect(mek().heatSinkCount()).toBe(11);
+    type('12');
+    expect(mek().heatDissipation()).toBe(24);
+    expect(calculateMekWeightBreakdown(mek()).heatSinks).toBe(2);
+    expect(f.editor.unallocated()).toHaveSize(1);
+    type('11');
+    expect(f.editor.unallocated()).toEqual([]);
+    expect(mek().getEquipmentAtLocation('RT')).toContain(installed);
+    expect(mek().heatDissipation()).toBe(22);
+    expect(calculateMekWeightBreakdown(mek()).heatSinks).toBe(1);
+    type('');
+    input.dispatchEvent(new Event('change'));
+    expect(input.valueAsNumber).toBe(11);
+    expect(TestBed.inject(ToastService).showToast).not.toHaveBeenCalledWith(jasmine.any(String), 'error');
+  });
+
   it('edits the Omni heat sink base from the engine inspector and locks it during reconfiguration', async () => {
     const f = await create();
     const field = (id: string) => f.editor.fields().find(item => item.id === id)!;
@@ -1992,9 +2025,18 @@ describe('construction component blocks', () => {
     f.editor.setField(field('engineType'), 'XL');
     expect(mek().mountedEngine().rating).toBe(280);
     f.editor.setField(field('omni'), true);
-    f.editor.setField(field('heatSinkCount'), 11);
+    f.editor.panel.set('systems');
     f.view.detectChanges();
+    await f.view.whenStable();
+    const totalInput = f.root.querySelector<HTMLInputElement>('[aria-label="Total heat sinks"]')!;
+    totalInput.value = '11';
+    totalInput.dispatchEvent(new Event('input'));
+    f.view.detectChanges();
+    expect(mek().heatDissipation()).toBe(22);
+    expect(f.root.querySelector('[aria-label="Heat sink allocation"]')?.textContent).toContain('1 pod-mounted');
     expect(f.editor.unallocated()[0].omniPodMounted).toBeTrue();
+    f.editor.panel.set('loadout');
+    f.view.detectChanges();
     f.systems('Engine')[0].querySelector<HTMLButtonElement>('.system-name')!.click();
     f.view.detectChanges();
     await f.view.whenStable();
@@ -2003,12 +2045,15 @@ describe('construction component blocks', () => {
     expect(baseInput.valueAsNumber).toBe(10);
     baseInput.value = '1';
     baseInput.dispatchEvent(new Event('input'));
+    expect(mek().baseChassisHeatSinks()).toBe(10);
     baseInput.value = '11';
     baseInput.dispatchEvent(new Event('input'));
-    baseInput.dispatchEvent(new Event('blur'));
     f.view.detectChanges();
     expect(f.root.querySelector('.integral-equipment')?.textContent).toContain('11×Double Heat Sink');
     expect(f.editor.unallocated()).toEqual([]);
+    expect(encodeNativeEntity(mek())).toContain('base chassis heat sinks:11');
+    baseInput.dispatchEvent(new Event('change'));
+    baseInput.dispatchEvent(new Event('blur'));
     expect(f.editor.canChangePodStatus(mek().equipment().find(mount => mount.allocation.kind === 'engine')!)).toBeFalse();
     f.editor.undo();
     expect(mek().baseChassisHeatSinks()).toBe(10);

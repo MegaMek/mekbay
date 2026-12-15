@@ -2313,6 +2313,20 @@ export class UnitConstructionComponent {
     }
   }
 
+  editHeatSinkCount(field: ConstructionField, control: NgModel, committed = false): void {
+    const count = control.value;
+    const installed = Number(field.get());
+    if (count === installed) return;
+    // Typing the first digit of 12 must not strip installed sinks. A native change commits
+    // single-digit counts on a spinner step, Enter or leaving the field.
+    if (!committed && (control.invalid || !Number.isInteger(count) || (installed >= 10 && count < 10))) return;
+    if (count === null) {
+      control.control.setValue(installed, { emitViewToModelChange: false });
+      return;
+    }
+    this.setField(field, count, control);
+  }
+
   setField(field: ConstructionField, value: string | number | boolean | null, control?: NgModel): void {
     const cleared = field.placeholder !== undefined && (value == null || value === '');
     if (
