@@ -4,10 +4,15 @@ import type { BaseEntity } from '../../models/entity/base-entity';
 import { MekEntity, ProtoMekEntity, VehicleEntity } from '../../models/entity/entities';
 import { MiscEquipment, WeaponEquipment } from '../../models/equipment.model';
 import type { EquipmentFlag } from '../../models/equipment-flags.type';
-import type { EntityValidationMessage } from '../../models/entity/types';
+import type { EntityMountedEquipment, EntityValidationMessage } from '../../models/entity/types';
 import { isArtemisCompatibleWeapon, isArtemisEquipment } from '../../models/artemis-equipment.model';
 import { isWeaponEnhancement } from '../../models/entity/utils/equipment-link-rules';
 import { isCaseEquipment } from '../../models/case-equipment.model';
+
+/** Fixed-only components belong to the base even if an imported design marks them as pods. */
+export function isConstructionPodMount(mount: EntityMountedEquipment): boolean {
+    return mount.omniPodMounted && mount.allocation.kind !== 'engine' && !mount.equipment?.omniFixedOnly;
+}
 
 /** Shared construction combinations from TestEntity.hasIllegalEquipmentCombinations. */
 export function constructionEquipmentMessages(entity: BaseEntity): EntityValidationMessage[] {

@@ -1086,7 +1086,7 @@
                 {{
                   omniReconfiguration()
                     ? reconfiguring()
-                      ? 'Omni reconfiguration: pod equipment and arm actuators can change. The base chassis stays fixed.'
+                      ? 'Omni reconfiguration lets you change pods and arm actuators. Fixed slots can move only within their location.'
                       : 'Repair the unit fully before Omni reconfiguration.'
                     : 'Fixed force design. Repairs and ammunition changes are available.'
                 }}
@@ -1193,8 +1193,10 @@
           }
           <button class="bt-button" [disabled]="!designEditing()" (click)="fillArmor()">Fill armor</button>
           <button class="bt-button" [disabled]="!designEditing()" (click)="maxArmor()">Max armor</button>
-          <button class="bt-button" [disabled]="!designEditing()" (click)="stripArmor()">Strip armor</button
-          ><button class="bt-button" [disabled]="!designEditing()" (click)="stripEquipment()">Strip equipment</button>
+          <button class="bt-button" [disabled]="!designEditing()" (click)="stripArmor()">Strip armor</button>
+          <button class="bt-button" [disabled]="!canStripEquipment()" (click)="stripEquipment()">
+            {{ reconfiguring() ? 'Strip pods' : 'Strip equipment' }}
+          </button>
         </div>
       </section>
 

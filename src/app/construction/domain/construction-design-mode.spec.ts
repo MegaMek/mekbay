@@ -105,6 +105,25 @@ describe('force Omni design boundary', () => {
     expect(mek.getEquipmentAtLocation('LT').find(mount => mount.equipment === double)?.omniPodMounted).toBeTrue();
   });
 
+  it('moves two installed pod sinks into a 300 engine when the base rises from 10 to 12 of 15 DHS', () => {
+    const mek = omniWith280XL();
+    field(mek, 'tonnage').set(75);
+    expect(mek.mountedEngine().rating).toBe(300);
+    for (const location of ['LT', 'RT', 'LA', 'RA', 'LT']) installConstructionEquipment(mek, double, location);
+    const podSlots = (unit: MekEntity) => unit.equipment().filter(mount => mount.omniPodMounted)
+      .flatMap(mount => mount.placements ?? []);
+    expect(mek.integralHeatSinks()?.count).toBe(10);
+    expect(podSlots(mek)).toHaveSize(15);
+    field(mek, 'baseChassisHeatSinks').set(12);
+    const saved = parseEntity(encodeNativeEntity(mek), 'omni.mtf', registry).entity as MekEntity;
+    for (const unit of [mek, saved]) {
+      expect(unit.integralHeatSinks()?.count).toBe(12);
+      expect(unit.heatSinkCount()).toBe(15);
+      expect(unit.heatDissipation()).toBe(30);
+      expect(podSlots(unit)).toHaveSize(9);
+    }
+  });
+
   it('counts fixed sinks outside the engine, including after MTF round-trip and engine resizing (TM p. 54)', () => {
     const mek = omniWith280XL();
     field(mek, 'baseChassisHeatSinks').set(12);

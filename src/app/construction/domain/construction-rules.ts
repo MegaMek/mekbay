@@ -57,7 +57,7 @@ import { constructionInfantryBaMessages, constructionBattleArmorCamoCount } from
 import { isSimpleCamoEquipment } from '../../models/stealth-equipment.model';
 import { constructionAdvancedMekMessages } from './construction-advanced-mek-rules';
 import { constructionComponentArmorMessages } from './construction-component-armor';
-import { constructionEquipmentMessages } from './construction-equipment-rules';
+import { constructionEquipmentMessages, isConstructionPodMount } from './construction-equipment-rules';
 import {
   constructionTechnologyEligibility,
   constructionTechnologyMessages,
@@ -615,19 +615,22 @@ export function setConstructionArmor(entity: BaseEntity, location: string, front
   else entity.armorValues.update((values) => new Map(values).set(location, { front, rear }));
 }
 
+type PlacementMode = 'design' | 'reconfigure';
+
 /** Location rules are adapted from TestMek/Tank/ProtoMek/Aero; no weapon hardpoint fiction. */
 export function equipmentPlacementIssues(
   entity: BaseEntity,
   equipment: Equipment,
   location: string,
   ignoreMount?: EntityMountedEquipment,
+  mode: PlacementMode = 'design',
 ): string[] {
   if (ignoreMount && isRequiredConstructionEquipment(entity, ignoreMount)) {
-    return equipmentLocationIssues(entity, equipment, location, ignoreMount);
+    return equipmentLocationIssues(entity, equipment, location, ignoreMount, mode);
   }
   return [
     ...constructionEquipmentEligibilityIssues(entity, equipment, ignoreMount),
-    ...equipmentLocationIssues(entity, equipment, location, ignoreMount),
+    ...equipmentLocationIssues(entity, equipment, location, ignoreMount, mode),
   ];
 }
 
@@ -637,7 +640,7 @@ export function equipmentLocationIssues(
   equipment: Equipment,
   location: string,
   ignoreMount?: EntityMountedEquipment,
-  checkCapacity = true,
+  mode: PlacementMode | 'ignoreCapacity' = 'design',
 ): string[] {
   const issues: string[] = [];
   const must = (condition: boolean, message: string) => {
@@ -847,13 +850,13 @@ export function equipmentLocationIssues(
       must(distribution.has(location), 'This distributed system requires one of its prescribed locations.');
     if (equipment.hasFlag('F_MOBILE_HPG'))
       must(['CT', 'LT', 'RT'].includes(location), 'Ground mobile HPGs require torso locations.');
-    if (checkCapacity && needed !== undefined)
+    if (mode !== 'ignoreCapacity' && needed !== undefined)
       must(
         distribution
           ? [...distribution].every(([target, count]) => freeMekSlots(entity, target, ignoreMount).length >= count)
           : availableMekPlacements(entity, equipment, location, ignoreMount).length > 0 ||
               needed === 0 ||
-              planConstructionSpreadRelocation(entity, equipment, location, ignoreMount).length > 0,
+              planConstructionSpreadRelocation(entity, equipment, location, ignoreMount, mode).length > 0,
         `Requires ${needed} critical slots in contiguous blocks in this location${equipment.canSplit() ? ' or two adjacent non-leg locations' : equipment.isSpreadable ? ' or other eligible locations' : ''}.`,
       );
   }
@@ -1135,11 +1138,12 @@ export function installConstructionEquipment(
   equipment: Equipment,
   location?: string,
   slotIndex?: number,
+  mode: PlacementMode = 'design',
 ): EntityMountedEquipment {
   const issues =
     location === undefined
       ? constructionEquipmentEligibilityIssues(entity, equipment)
-      : equipmentPlacementIssues(entity, equipment, location);
+      : equipmentPlacementIssues(entity, equipment, location, undefined, mode);
   if (issues.length) throw new Error(issues.join(' '));
   // An item that needs no slot has nothing to wait for: added without a location, it is installed location-less.
   let allocation: EntityMountedEquipment['allocation'] =
@@ -1147,7 +1151,7 @@ export function installConstructionEquipment(
       ? { kind: 'location', location: 'None' }
       : { kind: 'unallocated' };
   if (location !== undefined) {
-    if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location);
+    if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location, undefined, mode);
     const placements = allocationPlacements(entity, equipment, location, slotIndex);
     const primary =
       placements?.reduce((current, placement) => getMekSplitPrimaryLocation(current, placement.location), location) ??
@@ -1188,6 +1192,7 @@ export function planConstructionSpreadRelocation(
   equipment: Equipment,
   location: string,
   ignore?: EntityMountedEquipment,
+  mode: PlacementMode = 'design',
 ): readonly { readonly mount: EntityMountedEquipment; readonly destination: string; readonly count: number }[] {
   const needed = getNumCriticalSlots(entity, equipment, ignore?.size ?? 1);
   if (!needed || !isMekLocation(location) || equipment.isSpreadable || requiredMekDistribution(entity, equipment))
@@ -1200,6 +1205,8 @@ export function planConstructionSpreadRelocation(
   const padding = grid.flatMap((slot) => {
     const mount = slot.type === 'equipment' && slot.mounts.length === 1 ? slot.mounts[0] : undefined;
     if (!mount || mount.mountId === ignore?.mountId) return [];
+    // TechManual errata for pp. 47, 55, 57 limit fixed slots to their original location during reconfiguration.
+    if (mode === 'reconfigure' && !isConstructionPodMount(mount)) return [];
     if (!allocations.has(mount.mountId)) allocations.set(mount.mountId, constructionSpreadAllocation(entity, mount));
     const allocation = allocations.get(mount.mountId);
     return allocation && !allocation.prescribed ? [{ mount, allocation }] : [];
@@ -1242,9 +1249,11 @@ function relocateConstructionSpreadSlots(
   entity: MekEntity,
   equipment: Equipment,
   location: string,
-  ignore?: EntityMountedEquipment,
+  ignore: EntityMountedEquipment | undefined,
+  mode: PlacementMode,
 ): void {
-  for (const { mount, destination, count } of planConstructionSpreadRelocation(entity, equipment, location, ignore)) {
+  const moves = planConstructionSpreadRelocation(entity, equipment, location, ignore, mode);
+  for (const { mount, destination, count } of moves) {
     // Each move repacks the location, so the next reads the system as it then stands.
     const current = entity.equipment().find((item) => item.mountId === mount.mountId)!;
     applyConstructionSpreadPlacements(
@@ -1339,12 +1348,13 @@ export function moveConstructionEquipment(
   source: EntityMountedEquipment,
   location: string,
   slotIndex?: number,
+  mode: PlacementMode = 'design',
 ): EntityMountedEquipment {
   const equipment = source.equipment;
   if (!equipment) throw new Error('Resolve this equipment before moving it.');
-  const issues = equipmentPlacementIssues(entity, equipment, location, source);
+  const issues = equipmentPlacementIssues(entity, equipment, location, source, mode);
   if (issues.length) throw new Error(issues.join(' '));
-  if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location, source);
+  if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location, source, mode);
   // Repacking a location replaces the mounts in it.
   const mount = entity.equipment().find((item) => item.mountId === source.mountId)!;
   const placements = allocationPlacements(entity, equipment, location, slotIndex, mount);
@@ -1436,7 +1446,7 @@ export function constructionSpreadAllocation(entity: BaseEntity, mount: EntityMo
   const remaining = Math.max(0, total - allocated);
   const locations = entity.locationOrder.map((id) => {
     const count = mount.placements?.filter((placement) => placement.location === id).length ?? 0;
-    const allowed = equipmentLocationIssues(entity, equipment, id, mount, false).length === 0;
+    const allowed = equipmentLocationIssues(entity, equipment, id, mount, 'ignoreCapacity').length === 0;
     const required = distribution?.get(id) ?? null;
     const limit = allowed ? (required ?? total) : 0;
     const free = freeMekSlots(entity, id).length;

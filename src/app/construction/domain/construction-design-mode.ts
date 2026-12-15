@@ -13,6 +13,7 @@ import { calculateVehicleWeightBreakdown } from '../../models/entity/utils/weigh
 import { calculateSupportVehicleWeightBreakdown } from '../../models/entity/utils/weight/support-vehicle-weight';
 import { constructionFamilyMessages } from './construction-family-rules';
 import { constructionEquipmentConflictMessages } from './construction-equipment-conflicts';
+import { isConstructionPodMount } from './construction-equipment-rules';
 import { constructionOmniApplies } from './construction-system-rules';
 
 /** TechManual: Omni base chassis, armor and fixed equipment survive every configuration. */
@@ -63,7 +64,7 @@ export function constructionOmniBaseSource(entity: BaseEntity): string {
     const source = encodeNativeEntity(entity);
     return untracked(() => {
         const base = parseEntity(source, `omni-base.${format}`, entity.getEquipmentRegistry()).entity;
-        base.setEquipment(base.equipment().filter(mount => !mount.omniPodMounted || mount.equipment?.omniFixedOnly)
+        base.setEquipment(base.equipment().filter(mount => !isConstructionPodMount(mount))
             .sort((a, b) => a.location.localeCompare(b.location) || a.equipmentId.localeCompare(b.equipmentId)
                 || a.displayName(true).localeCompare(b.displayName(true)) || Number(a.armored) - Number(b.armored)
                 || (a.size ?? 0) - (b.size ?? 0) || (a.facing ?? 0) - (b.facing ?? 0)));

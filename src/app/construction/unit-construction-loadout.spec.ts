@@ -964,8 +964,43 @@ describe('construction component blocks', () => {
     ).toBe(10);
   });
 
+  it('strips only pods during Omni reconfiguration, and all removable equipment in Edit design', async () => {
+    const { editor, view, root } = await create({ material: 'endo', missingMaterial: true });
+    editor.setField(editor.fields().find(field => field.id === 'omni')!, true);
+    editor.selectMount(editor.unallocated()[0]);
+    editor.setSpreadSlots('RA', 3);
+    editor.autoAllocateSpread();
+    const base = encodeNativeEntity(editor.entity());
+    editor.install(laser, 'RT');
+    editor.install(sinks, 'RT');
+    editor.installUnallocated(ammo);
+    const loaded = encodeNativeEntity(editor.entity());
+    expect(editor.entity().equipment().filter(mount => mount.omniPodMounted)).toHaveSize(3);
+    editor.setDesignEditing(false);
+    view.detectChanges();
+    const strip = [...root.querySelectorAll<HTMLButtonElement>('.construction-tools button')]
+      .find(button => button.textContent?.trim() === 'Strip pods')!;
+    expect(strip.disabled).toBeFalse();
+    strip.click();
+    view.detectChanges();
+    expect(encodeNativeEntity(editor.entity())).toBe(base);
+    expect(editor.unallocated()).toEqual([]);
+    expect(strip.disabled).toBeTrue();
+    editor.undo();
+    expect(encodeNativeEntity(editor.entity())).toBe(loaded);
+    expect(editor.unallocated().map(mount => mount.equipmentId)).toEqual([ammo.id]);
+    editor.setDesignEditing(true);
+    view.detectChanges();
+    expect(strip.textContent?.trim()).toBe('Strip equipment');
+    strip.click();
+    expect(editor.unallocated().map(mount => mount.equipmentId)).toEqual([endo.id]);
+    expect(editor.entity().equipment().some(mount => mount.equipmentId === ac.id)).toBeFalse();
+    expect(TestBed.inject(ToastService).showToast).not.toHaveBeenCalledWith(jasmine.any(String), 'error');
+  });
+
   it('protects fixed designs and integral equipment from uninstallation', async () => {
     const f = await create({ editDesign: false });
+    expect(f.editor.canStripEquipment()).toBeFalse();
     const gun = f.editor
       .entity()
       .equipment()
@@ -1615,6 +1650,28 @@ describe('construction component blocks', () => {
     expect(f.editor.locationMounts('LT').at(-1)).toBe(mount.mountId);
     expect(f.editor.selectedMount()?.placements?.filter((p) => p.location === 'RA')).toEqual(arm);
     expect(f.editor.selectedSpread()?.locations.find((location) => location.id === 'LT')?.count).toBe(3);
+    expect(TestBed.inject(ToastService).showToast).not.toHaveBeenCalledWith(jasmine.any(String), 'error');
+  });
+
+  it('only offers to displace fixed material in an Omni arm while editing the design', async () => {
+    const { editor } = await create({ material: 'endo', missingMaterial: true });
+    editor.setField(editor.fields().find(field => field.id === 'omni')!, true);
+    editor.selectMount(editor.unallocated()[0]);
+    editor.setSpreadSlots('RA', 8);
+    editor.autoAllocateSpread();
+    editor.setDesignEditing(false);
+    const data = { equipmentId: laser.id };
+    editor.startDrag(data);
+    expect(editor.dropPlans().get('RA')?.issue).toContain('critical slots');
+    editor.endDrag();
+    editor.setDesignEditing(true);
+    editor.startDrag(data);
+    editor.dragTarget.set({ location: 'RA' });
+    expect(editor.dropPlans().get('RA')?.issue).toBe('');
+    editor.onDrop({ item: { data }, container: { data: { location: 'RA' } } });
+    editor.endDrag();
+    expect(editor.selectedMount()?.equipmentId).toBe(laser.id);
+    expect(editor.selectedMount()?.location).toBe('RA');
     expect(TestBed.inject(ToastService).showToast).not.toHaveBeenCalledWith(jasmine.any(String), 'error');
   });
 

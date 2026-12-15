@@ -13,10 +13,16 @@ import { alphaStrikeArmor } from '../../models/entity/utils/alpha-strike/foundat
 import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import { MountedArmor } from '../../models/entity/components';
 import { CONSTRUCTION_UNIT_TYPES, createConstructionEntity } from './construction-factory';
-import { constructionSupportsPatchwork, getConstructionArmorOptions, setConstructionArmorMaterial, setConstructionHybridStructure, setConstructionPatchwork, setConstructionStructure, validateConstruction } from './construction-rules';
 import { getConstructionFields } from './construction-fields';
-import { allocationPlacements, constructionSharedMekSlots, moveConstructionEquipmentBlock, splitConstructionEquipment } from './construction-rules';
-import { applyConstructionSpreadPlacements, constructionSpreadAllocation, constructionSpreadAutoPlacements, constructionSpreadMovePlacements, setConstructionSpreadSlots, uninstallConstructionEquipment } from './construction-rules';
+import {
+  allocationPlacements, applyConstructionSpreadPlacements, constructionSharedMekSlots,
+  constructionSpreadAllocation, constructionSpreadAutoPlacements, constructionSpreadMovePlacements,
+  constructionSupportsPatchwork, equipmentPlacementIssues, getConstructionArmorOptions,
+  installConstructionEquipment, moveConstructionEquipment, moveConstructionEquipmentBlock,
+  planConstructionSpreadRelocation, setConstructionArmorMaterial, setConstructionHybridStructure,
+  setConstructionOmni, setConstructionPatchwork, setConstructionSpreadSlots, setConstructionStructure,
+  splitConstructionEquipment, uninstallConstructionEquipment, validateConstruction,
+} from './construction-rules';
 
 describe('native construction material modes', () => {
   let registry: EquipmentRegistry;
@@ -407,6 +413,31 @@ describe('native construction material modes', () => {
     expect(constructionSpreadAllocation(entity, restored)?.remaining).toBe(0);
     expect(validateConstruction(entity).messages.filter(message => ['MATERIAL_CRITICALS', 'CRIT_DISTRIBUTION'].includes(message.code))).toEqual([]);
   });
+
+  for (const id of ['IS Endo Steel', 'IS Ferro-Fibrous']) {
+    it(`only lets design mode move ${id} out of a full Omni arm to make room for a pod`, () => {
+      const entity = createConstructionEntity('Biped', registry) as MekEntity;
+      setConstructionOmni(entity, true);
+      const material = registry.equipment[id];
+      if (material instanceof StructureEquipment) setConstructionStructure(entity, material);
+      else setConstructionArmorMaterial(entity, material as ArmorEquipment);
+      const mount = entity.equipment().find(m => m.equipmentId === id)!;
+      const loose = uninstallConstructionEquipment(entity, mount);
+      const arm = setConstructionSpreadSlots(entity, loose, 'RA', 8);
+      applyConstructionSpreadPlacements(entity, arm, constructionSpreadAutoPlacements(entity, arm));
+      const laser = registry.equipment['Medium Laser'];
+      const pod = installConstructionEquipment(entity, laser, 'LT');
+      const before = encodeNativeEntity(entity);
+      expect(planConstructionSpreadRelocation(entity, laser, 'RA', undefined, 'reconfigure')).toEqual([]);
+      expect(equipmentPlacementIssues(entity, laser, 'RA', undefined, 'reconfigure').join(' ')).toContain('critical slots');
+      expect(() => installConstructionEquipment(entity, laser, 'RA', undefined, 'reconfigure')).toThrowError(/critical slots/);
+      expect(() => moveConstructionEquipment(entity, pod, 'RA', undefined, 'reconfigure')).toThrowError(/critical slots/);
+      expect(encodeNativeEntity(entity)).toBe(before);
+      expect(equipmentPlacementIssues(entity, laser, 'RA')).toEqual([]);
+      moveConstructionEquipment(entity, pod, 'RA');
+      expect(entity.equipment().find(m => m.equipmentId === id)?.placements?.filter(p => p.location === 'RA')).toHaveSize(7);
+    });
+  }
 
   it('rejects location-specific materials for native uniform-only craft', () => {
     const entity = createConstructionEntity('SmallCraft', registry);

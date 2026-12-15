@@ -103,6 +103,7 @@ import {
 import { gameRulesFor } from '../models/rules/game-rules';
 import { formatWeaponDamage } from '../utils/weapon-damage.util';
 import { constructionEngineTechnology } from './domain/construction-technology-rules';
+import { isConstructionPodMount } from './domain/construction-equipment-rules';
 import {
   battleArmorPropulsionMount,
   syncBattleArmorPropulsionEquipment,
@@ -637,10 +638,11 @@ export class UnitConstructionComponent {
             } else if (splitBlock && drag.sourceLocation !== location.id) {
               placements = constructionBlockMovePlacements(entity, mount, drag.sourceLocation!, location.id);
             } else {
-              issue = equipmentPlacementIssues(this.entity(), eq, location.id, mount).join(' ');
+              const mode = this.placementMode();
+              issue = equipmentPlacementIssues(entity, eq, location.id, mount, mode).join(' ');
               // Where padding first gives way, the slots are known only once it has moved.
               const makesRoom =
-                entity instanceof MekEntity && planConstructionSpreadRelocation(entity, eq, location.id, mount).length;
+                entity instanceof MekEntity && planConstructionSpreadRelocation(entity, eq, location.id, mount, mode).length;
               if (!issue && !makesRoom)
                 placements = allocationPlacements(this.entity(), eq, location.id, shareSlotIndex, mount);
               // Reordering retains this mount's existing split allocation.
@@ -876,6 +878,13 @@ export class UnitConstructionComponent {
       !this.designEditing() &&
       !constructionHasRepairDamage(this.repairSnapshot()!),
   );
+  private readonly placementMode = computed(() => (this.reconfiguring() ? 'reconfigure' : 'design'));
+  readonly canStripEquipment = computed(
+    () =>
+      !this.busy() &&
+      !this.forceMember()?.force.readOnly() &&
+      (this.designEditing() || (this.reconfiguring() && this.entity().equipment().some(isConstructionPodMount))),
+  );
   private readonly baselineOmniSource = computed(() => {
     if (!this.omniReconfiguration()) return null;
     const source = this.baselineSource(),
@@ -893,10 +902,7 @@ export class UnitConstructionComponent {
     return this.designEditing() || (this.reconfiguring() && !eq.omniFixedOnly);
   }
   canEditMount(mount: EntityMountedEquipment): boolean {
-    return (
-      this.designEditing() ||
-      (this.reconfiguring() && mount.omniPodMounted && !!mount.equipment && !mount.equipment.omniFixedOnly)
-    );
+    return this.designEditing() || (this.reconfiguring() && !!mount.equipment && isConstructionPodMount(mount));
   }
   requiredMount(mount: EntityMountedEquipment): boolean {
     return isRequiredConstructionEquipment(this.entity(), mount);
@@ -1392,7 +1398,7 @@ export class UnitConstructionComponent {
         const locationCandidates = candidates.filter(
           (equipment) =>
             (entity.mixedTech() || equipment.techBase === 'All' || equipment.techBase === entity.techBase()) &&
-            equipmentLocationIssues(entity, equipment, location.id, protection[0], false).length === 0,
+            equipmentLocationIssues(entity, equipment, location.id, protection[0], 'ignoreCapacity').length === 0,
         );
         const options =
           entity instanceof MekEntity &&
@@ -1733,7 +1739,7 @@ export class UnitConstructionComponent {
         (category === 'all' || this.equipmentCategory(eq) === category) &&
         (!query || `${eq.name} ${eq.id} ${eq.aliases.join(' ')}`.toLowerCase().includes(query)) &&
         (showIncompatible || constructionEquipmentEligibilityIssues(entity, eq).length === 0) &&
-        (!filterByLocation || equipmentLocationIssues(entity, eq, location).length === 0),
+        (!filterByLocation || equipmentLocationIssues(entity, eq, location, undefined, this.placementMode()).length === 0),
     );
   });
   readonly filteredEquipment = computed(() => {
@@ -1825,7 +1831,7 @@ export class UnitConstructionComponent {
     if (!eq) return [];
     return this.addUnallocated()
       ? constructionEquipmentEligibilityIssues(this.entity(), eq)
-      : equipmentPlacementIssues(this.entity(), eq, this.selectedLocation());
+      : equipmentPlacementIssues(this.entity(), eq, this.selectedLocation(), undefined, this.placementMode());
   });
   readonly unallocated = computed(() => {
     const locations = this.locations();
@@ -1858,7 +1864,7 @@ export class UnitConstructionComponent {
     const mount = this.selectedMount();
     if (this.selectedSpread()) return this.spreadAutoIssue() ? [this.spreadAutoIssue()] : [];
     return mount?.equipment && this.isMountUnallocated(mount)
-      ? equipmentPlacementIssues(this.entity(), mount.equipment, this.selectedLocation(), mount)
+      ? equipmentPlacementIssues(this.entity(), mount.equipment, this.selectedLocation(), mount, this.placementMode())
       : [];
   });
   readonly acceptUnallocatedDrop = (drag: CdkDrag<DragEquipment>) => {
@@ -2545,15 +2551,20 @@ export class UnitConstructionComponent {
     this.change(() => maximizeConstructionArmor(this.entity()));
   }
   stripEquipment(): void {
-    this.change(() =>
-      this.entity()
-        .equipment()
-        .filter((mount) => mount.allocation.kind !== 'engine')
-        .forEach((mount) => {
-          if (this.requiredMount(mount)) uninstallConstructionEquipment(this.entity(), mount);
-          else removeConstructionEquipment(this.entity(), mount);
-        }),
-    );
+    if (!this.canStripEquipment()) return;
+    const entity = this.entity();
+    this.change(() => {
+      if (this.reconfiguring()) {
+        entity.updateEquipment((mounts) => mounts.filter((mount) => !isConstructionPodMount(mount)));
+        return;
+      }
+      for (const mount of entity.equipment()) {
+        if (mount.allocation.kind === 'engine') continue;
+        if (this.requiredMount(mount)) uninstallConstructionEquipment(entity, mount);
+        else removeConstructionEquipment(entity, mount);
+      }
+    }, this.reconfiguring());
+    if (this.selectedMountId() && !this.selectedMount()) this.cancelPlacement();
   }
   selectEquipment(eq: Equipment, anchor?: HTMLElement): void {
     this.inspectEquipment(eq, anchor);
@@ -2935,7 +2946,8 @@ export class UnitConstructionComponent {
   }
   install(eq: Equipment, location = this.selectedLocation(), slotIndex?: number): void {
     this.change(
-      () => this.finishEquipmentEdit(installConstructionEquipment(this.entity(), eq, location, slotIndex)),
+      () =>
+        this.finishEquipmentEdit(installConstructionEquipment(this.entity(), eq, location, slotIndex, this.placementMode())),
       this.canInstall(eq),
     );
   }
@@ -3016,12 +3028,13 @@ export class UnitConstructionComponent {
     const entity = this.entity();
     const shareSlotIndex =
       this.dragTarget()?.location === destination.location ? this.dragTarget()?.shareSlotIndex : undefined;
+    const mode = this.placementMode();
     this.change(() => {
       let placed: EntityMountedEquipment;
       if (shareSlotIndex !== undefined) {
         placed = mount
-          ? moveConstructionEquipment(entity, mount, destination.location, shareSlotIndex)
-          : installConstructionEquipment(entity, equipment, destination.location, shareSlotIndex);
+          ? moveConstructionEquipment(entity, mount, destination.location, shareSlotIndex, mode)
+          : installConstructionEquipment(entity, equipment, destination.location, shareSlotIndex, mode);
       } else if (mount && entity instanceof MekEntity && this.spreadAllocation(mount)) {
         placed = applyConstructionSpreadPlacements(
           entity,
@@ -3051,8 +3064,8 @@ export class UnitConstructionComponent {
           (!(entity instanceof MekEntity) && mount.location === destination.location))
       ) {
         placed = mount;
-      } else if (mount) placed = moveConstructionEquipment(entity, mount, destination.location);
-      else placed = installConstructionEquipment(entity, equipment, destination.location, destination.slotIndex);
+      } else if (mount) placed = moveConstructionEquipment(entity, mount, destination.location, undefined, mode);
+      else placed = installConstructionEquipment(entity, equipment, destination.location, destination.slotIndex, mode);
       if (shareSlotIndex === undefined)
         reorderConstructionEquipment(entity, destination.location, placed.mountId, this.dragTarget()?.beforeMountId);
       this.finishEquipmentEdit(entity.equipment().find((item) => item.mountId === placed.mountId)!);
@@ -3247,7 +3260,8 @@ export class UnitConstructionComponent {
     const mount = this.selectedMount();
     if (mount)
       this.change(
-        () => this.finishEquipmentEdit(moveConstructionEquipment(this.entity(), mount, location, slotIndex)),
+        () =>
+          this.finishEquipmentEdit(moveConstructionEquipment(this.entity(), mount, location, slotIndex, this.placementMode())),
         this.canEditMount(mount),
       );
   }
