@@ -154,7 +154,7 @@ const CBT_AUTOMATION_OPTIONS: readonly CBTAutomationOptionDefinition[] = [
     {
         key: 'pilotHitsAndConsciousnessCheck',
         label: 'Pilot hits and consciousness',
-        description: 'Apply pilot injuries from head hits and heat effects, then resolve consciousness and recovery rolls.',
+        description: 'Apply pilot injuries from head hits and heat. Check consciousness for new wounds, including hits marked on the sheet, and roll for recovery. Core combat checks wait until phase end.',
     },
     {
         key: 'internalExplosionsCheck',

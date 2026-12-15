@@ -6,6 +6,7 @@ import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
+import { recordSheetCommand } from '../components/page-viewer/mek-record-sheet-interaction.util';
 
 import { resolveAutomaticFallingDamage } from '../components/falling-damage-dialog/falling-damage-dialog.component';
 import { projectRuntimeUnitNotifications } from '../components/unit-notification-badges/unit-notification-runtime.util';
@@ -3182,19 +3183,6 @@ describe('DirectMekAutomationService', () => {
             return rakshasaHarness(h.snapshot().ruleset, h.fixture.entity, unit);
         }
 
-        function gameDispatcher(h: Rakshasa, onChange?: (command: CBTUnitCommand) => void) {
-            return new CBTForceUnitCommandDispatcher(h.force, TestBed.inject(Injector), {
-                readOnly: () => false, instanceIds: () => [h.instanceId], snapshot: h.snapshot,
-                heatPolicy: () => 'automatic', dispatchCore: async (_id, command) => {
-                    const result = h.fixture.instance.dispatch(command);
-                    if (result.changed) onChange?.(command);
-                    return result;
-                },
-                commitTurnBatch: jasmine.createSpy('commitTurnBatch'),
-                endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
-            });
-        }
-
         async function emptyKit(ruleset: 'core-2026' | 'total-warfare', heat: number,
             design = createDirectExplosionRuntimeFixture(ruleset).entity) {
             design.hasRiscHeatSinkOverrideKit.set(true);
@@ -3311,6 +3299,29 @@ describe('DirectMekAutomationService', () => {
         }
 
         for (const ruleset of ['core-2026', 'total-warfare'] as const) {
+
+            it(`keeps a cancelled head injury review across reload and applies the hit only once in ${ruleset}`, async () => {
+                const h = await rakshasaHarness(ruleset);
+                const pilot = h.snapshot().crewAssignment.positions[0]!.positionId;
+                const head = h.fixture.index.locations.get(mekLocationId('HD')!)!;
+                const faceId = head.armorFaceIds[0]!;
+                const before = h.fixture.instance.query().remainingArmor(faceId, 'preview');
+                resolveAutomation.and.returnValue(null);
+                await gameDispatcher(h).dispatch(h.instanceId, { type: 'damage-armor', faceId, amount: 2, target: 'pending' });
+                expect(h.fixture.instance.query().crewState(pilot).wounds).toBe(0);
+                expect(h.fixture.instance.snapshot().turn.weaponAttack?.headHits).toBe(1);
+                resolveAutomation.and.callFake(async (_key: string, events: readonly { id: string }[]) =>
+                    new Set(events.map(event => event.id)));
+                spyOn(Math, 'random').and.returnValue(d6Random(6));
+                const restored = await resumeSaved(h, storeForce(h));
+                const query = restored.fixture.instance.query();
+                expect(query.remainingArmor(faceId, 'preview')).toBe(before - 2);
+                expect(query.crewState(pilot).wounds).toBe(1);
+                expect(query.turnState().weaponAttack).toBeUndefined();
+                const saved = await reloadForce(restored, storeForce(restored));
+                expect(saved.fixture.instance.snapshot().turn.consciousnessRollsDue ?? [])
+                    .toEqual(ruleset === 'core-2026' ? [pilot] : []);
+            });
 
             it(`finishes a committed volley when the armor already has pending damage in ${ruleset}`, async () => {
                 passPilotChecks();
@@ -4296,6 +4307,159 @@ describe('DirectMekAutomationService', () => {
             .toEqual(criticalHitsBefore);
     });
 });
+
+describe('Pilot hits through the force dispatcher', () => {
+    let mode: 'ask' | 'yes' | 'no';
+    let trackPhaseAndTurn: boolean;
+    let realPhases: boolean;
+    let createDialog: jasmine.Spy;
+    let show: jasmine.Spy;
+
+    beforeEach(() => {
+        mode = 'ask';
+        trackPhaseAndTurn = true;
+        realPhases = false;
+        show = jasmine.createSpy('show');
+        createDialog = jasmine.createSpy('createDialog').and.callFake(
+            (_component: unknown, { data }: { data: { checks: AutomationCheck[] } }) => ({
+                closed: of(data.checks.map(check => ({ id: check.id, outcome: 'success', dice: [6, 6] }))),
+            }));
+        TestBed.configureTestingModule({ providers: [
+            { provide: OptionsService, useValue: {
+                options: () => ({ trackPhaseAndTurn, realPhases, CBTOptionalRules: {} }),
+                cbtAutomationMode: (key: string) => key === 'pilotHitsAndConsciousnessCheck' ? mode : 'no',
+            } },
+            { provide: DialogsService, useValue: { createDialog } },
+            { provide: CBTAutomationToastService, useValue: { show } },
+        ] });
+    });
+
+    function pilot(ruleset: 'core-2026' | 'total-warfare') {
+        const h = createHarness(ruleset);
+        const game = gameDispatcher(h);
+        const unit = h.fixture.instance;
+        const positionId = h.snapshot().crewAssignment.positions[0]!.positionId;
+        const head = [...h.fixture.index.locations.values()].find(loc => loc.code === 'HD')!;
+        const dispatch = (command: CBTUnitCommand) => game.dispatch(h.instanceId, command);
+        const mark = (wounds: number) => dispatch(recordSheetCommand(
+            { kind: 'crew-wounds', positionId, wounds, context: h.snapshot().editContext },
+            { query: unit.query(), heatSinkCount: 10 }, trackPhaseAndTurn));
+        return { h, game, unit, positionId, head, dispatch, mark, state: () => unit.query().crewState(positionId) };
+    }
+
+    const targets = () => createDialog.calls.allArgs().map(([, config]) => config.data.checks[0].targetNumber);
+
+    it('asks immediately at each new TW wound level and ignores corrections and profile changes', async () => {
+        const p = pilot('total-warfare');
+        await p.mark(2);
+        await p.mark(1);
+        await p.dispatch({ type: 'set-crew-state', positionId: p.positionId, wounds: 3, unconscious: false, ejected: false });
+        expect(targets()).toEqual([3, 5]);
+        expect(p.state().wounds).toBe(3);
+        expect(show).not.toHaveBeenCalled();
+    });
+
+    it('does not apply a cancelled wound, and leaves manual tracking available with automation off', async () => {
+        const p = pilot('total-warfare');
+        createDialog.and.returnValue({ closed: of(undefined) });
+        expect((await p.mark(1)).changed).toBeFalse();
+        expect(p.state().wounds).toBe(0);
+        mode = 'no';
+        await p.mark(1);
+        expect(p.state().wounds).toBe(1);
+        expect(createDialog).toHaveBeenCalledTimes(1);
+        expect(show).not.toHaveBeenCalled();
+    });
+
+    it('skips consciousness checks for an ejected pilot or a fatal wound', async () => {
+        const p = pilot('total-warfare');
+        await p.dispatch({ type: 'set-crew-state', positionId: p.positionId, wounds: 0, unconscious: false, ejected: true });
+        await p.mark(1);
+        await p.dispatch({ type: 'set-crew-state', positionId: p.positionId, wounds: 5, unconscious: false, ejected: false });
+        await p.mark(6);
+        expect(p.state().wounds).toBe(6);
+        expect(createDialog).not.toHaveBeenCalled();
+    });
+
+    it('auto-rolls, reports a knockout, schedules recovery and stops rolling for the unconscious pilot', async () => {
+        mode = 'yes';
+        const p = pilot('total-warfare');
+        spyOn(Math, 'random').and.returnValue(0);
+        await p.mark(2);
+        await p.mark(3);
+        expect(p.state().wounds).toBe(3);
+        expect(p.state().unconscious).toBeTrue();
+        expect(p.state().recoveryReadyTurn).toBe(p.unit.snapshot().turn.turnCounter + 1);
+        expect(createDialog).not.toHaveBeenCalled();
+        expect(show).toHaveBeenCalledTimes(1);
+        expect(show.calls.first().args[2]).toContain('FAILED (2 vs 3+)');
+    });
+
+    it('combines a Core wound mark and head damage into one check at phase end and clears corrected wounds', async () => {
+        const p = pilot('core-2026');
+        await p.mark(1);
+        expect(p.unit.snapshot().turn.consciousnessRollsDue).toEqual([p.positionId]);
+        await p.mark(0);
+        expect(p.unit.snapshot().turn.consciousnessRollsDue).toBeUndefined();
+        await p.mark(1);
+        mode = 'yes';
+        await p.dispatch({ type: 'damage-armor', faceId: p.head.armorFaceIds[0]!, amount: 2, target: 'pending' });
+        expect(p.state().wounds).toBe(2);
+        expect(p.unit.snapshot().turn.consciousnessRollsDue).toEqual([p.positionId]);
+        expect(createDialog).not.toHaveBeenCalled();
+        expect(show).not.toHaveBeenCalled();
+        mode = 'ask';
+        await p.dispatch({ type: 'end-phase' });
+        expect(targets()).toEqual([5]);
+        expect(p.unit.snapshot().turn.consciousnessRollsDue).toBeUndefined();
+    });
+
+    it('checks Core hits immediately in Movement and when phases are off, but waits during combat', async () => {
+        const p = pilot('core-2026');
+        realPhases = true;
+        await p.mark(1);
+        expect(targets()).toEqual([3]);
+        await p.dispatch({ type: 'replace-turn-state', turn: { ...p.unit.snapshot().turn, turnStep: 3 } });
+        await p.mark(2);
+        expect(targets()).toEqual([3]);
+        await p.dispatch({ type: 'end-phase' });
+        expect(targets()).toEqual([3, 5]);
+        trackPhaseAndTurn = false;
+        await p.mark(3);
+        expect(targets()).toEqual([3, 5, 7]);
+    });
+
+    it('counts armor overflow once, a separate internal hit once, and honors Auto for incoming head hits', async () => {
+        mode = 'yes';
+        const p = pilot('total-warfare');
+        spyOn(Math, 'random').and.returnValue(0.99);
+        const group = { location: 'HD', rear: false, damage: 1, arc: 'front' as const,
+            throughArmorCritical: false, source: { kind: 'weapon' as const, types: [] } };
+        await p.game.applyWeaponHits(p.h.instanceId, { family: 'mek', groups: [group] }, 'committed');
+        const faceId = p.head.armorFaceIds[0]!;
+        await p.dispatch({ type: 'damage-armor', faceId, amount: p.unit.query().remainingArmor(faceId), target: 'committed' });
+        const internal = { type: 'damage-internal', locationId: p.head.id, amount: 1, target: 'committed' } as const;
+        await p.dispatch({ ...internal, armorDamagedBySameHit: true });
+        expect(p.state().wounds).toBe(2);
+        await p.dispatch(internal);
+        expect(p.state().wounds).toBe(3);
+        expect(createDialog).not.toHaveBeenCalled();
+        expect(show).toHaveBeenCalledTimes(3);
+    });
+});
+
+function gameDispatcher(h: ReturnType<typeof createHarnessForFixture>, onChange?: (command: CBTUnitCommand) => void) {
+    return new CBTForceUnitCommandDispatcher(h.force, TestBed.inject(Injector), {
+        readOnly: () => false, instanceIds: () => [h.instanceId], snapshot: h.snapshot,
+        heatPolicy: () => 'automatic', dispatchCore: async (_id, command) => {
+            const result = h.fixture.instance.dispatch(command);
+            if (result.changed) onChange?.(command);
+            return result;
+        },
+        commitTurnBatch: jasmine.createSpy('commitTurnBatch'),
+        endTurnForAllCore: jasmine.createSpy('endTurnForAllCore'),
+    });
+}
 
 function createHarness(ruleset: 'core-2026' | 'total-warfare' = 'core-2026') {
     const instanceId = `unit:automation:${ruleset}`;

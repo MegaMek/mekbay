@@ -1,6 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 import type { ArtilleryLaunch } from '../rules/artillery-flight';
+import type { CrewMemberRuntimeState } from '../crew-member.model';
 
 import type { MekConversionMode } from '../mek-conversion-mode';
 import type { SpottingMode, TnAttackDirection } from '../target-number-calculator.model';
@@ -49,6 +50,14 @@ export function captureUnitCommand(command: CBTUnitCommand): CBTUnitCommand {
     return structuredClone(command.type === 'replace-turn-state'
         ? { ...command, turn: { ...command.turn, settledHeat: new Map(command.turn.settledHeat) } }
         : command);
+}
+
+/** Wound boxes record damage in play. Crew profile edits set the same facts without rolling. */
+export function crewWoundCommand(positionId: CrewPositionId, state: CrewMemberRuntimeState, wounds: number): CBTUnitCommand {
+    return {
+        type: 'set-crew-state', positionId, wounds, unconscious: state.unconscious, ejected: state.ejected,
+        consciousness: 'check',
+    };
 }
 
 /** Authored unit edits. Shared operations have one contract; rules decide applicability. */
@@ -389,6 +398,8 @@ export type CBTUnitCommand =
     }
     | {
         readonly type: 'set-crew-state';
+        /** A wound track edit to check for new hits, or the resulting Core roll owed at phase end. */
+        readonly consciousness?: 'check' | 'deferred';
         /** Manual killed state for unit types whose crew rules support it. */
         readonly dead?: boolean;
         readonly positionId: CrewPositionId;

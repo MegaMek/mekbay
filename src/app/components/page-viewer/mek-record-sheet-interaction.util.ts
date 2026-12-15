@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { CBTUnitCommand } from '../../models/runtime/unit-command';
+import { crewWoundCommand, type CBTUnitCommand } from '../../models/runtime/unit-command';
 import type { MekUnitQueryPort } from '../../models/runtime/unit-instance';
 import type { PickerChoice, PickerMode, PickerModePreview } from '../picker/picker.interface';
 import type { CBTRuleset } from '../../models/cbt-ruleset.model';
@@ -172,16 +172,8 @@ export function recordSheetCommand(
             const change = delta ?? 1;
             return { type: change > 0 ? 'hit-critical' : 'repair-critical', slotId: interaction.slotId, hits: Math.abs(change), target };
         }
-        case 'crew-wounds': {
-            const state = source.query.crewState(interaction.positionId);
-            return {
-                type: 'set-crew-state',
-                positionId: interaction.positionId,
-                wounds: interaction.wounds,
-                unconscious: state.unconscious,
-                ejected: state.ejected,
-            };
-        }
+        case 'crew-wounds':
+            return crewWoundCommand(interaction.positionId, source.query.crewState(interaction.positionId), interaction.wounds);
         case 'heat':
             return { type: 'set-pending-heat', heat: interaction.heat };
         case 'heat-sinks-off':

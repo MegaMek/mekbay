@@ -119,6 +119,7 @@ type NonMekSnapshot = Omit<CBTUnitSnapshot, 'entity' | 'index' | 'state'> & Read
 
 export interface PreparedDirectNonMekAutomationCommand {
     readonly command: CBTUnitCommand;
+    readonly crewHits?: readonly ResolvedCrewHits[];
     readonly cancelled?: true;
     readonly heatEffects?: PreparedEndTurnHeatEffects<StagedAeroHeatEffects>;
     readonly phaseBoundary?: PreparedNonMekPhaseBoundary;
@@ -455,9 +456,7 @@ export class DirectNonMekAutomationService {
         }
         if (command.type === 'set-crew-state') {
             const snapshot = this.nonMekSnapshot(force, instanceId);
-            return Object.freeze({
-                command: snapshot ? this.crewHitAutomation.withRecoveryReadyTurn(snapshot, command) : command,
-            });
+            return snapshot ? this.crewHitAutomation.prepareCrewEdit(snapshot, command) : { command };
         }
         if (command.type === 'set-movement' && command.movement?.mode === 'run') {
             const snapshot = this.nonMekSnapshot(force, instanceId);
@@ -525,6 +524,7 @@ export class DirectNonMekAutomationService {
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<boolean> {
         if (!result.accepted || !result.changed) return true;
+        if (before && prepared.crewHits) this.crewHitAutomation.showConsciousnessToasts(before, prepared.crewHits);
         if (prepared.command.type === 'set-cover' && isUnitWaterDepth(prepared.command.cover)
             && !isUnitWaterDepth(before?.state.turn.cover)) {
             const current = this.nonMekSnapshot(force, instanceId);

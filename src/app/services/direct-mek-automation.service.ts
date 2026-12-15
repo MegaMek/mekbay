@@ -133,6 +133,7 @@ type MekSnapshot = Omit<CBTUnitSnapshot, 'entity' | 'index' | 'state' | 'query'>
 
 export interface PreparedDirectMekAutomationCommand {
     readonly command: CBTUnitCommand;
+    readonly crewHits?: readonly ResolvedCrewHits[];
     readonly cancelled?: true;
     readonly heatEffects?: PreparedEndTurnHeatEffects<StagedMekHeatEffects>;
     readonly phaseBoundary?: PreparedMekPhaseBoundary;
@@ -298,6 +299,17 @@ export class DirectMekAutomationService {
     ): Promise<PreparedDirectMekAutomationCommand> {
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return Object.freeze({ command });
+        // A sheet damage entry is one hit, even when its armor overflow is marked separately.
+        // Save the injury with the damage so closing a review can't lose it (TW p.41, Core p.117).
+        if ((command.type === 'damage-armor' || command.type === 'damage-internal' && !command.armorDamagedBySameHit)
+            && !command.attackStep && this.options.cbtAutomationMode('pilotHitsAndConsciousnessCheck') !== 'no') {
+            const locationId = command.type === 'damage-armor'
+                ? snapshot.index.armorFaces.get(command.faceId)?.locationId : command.locationId;
+            if (locationId && snapshot.index.locations.get(locationId)?.code === 'HD') {
+                const headHits = mekHeadHitPilotHits(snapshot.entity);
+                if (headHits) command = { ...command, attackStep: { next: { target: command.target, hits: [], headHits } } };
+            }
+        }
         if (command.type === 'damage-internal') {
             if (!snapshot.index.locations.has(command.locationId) || !Number.isSafeInteger(command.amount) || command.amount <= 0
                 || command.amount > snapshot.query.remainingInternal(command.locationId, 'preview')) return { command };
@@ -308,9 +320,7 @@ export class DirectMekAutomationService {
             return { command: { ...command, ...(criticalChance && { criticalChance }), ...(breach && { breach }) } };
         }
         if (command.type === 'set-crew-state') {
-            return Object.freeze({
-                command: this.crewHitAutomation.withRecoveryReadyTurn(snapshot, command),
-            });
+            return this.crewHitAutomation.prepareCrewEdit(snapshot, command);
         }
         if (command.type === 'end-turn') {
             const batch = await this.prepareEndTurnCommands(force, [{ instanceId, command }]);
@@ -526,6 +536,7 @@ export class DirectMekAutomationService {
         if (result.accepted && prepared.command.type === 'end-phase'
             && !await this.rollDueConsciousness(force, instanceId, dispatch)) return false;
         if (!result.accepted || !result.changed) return true;
+        if (before && prepared.crewHits) this.crewHitAutomation.showConsciousnessToasts(before, prepared.crewHits);
         const command = prepared.command;
         if (prepared.pilotCheckFall?.accepted
             && !await this.applyPreparedFall(
@@ -543,9 +554,10 @@ export class DirectMekAutomationService {
             && coverWaterDepth(before?.state.turn.cover ?? null) < 2
             && !await this.releaseSwarm(force, instanceId, deepWaterShakeOff, dispatch)) return false;
         if (command.type === 'damage-internal') {
-            if (command.criticalChance || command.breach) return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
+            if (command.criticalChance || command.breach || command.attackStep) return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
         } else if (command.type === 'damage-armor') {
             await this.resolveBreachOrFlood(force, instanceId, command, dispatch);
+            if (command.attackStep) return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
         } else if (command.type === 'queue-mek-critical-hits'
             || (command.type === 'apply-mek-critical-roll' && command.explosionFollowUp)) {
             return this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
@@ -1502,8 +1514,7 @@ export class DirectMekAutomationService {
         const snapshot = this.snapshot(force, instanceId);
         if (!snapshot) return false;
         const crew = preflightedCrew ?? await this.crewHitAutomation.resolveUnitHits(snapshot, event.pilotHits,
-            event.eventId, { interactive: false, combatPhase: event.target === 'pending',
-                consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue),
+            event.eventId, { interactive: false, pendingDamage: event.target === 'pending',
                 progress: event.consciousness,
                 saveProgress: consciousness => this.replacePendingCriticalEvent(force, instanceId, { ...event, consciousness }, dispatch),
             });
@@ -2112,8 +2123,9 @@ export class DirectMekAutomationService {
         const saved = await dispatch({ type: 'replace-turn-state', turn: { ...snapshot.state.turn,
             weaponAttack: { target, hits } } }, false);
         if (!saved.accepted || !saved.changed) return false;
+        // A new attack follows automation settings. Only an explicit badge review forces interaction.
         // Closing a review leaves the accepted attack on the unit. Its caller must not submit it again.
-        await this.resumePendingCriticalEvents(force, instanceId, dispatch, true);
+        await this.resumePendingCriticalEvents(force, instanceId, dispatch, false);
         return this.snapshot(force, instanceId)?.editContext.owner === snapshot.editContext.owner;
     }
 
@@ -2130,9 +2142,9 @@ export class DirectMekAutomationService {
             }
             const hits = await this.reviewPilotHits(snapshot, attack.headHits ?? 0,
                 `weapon-hits:${instanceId}:${snapshot.query.stateRevision}:head`, false, interactive);
+            if (hits === null) return false;
             const crew = hits ? await this.crewHitAutomation.resolveUnitHits(snapshot, hits, 'weapon-head-hit',
-                { interactive, combatPhase: attack.target === 'pending',
-                    consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue) }) : [];
+                { interactive, pendingDamage: attack.target === 'pending' }) : [];
             if (crew === null) return false;
             const result = await dispatch({ type: 'settle-mek-crew-hits', cause: 'weapon-attack',
                 crew: this.crewHitAutomation.resolvedCrewEdits(snapshot, crew),
@@ -2478,9 +2490,7 @@ export class DirectMekAutomationService {
         hits: number | ReadonlyMap<CrewPositionId, number>, dispatch: CBTForceUnitCommandDispatch,
         interactive: boolean): Promise<boolean> {
         const resolved = await this.crewHitAutomation.resolveUnitHits(snapshot, hits,
-            `fall:${snapshot.instanceId}:${snapshot.query.stateRevision}`, {
-                interactive, consciousnessRollsDue: new Set(snapshot.state.turn.consciousnessRollsDue),
-            });
+            `fall:${snapshot.instanceId}:${snapshot.query.stateRevision}`, { interactive });
         if (resolved === null) return false;
         const result = await dispatch({ type: 'settle-mek-crew-hits', cause: stage,
             crew: this.crewHitAutomation.resolvedCrewEdits(snapshot, resolved),

@@ -11,9 +11,11 @@ import type { CBTForce } from '../models/cbt-force.model';
 import type { CBTForceUnitCommandDispatch } from '../models/cbt-force.types';
 import { cbtUnitCheckPresentation } from '../models/cbt-unit-check-presentation';
 import type { CBTRuleset } from '../models/cbt-ruleset.model';
-import type { CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
+import { hasMekRuntime, type CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
 import { MAX_CREW_WOUNDS } from '../models/crew-member.model';
 import type { CrewPositionId } from '../models/entity/entity-identifiers';
+import { TURN_STEPS } from '../models/rules/turn-sequence';
+import { unitTracksPilotWounds } from '../models/unit-crew-policy';
 import {
     assignedCrewName,
     consciousnessRecoveryReadyTurn,
@@ -27,7 +29,7 @@ import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import { automationCheckEvidenceDice, CBTAutomationCheckService } from './cbt-automation-check.service';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { directAutomationSubject } from './direct-automation-subject';
-import { OptionsService } from './options.service';
+import { OptionsService, realPhasesEnabled } from './options.service';
 import type { Toast } from './toast.service';
 
 export interface CrewHitRecipient {
@@ -68,10 +70,8 @@ export interface CrewHitAutomationOptions {
 export interface UnitCrewHitOptions extends CrewHitAutomationOptions {
     /** Crew health after earlier hit groups that are preflighted but not yet applied. */
     readonly projected?: ReadonlyMap<CrewPositionId, Readonly<{ wounds: number; unconscious: boolean }>>;
-    /** The hits come from combat-phase damage, which resolves at the end of the phase. */
-    readonly combatPhase?: boolean;
-    /** Crew members already owing this phase's consciousness roll. */
-    readonly consciousnessRollsDue?: ReadonlySet<CrewPositionId>;
+    /** The hit was marked with the phase's pending damage. */
+    readonly pendingDamage?: boolean;
 }
 
 /** A recovery roll due at a phase boundary. */
@@ -172,16 +172,25 @@ export class CBTCrewHitAutomationService {
     private readonly automationToasts = inject(CBTAutomationToastService);
     private readonly options = inject(OptionsService);
 
-    /**
-     * A crew member knocked out by hand schedules the same recovery as an automated hit.
-     * Every automated crew edit is prepared here before it is dispatched.
-     */
-    withRecoveryReadyTurn(snapshot: CBTUnitSnapshot, command: CrewStateCommand): CrewStateCommand {
-        if (!command.unconscious || snapshot.query.crewState(command.positionId).unconscious) return command;
-        return Object.freeze({
-            ...command,
-            recoveryReadyTurn: this.recoveryReadyTurn(snapshot.state.turn.turnCounter),
-        });
+    /** The player has already chosen the injury. Only its consciousness roll needs review. */
+    async prepareCrewEdit(snapshot: CBTUnitSnapshot, command: CrewStateCommand): Promise<{
+        command: CrewStateCommand;
+        cancelled?: true;
+        crewHits?: readonly ResolvedCrewHits[];
+    }> {
+        const current = snapshot.query.crewState(command.positionId);
+        const hits = command.wounds - current.wounds;
+        if (command.consciousness === 'check' && hits > 0 && current.isAvailable() && command.wounds < MAX_CREW_WOUNDS
+            && unitTracksPilotWounds(snapshot.entity.unitType()) && this.consciousnessMode() !== 'no') {
+            const crewHits = await this.resolveUnitHits(snapshot, new Map([[command.positionId, hits]]),
+                `wound:${snapshot.instanceId}:${snapshot.query.stateRevision}`,
+                { pendingDamage: this.options.options().trackPhaseAndTurn });
+            if (crewHits === null) return { command, cancelled: true };
+            const [edit] = this.resolvedCrewEdits(snapshot, crewHits);
+            return { command: { ...edit, consciousness: crewHits[0].consciousness }, crewHits };
+        }
+        if (!command.unconscious || current.unconscious) return { command };
+        return { command: { ...command, recoveryReadyTurn: this.recoveryReadyTurn(snapshot.state.turn.turnCounter) } };
     }
 
     /** Recovery rolls due at this phase boundary, in station order. */
@@ -288,8 +297,11 @@ export class CBTCrewHitAutomationService {
         eventPrefix: string,
         options: UnitCrewHitOptions = {},
     ): Promise<readonly ResolvedCrewHits[] | null> {
-        const deferred = (positionId: CrewPositionId): boolean => initial.ruleset === 'core-2026'
-            && (options.combatPhase === true || options.consciousnessRollsDue?.has(positionId) === true);
+        // Simple tracking treats pending damage as combat. The full turn clock distinguishes movement.
+        const phase = TURN_STEPS[initial.state.turn.turnStep]?.phase;
+        const combat = options.pendingDamage && (!realPhasesEnabled(this.options) || phase === 'weapons' || phase === 'physical');
+        const deferred = (positionId: CrewPositionId): boolean => initial.ruleset === 'core-2026' && hasMekRuntime(initial)
+            && (combat || initial.state.turn.consciousnessRollsDue?.includes(positionId) === true);
         return this.resolve(
             this.subject(initial),
             initial.ruleset,

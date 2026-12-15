@@ -16,7 +16,7 @@ signal,
 untracked,
 viewChild,
 } from '@angular/core';
-import type { CBTUnitCommand } from '../../models/runtime/unit-command';
+import { crewWoundCommand, type CBTUnitCommand } from '../../models/runtime/unit-command';
 import { type UnitEditContext } from '../../models/runtime/unit-edit-context';
 import { InventoryControlOpforService } from '../../services/inventory-control-opfor.service';
 import { UnitNameService } from '../../services/unit-name.service';
@@ -894,13 +894,8 @@ export class TacticalViewComponent {
         const current = snapshot?.crew.find(candidate => candidate.positionId === position.positionId);
         if (!snapshot || !current || !Number.isSafeInteger(wounds)) return;
         const boundedWounds = Math.max(1, Math.min(CREW_WOUND_STEPS.length, wounds));
-        await this.sendNonMekCommand({
-            type: 'set-crew-state',
-            positionId: current.positionId,
-            wounds: current.state.wounds === boundedWounds ? boundedWounds - 1 : boundedWounds,
-            unconscious: current.state.unconscious,
-            ejected: current.state.ejected,
-        });
+        await this.sendNonMekCommand(crewWoundCommand(current.positionId, current.state,
+            current.state.wounds === boundedWounds ? boundedWounds - 1 : boundedWounds));
     }
 
     private async toggleNonMekCrewState(

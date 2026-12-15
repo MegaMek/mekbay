@@ -4,7 +4,7 @@
 import { Injectable,inject } from '@angular/core';
 import { outputToObservable } from '@angular/core/rxjs-interop';
 import { merge,takeUntil } from 'rxjs';
-import type { CBTUnitCommand } from '../../../models/runtime/unit-command';
+import { crewWoundCommand, type CBTUnitCommand } from '../../../models/runtime/unit-command';
 import { isUnitEditContextCurrent,type UnitEditContext } from '../../../models/runtime/unit-edit-context';
 import type { RecordSheetInteraction,RecordSheetInteractionHandler } from '../record-sheet-interaction';
 import { recordSheetInventorySource,type RecordSheetInventorySource } from '../record-sheet-inventory';
@@ -489,13 +489,7 @@ export class PageViewerNonMekRuntimeService {
     ): Promise<void> {
         const position = snapshot?.crew.find(row => row.positionId === positionId);
         if (!snapshot || !position) return;
-        await this.overlays.dispatch(member, {
-            type: 'set-crew-state',
-            positionId,
-            wounds,
-            unconscious: position.state.unconscious,
-            ejected: position.state.ejected,
-        }, snapshot.editContext);
+        await this.overlays.dispatch(member, crewWoundCommand(positionId, position.state, wounds), snapshot.editContext);
     }
 
     private openCrewStateMenu(

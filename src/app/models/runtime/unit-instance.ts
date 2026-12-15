@@ -1334,12 +1334,7 @@ function reduce(
                 if (!index.crewPositions.has(edit.positionId)) return unchanged(state);
                 changed = withCrewEdit(changed, edit.positionId, edit) ?? changed;
             }
-            const { pendingCriticalEvents: _settled, consciousnessRollsDue, ...rest } = changed.turn;
-            const crew = changed.crew;
-            const due = [...new Set([...(consciousnessRollsDue ?? []), ...command.deferredConsciousness])].filter(id => {
-                const member = CrewMember.from(crew.get(id));
-                return member.isAliveAboard() && !member.unconscious;
-            });
+            const { pendingCriticalEvents: _settled, ...rest } = changed.turn;
             if (command.type === 'resolve-mek-explosion') {
                 remaining.unshift(...command.breaches);
                 remaining.push(...command.chances);
@@ -1352,7 +1347,7 @@ function reduce(
             }
             changed = { ...changed, turn: canonicalizeMekTurnStateV2({ ...rest,
                 ...(remaining.length ? { pendingCriticalEvents: remaining } : {}),
-                ...(due.length ? { consciousnessRollsDue: due } : {}),
+                consciousnessRollsDue: pendingConsciousnessRolls(changed, command.deferredConsciousness),
             }) };
             break;
         }
@@ -2028,6 +2023,12 @@ function reduce(
                 return unchanged(state);
             }
             changed = withCrewEdit(state, command.positionId, command);
+            if (changed && (command.consciousness === 'deferred' || state.turn.consciousnessRollsDue)) {
+                const added = command.consciousness === 'deferred' ? [command.positionId] : [];
+                changed = { ...changed, turn: canonicalizeMekTurnStateV2({
+                    ...changed.turn, consciousnessRollsDue: pendingConsciousnessRolls(changed, added),
+                }) };
+            }
             break;
         }
         case 'declare-mek-movement': {
@@ -2421,7 +2422,8 @@ function reduce(
         const current = changed ?? state;
         changed = { ...current, turn: { ...current.turn, heatAmmo: command.heatAmmo } };
     }
-    if ('attackStep' in command && command.attackStep && state.turn.weaponAttack) {
+    // A direct head damage mark can start at the last step of an attack, with only its pilot hit left.
+    if ('attackStep' in command && command.attackStep && (state.turn.weaponAttack || changed && command.attackStep.next?.headHits)) {
         const current = changed ?? state;
         const turn = current.turn;
         const breach = command.attackStep.breach;
@@ -4234,6 +4236,15 @@ function componentStatesEqual(left: ComponentRuntimeState, right: ComponentRunti
         && left.shieldDamage?.absorptionDamage === right.shieldDamage?.absorptionDamage
         && left.shieldDamage?.capacityDamage === right.shieldDamage?.capacityDamage
         && left.modularArmorDamage === right.modularArmorDamage;
+}
+
+/** Core p.117: one roll per injured, conscious warrior, even across multiple damage sources. */
+function pendingConsciousnessRolls(state: MekUnitRuntimeState, added: readonly CrewPositionId[]): CrewPositionId[] | undefined {
+    const due = [...new Set([...(state.turn.consciousnessRollsDue ?? []), ...added])].filter(id => {
+        const member = CrewMember.from(state.crew.get(id));
+        return member.wounds > 0 && member.isAvailable();
+    });
+    return due.length ? due : undefined;
 }
 
 function withCrewEdit(

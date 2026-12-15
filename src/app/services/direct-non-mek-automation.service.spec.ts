@@ -3,7 +3,7 @@
 
 import { TestBed } from '@angular/core/testing';
 import type { CBTNonMekUnit } from '../models/runtime/cbt-unit';
-import type { CBTUnitCommand } from '../models/runtime/unit-command';
+import { crewWoundCommand, type CBTUnitCommand } from '../models/runtime/unit-command';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 
 import type { CBTForce } from '../models/cbt-force.model';
@@ -501,6 +501,21 @@ describe('DirectNonMekAutomationService', () => {
             jasmine.any(Array),
             jasmine.objectContaining({ interactive: true }),
         );
+    });
+
+    it('rolls only for the wounded fighter crew member and reports an automatic knockout', async () => {
+        const h = createHarness(false, 'crew-wounds', true);
+        const before = h.snapshot();
+        const [pilot, officer] = before.crewAssignment.positions;
+        automationModes['pilotHitsAndConsciousnessCheck'] = 'yes';
+        spyOn(Math, 'random').and.returnValue(0);
+        const command = crewWoundCommand(officer.positionId, before.query.crewState(officer.positionId), 1);
+        const prepared = await service.prepareCommand(h.force, h.instanceId, command);
+        const result = await h.dispatch(prepared.command);
+        await service.afterCommand(h.force, h.instanceId, before, prepared, result, h.dispatch);
+        expect(h.runtime.query().crewState(pilot.positionId).wounds).toBe(0);
+        expect(h.runtime.query().crewState(officer.positionId).unconscious).toBeTrue();
+        expect(showAutomationToast).toHaveBeenCalledTimes(1);
     });
 
     it('reviews non-Mek consciousness recovery before committing End Phase', async () => {
