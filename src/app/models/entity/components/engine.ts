@@ -48,7 +48,6 @@ export interface MountedEngineInit {
   readonly rating: number;
   readonly techBase: EntityTechBase;
   readonly installed?: boolean;
-  readonly baseChassisHeatSinks?: number;
 }
 
 /**
@@ -63,15 +62,12 @@ export class MountedEngine {
   readonly rating: number;
   readonly techBase: EntityTechBase;
   readonly installed: boolean;
-  private baseChassisHeatSinks: number;
 
   constructor(init: MountedEngineInit) {
     this.type = signal<EngineType>(init.type);
     this.rating = init.rating;
     this.techBase = init.techBase;
     this.installed = init.installed ?? true;
-    this.baseChassisHeatSinks = init.baseChassisHeatSinks ?? -1;
-
   }
 
   descriptor = computed<EngineTypeDescriptor>(() => ENGINE_DATA[this.type()]);
@@ -96,14 +92,6 @@ export class MountedEngine {
       return Math.floor(this.rating / 25) * 2;
     }
     return Math.floor(this.rating / 25);
-  }
-
-  setBaseChassisHeatSinks(amount: number): void {
-    this.baseChassisHeatSinks = amount;
-  }
-
-  getBaseChassisHeatSinks(compact: boolean): number {
-    return Math.min(this.integralHeatSinkCapacity(compact), this.baseChassisHeatSinks);
   }
 
   // ========================================================================

@@ -65,6 +65,7 @@ describe('construction component blocks', () => {
     id: 'ISDoubleHeatSink',
     name: 'Double Heat Sink',
     type: 'misc',
+    tech: { base: 'IS', level: 'Standard', advancement: { is: { common: '3050' } } },
     flags: ['F_DOUBLE_HEAT_SINK', 'F_MEK_EQUIPMENT'],
     stats: { criticalSlots: 3, tonnage: 1 },
   });
@@ -1979,6 +1980,55 @@ describe('construction component blocks', () => {
     }
     expect(f.systems('Sensors', 'HD').length).toBeGreaterThan(0);
     expect(f.systems('Life Support', 'HD').length).toBeGreaterThan(0);
+  });
+
+  it('edits the Omni heat sink base from the engine inspector and locks it during reconfiguration', async () => {
+    const f = await create();
+    const field = (id: string) => f.editor.fields().find(item => item.id === id)!;
+    const mek = () => f.editor.entity() as MekEntity;
+    expect(field('baseChassisHeatSinks')).toBeUndefined();
+    f.editor.setField(field('walkMP'), 4);
+    f.editor.setField(field('tonnage'), 70);
+    f.editor.setField(field('engineType'), 'XL');
+    expect(mek().mountedEngine().rating).toBe(280);
+    f.editor.setField(field('omni'), true);
+    f.editor.setField(field('heatSinkCount'), 11);
+    f.view.detectChanges();
+    expect(f.editor.unallocated()[0].omniPodMounted).toBeTrue();
+    f.systems('Engine')[0].querySelector<HTMLButtonElement>('.system-name')!.click();
+    f.view.detectChanges();
+    await f.view.whenStable();
+    const baseInput = f.root.querySelector<HTMLInputElement>('.installed-inspector [aria-label="Base chassis heat sinks"]')!;
+    expect(baseInput.disabled).toBeFalse();
+    expect(baseInput.valueAsNumber).toBe(10);
+    baseInput.value = '1';
+    baseInput.dispatchEvent(new Event('input'));
+    baseInput.value = '11';
+    baseInput.dispatchEvent(new Event('input'));
+    baseInput.dispatchEvent(new Event('blur'));
+    f.view.detectChanges();
+    expect(f.root.querySelector('.integral-equipment')?.textContent).toContain('11×Double Heat Sink');
+    expect(f.editor.unallocated()).toEqual([]);
+    expect(f.editor.canChangePodStatus(mek().equipment().find(mount => mount.allocation.kind === 'engine')!)).toBeFalse();
+    f.editor.undo();
+    expect(mek().baseChassisHeatSinks()).toBe(10);
+    expect(f.editor.unallocated()[0].omniPodMounted).toBeTrue();
+    f.editor.redo();
+    expect(mek().integralHeatSinks()?.count).toBe(11);
+
+    f.editor.undo();
+    f.editor.setField(field('heatSinkCount'), 10);
+    f.editor.setDesignEditing(false);
+    expect(f.editor.reconfiguring()).toBeTrue();
+    expect(f.editor.canEditField(field('baseChassisHeatSinks'))).toBeFalse();
+    f.editor.setField(field('baseChassisHeatSinks'), 11);
+    expect(mek().baseChassisHeatSinks()).toBe(10);
+    f.editor.install(sinks, 'RT');
+    expect(mek().heatSinkCount()).toBe(11);
+    expect(mek().integralHeatSinks()?.count).toBe(10);
+    expect(f.editor.selectedMount()?.omniPodMounted).toBeTrue();
+    expect(f.editor.selectedMount()?.placements).toHaveSize(3);
+    expect(TestBed.inject(ToastService).showToast).not.toHaveBeenCalledWith(jasmine.any(String), 'error');
   });
 
   it('keeps engine sections separate around a four-slot gyro and embeds integral sinks once', async () => {

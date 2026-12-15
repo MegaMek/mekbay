@@ -347,6 +347,7 @@ export function setConstructionOmni(entity: BaseEntity, enabled: boolean): void 
   if (enabled && !constructionOmniApplies(entity)) throw new Error('This chassis cannot use Omni technology.');
   if (enabled && entity instanceof MekEntity && entity.hasHybridStructure())
     setConstructionHybridStructure(entity, false);
+  const wasOmni = entity.omni();
   entity.omni.set(enabled);
   if (enabled)
     for (const mount of entity.equipment())
@@ -365,8 +366,10 @@ export function setConstructionOmni(entity: BaseEntity, enabled: boolean): void 
     }
     if (entity.isSupportVehicle()) entity.baseChassisFireConWeight.set(-1);
   }
-  if (entity instanceof MekEntity)
-    entity.mountedEngine().setBaseChassisHeatSinks(enabled ? entity.heatSinkCount() : -1);
+  if (entity instanceof MekEntity && wasOmni !== enabled) {
+    const sink = entity.heatSinkEquipment();
+    if (sink) entity.configureHeatSinks(sink, entity.heatSinkCount());
+  }
 }
 
 /** Retarget equivalent materials; retain unsupported selections so their existing issues stay actionable. */

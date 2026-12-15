@@ -239,9 +239,8 @@ function writePhysical(entity: MekEntity, lines: string[]): void {
 function writeMovement(entity: MekEntity, lines: string[]): void {
   lines.push(`heat sinks:${entity.totalHeatSinks()} ${encodeMtfHeatSinkType(entity.heatSinkEquipment())}`);
   if (entity.omni()) {
-    lines.push(
-      `base chassis heat sinks:${entity.mountedEngine().getBaseChassisHeatSinks(entity.heatSinkType() === 'Compact')}`,
-    );
+    // MTF records the integral count here. Fixed sinks outside the engine have their own critical slots.
+    lines.push(`base chassis heat sinks:${entity.integralHeatSinks()?.count ?? 0}`);
   }
   // Nocrit: misc equipment with 0 crit slots, excluding armor, structure, and Clan CASE that
   // every loader regenerates (Clan chassis with Clan structure; matches MegaMek's Mek.getMtf()).

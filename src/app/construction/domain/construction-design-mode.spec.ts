@@ -19,6 +19,9 @@ import { createTestEquipmentRegistry } from '../../models/entity/testing/test-eq
 import { MiscEquipment } from '../../models/equipment.model';
 import { MekEntity } from '../../models/entity/entities/mek/mek-entity';
 import { VehicleEntity } from '../../models/entity/entities/vehicle/vehicle-entity';
+import { parseEntity } from '../../models/entity/parse-entity';
+import { encodeNativeEntity } from '../../models/entity/write-entity';
+import { calculateMekWeightBreakdown } from '../../models/entity/utils/weight/mek-weight';
 
 describe('force Omni design boundary', () => {
   const tech = {
@@ -61,6 +64,100 @@ describe('force Omni design boundary', () => {
   const registry = createTestEquipmentRegistry(
     Object.fromEntries([equipment, sink, double, jet].map((item) => [item.id, item])),
   );
+
+  const field = (mek: MekEntity, id: string) => getConstructionFields(mek).find(item => item.id === id)!;
+
+  function omniWith280XL() {
+    const mek = createConstructionEntity('Biped', registry) as MekEntity;
+    mek.rulesLevel.set(2);
+    field(mek, 'tonnage').set(70);
+    field(mek, 'engineType').set('XL');
+    field(mek, 'heatSinkType').set(double.id);
+    field(mek, 'omni').set(true);
+    return mek;
+  }
+
+  it('integrates the eleventh fixed DHS in a 280 XL while keeping extra configuration sinks in pods', () => {
+    const mek = omniWith280XL();
+    expect(mek.mountedEngine().rating).toBe(280);
+    const base = constructionOmniBaseSource(mek);
+    const pod = installConstructionEquipment(mek, double, 'LT');
+    expect(pod.omniPodMounted).toBeTrue();
+    expect(pod.placements).toHaveSize(3);
+    expect(constructionOmniBaseSource(mek)).toBe(base);
+    expect(constructionPodField(mek, 'baseChassisHeatSinks')).toBeFalse();
+    field(mek, 'baseChassisHeatSinks').set(11);
+    expect(mek.heatSinkCount()).toBe(11);
+    expect(mek.integralHeatSinks()?.count).toBe(11);
+    expect(mek.getEquipmentAtLocation('LT')).not.toContain(pod);
+    expect(calculateMekWeightBreakdown(mek).heatSinks).toBe(1);
+    expect(constructionOmniBaseSource(mek)).not.toBe(base);
+    expect(encodeNativeEntity(mek)).toContain('base chassis heat sinks:11');
+
+    field(mek, 'baseChassisHeatSinks').set(10);
+    const loose = mek.equipment().find(mount => mount.allocation.kind === 'unallocated')!;
+    expect(loose.omniPodMounted).toBeTrue();
+    expect(mek.integralHeatSinks()?.count).toBe(10);
+    moveConstructionEquipment(mek, loose, 'LT');
+    expect(constructionOmniBaseSource(mek)).toBe(base);
+    field(mek, 'tonnage').set(75);
+    expect(mek.integralHeatSinks()?.count).toBe(10);
+    expect(mek.getEquipmentAtLocation('LT').find(mount => mount.equipment === double)?.omniPodMounted).toBeTrue();
+  });
+
+  it('counts fixed sinks outside the engine, including after MTF round-trip and engine resizing (TM p. 54)', () => {
+    const mek = omniWith280XL();
+    field(mek, 'baseChassisHeatSinks').set(12);
+    expect(mek.heatSinkCount()).toBe(12);
+    expect(mek.integralHeatSinks()?.count).toBe(11);
+    const loose = mek.equipment().find(mount => mount.allocation.kind === 'unallocated')!;
+    expect(loose.omniPodMounted).toBeFalse();
+    moveConstructionEquipment(mek, loose, 'LT');
+    installConstructionEquipment(mek, double, 'RT');
+    const source = encodeNativeEntity(mek);
+    expect(source).toContain('base chassis heat sinks:11');
+    const loaded = parseEntity(source, 'custom.mtf', registry).entity as MekEntity;
+    expect(field(loaded, 'baseChassisHeatSinks').get()).toBe(12);
+    expect(loaded.heatSinkCount()).toBe(13);
+    expect(loaded.getEquipmentAtLocation('LT').find(mount => mount.equipment === double)?.omniPodMounted).toBeFalse();
+    field(loaded, 'tonnage').set(75);
+    expect(loaded.integralHeatSinks()?.count).toBe(12);
+    expect(loaded.getEquipmentAtLocation('RT').find(mount => mount.equipment === double)?.omniPodMounted).toBeTrue();
+    field(loaded, 'tonnage').set(50);
+    expect(loaded.baseChassisHeatSinks()).toBe(12);
+    expect(loaded.integralHeatSinks()?.count).toBe(8);
+    expect(loaded.equipment().filter(mount => mount.allocation.kind === 'unallocated' && !mount.omniPodMounted)).toHaveSize(4);
+  });
+
+  it('keeps the fusion minimum fixed and changes only pods when editing the total', () => {
+    const mek = omniWith280XL();
+    expect(() => field(mek, 'baseChassisHeatSinks').set(9)).toThrowError();
+    expect(() => field(mek, 'baseChassisHeatSinks').set(10.5)).toThrowError();
+    field(mek, 'heatSinkCount').set(12);
+    expect(mek.equipment().filter(mount => mount.omniPodMounted)).toHaveSize(2);
+    field(mek, 'baseChassisHeatSinks').set(11);
+    expect(() => field(mek, 'heatSinkCount').set(10)).toThrowError();
+    field(mek, 'heatSinkType').set(sink.id);
+    expect(mek.baseChassisHeatSinks()).toBe(11);
+    expect(mek.equipment().filter(mount => mount.omniPodMounted)).toHaveSize(1);
+    field(mek, 'heatSinkCount').set(11);
+    expect(mek.equipment().some(mount => mount.omniPodMounted)).toBeFalse();
+    field(mek, 'baseChassisHeatSinks').set(10);
+    field(mek, 'omni').set(false);
+    expect(field(mek, 'baseChassisHeatSinks')).toBeUndefined();
+    expect(mek.integralHeatSinks()?.count).toBe(11);
+  });
+
+  it('keeps the two fixed sinks outside a 200 engine when adding an unallocated pod', () => {
+    const mek = createConstructionEntity('Biped', registry) as MekEntity;
+    field(mek, 'omni').set(true);
+    expect(mek.integralHeatSinks()?.count).toBe(8);
+    expect(mek.baseChassisHeatSinks()).toBe(10);
+    const base = constructionOmniBaseSource(mek);
+    const pod = installConstructionEquipment(mek, sink);
+    expect(pod.omniPodMounted).toBeTrue();
+    expect(constructionOmniBaseSource(mek)).toBe(base);
+  });
 
   it('only enables supported Omni families', () => {
     for (const kind of ['Biped', 'Quad', 'Tank', 'VTOL', 'SupportTank', 'FixedWingSupport', 'Aero'] as const) {

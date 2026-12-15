@@ -32,6 +32,7 @@ import {
 } from '../../../myomer-equipment.model';
 import {
   heatSinkDissipationRate,
+  heatSinkUnitsPerMount,
   isCompactHeatSinkEquipment,
   isPrototypeDoubleHeatSinkEquipment,
   isSingleHeatSinkEquipment,
@@ -457,17 +458,17 @@ export abstract class MekEntity extends BaseEntity {
   }
 
   heatSinkCount = computed(() =>
-    this.equipment().reduce((sum, mount) =>
-      sum + (mount.equipment instanceof MiscEquipment ? mount.equipment.heatSinkUnitsPerMount : 0), 0)
+    this.equipment().reduce((sum, mount) => sum + heatSinkUnitsPerMount(mount.equipment), 0)
+  );
+
+  /** TM pp. 53–54: the base includes fixed sinks in critical slots as well as those in the engine. */
+  readonly baseChassisHeatSinks = computed(() =>
+    this.equipment().reduce((sum, mount) => sum + (mount.omniPodMounted ? 0 : heatSinkUnitsPerMount(mount.equipment)), 0)
   );
 
   integralHeatSinks = computed<IntegralHeatSinkCapability | null>(() => {
-    const integrated = this.equipment().filter(mount =>
-      mount.allocation.kind === 'engine'
-      && mount.equipment instanceof MiscEquipment
-      && mount.equipment.isHeatSink);
-    const count = integrated.reduce(
-      (total, mount) => total + (mount.equipment as MiscEquipment).heatSinkUnitsPerMount,
+    const count = this.equipment().reduce(
+      (total, mount) => total + (mount.allocation.kind === 'engine' ? heatSinkUnitsPerMount(mount.equipment) : 0),
       0,
     );
     if (count <= 0) return null;
@@ -523,40 +524,33 @@ export abstract class MekEntity extends BaseEntity {
   /** Replace the Mek engine and rebalance its engine-allocated heat-sink mounts. */
   configureEngine(engine: MountedEngine): void {
     const equipment = this.heatSinkEquipment();
-    const totalCount = this.heatSinkCount();
-
     this.mountedEngine.set(engine);
-    if (equipment) {
-      // An engine change only moves sinks in or out of the engine; other-type sinks stay as installed.
-      this.rebalanceHeatSinkMounts(equipment, totalCount, 'other-types');
-    }
+    if (equipment) this.configureHeatSinks(equipment, this.heatSinkCount());
   }
 
-  /**
-   * Change the installed heat-sink technology and total count atomically.
-   * Existing Omni base-chassis integration is preserved; a new configuration
-   * integrates as many sinks as the engine permits.
-   */
-  configureHeatSinks(equipment: MiscEquipment, totalCount: number): void {
+  /** Total changes on an Omni affect pods. Only a base design edit changes the fixed complement. */
+  configureHeatSinks(equipment: MiscEquipment, totalCount: number, baseCount?: number): void {
     this.validateHeatSinkConfiguration(equipment, totalCount);
-    if (this.omni() && this.mountedEngine().getBaseChassisHeatSinks(false) < 0) {
-      this.mountedEngine().setBaseChassisHeatSinks(totalCount);
+    const fixed = this.omni() ? baseCount ?? (this.heatSinkEquipment() ? this.baseChassisHeatSinks() : totalCount) : totalCount;
+    if (!Number.isInteger(fixed) || fixed < 0 || fixed > totalCount) {
+      throw new Error('The total must include all base chassis heat sinks.');
     }
-
     // Changing the count keeps other-type sinks; changing the type replaces every sink.
     const keep = this.heatSinkEquipment()?.id === equipment.id ? 'other-types' : 'none';
     this.heatSinkEquipment.set(equipment);
-    this.rebalanceHeatSinkMounts(equipment, totalCount, keep);
+    this.rebalanceHeatSinkMounts(equipment, totalCount, fixed, keep);
   }
 
   initializeParsedHeatSinkMounts(totalCount: number, baseChassisCount?: number): void {
     const equipment = this.heatSinkEquipment();
     if (!equipment) return;
     this.validateHeatSinkConfiguration(equipment, totalCount);
-    if (this.omni() && baseChassisCount !== undefined) {
-      this.mountedEngine().setBaseChassisHeatSinks(baseChassisCount >= 10 ? baseChassisCount : totalCount);
-    }
-    this.rebalanceHeatSinkMounts(equipment, totalCount, 'all');
+    // MTF stores the integral count. A small engine still requires the rest of the minimum in fixed slots.
+    const minimum = this.mountedEngine().weightFreeHeatSinks;
+    const base = this.omni() && baseChassisCount !== undefined
+      && baseChassisCount >= Math.min(minimum, this.integralHeatSinkCapacity(equipment))
+      ? Math.min(totalCount, Math.max(minimum, baseChassisCount)) : totalCount;
+    this.rebalanceHeatSinkMounts(equipment, totalCount, base, 'all');
   }
 
   private validateHeatSinkConfiguration(equipment: MiscEquipment, totalCount: number): void {
@@ -577,6 +571,7 @@ export abstract class MekEntity extends BaseEntity {
   private rebalanceHeatSinkMounts(
     equipment: MiscEquipment,
     totalCount: number,
+    baseCount: number,
     keepExternal: 'all' | 'other-types' | 'none',
   ): void {
     const current = this.equipment();
@@ -589,34 +584,43 @@ export abstract class MekEntity extends BaseEntity {
     const sameType = (mount: EntityMountedEquipment) => equipment.isCompactHeatSink
       ? (mount.equipment as MiscEquipment).isCompactHeatSink
       : mount.equipment?.id === equipment.id;
-    const kept = keepExternal === 'all' ? external
-      : keepExternal === 'other-types' ? external.filter(mount => !sameType(mount)) : [];
-    const externalCandidates = keepExternal === 'all' ? external : [...kept, ...external.filter(sameType)];
-    const capacity = this.integralHeatSinkCapacity(equipment);
-    const configuredBaseCount = this.mountedEngine().getBaseChassisHeatSinks(equipment.isCompactHeatSink);
-    const maximumIntegralCount = this.omni() && configuredBaseCount >= 0
-      ? configuredBaseCount
-      : capacity;
-    let preservedExternalUnits = 0;
-    for (const mount of kept) {
-      const units = (mount.equipment as MiscEquipment).heatSinkUnitsPerMount;
-      if (preservedExternalUnits + units <= totalCount) preservedExternalUnits += units;
-    }
-    const integralCount = Math.min(totalCount - preservedExternalUnits, maximumIntegralCount);
-    let externalUnitsRemaining = totalCount - integralCount;
     const externalMounts: EntityMountedEquipment[] = [];
-
-    for (const mount of externalCandidates) {
-      const units = (mount.equipment as MiscEquipment).heatSinkUnitsPerMount;
-      if (units > externalUnitsRemaining) continue;
+    let remaining = totalCount;
+    let fixed = baseCount;
+    for (const mount of external) {
+      if (keepExternal === 'none' || (keepExternal === 'other-types' && sameType(mount))) continue;
+      const units = heatSinkUnitsPerMount(mount.equipment);
+      if (units > remaining) continue;
       externalMounts.push(mount);
-      externalUnitsRemaining -= units;
+      remaining -= units;
+      if (!mount.omniPodMounted) fixed -= units;
     }
 
-    while (externalUnitsRemaining > 0) {
-      externalMounts.push(this.createHeatSinkMount(equipment, 'unallocated'));
-      externalUnitsRemaining--;
+    // Only fixed sinks can integrate, even when a larger engine would have room for pods.
+    fixed = Math.max(0, Math.min(fixed, remaining));
+    const integralCount = Math.min(
+      this.integralHeatSinkCapacity(equipment), remaining, keepExternal === 'all' ? baseCount : fixed,
+    );
+    let fixedSlots = Math.max(0, fixed - integralCount);
+    let pods = remaining - integralCount - fixedSlots;
+    if (keepExternal === 'other-types') {
+      // Keep placed blocks before loose sinks. Reuse a block with a different pod status only if needed.
+      const candidates = external.filter(sameType).sort((a, b) =>
+        Number(a.allocation.kind === 'unallocated') - Number(b.allocation.kind === 'unallocated'));
+      const retain = (mount: EntityMountedEquipment, pod: boolean) => {
+        const units = heatSinkUnitsPerMount(mount.equipment);
+        if (units > (pod ? pods : fixedSlots)) return false;
+        externalMounts.push(mount.omniPodMounted === pod ? mount : mount.clone({ omniPodMounted: pod }));
+        if (pod) pods -= units;
+        else fixedSlots -= units;
+        return true;
+      };
+      const spare: EntityMountedEquipment[] = [];
+      for (const mount of candidates) if (!retain(mount, mount.omniPodMounted)) spare.push(mount);
+      for (const mount of spare) retain(mount, !mount.omniPodMounted);
     }
+    for (let i = 0; i < fixedSlots; i++) externalMounts.push(this.createHeatSinkMount(equipment, 'unallocated'));
+    for (let i = 0; i < pods; i++) externalMounts.push(this.createHeatSinkMount(equipment, 'unallocated', true));
 
     const integralMounts = Array.from(
       { length: integralCount },
@@ -625,7 +629,7 @@ export abstract class MekEntity extends BaseEntity {
     this.setEquipment([...nonHeatSinks, ...externalMounts, ...integralMounts]);
   }
 
-  private integralHeatSinkCapacity(equipment: MiscEquipment): number {
+  integralHeatSinkCapacity(equipment: MiscEquipment): number {
     if (isPrototypeDoubleHeatSinkEquipment(equipment)) return 0;
     return this.mountedEngine().integralHeatSinkCapacity(equipment.isCompactHeatSink);
   }
@@ -633,6 +637,7 @@ export abstract class MekEntity extends BaseEntity {
   private createHeatSinkMount(
     equipment: MiscEquipment,
     allocationKind: 'engine' | 'unallocated',
+    omniPodMounted = false,
   ): EntityMountedEquipment {
     return this.createEquipmentMount({
       equipmentId: equipment.id,
@@ -640,7 +645,7 @@ export abstract class MekEntity extends BaseEntity {
       allocation: { kind: allocationKind },
       rearMounted: false,
       turretMounted: false,
-      omniPodMounted: false,
+      omniPodMounted,
       armored: false,
     });
   }
@@ -974,10 +979,10 @@ export abstract class MekEntity extends BaseEntity {
 
     const engine = this.mountedEngine();
     const minimumHeatSinks = engine.weightFreeHeatSinks;
-    if (this.totalHeatSinks() < minimumHeatSinks) {
+    if (this.baseChassisHeatSinks() < minimumHeatSinks) {
       msgs.push({
         severity: 'error', category: 'heat', code: 'HEAT_SINKS_BELOW_MIN',
-        message: `Mek needs at least ${minimumHeatSinks} heat sinks (has ${this.totalHeatSinks()})`,
+        message: `${this.omni() ? 'OmniMek base chassis' : 'Mek'} needs at least ${minimumHeatSinks} heat sinks (has ${this.baseChassisHeatSinks()})`,
       });
     }
 

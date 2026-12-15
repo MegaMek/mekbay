@@ -785,7 +785,7 @@ describe('MekEntity integral heat sinks', () => {
     expect(prototypesInstalled().length).toBe(14);
   });
 
-  it('represents Omni base-chassis sinks as engine-integrated mounts', () => {
+  it('keeps fixed Omni sinks beyond engine capacity separate from pod sinks', () => {
     const entity = new BipedMekEntity();
     entity.omni.set(true);
     entity.mountedEngine.set(new MountedEngine({ type: 'Fusion', rating: 250, techBase: 'Clan' }));
@@ -799,7 +799,8 @@ describe('MekEntity integral heat sinks', () => {
 
     entity.initializeParsedHeatSinkMounts(15, 12);
 
-    expect(entity.mountedEngine().getBaseChassisHeatSinks(false)).toBe(10);
+    expect(entity.baseChassisHeatSinks()).toBe(12);
+    expect(entity.equipment().filter(mount => mount.omniPodMounted).length).toBe(3);
     expect(entity.integralHeatSinks()).toEqual({ count: 10, equipment: doubleHeatSink });
     expect(entity.equipment().filter(mount => mount.allocation.kind === 'engine').length).toBe(10);
     expect(entity.equipment().filter(mount => mount.allocation.kind !== 'engine').length).toBe(5);
@@ -807,6 +808,8 @@ describe('MekEntity integral heat sinks', () => {
 
     entity.configureHeatSinks(doubleHeatSink, 18);
 
+    expect(entity.baseChassisHeatSinks()).toBe(12);
+    expect(entity.equipment().filter(mount => mount.omniPodMounted).length).toBe(6);
     expect(entity.integralHeatSinks()?.count).toBe(10);
     expect(entity.equipment().filter(mount => mount.allocation.kind !== 'engine').length).toBe(8);
   });
@@ -825,7 +828,7 @@ describe('MekEntity integral heat sinks', () => {
 
     entity.initializeParsedHeatSinkMounts(10, 8);
 
-    expect(entity.mountedEngine().getBaseChassisHeatSinks(false)).toBe(8);
+    expect(entity.baseChassisHeatSinks()).toBe(10);
     expect(entity.integralHeatSinks()).toEqual({ count: 8, equipment: doubleHeatSink });
     expect(entity.equipment().filter(mount => mount.allocation.kind === 'unallocated').length).toBe(2);
   });
@@ -843,6 +846,7 @@ describe('MekEntity integral heat sinks', () => {
     entity.initializeParsedHeatSinkMounts(15, 10);
 
     expect(entity.mountedEngine().integralHeatSinkCapacity(false)).toBe(12);
+    expect(entity.baseChassisHeatSinks()).toBe(10);
     expect(entity.integralHeatSinks()?.count).toBe(10);
     expect(entity.equipment().filter(mount => mount.allocation.kind === 'unallocated').length).toBe(5);
   });

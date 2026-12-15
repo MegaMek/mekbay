@@ -73,6 +73,7 @@ import {
   resolveWeaponDamage,
 } from '../models/equipment.model';
 import { isArmorConstructionEquipment } from '../models/construction-equipment.model';
+import { heatSinkUnitsPerMount } from '../models/heat-equipment.model';
 import { EquipmentCatalogService } from '../services/catalogs/equipment-catalog.service';
 import { QuirksCatalogService } from '../services/catalogs/quirks-catalog.service';
 import { DataService } from '../services/data.service';
@@ -831,7 +832,7 @@ export class UnitConstructionComponent {
       };
       selector =
         message.category === 'heat'
-          ? '[data-field-id="heatSinks"]'
+          ? '[data-field-id="baseChassisHeatSinks"], [data-field-id="heatSinkCount"], [data-field-id="heatSinks"]'
           : `[data-system-group="${group[message.category] ?? 'Systems'}"]`;
     }
     afterNextRender(
@@ -1485,6 +1486,15 @@ export class UnitConstructionComponent {
   readonly isVehicle = computed(() => this.entity() instanceof VehicleEntity);
   readonly supportsAmmoQuantity = computed(() => constructionSupportsAmmoQuantity(this.entity()));
   readonly fields = computed(() => getConstructionFields(this.entity(), this.showIncompatibleEquipment()));
+  readonly omniHeatSinkSummary = computed(() => {
+    const entity = this.entity();
+    if (!(entity instanceof MekEntity) || !entity.omni()) return null;
+    const sink = entity.heatSinkEquipment();
+    if (!sink) return null;
+    const integral = entity.integralHeatSinks()?.count ?? 0;
+    const fixed = entity.baseChassisHeatSinks();
+    return `${integral} / ${entity.integralHeatSinkCapacity(sink)} in engine · ${fixed - integral} fixed in slots · ${entity.heatSinkCount() - fixed} pod-mounted`;
+  });
   readonly locationActuators = computed(
     () =>
       new Map(
@@ -2643,7 +2653,7 @@ export class UnitConstructionComponent {
     if (!selected) return [];
     const ids =
       selected.system === 'Engine'
-        ? ['engineType', 'walkMP', 'engineTechBase', 'heatSinkType', 'heatSinkCount', 'riscHeatSinkOverride']
+        ? ['engineType', 'walkMP', 'engineTechBase', 'heatSinkType', 'heatSinkCount', 'baseChassisHeatSinks', 'riscHeatSinkOverride']
         : selected.system === 'Gyro'
           ? ['gyro']
           : selected.system === 'Cockpit'
@@ -3165,10 +3175,18 @@ export class UnitConstructionComponent {
       this.inspector.close();
     }
   }
+  canChangePodStatus(mount: EntityMountedEquipment): boolean {
+    const entity = this.entity();
+    if (!this.designEditing() || !entity.omni() || mount.allocation.kind === 'engine') return false;
+    const units = heatSinkUnitsPerMount(mount.equipment);
+    return !units || mount.omniPodMounted || !(entity instanceof MekEntity)
+      || entity.baseChassisHeatSinks() - units >= entity.mountedEngine().weightFreeHeatSinks;
+  }
   updateMount(mount: EntityMountedEquipment, values: Partial<EntityMountedEquipmentInit>): void {
     if (!this.canEditMount(mount) || (!this.designEditing() && ('omniPodMounted' in values || 'armored' in values)))
       return;
     if (values.armored && this.componentArmorIssue(mount)) return;
+    if ('omniPodMounted' in values && !this.canChangePodStatus(mount)) return;
     if (values.size !== undefined) {
       if (!Number.isFinite(values.size) || values.size <= 0) return;
       this.change(
@@ -3198,10 +3216,16 @@ export class UnitConstructionComponent {
           }
         : values;
     this.change(
-      () =>
-        this.entity().updateEquipment((mounts) =>
+      () => {
+        const entity = this.entity();
+        entity.updateEquipment((mounts) =>
           mounts.map((item) => (item.mountId === mount.mountId ? item.clone(update) : item)),
-        ),
+        );
+        if (entity instanceof MekEntity && values.omniPodMounted === false && heatSinkUnitsPerMount(mount.equipment)) {
+          const sink = entity.heatSinkEquipment();
+          if (sink) entity.configureHeatSinks(sink, entity.heatSinkCount());
+        }
+      },
       this.canEditMount(mount),
     );
   }

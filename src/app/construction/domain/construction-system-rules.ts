@@ -30,7 +30,7 @@ export function replaceConstructionEngine(entity: BaseEntity,
   changes: Partial<{ type: EngineType; rating: number; techBase: 'IS' | 'Clan'; installed: boolean }>): void {
   const old = entity.mountedEngine();
   const next = new MountedEngine({
-    type: old.type(), rating: old.rating, installed: true, baseChassisHeatSinks: old.getBaseChassisHeatSinks(false),
+    type: old.type(), rating: old.rating, installed: true,
     ...changes, techBase: entity.mixedTech() ? changes.techBase ?? old.techBase : entity.techBase(),
   });
   if (entity instanceof MekEntity) entity.configureEngine(next);

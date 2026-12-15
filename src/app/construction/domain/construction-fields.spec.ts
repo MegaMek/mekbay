@@ -133,14 +133,12 @@ describe('construction system choices', () => {
 
   it('limits compact engines and preserves engine configuration and heat sinks', () => {
     const entity = design();
-    entity.configureEngine(
-      new MountedEngine({ type: 'Compact', rating: 200, techBase: 'IS', baseChassisHeatSinks: 8 }),
-    );
+    entity.configureEngine(new MountedEngine({ type: 'Compact', rating: 200, techBase: 'IS' }));
     entity.configureHeatSinks(sink, 10);
     field(entity, 'walkMP').set(5);
     expect(entity.mountedEngine().type()).toBe('Compact');
     expect(entity.mountedEngine().techBase).toBe('IS');
-    expect(entity.mountedEngine().getBaseChassisHeatSinks(false)).toBe(8);
+    expect(entity.baseChassisHeatSinks()).toBe(10);
     expect(entity.totalHeatSinks()).toBe(10);
     expect(entity.equipment().filter((mount) => mount.allocation.kind === 'engine').length).toBe(10);
     field(entity, 'walkMP').set(3);

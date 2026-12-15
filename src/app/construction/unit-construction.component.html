@@ -52,6 +52,22 @@
       >TECH!</span
     >
   </ng-template>
+  <ng-template #systemNumber let-field>
+    <input
+      #numberControl="ngModel"
+      class="bt-input"
+      type="number"
+      [attr.aria-label]="field.label"
+      [min]="field.min ?? 0"
+      [attr.max]="field.max"
+      [step]="field.step ?? 1"
+      [placeholder]="field.placeholder ?? ''"
+      [ngModel]="field.get()"
+      [ngModelOptions]="{ updateOn: field.id === 'baseChassisHeatSinks' || field.id === 'heatSinkCount' ? 'blur' : 'change' }"
+      (ngModelChange)="setField(field, $event, numberControl)"
+      [disabled]="!canEditField(field)"
+    />
+  </ng-template>
   <ng-template #equipmentWarningIcon let-mount let-location="location">
     @if (mount && equipmentWarning(mount, location); as warning) {
       <svg class="equipment-warning-icon" viewBox="0 0 24 24" role="img" [attr.aria-label]="warning" focusable="false">
@@ -1684,19 +1700,7 @@
                             /><span>{{ field.label }}</span>
                           }
                           @case ('number') {
-                            <input
-                              #numberControl="ngModel"
-                              class="bt-input"
-                              type="number"
-                              [attr.aria-label]="field.label"
-                              [min]="field.min ?? 0"
-                              [attr.max]="field.max"
-                              [step]="field.step ?? 1"
-                              [placeholder]="field.placeholder ?? ''"
-                              [ngModel]="field.get()"
-                              (ngModelChange)="setField(field, $event, numberControl)"
-                              [disabled]="!canEditField(field)"
-                            />
+                            <ng-container [ngTemplateOutlet]="systemNumber" [ngTemplateOutletContext]="{ $implicit: field }" />
                           }
                           @default {
                             <input
@@ -1715,6 +1719,9 @@
                         }
                       </label>
                     }
+                  }
+                  @if (group.name === 'Systems' && omniHeatSinkSummary(); as summary) {
+                    <output class="full-row muted" aria-label="Heat sink allocation">{{ summary }}</output>
                   }
                   @if (group.name === 'Systems' && lamThrust(); as thrust) {
                     <div class="lam-thrust full-row">
@@ -2753,7 +2760,7 @@
                   type="checkbox"
                   [ngModel]="mount.omniPodMounted"
                   (ngModelChange)="updateMount(mount, { omniPodMounted: $event })"
-                  [disabled]="!designEditing()"
+                  [disabled]="!canChangePodStatus(mount)"
                 /><span>OmniPod</span></label
               >
             }
@@ -2940,21 +2947,15 @@
                   /><span>{{ field.label }}</span>
                 }
                 @default {
-                  <input
-                    class="bt-input"
-                    type="number"
-                    [min]="field.min ?? 0"
-                    [attr.max]="field.max"
-                    [step]="field.step ?? 1"
-                    [ngModel]="field.get()"
-                    (ngModelChange)="setField(field, $event)"
-                    [disabled]="!canEditField(field)"
-                  />
+                  <ng-container [ngTemplateOutlet]="systemNumber" [ngTemplateOutletContext]="{ $implicit: field }" />
                 }
               }
             </label>
           }
         </div>
+        @if (system.system === 'Engine' && omniHeatSinkSummary(); as summary) {
+          <p class="muted">{{ summary }}</p>
+        }
         <fieldset class="system-armor-controls">
           <legend>Component armor</legend>
           @let armorIssue = componentArmorIssue(system.system);

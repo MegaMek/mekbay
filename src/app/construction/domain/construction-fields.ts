@@ -614,10 +614,25 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
           return sink ? constructionTechLabel(sink) : value;
         },
       );
-      number('heatSinkCount', 'Heat sinks', entity.heatSinkCount, (value) => {
-        const sink = entity.heatSinkEquipment() ?? sinks[0];
-        entity.configureHeatSinks(sink, value);
-      });
+      const omni = entity.omni();
+      number(
+        'heatSinkCount',
+        omni ? 'Total heat sinks' : 'Heat sinks',
+        entity.heatSinkCount,
+        (value) => entity.configureHeatSinks(entity.heatSinkEquipment() ?? sinks[0], value),
+        'Systems',
+        omni ? entity.baseChassisHeatSinks() : 0,
+      );
+      if (omni) {
+        number(
+          'baseChassisHeatSinks',
+          'Base chassis heat sinks',
+          entity.baseChassisHeatSinks,
+          (value) => entity.configureHeatSinks(entity.heatSinkEquipment() ?? sinks[0], Math.max(value, entity.heatSinkCount()), value),
+          'Systems',
+          entity.mountedEngine().weightFreeHeatSinks,
+        );
+      }
     }
     boolean('fullHeadEjection', 'Full-head ejection system', entity.hasFullHeadEjectionSystem, 'Special', {
       compatible: () => constructionFullHeadEjectionApplies(entity),
