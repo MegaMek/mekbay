@@ -1551,7 +1551,8 @@ function buildCurrentTargetIndex(
                 ...(locations.length === 1 ? { location: locations[0] } : {}),
                 criticalSlots,
                 occurrence: occurrences.get(componentId)!,
-                capacityAtSave: selectedCapacity,
+                // Rebuilding a compact save from the design only tells us the stock capacity.
+                ...(ammoState === undefined ? {} : { capacityAtSave: selectedCapacity }),
                 ...(munitionOverride === undefined ? {} : { munitionAtSave: munitionOverride }),
             });
             const ammoRef = createSavedTargetRef('ammo', componentId);

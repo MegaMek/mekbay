@@ -17,7 +17,8 @@ import type { CBTMekUnit,CBTNonMekUnit } from './cbt-unit';
 import { BOMBAST_LASER_CHARGING_STATE } from './component-bombast-laser';
 import { SHIELD_ACTIVE_MODE,SHIELD_PASSIVE_MODE } from './component-shield-mode';
 import { projectMekEquipmentPanel } from './equipment-panel';
-import type { V2StateRestoreWarning } from './runtime-state-codec-v2';
+import { restoreSerializedCBTUnitV2,type V2StateRestoreWarning } from './runtime-state-codec-v2';
+import { initializeUnitState } from './unit-state-initializer';
 import {
 createDirectBombastRuntimeFixture,
 createDirectDualShieldRuntimeFixture,
@@ -238,14 +239,32 @@ describe('restoring saved units under the other ruleset', () => {
             expect(tw.query().ammoEquipment(AMMO)?.id).toBe(precision.id);
             expect(tw.query().remainingAmmo(AMMO)).toBe(0);
             expect(warnings.map(warning => warning.code)).toContain('DAMAGE_CLAMPED');
+        });
 
-            // A full Core bin stays full under TW, at the TW capacity of 5.
+        it('only reports a change in Precision capacity when the save contains the previous capacity', async () => {
+            const { entity, uuid } = precisionUnit(new TestBipedMekEntity(precisionRegistry()), 'LT');
             const full = await createMekUnit({ uuid, instanceId: 'unit:precision-mek-full' }, entity, uuid,
                 mekOptions('core-2026'));
             expect(full.dispatch({ type: 'configure-ammo-source', componentId: AMMO,
                 munitionKey: precision.id, remaining: 6 }).changed).toBeTrue();
-            const fullTw = await restoreMekUnit(wire(full.serialize()), entity, uuid, mekOptions('total-warfare'));
+            const saved = wire(full.serialize());
+            const compact = { ...saved, blueprintReferences: { targets: {} } };
+            const warnings: V2StateRestoreWarning[] = [];
+            const reloaded = await restoreMekUnit(compact, entity, uuid, mekOptions('core-2026'),
+                undefined, { onWarning: warning => warnings.push(warning) });
+            expect(reloaded.query().ammoEquipment(AMMO)?.id).toBe(precision.id);
+            expect(reloaded.query().remainingAmmo(AMMO)).toBe(6);
+            expect(warnings).toEqual([]);
+
+            const fullTw = await restoreMekUnit(compact, entity, uuid, mekOptions('total-warfare'));
             expect(fullTw.query().remainingAmmo(AMMO)).toBe(5);
+
+            const index = full.getIndex();
+            const tw = initializeUnitState(entity, index, uuid, mekOptions('total-warfare'));
+            const restored = await restoreSerializedCBTUnitV2(saved, entity, index, tw);
+            expect(restored.warnings).toContain(jasmine.objectContaining({
+                code: 'AMMO_CAPACITY_CHANGED', saved: { capacity: 6 }, current: { capacity: 5 },
+            }));
         });
     });
 
