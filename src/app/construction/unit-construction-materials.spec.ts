@@ -25,6 +25,7 @@ import { addTestEquipment } from '../models/entity/testing/test-mounted-equipmen
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { parseEntity } from '../models/entity/parse-entity';
 import { EquipmentCatalogService } from '../services/catalogs/equipment-catalog.service';
+import { CustomUnitSyncService } from '../services/custom-unit-sync.service';
 import { CustomUnitsService } from '../services/custom-units.service';
 import { DataService } from '../services/data.service';
 import { DialogsService } from '../services/dialogs.service';
@@ -140,6 +141,7 @@ describe('construction material selections and CASE controls', () => {
         { provide: Dialog, useValue: { openDialogs: [] } },
         { provide: LayoutService, useValue: { windowWidth: signal(1440), windowHeight: signal(900) } },
         { provide: EquipmentCatalogService, useValue: { getEquipmentRegistry: () => registry } },
+        { provide: CustomUnitSyncService, useValue: { library: { isOwned: () => false, records: signal([]) } } },
         {
           provide: CustomUnitsService,
           useValue: {

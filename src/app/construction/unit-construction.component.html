@@ -2433,7 +2433,15 @@
         <span>{{ validationLabel() }}</span>
       </button>
       @if (foreignDesign()) {
-        <button class="bt-button primary" (click)="cloneToOwn()" [disabled]="busy()">CLONE TO OWN</button>
+        <custom-unit-actions class="compact" [unit]="designSummary()" [disabled]="busy()" />
+        <button
+          class="bt-button primary"
+          (click)="cloneToOwn()"
+          [disabled]="busy()"
+          title="Start an editable copy of this design"
+        >
+          CLONE TO OWN
+        </button>
       }
       @if (savedUuid()) {
         <button class="bt-button danger" (click)="deleteSaved()" [disabled]="busy()">DELETE</button>

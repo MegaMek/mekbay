@@ -29,6 +29,7 @@ import { DecimalPipe, NgTemplateOutlet } from '@angular/common';
 import { FormsModule, NgModel } from '@angular/forms';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { firstValueFrom } from 'rxjs';
+import { CustomUnitActionsComponent } from '../components/custom-unit-actions/custom-unit-actions.component';
 import { UnitIconComponent } from '../components/unit-icon/unit-icon.component';
 import {
   CdkDrag,
@@ -295,6 +296,7 @@ function isBlurCommittedField(target: EventTarget | null): target is HTMLInputEl
 @Component({
   selector: 'unit-construction',
   imports: [
+    CustomUnitActionsComponent,
     UnitIconComponent,
     ConstructionTopologyComponent,
     ConstructionBuildingStructureComponent,

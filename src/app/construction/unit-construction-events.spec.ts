@@ -19,6 +19,7 @@ import { parseEntity } from '../models/entity/parse-entity';
 import { EquipmentCatalogService } from '../services/catalogs/equipment-catalog.service';
 import { QuirksCatalogService } from '../services/catalogs/quirks-catalog.service';
 import { UnitFluffImageService } from '../services/catalogs/unit-fluff-image.service';
+import { CustomUnitSyncService } from '../services/custom-unit-sync.service';
 import { CustomUnitsService } from '../services/custom-units.service';
 import { DataService } from '../services/data.service';
 import { DialogsService } from '../services/dialogs.service';
@@ -29,7 +30,7 @@ import { UnitNameService } from '../services/unit-name.service';
 import { formatUnitChassis } from '../utils/unit-display-name.util';
 import { UnitSearchIndexService } from '../services/unit-search-index.service';
 import type { UnitSummary } from '../models/unit-summary.model';
-import { asUnitUuid } from '../services/unit-catalog/unit-catalog.types';
+import { asUnitUuid, type UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 describe('construction panel DOM events', () => {
   const laser = new WeaponEquipment({
@@ -54,6 +55,19 @@ describe('construction panel DOM events', () => {
 
   beforeEach(() => {
     confirm = jasmine.createSpy('confirm').and.resolveTo(true);
+    const records = signal<{ uuid: UnitUuid; subscribed: boolean }[]>([]);
+    const library = {
+      summaries: signal([]),
+      parseDraft: (source: string, format: string) => parseEntity(source, `draft.${format}`, registry).entity,
+      records,
+      isOwned: () => false,
+      get: async (uuid: UnitUuid) => records().find((record) => record.uuid === uuid),
+      load: async (uuid: UnitUuid) => {
+        const entity = createConstructionEntity('Biped', registry);
+        entity.uuid.set(uuid);
+        return entity;
+      },
+    };
     TestBed.configureTestingModule({
       providers: [
         { provide: DialogRef, useValue: { close: jasmine.createSpy('close') } },
@@ -64,11 +78,16 @@ describe('construction panel DOM events', () => {
           provide: QuirksCatalogService,
           useValue: { getQuirksByKey: () => new Map(), getQuirkByKey: () => undefined },
         },
+        { provide: CustomUnitsService, useValue: library },
         {
-          provide: CustomUnitsService,
+          provide: CustomUnitSyncService,
           useValue: {
-            summaries: signal([]),
-            parseDraft: (source: string, format: string) => parseEntity(source, `draft.${format}`, registry).entity,
+            library,
+            openShared: async (uuid: UnitUuid) => records.set([{ uuid, subscribed: false }]),
+            subscribe: jasmine
+              .createSpy('subscribe')
+              .and.callFake(async (uuid: UnitUuid) => records.set([{ uuid, subscribed: true }])),
+            unsubscribe: jasmine.createSpy('unsubscribe').and.callFake(async () => records.set([])),
           },
         },
         { provide: DataService, useValue: { getUnitByUuid: () => undefined, searchCorpusVersion: signal(0) } },
@@ -76,7 +95,7 @@ describe('construction panel DOM events', () => {
         { provide: NativeEntityService, useValue: {} },
         { provide: UnitNameService, useValue: { chassis: formatUnitChassis, name: (unit: UnitSummary) => unit.name } },
         { provide: UnitSearchIndexService, useValue: new UnitSearchIndexService() },
-        { provide: UnitArtworkService, useValue: { get: () => null, url: () => null } },
+        { provide: UnitArtworkService, useValue: { initialize: async () => {}, get: () => null, url: () => null } },
         {
           provide: UnitFluffImageService,
           useValue: { resolveEntityCatalogUrl: () => null, loadEntityCatalogUrl: async () => null },
@@ -87,6 +106,35 @@ describe('construction panel DOM events', () => {
     fixture = TestBed.createComponent(UnitConstructionComponent);
     editor = fixture.componentInstance;
     change = spyOn(editor, 'change').and.callThrough();
+  });
+
+  it('toggles a shared design subscription in the footer without editing or cloning the design', async () => {
+    const uuid = asUnitUuid('019f6767-0dcb-7bb8-992f-000000000002');
+    const sync = TestBed.inject(CustomUnitSyncService);
+    const action = () => root().querySelector<HTMLButtonElement>('.save-actions custom-unit-actions button');
+    await editor.openUnit({ uuid, origin: 'user' } as UnitSummary);
+    editor.busy.set(true);
+    await render();
+    expect(action()?.disabled).toBeTrue();
+    editor.busy.set(false);
+    await render();
+    expect(action()?.textContent?.trim()).toBe('Subscribe');
+    action()!.click();
+    await render();
+    expect(sync.subscribe).toHaveBeenCalledOnceWith(uuid);
+    expect(action()?.textContent?.trim()).toBe('Unsubscribe');
+    action()!.click();
+    await render();
+    expect(sync.unsubscribe).toHaveBeenCalledOnceWith(uuid);
+    expect(action()?.textContent?.trim()).toBe('Subscribe');
+    expect(editor.routeUuid()).toBe(uuid);
+    expect(editor.designEditing()).toBeFalse();
+    expect(editor.dirty()).toBeFalse();
+
+    root().querySelector<HTMLButtonElement>('.save-actions .primary')!.click();
+    await render();
+    expect(editor.designEditing()).toBeTrue();
+    expect(action()).toBeNull();
   });
 
   it('shows a native source in the summary and Chassis panel, and unlinks it through the X button', async () => {
