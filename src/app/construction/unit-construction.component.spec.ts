@@ -533,6 +533,141 @@ describe('construction editor document lifecycle', () => {
     expect(editor.routeUuid()).toBe(customUuid);
   });
 
+  describe('MUL IDs on refits and copies', () => {
+    const atlas = createEmptyUnit({
+      uuid: coreUuid,
+      chassis: 'Atlas',
+      model: 'AS7-A',
+      mul1id: 7433,
+      mul2id: 'H8V9G2XV7V',
+    });
+
+    beforeEach(() => {
+      core.chassis.set(atlas.chassis);
+      core.model.set(atlas.model);
+      core.mulId.set(atlas.mul1id);
+      core.mul2Id.set(atlas.mul2id);
+    });
+
+    it('drops both inherited IDs without renaming the unit and keeps them out of pre-save undo history', async () => {
+      await editor.openUnit(atlas);
+      editor.setArmor('RA', 'front', 6);
+      editor.undo();
+      expect(editor.dirty()).toBeFalse();
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      editor.redo();
+      editor.setArmor('LA', 'front', 5);
+      await editor.save();
+      const saved = save.calls.mostRecent().args[0] as BaseEntity;
+      expect(saved.mulId()).toBeNull();
+      expect(saved.mul2Id()).toBeNull();
+      expect(editor.entity().mulId()).toBeNull();
+      expect(editor.entity().mul2Id()).toBeNull();
+      expect(editor.dirty()).toBeFalse();
+      expect(core.mulId()).toBe(atlas.mul1id);
+      expect(core.mul2Id()).toBe(atlas.mul2id);
+
+      editor.undo();
+      expect(editor.entity().mulId()).toBeNull();
+      expect(editor.entity().mul2Id()).toBeNull();
+      editor.redo();
+      expect(editor.dirty()).toBeFalse();
+    });
+
+    it('keeps a replacement MUL2 ID and lets a saved refit reuse the original IDs', async () => {
+      await editor.openUnit(atlas);
+      const field = editor.fields().find((field) => field.id === 'mul2Id')!;
+      editor.setField(field, '002JQKJ7MB');
+      await editor.save();
+      expect(editor.entity().mulId()).toBeNull();
+      expect(editor.entity().mul2Id()).toBe('002JQKJ7MB');
+
+      editor.change(() => editor.entity().mulId.set(atlas.mul1id));
+      editor.setField(field, atlas.mul2id);
+      await editor.save();
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      editor.setArmor('LA', 'front', 5);
+      editor.undo();
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      editor.redo();
+      await editor.save(true);
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+    });
+
+    it('checks and applies the same force refit, preserving the draft when the force rejects it', async () => {
+      spyOn(TestBed.inject(DataService), 'getUnitByUuid').and.callFake((id) => (id === coreUuid ? atlas : undefined));
+      const check = spyOn(TestBed.inject(ForceCustomDesignsService), 'check').and.resolveTo(false);
+      await editor.openForceMember({
+        entity: core,
+        force: { readOnly: () => false, getUnitSnapshot: () => null },
+      } as unknown as CBTForceMember);
+      editor.setDesignEditing(true);
+      editor.change(() => editor.entity().mulId.set(123));
+      await editor.save();
+      const proposed = check.calls.mostRecent().args[1]!.source.source;
+      expect(proposed).toContain('mul id:123');
+      expect(proposed).not.toContain('mul2_id:');
+      expect(save).not.toHaveBeenCalled();
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      check.and.resolveTo(true);
+      await editor.save();
+      expect(applyRefit).toHaveBeenCalledTimes(1);
+      expect(editor.entity().mulId()).toBe(123);
+      expect(editor.entity().mul2Id()).toBeNull();
+      expect(core.mul2Id()).toBe(atlas.mul2id);
+    });
+
+    it('keeps both IDs when cloning a shared design, even if they match its canon parent', async () => {
+      owned = false;
+      core.uuid.set(customUuid);
+      core.refitFromUUID.set(coreUuid);
+      save.and.resolveTo({ uuid: copyUuid, originalUnitUuid: customUuid });
+      await editor.openUnit({ ...atlas, uuid: customUuid, origin: 'user', isCustom: true, canon: false });
+      editor.cloneToOwn();
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      await editor.save();
+      const saved = save.calls.mostRecent().args[0] as BaseEntity;
+      expect(saved.mulId()).toBe(atlas.mul1id);
+      expect(saved.mul2Id()).toBe(atlas.mul2id);
+    });
+
+    it('preserves the IDs when the catalog source is non-canon', async () => {
+      await editor.openUnit({ ...atlas, canon: false });
+      editor.setArmor('RA', 'front', 6);
+      await editor.save();
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+    });
+
+    it('keeps the original IDs after a failed first save and clears them on retry', async () => {
+      await editor.openUnit(atlas);
+      editor.setArmor('RA', 'front', 6);
+      save.and.rejectWith(new Error('Storage full'));
+      await editor.save();
+      expect(editor.routeUuid()).toBe(coreUuid);
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+      save.and.resolveTo({ uuid: customUuid, originalUnitUuid: coreUuid });
+      await editor.save();
+      expect(editor.entity().mulId()).toBeNull();
+      expect(editor.entity().mul2Id()).toBeNull();
+    });
+
+    it('preserves explicit IDs on an imported file even when it carries a core UUID', async () => {
+      await editor.openUnit(atlas);
+      const file = new File([encodeNativeEntity(core)], 'atlas.mtf');
+      await editor.importFile({ target: { files: [file], value: '' } } as unknown as Event);
+      editor.setArmor('RA', 'front', 6);
+      await editor.save();
+      expect(editor.entity().mulId()).toBe(atlas.mul1id);
+      expect(editor.entity().mul2Id()).toBe(atlas.mul2id);
+    });
+  });
+
   it('pulls the BattleMech Manual quirks when the chassis changes and only then', () => {
     const catalog = TestBed.inject(QuirksCatalogService);
     catalog.commitPreparedCatalog(

@@ -435,6 +435,8 @@ export class UnitConstructionComponent {
   readonly savedUuid = signal<UnitUuid | undefined>(undefined);
   readonly foreignDesign = signal(false);
   private draftUuid?: UnitUuid;
+  // The unit opened in this session can differ from its refit parent, which can also be unlinked.
+  private openedCanon?: UnitSummary;
   private readonly customPolicy = inject(ForceCustomDesignsService);
   // The session's lineage when the draft carries no native refit parent: the core design it was opened from,
   // then the parent its last save recorded, so undo past a save keeps the lineage.
@@ -3323,6 +3325,8 @@ export class UnitConstructionComponent {
     if (previous === undefined) return;
     destination.push(this.captureHistory());
     const entity = this.parseHistoryEntity(previous);
+    // A pre-refit snapshot still has the core UUID. Undo must keep the saved refit's identity.
+    if (entity.uuid() !== this.entity().uuid()) this.clearInheritedMulIds(entity);
     entity.uuid.set(this.entity().uuid());
     this.entity.set(entity);
     this.mountOrigins.set(previous.origins);
@@ -3360,8 +3364,9 @@ export class UnitConstructionComponent {
     this.savePending.set(false);
     this.artworkDraft.set(undefined);
   }
-  private replaceDesign(entity: BaseEntity): void {
+  private replaceDesign(entity: BaseEntity, source?: UnitSummary): void {
     ensureConstructionMaterialEquipment(entity);
+    this.openedCanon = source?.origin === 'megamek' && source.canon ? source : undefined;
     this.coreSourceUuid.set(undefined);
     this.draftUuid = undefined;
     this.foreignDesign.set(false);
@@ -3410,7 +3415,7 @@ export class UnitConstructionComponent {
       const entity = custom
         ? await this.customUnits.load(unit.uuid)
         : this.customUnits.detach((await this.native.load(unit.uuid)).entity);
-      this.replaceDesign(entity);
+      this.replaceDesign(entity, unit);
       this.foreignDesign.set(custom && !copy && !this.customUnits.isOwned(unit.uuid));
       this.savedUuid.set(custom && !copy && !this.foreignDesign() ? unit.uuid : undefined);
       const originalUuid = entity.refitFromUUID() ?? (!custom || copy ? unit.uuid : undefined);
@@ -3418,8 +3423,6 @@ export class UnitConstructionComponent {
       if (copy) {
         entity.refitFromUUID.set(originalUuid);
         entity.model.set(`${entity.model()} Custom`.trim());
-        entity.mulId.set(null);
-        entity.mul2Id.set(null);
         this.newDesign.set(true);
       }
     } catch (error) {
@@ -3438,7 +3441,7 @@ export class UnitConstructionComponent {
       const record = await this.customUnits.get(member.entity.uuid());
       const entity = this.customUnits.detach(member.entity);
       if (refit) establishConstructionOmniBase(entity);
-      this.replaceDesign(entity);
+      this.replaceDesign(entity, this.data.getUnitByUuid(entity.uuid()));
       if (refit) {
         this.forceMember.set(member);
         this.mountOrigins.set(this.forceConstruction.captureOrigins(member, entity));
@@ -3506,11 +3509,16 @@ export class UnitConstructionComponent {
     this.entity().refitFromUUID.set(this.entity().uuid());
     this.draftUuid = asUnitUuid(uuidv7());
     this.entity().uuid.set(this.draftUuid);
-    this.entity().mulId.set(null);
-    this.entity().mul2Id.set(null);
     this.savedUuid.set(undefined);
     this.foreignDesign.set(false);
     this.newDesign.set(true);
+  }
+
+  private clearInheritedMulIds(refit: BaseEntity): void {
+    const source = this.openedCanon;
+    if (source?.uuid !== refit.uuid()) return;
+    if (refit.mulId() === source.mul1id) refit.mulId.set(null);
+    if (refit.mul2Id() === source.mul2id) refit.mul2Id.set(null);
   }
 
   async save(copy = false): Promise<void> {
@@ -3542,8 +3550,13 @@ export class UnitConstructionComponent {
       if (saveDesign) {
         const updateUuid = copy && !this.savePending() ? undefined : this.savedUuid();
         const newUuid = updateUuid ? undefined : (this.draftUuid ?? (member ? asUnitUuid(uuidv7()) : undefined));
+        const draft = this.entity();
+        // The draft keeps the canon UUID until its first successful save.
+        // Check and persist the same proposal without changing the draft on failure.
+        const firstRefit = draft.uuid() === this.openedCanon?.uuid;
+        const proposed = member || firstRefit ? this.customUnits.detach(draft) : draft;
+        if (firstRefit) this.clearInheritedMulIds(proposed);
         if (member) {
-          const proposed = this.customUnits.detach(this.entity());
           proposed.uuid.set(updateUuid ?? newUuid!);
           if (
             !(await this.customPolicy.check(
@@ -3558,7 +3571,7 @@ export class UnitConstructionComponent {
             return;
         }
         const copyArtwork = images && baseUuid !== (updateUuid ?? newUuid);
-        const record = await this.customUnits.save(this.entity(), {
+        const record = await this.customUnits.save(proposed, {
           uuid: updateUuid,
           ...(newUuid ? { newUuid } : {}),
           originalUnitUuid: this.originalUuid() ?? (copy ? this.savedUuid() : undefined),
@@ -3569,9 +3582,10 @@ export class UnitConstructionComponent {
         this.draftUuid = undefined;
         this.savePending.set(true);
         this.savedUuid.set(record.uuid);
-        this.entity().uuid.set(record.uuid);
+        if (firstRefit) this.clearInheritedMulIds(draft);
+        draft.uuid.set(record.uuid);
         this.artworkBaseUuid.set(record.uuid);
-        this.entity().refitFromUUID.set(record.originalUnitUuid);
+        draft.refitFromUUID.set(record.originalUnitUuid);
         this.coreSourceUuid.set(record.originalUnitUuid);
         await this.data.refreshCustomUnits();
         if (member)
