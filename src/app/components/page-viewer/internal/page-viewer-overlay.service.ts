@@ -674,13 +674,14 @@ export class PageViewerOverlayService {
     }
 
     /**
-     * What the unit's sheet shows of its play with others: whether it may declare aimed shots, and who swarms it.
+     * What the unit's sheet shows of its play with others, including the opposing pilot for charges and DFAs.
      * Resolved on use: attack resolution and the OPFOR depend on the force builder.
      */
     livePlay(member: CBTForceMember): RecordSheetLivePlay {
         return Object.freeze({
             aiming: () => this.injector.get(AttackResolutionService).declaresAimedShots(member),
             resolvesAttacks: () => this.injector.get(AttackResolutionService).resolvesAttacks(),
+            defenderPiloting: (id: EncounterTargetId) => this.injector.get(AttackResolutionService).defenderPiloting(id),
             swarmedBy: () => member.force.getUnitSnapshot(member.id)?.query.hasCondition('swarmed') === true
                 ? this.injector.get(SwarmService).swarmerName(member) : null,
         });

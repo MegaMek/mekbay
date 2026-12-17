@@ -5,7 +5,7 @@
 import { formatMapsheetRange, groundMapsheetsForHexes, isMapsheetRange, mapsheetRangeFootnote } from '../../models/rules/artillery-range';
 import { getMekLocationAbbreviation } from '../../models/entity/types/mek';
 import { NgTemplateOutlet } from '@angular/common';
-import { physicalAttackAlwaysHits, physicalAttackTakesMovement } from '../../models/rules/physical-attack-rules';
+import { physicalAttackTakesMovement } from '../../models/rules/physical-attack-rules';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, Injector, input, signal } from '@angular/core';
 import { DragDropModule, type CdkDragDrop, type CdkDragStart, moveItemInArray } from '@angular/cdk/drag-drop';
 import { Overlay } from '@angular/cdk/overlay';
@@ -37,8 +37,7 @@ import type {
 } from '../../models/runtime/equipment-panel';
 import {
     physicalAttackTargetModifiers,
-    physicalAttackTargetNumber,
-    physicalRowTargetIssue,
+    projectPhysicalTargetPresentation,
     projectWeaponTargetPresentation,
     projectTargetingTarget,
 } from '../../models/runtime/equipment-panel';
@@ -926,13 +925,16 @@ export class WeaponsEquipmentPanelComponent {
     ): TargetRowState {
         const modifier = row.physical?.hitModifiers[0];
         const numericModifier = typeof modifier === 'number' ? modifier : 0;
-        const piloting = this.runtime().snapshot().crew.piloting;
-        const automatic = physicalAttackAlwaysHits(row.physical!.kind, this.runtime().snapshot().ruleset, target?.unitType);
+        const panel = this.runtime().snapshot();
+        const attack = this.runtime().attackContext();
+        const piloting = panel.crew.piloting;
+        const { automatic, issue, targetNumberText, comparativeModifier } = projectPhysicalTargetPresentation(
+            row.physical!, target, attack, panel, this.runtime().defenderPiloting,
+        );
         const targetModifiers = target === null ? [] : physicalAttackTargetModifiers(row.physical!, target)
             .filter(item => item.modifier !== 0);
-        const issue = target === null ? null : physicalRowTargetIssue(row.physical!, target);
         const attackModifierBreakdown: readonly UnitModifierBreakdownEntry[] = !physicalAttackTakesMovement(row.physical!.kind)
-            ? [] : this.runtime().attackContext()?.attackModifierBreakdown ?? [];
+            ? [] : attack?.attackModifierBreakdown ?? [];
         const attackModifier = attackModifierBreakdown.reduce((total, item) => total + item.modifier, 0);
         const physicalBreakdown = row.physical!.hitModifierBreakdown;
         const hitModifierTooltip = this.modifierTooltip([
@@ -941,6 +943,9 @@ export class WeaponsEquipmentPanelComponent {
         ]);
         const tooltip: TooltipLine[] | null = target === null ? null : [
             { label: this.physicalSkillLabel(), value: String(piloting), priority: SKILL_BREAKDOWN_PRIORITY },
+            ...(comparativeModifier === undefined ? [] : [{
+                label: 'Comparative Piloting', value: formatInventoryTargetSignedModifier(comparativeModifier),
+            }]),
             ...orderedModifierTooltipLines(
                 [...attackModifierBreakdown, ...physicalBreakdown],
                 item => formatInventoryTargetSignedModifier(item.modifier),
@@ -963,11 +968,7 @@ export class WeaponsEquipmentPanelComponent {
             hitModifierTooltip,
             hitModifierWeakened: row.physical!.hitModifierBreakdown.some(item => item.weakened === true),
             damageText: row.display.damage,
-            targetNumberText: target === null
-                ? ''
-                : automatic ? 'Auto' : typeof modifier === 'number'
-                    ? String(physicalAttackTargetNumber(row.physical!, piloting, this.runtime().attackContext(), target))
-                    : formatPhysicalHitModifier(modifier),
+            targetNumberText,
             targetNumberTooltip: tooltip,
             breakdown: null,
         };

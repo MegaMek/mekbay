@@ -1,7 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { crewSkillsForUnit } from '../unit-crew-policy';
+import { attackCrewSkills } from './crew-assignment';
 import {
 AEROSPACE_RANGE_BRACKETS,
 aerospaceAttackValues,
@@ -17,7 +17,6 @@ import type { CBTRuleset } from '../cbt-ruleset.model';
 import type { BaseEntity } from '../entity/base-entity';
 import { asComponentId,asLocationId,type ComponentId } from '../entity/entity-identifiers';
 import type { EntityMountedEquipment,EntityWeaponHitModifier } from '../entity/types';
-import { effectiveEntityPilotingSkill } from '../entity/utils/battle-value/skill-facts';
 import {
     isBattleArmorEntity,
     isInfantryEntity,
@@ -172,8 +171,7 @@ export function projectNonMekEquipmentPanel(
         state,
         projectedComponents,
     );
-    const firstCrew = query.crewAssignment().positions[0];
-    const skills = crewSkillsForUnit(firstCrew, entity.unitType(), entity.unitSubtype());
+    const skills = attackCrewSkills(entity, query.crewAssignment());
     const bombCapacity = entity.bombCapacity();
     return Object.freeze({
         entityUuid: entity.uuid(),
@@ -188,10 +186,7 @@ export function projectNonMekEquipmentPanel(
             pending: aeroRules?.heat.pending ?? null,
             sinksOff: aeroRules?.heat.heatsinksOff ?? 0,
         }),
-        crew: Object.freeze({
-            gunnery: skills.gunnery,
-            piloting: effectiveEntityPilotingSkill(entity, skills.piloting),
-        }),
+        crew: skills,
         components,
         physicalAttacks: withPhysicalTargetReasons(vehicleRules !== null && isVehicleEntity(entity) && vehicleHasChargeAttack(entity)
             ? [projectVehicleCharge(entity, state, vehicleRules, ruleset)]

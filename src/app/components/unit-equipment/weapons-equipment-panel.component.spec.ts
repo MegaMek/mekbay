@@ -3,6 +3,7 @@
 
 import { ArtilleryRange } from '../../models/rules/artillery-range';
 
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { OverlayContainer } from '@angular/cdk/overlay';
 
@@ -584,6 +585,45 @@ describe('WeaponsEquipmentPanelComponent', () => {
             label: 'Laser Magazine (4/5)',
             trailingLabel: '(4/5)',
         }));
+    });
+
+    it('compares linked pilots for charge and DFA in the row, tooltip and target menu', () => {
+        const { runtime } = createRuntime();
+        const linked = asEncounterTargetId('opfor:target');
+        const manual = asEncounterTargetId('manual');
+        const snapshot = runtime.snapshot();
+        const charge = snapshot.physicalAttacks[1];
+        const targets = [linked, manual].map((targetId, index) => ({
+            targetId, letter: 'AB'[index], name: targetId, color: '#fff', readOnly: false,
+            local: { distance: 1, manualTnOverride: { modifier: 2 } },
+        }));
+        const defender = signal<{ piloting: number; immobile: boolean } | undefined>({ piloting: 3, immobile: false });
+        const controller = {
+            ...runtime,
+            snapshot: () => ({ ...snapshot, targets, physicalAttacks: ['charge', 'death-from-above'].map(kind => ({
+                ...charge, kind, label: kind, target: { kind: 'intrinsic', actionId: kind },
+                selection: { kind: 'target', targetId: linked },
+            })) }),
+            defenderPiloting: (id: string) => id === linked ? defender() : undefined,
+        } as unknown as EquipmentPanelRuntimeController;
+        const { component, fixture } = createComponent(controller);
+        const badges = () => [...(fixture.nativeElement as HTMLElement).querySelectorAll('.tn-value')]
+            .map(element => element.textContent?.trim());
+        expect(badges()).toEqual(['7', '7']);
+        const rows = component.groups().flatMap(group => group.rows).filter(row => row.physical);
+        expect(rows).toHaveSize(2);
+        for (const row of rows) {
+            // Piloting 4 + (4 - 3) + target 2
+            expect(component.targetState(row).targetNumberText).toBe('7');
+            expect(component.targetState(row).targetNumberTooltip).toContain({ label: 'Comparative Piloting', value: '+1' });
+            expect(component['targetChoiceTargetNumberTexts'](row)).toEqual({ [linked]: '7', [manual]: 'Vs' });
+        }
+        defender.set({ piloting: 3, immobile: true });
+        fixture.detectChanges();
+        expect(badges()).toEqual(['6', '6']);
+        defender.set(undefined);
+        fixture.detectChanges();
+        expect(badges()).toEqual(['Vs', 'Vs']);
     });
 
     it('shows Auto for a TW charge against a building without a defending pilot', () => {

@@ -1674,6 +1674,60 @@ describe('Mek record-sheet binder', () => {
         binding.destroy();
     });
 
+    it('shows the live target number in place of a targeted physical weapon’s hit modifier', () => {
+        const svg = sheet();
+        const row = svg.querySelectorAll<SVGElement>('.inventoryEntry')[1];
+        row.insertAdjacentHTML('beforeend', `
+            <rect class="hitMod-rect"></rect><text class="hitMod-text"></text>
+            <rect class="targetTn-rect"></rect><text class="targetTn-text"></text>`);
+        const base = snapshot();
+        const blade = (mode: 'walk' | 'run', targeted = true) => ({
+            ...base,
+            movement: { ...base.movement, declared: { kind: 'supported', mode } },
+            crew: base.crew.map(position => ({ ...position, piloting: 5 })),
+            targets: [{
+                targetId: 'target-a', letter: 'A', name: 'Enemy', color: '#d64545', readOnly: false,
+                local: { distance: 1, manualTnOverride: { modifier: 0 } },
+            }],
+            physicalAttacks: {
+                kind: 'supported',
+                attacks: [{
+                    kind: 'weapon', ruleset: base.ruleset,
+                    target: { kind: 'component', componentId: 'blade' },
+                    label: 'Vibroblade (Medium)', locationIds: [], locationCodes: ['RA'],
+                    hitModifiers: [-2], hitModifierBreakdown: [],
+                    effect: { kind: 'damage', damage: 5, alternateDamage: 10 },
+                    available: true, selectable: true,
+                    ...(targeted ? { selection: { kind: 'target', targetId: 'target-a' } } : {}),
+                }],
+            },
+        } as unknown as MekRecordSheetSnapshot);
+        const walking = blade('walk');
+        const binding = bindMekRecordSheet(svg, MM_DATA_MEK_SHEET_BINDING_MANIFEST, walking, undefined, undefined,
+            inventoryFrom(walking));
+        expect(row.querySelector('.name')?.textContent).toBe('Vibroblade (Medium)');
+        expect(row.style.getPropertyValue('--inventory-control-selection-color')).toBe('#d64545');
+        expect(row.querySelector('.targetTn-text')?.textContent).toBe('4');
+        expect(row.querySelector('.targetTn-rect')?.getAttribute('display')).toBe('block');
+        expect(row.querySelector('.hitMod-rect')?.getAttribute('display')).toBe('none');
+
+        const running = blade('run');
+        binding.render(running, inventoryFrom(running));
+        expect(row.querySelector('.targetTn-text')?.textContent).toBe('5');
+
+        const cleared = blade('walk', false);
+        binding.render(cleared, inventoryFrom(cleared));
+        expect(row.querySelector('.targetTn-rect')?.getAttribute('display')).toBe('none');
+        expect(row.querySelector('.hitMod-text')?.textContent).toBe('-2');
+        expect(row.querySelector('.hitMod-rect')?.getAttribute('display')).toBe('block');
+
+        binding.render(walking, { ...inventoryFrom(walking), attack: null, printed: true });
+        expect(row.style.getPropertyValue('--inventory-control-selection-color')).toBe('');
+        expect(row.querySelector('.targetTn-rect')?.getAttribute('display')).toBe('none');
+        expect(row.querySelector('.hitMod-text')?.textContent).toBe('-2');
+        binding.destroy();
+    });
+
     it('renders target color, out-of-range state, and the target number in the hit modifier slot', () => {
         const svg = sheet();
         svg.querySelector('.inventoryEntry')?.insertAdjacentHTML('beforeend', `
@@ -2333,10 +2387,11 @@ function inventoryFrom(snapshot: MekRecordSheetSnapshot): RecordSheetInventorySo
     return {
         panel: {
             components: snapshot.equipment, physicalAttacks: [], targets: snapshot.targets, ruleset: snapshot.ruleset,
+            crew: snapshot.crew[0],
         } as unknown as EquipmentPanelSnapshot,
         attack: {
             gunnery: snapshot.crew[0]?.gunnery ?? 4,
-            pilotingSkill: 5,
+            pilotingSkill: snapshot.crew[0]?.piloting ?? 5,
             movementMode,
             attackModifierBreakdown: movementModifier === 0 ? [] : [{ label: String(movementMode), modifier: movementModifier, priority: 0 }],
             missingMovementModifier: false,

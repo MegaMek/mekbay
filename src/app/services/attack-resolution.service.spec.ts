@@ -391,12 +391,36 @@ describe('AttackResolutionService hit locations', () => {
         expect(adjacent.every(cell => unit.query().remainingInternal(cell.id) === 38)).toBeTrue();
     });
 
+    it('reads a defending pilot only from the currently linked unit and follows crew edits', () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const targetId = asEncounterTargetId('opfor:unit');
+        let piloting: number | undefined = 3;
+        const force = {
+            getUnitSnapshot: () => ({
+                crewAssignment: { positions: piloting === undefined ? [] : [{ piloting }] },
+                query: fixture.instance.query(),
+            }),
+        } as unknown as CBTForce;
+        const member = new CBTForceMember('unit', force, fixture.entity);
+        TestBed.overrideProvider(InventoryControlOpforService, { useValue: {
+            resolveOpforTarget: (id: string) => id === targetId ? { forceId: 'enemy', member } : null,
+        } });
+        const service = TestBed.inject(AttackResolutionService);
+        expect(service.defenderPiloting(asEncounterTargetId('manual'))).toBeUndefined();
+        expect(service.defenderPiloting(targetId)).toEqual({ piloting: 3, immobile: false });
+        piloting = 0;
+        member.bindRuntime({}, 1);
+        expect(service.defenderPiloting(targetId)?.piloting).toBe(0);
+        piloting = undefined;
+        member.bindRuntime({}, 2);
+        expect(service.defenderPiloting(targetId)).toBeUndefined();
+    });
+
     it('resolves manual TW building charges and DFAs without a defending pilot and distinguishes shelter from interior hits', () => {
         const fixture = createDirectMekRuntimeFixture('total-warfare');
         const targetId = asEncounterTargetId('unit-target');
-        const member = { id: 'attacker', entity: fixture.entity, force: {
+        const member = { id: 'attacker', entity: fixture.entity, defenderPiloting: () => ({ piloting: 5, immobile: false }), force: {
             getUnitSnapshot: () => ({ state: fixture.instance.snapshot(), query: fixture.instance.query() }),
-            getWeaponAttackContext: () => ({ pilotingSkill: 5 }),
         } } as unknown as CBTForceMember;
         let linked = false;
         TestBed.overrideProvider(InventoryControlOpforService, { useValue: {

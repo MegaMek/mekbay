@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { CrewMember } from '../../../models/crew-member.model';
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 import { asComponentId } from '../../../models/entity/entity-identifiers';
@@ -24,6 +25,66 @@ import { PageViewerMekRuntimeService } from './page-viewer-mek-runtime.service';
 const editContext = createUnitEditContextFixture();
 
 describe('PageViewerMekRuntimeService sheet interactivity', () => {
+    it('updates charge and DFA badges when the opposing pilot changes or disconnects', () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const base = projectMekRecordSheet(fixture.entity, fixture.index, fixture.instance.ruleset(), fixture.instance.snapshot(),
+            fixture.instance.query(), emptyCBTEncounterSnapshot(), null, false, {});
+        const targets = [{
+            targetId: 'opfor:target', letter: 'A', name: 'Enemy', color: '#d64545', readOnly: true,
+            local: { distance: 1, manualTnOverride: { modifier: 1 } },
+        }];
+        const attacks = ['charge', 'death-from-above'].map(kind => ({
+            kind, label: kind, target: { kind: 'intrinsic', actionId: kind },
+            hitModifiers: ['versus', 1], hitModifierBreakdown: [], locationCodes: [],
+            effect: { kind: 'damage', damage: 5, maximumDamage: 5 }, available: true, selectable: true,
+            selection: { kind: 'target', targetId: targets[0].targetId },
+        }));
+        const sheet = signal({ ...base, targets, equipment: [], physicalAttacks: { kind: 'supported', attacks } });
+        const defender = signal<number | undefined>(3);
+        const member = {
+            id: 'mek', entity: fixture.entity, mekRecordSheetSnapshot: sheet,
+            force: {
+                readOnly: () => false,
+                getEquipmentPanelSnapshot: () => ({
+                    ruleset: base.ruleset, crew: { piloting: 5 }, targets, components: [], physicalAttacks: attacks,
+                }),
+                getWeaponAttackContext: () => ({ attackModifierBreakdown: [{ modifier: 2 }] }),
+            },
+        } as unknown as CBTMekForceMember;
+        TestBed.configureTestingModule({ providers: [
+            PageViewerMekRuntimeService,
+            { provide: PageViewerMekInteractionService, useValue: {} },
+            { provide: PageViewerOverlayService, useValue: {
+                clearUnitControls: () => {}, clearSheetControls: () => {},
+                livePlay: () => ({
+                    aiming: () => false, resolvesAttacks: () => false, swarmedBy: () => null,
+                    defenderPiloting: (id: string) => id === targets[0].targetId && defender() !== undefined
+                        ? { piloting: defender(), immobile: false } : undefined,
+                }),
+            } },
+            { provide: LoggerService, useValue: { warn: () => {} } },
+            { provide: UnitNameService, useValue: { applyToRecordSheet: () => {} } },
+        ] });
+        const service = TestBed.inject(PageViewerMekRuntimeService);
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.innerHTML = '<g class="inventoryEntry"><text class="name"/><text class="targetTn-text"/></g>'.repeat(2);
+        const badges = () => [...svg.querySelectorAll('.targetTn-text')].map(element => element.textContent);
+        service.bind(member, svg);
+        TestBed.tick();
+        // Piloting 5 + comparison 2 + attack 1 + movement 2 + target 1
+        expect(badges()).toEqual(['11', '11']);
+        defender.set(6);
+        TestBed.tick();
+        expect(badges()).toEqual(['8', '8']);
+        defender.set(undefined);
+        TestBed.tick();
+        expect(badges()).toEqual(['Vs', 'Vs']);
+        sheet.update(current => ({ ...current, physicalAttacks: { ...current.physicalAttacks, attacks: [] } }));
+        TestBed.tick();
+        expect(badges()).toEqual(['', '']);
+        service.clear();
+    });
+
     for (const readOnly of [false, true]) {
         it(`owns the live sheet gate across replacement and cleanup when readOnly=${readOnly}`, () => {
             const fixture = createDirectMekRuntimeFixture();

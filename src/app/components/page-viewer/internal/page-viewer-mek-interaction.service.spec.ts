@@ -798,6 +798,49 @@ describe('PageViewerMekInteractionService', () => {
         });
     });
 
+    for (const [kind, hitModifiers, expected] of [
+        ['kick', [-2], { 'target-a': '4', 'target-b': '6' }],
+        ['charge', ['versus'], { 'target-a': '7', 'target-b': 'Vs' }],
+        ['death-from-above', ['versus'], { 'target-a': '7', 'target-b': 'Vs' }],
+    ] as const) {
+        it(`shows ${kind} numbers in the sheet menu and applies the chosen target`, async () => {
+            const target = { kind: 'intrinsic', actionId: kind };
+            panel = {
+                ...panel,
+                ruleset: 'core-2026',
+                crew: { piloting: 5, gunnery: 4 },
+                targets: ['target-a', 'target-b'].map((targetId, index) => ({
+                    targetId, letter: 'AB'[index], name: targetId, color: '#fff', readOnly: false,
+                    local: { distance: 1, manualTnOverride: { modifier: index * 2 } },
+                })),
+                physicalAttacks: [{
+                    kind, target, available: true, selectable: true, hitModifiers,
+                    selection: { kind: 'target', targetId: 'target-a' },
+                }],
+            } as unknown as EquipmentPanelSnapshot;
+            force.getWeaponAttackContext = jasmine.createSpy().and.returnValue({ attackModifierBreakdown: [{ modifier: 1 }] });
+            const overlays = TestBed.inject(PageViewerOverlayService);
+            spyOn(overlays, 'livePlay').and.returnValue({
+                aiming: () => false, resolvesAttacks: () => false, swarmedBy: () => null,
+                defenderPiloting: id => id === 'target-a' ? { piloting: 4, immobile: false } : undefined,
+            });
+            const menu = spyOn(overlays, 'openTargetMenu');
+
+            service.handle(member, {
+                kind: 'action-selection', target, context: editContext(1),
+            } as unknown as RecordSheetInteraction, anchoredMouseEvent());
+
+            const [, , , selected, numbers, choose] = menu.calls.mostRecent().args;
+            expect(selected).toBe(panel.targets[0].targetId);
+            expect(numbers).toEqual(expected);
+            choose(panel.targets[1].targetId, 1);
+            await settleAsyncHandlers();
+            expect(force.dispatchAttackerTargeting).toHaveBeenCalledOnceWith('unit-1', jasmine.objectContaining({
+                edit: { kind: 'set-action-selection', target, selection: { kind: 'target', targetId: 'target-b' } },
+            }), editContext(1), panel.targetRegistryRevision);
+        });
+    }
+
     it('routes an authored physical-attack row through the typed action-selection owner', async () => {
         panel = {
             ...panel,

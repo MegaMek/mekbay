@@ -93,6 +93,7 @@ import {
     type EquipmentPanelComponent,
     type EquipmentPanelSnapshot,
     type EquipmentPanelTarget,
+    type ResolveDefenderPiloting,
     type WeaponAttackContext,
 } from '../models/runtime/equipment-panel';
 import { uuidv4 } from '../utils/uuid.util';
@@ -145,6 +146,10 @@ export class AttackResolutionService {
             });
         });
     }
+
+    /** Look up the live opponent only when a preview needs to compare the two pilots. */
+    readonly defenderPiloting: ResolveDefenderPiloting = targetId =>
+        this.opfor.resolveOpforTarget(targetId)?.member.defenderPiloting();
 
     /** Whether FIRE rolls the attacks: declared physical attacks then resolve even without weapon fire. */
     resolvesAttacks(): boolean {
@@ -484,14 +489,9 @@ export class AttackResolutionService {
             const defenderSnapshot = defender?.force.getUnitSnapshot(defender.id);
             const targeting = project(target);
             if (physicalRowTargetIssue(row, targeting) !== null) continue;
-            // Charges and DFAs compare both pilots; the defender's skill is known only for a linked unit.
-            const defenderPiloting = defender?.force.getWeaponAttackContext(defender.id)?.pilotingSkill;
             const physicalAutoHit = fired.ruleset === 'total-warfare' && targeting.unitType === 'building';
             const targetNumber = physicalAutoHit ? 2 : physicalAttackTargetNumber(row, fired.crew.piloting, attack, targeting,
-                defenderPiloting === undefined ? undefined : {
-                    piloting: defenderPiloting,
-                    immobile: defenderSnapshot?.query.conditions().includes('immobile') === true,
-                });
+                row.hitModifiers[0] === 'versus' ? defender?.defenderPiloting() : undefined);
             if (targetNumber === null) continue;
             // An unlinked target is what its declared type and calculator say; one of no declared type is a Mek.
             const mek = defender ? isMekEntity(defender.entity) : targeting.unitType?.startsWith('mek-') ?? true;

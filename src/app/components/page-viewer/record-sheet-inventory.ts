@@ -10,15 +10,18 @@ import {
     equipmentPanelCanFire,
     equipmentPanelHasSelections,
     equipmentWeaponToHit,
+    projectPhysicalTargetPresentation,
     projectTargetingTarget,
     projectWeaponTargetPresentation,
     selectedWeaponHeat,
     type EquipmentPanelComponent,
     type EquipmentPanelSnapshot,
+    type MekPhysicalAttackRow,
+    type ResolveDefenderPiloting,
 } from '../../models/runtime/equipment-panel';
 import type { UnitEditContext } from '../../models/runtime/unit-edit-context';
 import type { HeatDissipationBoost } from '../../models/entity/base-entity';
-import { formatInventoryTargetSignedModifier } from '../../utils/inventory-target-number.util';
+import { formatInventoryTargetSignedModifier, formatPhysicalHitModifier } from '../../utils/inventory-target-number.util';
 import { sheetHasMapsheetRange } from '../../utils/sheets/inventory-text-layout';
 import {
     HEAT_PROFILE_BOOSTS_ATTRIBUTE,
@@ -54,6 +57,7 @@ const INVENTORY_RANGE_BUTTONS = Object.freeze([
 export interface RecordSheetInventorySource {
     readonly panel: EquipmentPanelSnapshot;
     readonly attack: WeaponAttackContext | null;
+    readonly defenderPiloting?: ResolveDefenderPiloting;
     /** A printed sheet: its weapons show their own hit modifiers and states, never the turn's selections. */
     readonly printed?: true;
     /** The unit may declare aimed shots now (`AttackResolutionService.declaresAimedShots`). */
@@ -68,6 +72,7 @@ export interface RecordSheetInventorySource {
 export interface RecordSheetLivePlay {
     aiming(): boolean;
     resolvesAttacks(): boolean;
+    readonly defenderPiloting: ResolveDefenderPiloting;
     swarmedBy(): string | null;
 }
 
@@ -82,6 +87,7 @@ export function recordSheetInventorySource(
     return Object.freeze({
         panel,
         attack: member.force.getWeaponAttackContext(member.id, panel),
+        defenderPiloting: live?.defenderPiloting,
         aiming: live?.aiming() ?? false,
         resolvesAttacks: live?.resolvesAttacks() ?? false,
         ...(swarmedBy === null ? {} : { swarmedBy }),
@@ -170,6 +176,30 @@ export const NO_INVENTORY_SELECTION: RecordSheetInventorySelection = Object.free
 /** Whether a sheet shows the turn's selections: a live one does, a printed one never. */
 function inPlay(source: RecordSheetInventorySource | null): source is RecordSheetInventorySource {
     return source !== null && source.printed !== true;
+}
+
+export function projectRecordSheetPhysicalSelection(
+    row: MekPhysicalAttackRow,
+    source: RecordSheetInventorySource | null,
+): RecordSheetInventorySelection {
+    const selection = inPlay(source) ? row.selection : undefined;
+    const target = selection?.kind === 'target'
+        ? source?.panel.targets.find(candidate => candidate.targetId === selection.targetId)
+        : undefined;
+    const presentation = target && source?.attack
+        ? projectPhysicalTargetPresentation(
+            row, projectTargetingTarget(target, source.panel.ruleset), source.attack, source.panel, source.defenderPiloting,
+        )
+        : null;
+    const hitModifierText = row.hitModifiers.map(formatPhysicalHitModifier).join('/');
+    return Object.freeze({
+        selected: selection !== undefined,
+        ...(target === undefined ? {} : { targetColor: target.color }),
+        ...(presentation?.targetNumberText ? { targetNumberText: presentation.targetNumberText } : {}),
+        ...(presentation?.issue ? { outOfRange: true } : {}),
+        ...(hitModifierText === '' ? {} : { hitModifierText }),
+        ...(row.hitModifierBreakdown.some(item => item.weakened === true) ? { hitModifierWeakened: true } : {}),
+    });
 }
 
 /**

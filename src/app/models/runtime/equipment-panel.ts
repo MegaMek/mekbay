@@ -48,6 +48,7 @@ import type {
 } from './attacker-targeting-state';
 import { attackerActionSelection } from './attacker-targeting-state';
 import type { EncounterTargetId, TargetRegistrySnapshot } from './encounter-runtime';
+import { attackCrewSkills } from './crew-assignment';
 import type { TnTargetNumberCalculatorState, TnTargetUnitType } from '../target-number-calculator.model';
 import type { MekUnitQueryPort } from './unit-instance';
 import type { WeaponType } from '../weapon-types.model';
@@ -118,6 +119,7 @@ import {
     type ToHitResolution,
 } from '../rules/game-rules';
 import {
+    formatPhysicalHitModifier,
     inventoryTargetNumberState,
     inventoryTargetRangeModifier,
     inventoryTargetRangeSelection,
@@ -1089,6 +1091,34 @@ export function physicalRowTargetIssue(
                 insideBuilding: row.insideBuilding } : null);
 }
 
+export type DefenderPiloting = Readonly<{ piloting: number; immobile: boolean }>;
+export type ResolveDefenderPiloting = (targetId: EncounterTargetId) => DefenderPiloting | undefined;
+
+/** The target badge shared by the weapons panel, record sheet and target menus. */
+export function projectPhysicalTargetPresentation(
+    row: MekPhysicalAttackRow,
+    target: TargetingTarget | null,
+    attack: WeaponAttackContext | null,
+    panel: EquipmentPanelSnapshot,
+    resolveDefender?: ResolveDefenderPiloting,
+) {
+    const automatic = physicalAttackAlwaysHits(row.kind, panel.ruleset, target?.unitType);
+    const modifier = row.hitModifiers[0];
+    const defender = target && !automatic && modifier === 'versus' ? resolveDefender?.(target.id) : undefined;
+    const number = target && !automatic && (typeof modifier === 'number' || defender)
+        ? physicalAttackTargetNumber(row, panel.crew.piloting, attack, target, defender)
+        : null;
+    const targetNumberText = target === null
+        ? ''
+        : automatic ? 'Auto' : number === null ? formatPhysicalHitModifier(modifier) : String(number);
+    return {
+        automatic,
+        targetNumberText,
+        comparativeModifier: defender && target ? physicalPilotingComparison(row, panel.crew.piloting, target, defender) : undefined,
+        issue: target === null ? null : physicalRowTargetIssue(row, target),
+    };
+}
+
 /**
  * A physical attack's target number against one target: Piloting plus the attack's, the attacker's and the
  * target's modifiers. Charges and DFAs also take the comparative Piloting modifier, so they need the target's
@@ -1100,7 +1130,7 @@ export function physicalAttackTargetNumber(
     piloting: number,
     attack: Pick<WeaponAttackContext, 'attackModifierBreakdown'> | null,
     target: PhysicalAttackTarget,
-    comparative?: Readonly<{ piloting: number; immobile: boolean }>,
+    comparative?: DefenderPiloting,
 ): number | null {
     if (physicalAttackAlwaysHits(row.kind)) return 0;
     const [base, extra] = row.hitModifiers;
@@ -1109,10 +1139,16 @@ export function physicalAttackTargetNumber(
     const targetModifier = physicalAttackTargetModifiers(row, target).reduce((total, item) => total + item.modifier, 0);
     if (typeof base === 'number') return (row.gunnerySkill ?? piloting) + base + attackModifier + targetModifier;
     if (base !== 'versus') return null;
-    const versus = row.kind === 'death-from-above' && infantryTarget(target.unitType) ? 0
-        : comparative && comparativePilotingModifier(piloting, comparative.piloting, comparative.immobile);
+    const versus = physicalPilotingComparison(row, piloting, target, comparative);
     if (versus === undefined) return null;
     return piloting + versus + (typeof extra === 'number' ? extra : 0) + attackModifier + targetModifier;
+}
+
+function physicalPilotingComparison(
+    row: PhysicalAttackTargetRow, piloting: number, target: PhysicalAttackTarget, defender?: DefenderPiloting,
+): number | undefined {
+    if (row.kind === 'death-from-above' && infantryTarget(target.unitType)) return 0;
+    return defender && comparativePilotingModifier(piloting, defender.piloting, defender.immobile);
 }
 
 type PhysicalAttackTargetRow = Pick<MekPhysicalAttackRow, 'hitModifiers'>
@@ -1477,9 +1513,6 @@ export function projectMekEquipmentPanel(
         ? Object.freeze([])
         : withPhysicalTargetReasons(physicalProjection.attacks, targets, ruleset);
     const heat = query.heatState();
-    const firstCrew = query.crewAssignment().positions
-        .slice()
-        .sort((left, right) => compareText(left.positionId, right.positionId))[0];
     const equipmentRowOrder = query.equipmentRowOrder?.();
     return Object.freeze({
         entityUuid: entity.uuid(),
@@ -1494,10 +1527,7 @@ export function projectMekEquipmentPanel(
             pending: heat.pendingOverride ?? null,
             sinksOff: heat.heatsinksOff,
         }),
-        crew: Object.freeze({
-            gunnery: firstCrew?.gunnery ?? 4,
-            piloting: firstCrew?.piloting ?? 5,
-        }),
+        crew: attackCrewSkills(entity, query.crewAssignment()),
         components,
         physicalAttacks,
         ...(equipmentRowOrder === undefined ? {} : { equipmentRowOrder }),

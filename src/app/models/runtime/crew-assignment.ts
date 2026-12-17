@@ -4,8 +4,11 @@
 import { compareText } from '../../utils/string.util';
 import type { CrewMemberRuntimeState } from '../crew-member.model';
 import { CrewMember,DEFAULT_GUNNERY_SKILL,DEFAULT_PILOTING_SKILL } from '../crew-member.model';
+import type { BaseEntity } from '../entity/base-entity';
 import type { CrewPositionId } from '../entity/entity-identifiers';
 import { ImmutableIndex } from '../entity/immutable-collections';
+import { effectiveEntityPilotingSkill } from '../entity/utils/battle-value/skill-facts';
+import { crewSkillsForUnit } from '../unit-crew-policy';
 
 export const MAX_CREW_NAME_LENGTH = 160;
 export const MIN_CREW_SKILL = 0;
@@ -23,6 +26,19 @@ export interface CrewAssignmentPosition {
 /** Immutable deployment facts; combat wounds and consciousness remain sparse runtime state. */
 export interface CrewAssignment {
     readonly positions: readonly CrewAssignmentPosition[];
+}
+
+/** The skills used in an attack, whether this crew is the attacker or a linked defender. */
+export function attackCrewSkills(entity: BaseEntity, crew: CrewAssignment) {
+    if (entity.entityType === 'Mek') {
+        const pilot = crew.positions.slice().sort((left, right) => compareText(left.positionId, right.positionId))[0];
+        return Object.freeze({
+            gunnery: pilot?.gunnery ?? DEFAULT_GUNNERY_SKILL,
+            piloting: pilot?.piloting ?? DEFAULT_PILOTING_SKILL,
+        });
+    }
+    const skills = crewSkillsForUnit(crew.positions[0], entity.unitType(), entity.unitSubtype());
+    return Object.freeze({ gunnery: skills.gunnery, piloting: effectiveEntityPilotingSkill(entity, skills.piloting) });
 }
 
 export interface CrewPositionDefinition {

@@ -22,13 +22,17 @@ MEK_CREW_STATE_CONTROLS,
 MEK_LOCATION_CONDITION_CONTROLS,
 mekUnitConditionControls,
 } from '../../../models/mek-record-sheet-controls';
-import type { EquipmentPanelSnapshot } from '../../../models/runtime/equipment-panel';
+import {
+projectPhysicalTargetPresentation,
+projectTargetingTarget,
+type EquipmentPanelSnapshot,
+type MekPhysicalAttackRow,
+} from '../../../models/runtime/equipment-panel';
 import { resolveMekHitLocation } from '../../../models/runtime/mek-fall-rules';
 import type { MekRecordSheetSnapshot } from '../../../models/runtime/mek-record-sheet';
 
 import { hasMekRuntime } from '../../../models/cbt-unit-snapshot';
 import {
-attackerActionSelection,
 attackerActionTargetKey,
 sameAttackerSelection,
 type AttackerActionSelection,
@@ -862,7 +866,7 @@ export class PageViewerMekInteractionService {
             attackerActionTargetKey(candidate.target) === actionKey);
         if (!attack?.available || !attack.selectable) return;
         if (panel.targets.length > 1) {
-            this.openActionTargetMenu(member, interaction.target, panel, event, interaction.context);
+            this.openActionTargetMenu(member, attack, panel, event, interaction.context);
             return;
         }
         const lone = panel.targets.length === 1 ? panel.targets[0].targetId : null;
@@ -880,32 +884,34 @@ export class PageViewerMekInteractionService {
 
     private openActionTargetMenu(
         member: CBTMekForceMember,
-        target: Extract<RecordSheetInteraction, { readonly kind: 'action-selection' }>['target'],
+        attack: MekPhysicalAttackRow,
         panel: EquipmentPanelSnapshot,
         event: Event,
         context: UnitEditContext,
     ): void {
-        const registryRevision = member.force.getAttackerTargeting(member.id)?.registryRevision;
-        const targeting = member.force.getAttackerTargeting(member.id);
-        if (!targeting) return;
-        const selection = attackerActionSelection(targeting.state, target);
-        const attack = panel.physicalAttacks.find(candidate =>
-            attackerActionTargetKey(candidate.target) === attackerActionTargetKey(target));
+        const attackContext = member.force.getWeaponAttackContext(member.id, panel);
+        const { defenderPiloting } = this.overlays.livePlay(member);
+        const targetNumberTexts = attackContext === null ? {} : Object.fromEntries(panel.targets.map(target => [
+            target.targetId,
+            projectPhysicalTargetPresentation(
+                attack, projectTargetingTarget(target, panel.ruleset), attackContext, panel, defenderPiloting,
+            ).targetNumberText,
+        ]));
         this.overlays.openTargetMenu(
             member,
             panel,
             event,
-            selection?.kind === 'target' ? selection.targetId : null,
-            {},
+            attack.selection?.kind === 'target' ? attack.selection.targetId : null,
+            targetNumberTexts,
             targetId => void this.setActionSelection(
                 member,
-                target,
+                attack.target,
                 targetId === null ? null : { kind: 'target', targetId },
                 context,
-                registryRevision,
+                panel.targetRegistryRevision,
             ),
             0,
-            attack?.disabledTargetReasons,
+            attack.disabledTargetReasons,
         );
     }
 

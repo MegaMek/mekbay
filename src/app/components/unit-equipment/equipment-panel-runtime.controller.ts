@@ -51,7 +51,7 @@ import type { TargetingTarget } from '../../models/runtime/targeting-target';
 /** What the panel needs of attack resolution; aimed shots exist only where the app can show their picker. */
 export type AttackResolutionPort =
     Pick<AttackResolutionService, 'resolveFired' | 'rollAttacks' | 'settleAttacks' | 'resolvesAttacks' | 'inPhysicalPhase'>
-    & Partial<Pick<AttackResolutionService, 'declaresAimedShots' | 'pickAim' | 'allowsAttackDeclaration'>>;
+    & Partial<Pick<AttackResolutionService, 'declaresAimedShots' | 'pickAim' | 'allowsAttackDeclaration' | 'defenderPiloting'>>;
 import type { DialogsService } from '../../services/dialogs.service';
 import type { OptionsService } from '../../services/options.service';
 import { nonMekTurnHeatBasis } from '../../models/runtime/non-mek-unit-instance';
@@ -74,6 +74,7 @@ export class EquipmentPanelRuntimeController {
     public readonly interactions: WritableSignal<readonly CBTEquipmentInteraction[]>;
     /** The attacker facts every target number of this unit shares, the same ones its record sheet uses. */
     public readonly attackContext: Signal<WeaponAttackContext | null>;
+    public readonly defenderPiloting: AttackResolutionPort['defenderPiloting'];
 
     private readonly options: OptionsService;
     private readonly toast: ToastService;
@@ -109,6 +110,7 @@ export class EquipmentPanelRuntimeController {
         this.toast = toast;
         this.dialogs = dialogs;
         this.attacks = attacks;
+        this.defenderPiloting = attacks?.defenderPiloting;
         this.snapshot = signal(this.requiredSnapshot());
         this.interactions = signal(this.interactionRows());
         this.weapons = computed(() => equipmentPanelWeapons(this.snapshot()));

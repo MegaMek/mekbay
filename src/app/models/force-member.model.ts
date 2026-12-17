@@ -10,6 +10,8 @@ import type { UnitSummary } from './unit-summary.model';
 import type { UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 import type { ForceViewerBVPVDisplayDamage, RecordSheetPipLayout } from './options.model';
 import type { NonMekRecordSheetSnapshot } from './runtime/non-mek-record-sheet';
+import type { DefenderPiloting } from './runtime/equipment-panel';
+import { attackCrewSkills } from './runtime/crew-assignment';
 import { effectiveEntityPilotingSkill } from './entity/utils/battle-value/skill-facts';
 import { crewSkillsForUnit } from './unit-crew-policy';
 
@@ -73,6 +75,15 @@ export class CBTForceMember {
     readonly ruleset = computed<CBTRuleset | null>(() => {
         this.#runtime();
         return this.force.getUnitSnapshot(this.id)?.ruleset ?? null;
+    });
+
+    /** The defending pilot for a charge or DFA. A vacant crew station has no skill to compare. */
+    readonly defenderPiloting = computed<DefenderPiloting | undefined>(() => {
+        this.#runtime();
+        const snapshot = this.force.getUnitSnapshot(this.id);
+        if (!snapshot?.crewAssignment.positions.length) return undefined;
+        const { piloting } = attackCrewSkills(this.entity, snapshot.crewAssignment);
+        return { piloting, immobile: snapshot.query.hasCondition('immobile') };
     });
 
     /** Entity BV under the member's rules, before damage and force-level adjustments. */

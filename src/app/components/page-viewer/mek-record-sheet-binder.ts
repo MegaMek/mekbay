@@ -25,7 +25,6 @@ import type { UnitEditContext } from '../../models/runtime/unit-edit-context';
 import { UNIT_CONDITION_DEFINITIONS } from '../../models/unit-status-presentation';
 import { formatEquipmentLocationCodes } from '../../utils/equipment-location-display.util';
 import { buildHeatSummaryRows } from '../../utils/heat-summary.util';
-import { formatPhysicalHitModifier } from '../../utils/inventory-target-number.util';
 import {
 isCenterPanelTarget,
 isPointInCenterPanel,
@@ -80,6 +79,7 @@ bindRecordSheetInventoryAim,
 refreshMapsheetRangeFootnote,
 bindRecordSheetInventoryButtons,
 NO_INVENTORY_SELECTION,
+projectRecordSheetPhysicalSelection,
 projectRecordSheetWeaponSelection,
 readRecordSheetComponentIds,
 recordSheetInventoryStateKey,
@@ -173,7 +173,7 @@ export function bindMekRecordSheet(
         const markChanges = !firstRender;
 
         // A grouped inventory lays its rows out again as its weapons' states regroup them.
-        const inventoryRows = recordSheetEquipmentRows(snapshot);
+        const inventoryRows = recordSheetEquipmentRows(snapshot, inventory);
         if (regroupRecordSheetInventory(svg, inventoryStateKey(snapshot, inventoryRows, inventory))) {
             inventoryLayout = readInventoryLayout();
         }
@@ -994,7 +994,10 @@ interface RecordSheetEquipmentRow {
     readonly actionTarget?: AttackerActionTarget;
 }
 
-function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly RecordSheetEquipmentRow[] {
+function recordSheetEquipmentRows(
+    snapshot: MekRecordSheetSnapshot,
+    inventory: RecordSheetInventorySource | null,
+): readonly RecordSheetEquipmentRow[] {
     const weaponRows: {
         readonly componentId: ComponentId;
         readonly row: Omit<RecordSheetEquipmentRow, 'componentIds'>;
@@ -1058,8 +1061,6 @@ function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly Re
         ? []
         // The sheet prints no thrash or brush off (see the record sheet layout); the inventory panel offers them.
         : snapshot.physicalAttacks.attacks.filter(attack => !UNPRINTED_PHYSICAL_ATTACKS.has(attack.kind ?? '')).map(attack => {
-            const selection = attack.selection;
-            const hitModifierText = attack.hitModifiers.map(formatPhysicalHitModifier).join('/');
             const damage = attack.effect.kind === 'none'
                 ? '—'
                 : attack.effect.kind === 'modifier'
@@ -1071,9 +1072,6 @@ function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly Re
                 : attack.effect.damage === attack.effect.maximumDamage
                     ? `${attack.effect.damage}`
                     : `${attack.effect.damage} [${attack.effect.maximumDamage}]`;
-            const selectedTarget = selection?.kind === 'target'
-                ? snapshot.targets.find(target => target.targetId === selection.targetId)
-                : undefined;
             return Object.freeze({
                 kind: 'physical' as const,
                 componentIds: Object.freeze(attack.target.kind === 'component'
@@ -1090,12 +1088,7 @@ function recordSheetEquipmentRows(snapshot: MekRecordSheetSnapshot): readonly Re
                 minimumRange: '—',
                 ranges: RECORD_SHEET_NO_RANGES,
                 modes: Object.freeze([]),
-                selection: Object.freeze({
-                    selected: selection !== undefined,
-                    ...(hitModifierText === '' ? {} : { hitModifierText }),
-                    ...(attack.hitModifierBreakdown.some(item => item.weakened === true) ? { hitModifierWeakened: true } : {}),
-                    ...(selectedTarget === undefined ? {} : { targetColor: selectedTarget.color }),
-                }),
+                selection: projectRecordSheetPhysicalSelection(attack, inventory),
                 ...(attack.available && attack.selectable ? { actionTarget: attack.target } : {}),
             });
         });

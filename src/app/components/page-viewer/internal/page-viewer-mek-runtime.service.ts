@@ -1,8 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Injectable, inject } from '@angular/core';
-import { merge } from 'rxjs';
+import { effect, type EffectRef, Injectable, inject, Injector } from '@angular/core';
 
 import { MM_DATA_MEK_SHEET_BINDING_MANIFEST } from '../../../models/mek-sheet-binding';
 import type { CBTMekForceMember } from '../../../models/force-member.model';
@@ -21,12 +20,13 @@ interface BoundMekSheet {
     readonly member: CBTMekForceMember;
     readonly svg: SVGSVGElement;
     readonly binding: MekRecordSheetBinding;
-    readonly subscription: { unsubscribe(): void };
+    readonly changes: EffectRef;
 }
 
 /** Binds Entity + typed runtime state to the established page-viewer SVG. */
 @Injectable()
 export class PageViewerMekRuntimeService {
+    private readonly injector = inject(Injector);
     private readonly unitNames = inject(UnitNameService);
     private readonly interactions = inject(PageViewerMekInteractionService);
     private readonly overlays = inject(PageViewerOverlayService);
@@ -57,10 +57,10 @@ export class PageViewerMekRuntimeService {
         );
         this.reportLayoutIssues(snapshot, binding.initialIssues);
         svg.classList.add('interactive-sheet');
-        const subscription = merge(member.force.changed, member.force.sessionChanged).subscribe(changedUnitIds => {
-            if (changedUnitIds?.includes(member.id) ?? true) this.render(member);
-        });
-        this.bound.set(member.id, { member, svg, binding, subscription });
+        // The member's sheet signal covers own runtime and session edits. Rendering also reads the
+        // opposing pilot's signal for a targeted charge or DFA, which can change in another force.
+        const changes = effect(() => this.render(member), { injector: this.injector });
+        this.bound.set(member.id, { member, svg, binding, changes });
         this.unitNames.applyToRecordSheet(svg, member.entity);
         return true;
     }
@@ -101,7 +101,7 @@ export class PageViewerMekRuntimeService {
     private destroyBinding(unitId: string): void {
         const current = this.bound.get(unitId);
         if (!current) return;
-        current.subscription.unsubscribe();
+        current.changes.destroy();
         current.binding.destroy();
         current.svg.classList.remove('interactive-sheet');
         this.bound.delete(unitId);
