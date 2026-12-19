@@ -103,6 +103,8 @@ export class MultiSelectDropdownComponent {
     connectedOverlay = viewChild(CdkConnectedOverlay);
     
     label = input<string>('');
+    /** Shown while nothing is selected. */
+    placeholder = input('Any');
     multiselect = input<boolean>(true);
     multistate = input<boolean>(false);
     stateCycle = input<readonly SelectableMultiState[]>(['or', 'and', 'not']);
@@ -118,8 +120,9 @@ export class MultiSelectDropdownComponent {
     selectionChange = output<MultiStateSelection | readonly string[]>();
 
     showUnavailable = signal(false);
-    showUnavailableToggle = computed(() => this.multistate() && this.options().some(o => o.available === false));
-    showFilterControls = computed(() => this.options().length > 20 || this.showUnavailableToggle());
+    /** The toggle has something to reveal: unavailable options that the list would otherwise hide. */
+    showUnavailableToggle = computed(() => !this.keepUnavailableVisible() && this.options().some(o => o.available === false));
+    showFilterControls = computed(() => this.options().length > 20 || (this.multistate() && this.showUnavailableToggle()));
     isOpen = signal(false);
     filterText = signal('');
     private readonly hoveredOptionName = signal<string | null>(null);
@@ -693,7 +696,14 @@ export class MultiSelectDropdownComponent {
                 return;
             }
 
-            if (scrollToOptionName) {
+            if (scrollToOptionName && this.useVirtualScroll()) {
+                // A virtual list sizes its content after this render; scrolling before that stays at the top.
+                requestAnimationFrame(() => {
+                    if (!this.destroyed && this.isOpen()) {
+                        this.scrollToOption(scrollToOptionName, 'center');
+                    }
+                });
+            } else if (scrollToOptionName) {
                 this.scrollToOption(scrollToOptionName, 'center');
             }
             if (focusInput) {
@@ -760,7 +770,11 @@ export class MultiSelectDropdownComponent {
             return;
         }
 
-        this.openDropdown({ focusInput: shouldFocusFilter });
+        // A single-select list opens on its current choice, as a native select does.
+        this.openDropdown({
+            focusInput: shouldFocusFilter,
+            scrollToOptionName: this.multiselect() ? undefined : this.singleSelectedOption()?.name,
+        });
     }
 
     onTriggerKeydown(event: KeyboardEvent): void {

@@ -1025,9 +1025,9 @@ export function getConstructionFields(entity: BaseEntity, showIncompatible = fal
     });
   }
   if (entity instanceof InfantryEntity) {
-    const weapons = Object.values(entity.getEquipmentRegistry().equipment).filter(
-      (eq): eq is WeaponEquipment => eq instanceof WeaponEquipment && eq.isInfantryWeapon(),
-    );
+    const weapons = Object.values(entity.getEquipmentRegistry().equipment)
+      .filter((eq): eq is WeaponEquipment => eq instanceof WeaponEquipment && eq.isInfantryWeapon())
+      .sort((a, b) => a.sortingName.localeCompare(b.sortingName));
     for (const [id, label, role, signal] of [
       ['primaryWeapon', 'Primary weapon', 'primary', entity.primaryWeapon],
       ['secondaryWeapon', 'Secondary weapon', 'secondary', entity.secondaryWeapon],

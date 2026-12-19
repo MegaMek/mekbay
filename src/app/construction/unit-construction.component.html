@@ -1664,6 +1664,20 @@
                           </label>
                         }
                       </div>
+                    } @else if (canEditField(field) && searchDropdowns().get(field.id); as dropdown) {
+                      <!-- Not a label: a click on one would press the dropdown's clear button. A full row: the list
+                           is as wide as its field, and the names in it are long. -->
+                      <div class="search-field full-row" [attr.data-field-id]="field.id">
+                        <span>{{ field.label }}</span>
+                        <multi-select-dropdown
+                          placeholder="None"
+                          [multiselect]="false"
+                          [keepUnavailableVisible]="true"
+                          [options]="dropdown.options"
+                          [selected]="dropdown.selected"
+                          (selectionChange)="setField(field, $any($event)[0] ?? '')"
+                        />
+                      </div>
                     } @else {
                       <label
                         [attr.data-field-id]="field.id"

@@ -2417,6 +2417,32 @@ export class UnitConstructionComponent {
   readonly tonnageField = computed(() => this.fields().find((field) => field.id === 'tonnage') ?? null);
   /** Tonnage choices for chassis with a fixed list; other chassis type their tonnage. */
   readonly tonnageOptions = computed(() => this.inlineOptions(this.tonnageField()));
+  /**
+   * The select fields with lists too long to scan, by id, as the dropdown with a search bar takes them. Its cleared
+   * state is the field's empty choice.
+   */
+  readonly searchDropdowns = computed(
+    () =>
+      new Map(
+        this.fields()
+          .filter((field) => ['primaryWeapon', 'secondaryWeapon', 'disposableWeapon'].includes(field.id))
+          .map((field) => [
+            field.id,
+            {
+              options: field
+                .options!.filter((option) => option.value !== '')
+                .map(
+                  (option): DropdownOption => ({
+                    name: String(option.value),
+                    displayName: option.label,
+                    available: !option.disabled,
+                  }),
+                ),
+              selected: field.get() ? [String(field.get())] : [],
+            },
+          ]),
+      ),
+  );
   setOemYear(value: number | null): void {
     this.oemYearExpanded.set(true);
     this.change(() => this.oemYearField().set(value ?? ''));

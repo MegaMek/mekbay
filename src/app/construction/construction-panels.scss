@@ -42,7 +42,8 @@
 .system-fields.building-fields {
   margin-top: 12px;
 }
-.system-fields label {
+.system-fields label,
+.system-fields .search-field {
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -51,8 +52,33 @@
   min-width: 0;
 }
 /* A wrapped caption must not push its control out of line with its neighbour's. A hint below a control would. */
-.system-fields:not(:has(label:not(.checkbox-field) > small)) label {
+.system-fields:not(:has(label:not(.checkbox-field) > small)) :is(label, .search-field) {
   justify-content: flex-end;
+}
+// The dropdown with a search bar, sized as the other controls and captioned from above like them.
+.search-field multi-select-dropdown {
+  background: rgb(40, 40, 40);
+  color: white;
+  font-size: 12px;
+}
+:host ::ng-deep .system-fields .search-field {
+  .multi-select-container .display-area {
+    min-height: var(--system-control-height);
+  }
+  // The chosen entry reads as the field's value, not as a filter tag; its clear button sits by the chevron.
+  .single-selected-value {
+    flex: 1;
+    justify-content: space-between;
+    padding: 0;
+    background: none;
+    color: inherit;
+    font-size: 1em;
+  }
+  .placeholder {
+    color: inherit;
+    font-style: normal;
+    font-size: 1em;
+  }
 }
 .system-fields .full-row {
   grid-column: 1 / -1;

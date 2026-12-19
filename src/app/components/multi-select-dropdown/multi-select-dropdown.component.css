@@ -36,6 +36,19 @@
     overflow: visible;
 }
 
+/* Without a label the content is the whole field: centred, and tight to the frame only once it wraps. */
+.multi-select-container.unlabelled .display-area {
+    align-items: center;
+}
+
+.unlabelled .label {
+    display: none;
+}
+
+.unlabelled .pills-container {
+    margin-top: 0;
+}
+
 .placeholder {
     color: var(--text-color-secondary);
     font-style: italic;
@@ -308,6 +321,10 @@
     width: 28px;
     height: 28px;
     transition: color 0.2s;
+}
+
+.unavailable-toggle[hidden] {
+    display: none;
 }
 
 .unavailable-toggle:hover {

@@ -1,4 +1,4 @@
-<div class="multi-select-container corner-borders" [class.open]="isOpen()" [class.disabled]="semanticOnly()" [class.semantic-only]="semanticOnly()">
+<div class="multi-select-container corner-borders" [class.open]="isOpen()" [class.unlabelled]="!label()" [class.disabled]="semanticOnly()" [class.semantic-only]="semanticOnly()">
     <div
         #displayArea
         class="display-area"
@@ -28,7 +28,7 @@
                 <!-- Semantic-only mode fallback: show plain text -->
                 <span class="semantic-display-text">{{ displayText() }}</span>
             } @else if (!semanticOnly() && selectedOptions().length === 0) {
-                <span class="placeholder">Any</span>
+                <span class="placeholder">{{ placeholder() }}</span>
             } @else if (!multiselect() && singleSelectedOption(); as selectedOption) {
                 <span class="single-selected-value pill or">
                     {{ getDisplayName(selectedOption.name) }}

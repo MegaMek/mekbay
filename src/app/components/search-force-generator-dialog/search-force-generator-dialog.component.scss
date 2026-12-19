@@ -462,18 +462,6 @@
     min-height: 38px;
 }
 
-:host ::ng-deep .generator-dropdown .label {
-    display: none;
-}
-
-:host ::ng-deep .generator-dropdown .pills-container {
-    margin-top: 0;
-}
-
-:host ::ng-deep .generator-dropdown .multi-select-container .display-area {
-    align-items: center;
-}
-
 .controls-buttons {
     display: flex;
     gap: 10px;
