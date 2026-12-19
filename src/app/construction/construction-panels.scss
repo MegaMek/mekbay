@@ -64,6 +64,26 @@
 :host ::ng-deep .system-fields .search-field {
   .multi-select-container .display-area {
     min-height: var(--system-control-height);
+    padding-right: 6px;
+  }
+  // The arrow of the plain selects beside it: as far from the edge, and grey until the field is hovered or open.
+  .chevron {
+    color: #999;
+  }
+  .multi-select-container:is(:hover, .open) .chevron {
+    color: white;
+  }
+  // Their frame too: closed by a hover, not only once the list is open.
+  .multi-select-container:hover {
+    background-size:
+      100% 2px,
+      2px 100%,
+      100% 2px,
+      2px 100%,
+      100% 2px,
+      2px 100%,
+      100% 2px,
+      2px 100%;
   }
   // The chosen entry reads as the field's value, not as a filter tag; its clear button sits by the chevron.
   .single-selected-value {
