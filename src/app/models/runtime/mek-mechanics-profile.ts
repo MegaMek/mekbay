@@ -31,6 +31,7 @@ resolveShieldSize,
 type ShieldProfile,
 } from '../entity/utils/physical-weapon';
 import {
+isJumpBoosterEquipment,
 isJumpJetEquipment,
 isPartialWingEquipment,
 isUmuEquipment,
@@ -207,8 +208,11 @@ export interface MekMechanicsMovement {
     /** Construction MP including fixed equipment penalties, but excluding shields and modular armor. */
     readonly baseWalkMp: number;
     readonly baseRunMp: number;
+    /** Jumping MP of the jump jets, with a partial wing's bonus. */
     readonly baseJumpMp: number;
     readonly installedJumpJetMp: number;
+    /** Jumping MP of the mechanical jump boosters, an alternative to the jump jets (TO:AUE pp. 104-105). */
+    readonly jumpBoosterMp: number;
     readonly baseUmuMp: number;
     readonly motiveType: string;
     readonly lamType?: string;
@@ -235,6 +239,7 @@ export interface MekMechanicsProfile {
     readonly movement: MekMechanicsMovement;
     readonly myomerType: string;
     readonly jumpJets: readonly MekJumpJetGroup[];
+    readonly jumpBoosters: readonly MekEquipmentGroup[];
     readonly umus: readonly MekEquipmentGroup[];
     readonly partialWings: readonly MekEquipmentGroup[];
     /**
@@ -323,6 +328,7 @@ interface CompileIndexes {
 
 interface CompiledFeatures {
     readonly jumpJets: MekJumpJetGroup[];
+    readonly jumpBoosters: MekEquipmentGroup[];
     readonly umus: MekEquipmentGroup[];
     readonly partialWings: MekEquipmentGroup[];
     readonly tracks: MekEquipmentGroup[];
@@ -408,11 +414,8 @@ export function compileMekMechanicsProfile(
         ignoreModularArmor: true,
         ignoreShield: true,
     });
-    const baseJumpMp = entity.computeJumpMP({
-        ...STANDARD_MOVEMENT_CALCULATION,
-        ignoreModularArmor: true,
-        ignoreShield: true,
-    });
+    const jumpBeforePenalties = { ...STANDARD_MOVEMENT_CALCULATION, ignoreModularArmor: true, ignoreShield: true };
+    const baseJumpMp = entity.computeJumpJetMP(jumpBeforePenalties);
     validateBaseMovement(baseWalkMp, baseJumpMp, entity.motiveType(), blockers);
 
     const locations = compileLocations(index, form, blockers);
@@ -527,12 +530,14 @@ export function compileMekMechanicsProfile(
             baseRunMp,
             baseJumpMp,
             installedJumpJetMp: entity.installedJumpJetMP(),
+            jumpBoosterMp: entity.computeJumpBoosterMP(jumpBeforePenalties),
             baseUmuMp: entity.installedUmuMP(),
             motiveType: entity.motiveType(),
             ...(entity instanceof LamEntity ? { lamType: entity.lamType() } : {}),
         }),
         myomerType: entity.myomerType(),
         jumpJets: Object.freeze(features.jumpJets),
+        jumpBoosters: Object.freeze(features.jumpBoosters),
         umus: Object.freeze(features.umus),
         partialWings: Object.freeze(features.partialWings),
         tracks: Object.freeze(features.tracks),
@@ -744,7 +749,7 @@ function compileFeatures(
     blockers: MekMechanicsProfileBlocker[],
 ): CompiledFeatures {
     const result: CompiledFeatures = {
-        jumpJets: [], umus: [], partialWings: [], tracks: [], tripleStrengthMyomer: [], masc: [], superchargers: [],
+        jumpJets: [], jumpBoosters: [], umus: [], partialWings: [], tracks: [], tripleStrengthMyomer: [], masc: [], superchargers: [],
         actuatorEnhancementSystems: [], droneOperatingSystems: [], modularArmor: [],
         spikes: [], ramPlates: [], physicalWeapons: [], shields: [],
         ordinaryC3Endpoints: [], emergencyC3Endpoints: [],
@@ -765,6 +770,10 @@ function compileFeatures(
             else result.jumpJets.push(Object.freeze({
                 ...base, kind, legMounted: entity.locationIsLeg(component.mount.location), mpContribution: entity.jumpJetMpContribution(component.mount),
             }));
+        }
+        if (isJumpBoosterEquipment(equipment)) {
+            boundedFeature = true;
+            result.jumpBoosters.push(base);
         }
         if (isUmuEquipment(equipment)) {
             boundedFeature = true;

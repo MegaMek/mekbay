@@ -478,19 +478,25 @@ describe('MekEntity jumpMP', () => {
     addTestEquipmentWithFlags(entity, 'F_MODULAR_ARMOR', { location: 'CT' });
 
     expect(entity.jumpMP()).toBe(0);
-    expect(entity.maxJumpMP()).toBe(0);
     expect(entity.computeJumpMP(BV_MOVEMENT_CALCULATION)).toBe(1);
   });
 
-  it('includes mechanical jump boosters in the maximum jump distance', () => {
+  it('counts mechanical jump boosters as Jumping MP, apart from the jump jets (TO:AUE pp. 104-105)', () => {
     const entity = new BipedMekEntity();
     const jumpBooster = new MiscEquipment({
       id: 'Jump Booster', name: 'Jump Booster', type: 'misc', flags: ['F_JUMP_BOOSTER'],
     });
     addTestEquipment(entity, jumpBooster, { location: 'CT', size: 4 });
 
-    expect(entity.jumpMP()).toBe(0);
-    expect(entity.maxJumpMP()).toBe(4);
+    expect(entity.jumpMP()).toBe(4);
+    expect(entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION)).toBe(0);
+
+    // The jets and the boosters are alternatives; modular armor slows both (TO:AUE p. 93).
+    addTestEquipmentWithFlags(entity, 'F_JUMP_JET', { location: 'CT' });
+    addTestEquipmentWithFlags(entity, 'F_MODULAR_ARMOR', { location: 'CT' });
+    expect(entity.jumpMP()).toBe(3);
+    expect(entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION)).toBe(0);
+    expect(entity.computeJumpJetMP(BV_MOVEMENT_CALCULATION)).toBe(1);
   });
 
   it('reduces run MP by one for hardened armor', () => {

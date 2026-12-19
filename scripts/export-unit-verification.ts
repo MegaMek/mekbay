@@ -12,6 +12,7 @@ import type { Sourcebook } from '../src/app/models/sourcebook.model';
 import { parseEntity } from '../src/app/models/entity/parse-entity';
 import { MekEntity } from '../src/app/models/entity/entities/mek/mek-entity';
 import type { BaseEntity } from '../src/app/models/entity/base-entity';
+import { STANDARD_MOVEMENT_CALCULATION } from '../src/app/models/entity/types/move';
 import { validateConstruction } from '../src/app/construction/domain/construction-rules';
 import { calculateBattleValueDetails } from '../src/app/models/entity/utils/battle-value/factory';
 import { calculateEntityWeightBreakdown } from '../src/app/models/entity/utils/weight/entity-weight';
@@ -126,8 +127,10 @@ async function main() {
           return breakdowns.costWithoutAmmo.total;
         },
         armor: () => entity.totalArmorPoints(), internal: () => entity.totalInternalPoints(),
-        walkMP: () => entity.walkMP(), runMP: () => entity.runMP(), jumpMP: () => entity.jumpMP(),
-        maxWalkMP: () => entity.maxWalkMP(), maxRunMP: () => entity.maxRunMP(), maxJumpMP: () => entity.maxJumpMP(),
+        // The native reference keeps jump jets (jumpMP) apart from any jump system (maxJumpMP).
+        walkMP: () => entity.walkMP(), runMP: () => entity.runMP(),
+        jumpMP: () => entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION),
+        maxWalkMP: () => entity.maxWalkMP(), maxRunMP: () => entity.maxRunMP(), maxJumpMP: () => entity.jumpMP(),
         heatCapacity: () => entity.heatCapacity(), heatGeneration: () => entity.heatGeneration(),
         heatSinks: () => optionalNumber(entity, 'heatSinkCount'), si: () => optionalNumber(entity, 'structuralIntegrity') });
       row.breakdowns = breakdowns;

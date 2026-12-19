@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../models/rules/physical-attack-rules';
+import { formatJumpWithBoosters } from '../../models/jump-equipment.model';
 import type { MekConvertedMode } from '../../models/mek-conversion-mode';
 import { renderProtectionCounter } from '../../utils/sheets/record-sheet-protection-counter';
 
@@ -410,7 +411,8 @@ function renderMovement(svg: SVGSVGElement, snapshot: MekRecordSheetSnapshot): v
         ? Object.freeze({
             walk: projection.walkMp,
             run: projection.runMp,
-            jump: underwater ? projection.umuMp : projection.jumpMp,
+            jump: underwater ? String(projection.umuMp)
+                : formatJumpWithBoosters(projection.jumpJetMp, projection.jumpBoosterMp),
             walkMaximum: projection.potentialWalkMp,
             runMaximum: projection.maximumRunMp,
             impairment: projection.movementImpairment,
@@ -418,14 +420,14 @@ function renderMovement(svg: SVGSVGElement, snapshot: MekRecordSheetSnapshot): v
         : Object.freeze({
             walk: snapshot.movement.walkMp,
             run: snapshot.movement.runMp,
-            jump: snapshot.movement.jumpMp,
+            jump: String(snapshot.movement.jumpMp),
             walkMaximum: snapshot.movement.walkMp,
             runMaximum: snapshot.movement.runMp,
             impairment: { walk: false, run: false, jump: false, umu: false },
         });
     const walk = formatMovementWithMaximum(current.walk, current.walkMaximum);
     const run = formatMovementWithMaximum(current.run, current.runMaximum);
-    const jump = String(current.jump);
+    const jump = current.jump;
     // The projection moves in the unit's conversion mode, so its MP belongs in that mode's cells only.
     const conversionMode = snapshot.movementSelection.conversion?.mode ?? 'mek';
     const jumpImpaired = underwater ? current.impairment.umu : current.impairment.jump;

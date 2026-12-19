@@ -10,6 +10,8 @@ export interface EntityMovementStateView {
   readonly walk: number;
   readonly run: number;
   readonly jump: number;
+  /** A Mek's Jumping MP from its jump jets alone, where mechanical jump boosters also count in `jump`. */
+  readonly jumpJet?: number;
   readonly umu: number;
 }
 

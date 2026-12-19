@@ -155,3 +155,11 @@ export function jumpBoosterVariableCost(
     if (weightClass === 'Medium') return 75000;
     return 50000;
 }
+
+/**
+ * A unit with jump jets and mechanical jump boosters shows the boosters' MP in parentheses after the jets' MP,
+ * as MegaMekLab prints it. Brackets stay for a boosted maximum of the same movement mode.
+ */
+export function formatJumpWithBoosters(jumpJet: number, booster: number): string {
+    return jumpJet > 0 && booster > 0 ? `${jumpJet} (${booster})` : String(Math.max(jumpJet, booster));
+}

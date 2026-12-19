@@ -193,6 +193,7 @@ export const CBT_MOVEMENT_DECLARATION_INDEX = {
     boosterComponentIds: 2,
     jumpJetsFired: 3,
     jumpFromDepth: 4,
+    mechanicalJumpBoosters: 5,
 } as const;
 
 export const CBT_MOVEMENT_SOURCE_FIELD = {

@@ -40,7 +40,6 @@ import { escalatingFailureHeatProviders } from './component-escalating-failure';
 import {
     PARTIAL_WING_HEAT_DISSIPATION_BONUS,
     isJumpJetEquipment,
-    isJumpBoosterEquipment,
     isPartialWingEquipment,
     isSuperCooledMyomerEquipment,
     jumpJetKind,
@@ -103,8 +102,6 @@ export interface MekJumpHeatProfile {
     readonly installedMp: number;
     readonly kind: MekJumpHeatKind;
     readonly jets: readonly { readonly componentId: ComponentId; readonly mpContribution: number }[];
-    /** Entity-authored alternate jump systems whose use generates no heat. */
-    readonly boosterComponentIds: readonly ComponentId[];
     readonly criticalSlotIds: readonly CriticalSlotId[];
 }
 
@@ -470,25 +467,12 @@ function compileJump(
 ): MekJumpHeatProfile {
     const kinds = new Set<Exclude<MekJumpHeatKind, 'none'>>();
     const jets: MekJumpHeatProfile['jets'][number][] = [];
-    const boosterComponentIds: ComponentId[] = [];
     const criticalSlotIds: CriticalSlotId[] = [];
     for (const [componentId, component] of sortedComponents(index)) {
         if (component.kind !== 'equipment') continue;
         const equipment = component.mount.equipment;
-        if (!equipment) continue;
-        if (isJumpBoosterEquipment(equipment)) {
-            boosterComponentIds.push(componentId);
-            const slots = slotsByComponent.get(componentId) ?? Object.freeze([]);
-            criticalSlotIds.push(...slots);
-            if (slots.length === 0) blockers.push(profileBlocker(
-                'JUMP_SYSTEM_WITHOUT_CRITICALS',
-                equipment.id,
-                [componentId],
-                `Jump booster ${equipment.id} has no immutable critical-slot topology`,
-            ));
-            continue;
-        }
-        if (!isJumpJetEquipment(equipment)) continue;
+        // Mechanical jump boosters generate no heat (TO:AUE p. 105), so only the jump jets matter here.
+        if (!equipment || !isJumpJetEquipment(equipment)) continue;
         const kind = jumpJetKind(equipment);
         if (kind === null) blockers.push(profileBlocker(
             'AMBIGUOUS_JUMP_SYSTEM_TYPE',
@@ -508,42 +492,22 @@ function compileJump(
         ));
     }
     const componentIds = jets.map(jet => jet.componentId);
-    const conventionalMp = entity.computeJumpMP({
+    const installedMp = entity.computeJumpJetMP({
         ...STANDARD_MOVEMENT_CALCULATION,
         ignoreModularArmor: true,
         ignoreShield: true,
     });
-    const installedMp = entity.computeJumpMP({
-        ...STANDARD_MOVEMENT_CALCULATION,
-        ignoreModularArmor: true,
-        ignoreShield: true,
-        includeAlternateJumpSystems: true,
-    });
-    if (conventionalMp > 0 && componentIds.length === 0) blockers.push(profileBlocker(
+    if (installedMp > 0 && componentIds.length === 0) blockers.push(profileBlocker(
         'JUMP_MP_WITHOUT_JUMP_SYSTEM',
-        String(conventionalMp),
+        String(installedMp),
         [],
-        `Conventional jump MP ${conventionalMp} has no supported jump-jet component`,
+        `Jump-jet MP ${installedMp} has no supported jump-jet component`,
     ));
-    if (conventionalMp === 0 && wholeJumpJetMp(jets) > 0) blockers.push(profileBlocker(
+    if (installedMp === 0 && wholeJumpJetMp(jets) > 0) blockers.push(profileBlocker(
         'JUMP_SYSTEM_WITHOUT_JUMP_MP',
         String(componentIds.length),
         componentIds,
         'Jump-jet components exist while installed jump MP is zero',
-    ));
-    if (installedMp > 0 && componentIds.length === 0 && boosterComponentIds.length === 0) {
-        blockers.push(profileBlocker(
-            'JUMP_MP_WITHOUT_JUMP_SYSTEM',
-            String(installedMp),
-            [],
-            `Installed jump MP ${installedMp} has no supported jump system`,
-        ));
-    }
-    if (installedMp === 0 && boosterComponentIds.length > 0) blockers.push(profileBlocker(
-        'JUMP_SYSTEM_WITHOUT_JUMP_MP',
-        String(boosterComponentIds.length),
-        boosterComponentIds,
-        'Jump-booster components exist while installed jump MP is zero',
     ));
     if (kinds.size > 1) blockers.push(profileBlocker(
         'MIXED_JUMP_SYSTEM_TYPES',
@@ -555,7 +519,6 @@ function compileJump(
         installedMp,
         kind: componentIds.length === 0 || kinds.size !== 1 ? 'none' : [...kinds][0]!,
         jets: Object.freeze(jets),
-        boosterComponentIds: Object.freeze(boosterComponentIds),
         criticalSlotIds: freezeSortedUnique(criticalSlotIds),
     });
 }

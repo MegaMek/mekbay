@@ -759,39 +759,39 @@ export abstract class MekEntity extends BaseEntity {
     return 0;
   }
 
+  /** A jump uses the jump jets or the mechanical jump boosters, never both (TO:AUE p. 105). */
   override computeJumpMP(options: MovementCalculationOptions): number {
-    if (!options.ignoreShield && this.hasLargeShield()) return 0;
-
-    const conventionalJumpMP = this.computeConventionalJumpMP(options);
-    if (!options.includeAlternateJumpSystems) return conventionalJumpMP;
-
-    return Math.max(conventionalJumpMP, this.mechanicalJumpBoosterMP());
+    return Math.max(this.computeJumpJetMP(options), this.computeJumpBoosterMP(options));
   }
 
-  /** Jump-jet movement after equipment bonuses and penalties. */
-  private computeConventionalJumpMP(options: MovementCalculationOptions): number {
+  /** Jumping MP from the jump jets alone, with a partial wing's bonus. */
+  override computeJumpJetMP(options: MovementCalculationOptions): number {
     const jumpJets = this.installedJumpJetMP();
     if (jumpJets === 0) return 0;
+    return this.jumpMPAfterPenalties(jumpJets + this.partialWingJumpBonus(this.equipment()), options);
+  }
 
+  /** Jumping MP from mechanical jump boosters, which the Walking MP does not limit (TO:AUE p. 104). */
+  override computeJumpBoosterMP(options: MovementCalculationOptions): number {
+    const booster = this.equipment().find(mount => isJumpBoosterEquipment(mount.equipment));
+    return booster ? this.jumpMPAfterPenalties(Math.round(booster.size ?? 0), options) : 0;
+  }
+
+  /** Shields and modular armor reduce Jumping MP whatever provides it (TO:AUE pp. 93, 103). */
+  private jumpMPAfterPenalties(jumpMP: number, options: MovementCalculationOptions): number {
     const equipment = this.equipment();
-    const partialWingBonus = this.partialWingJumpBonus(equipment);
+    if (!options.ignoreShield && this.hasLargeShield()) return 0;
     const mediumShieldPenalty = options.ignoreShield ? 0 : equipment.filter(
       mount => resolveShieldSize(mount.equipment) === 'medium',
     ).length;
     const modularArmorPenalty = modularArmorMovementPenalty(equipment, options.ignoreModularArmor);
 
-    return Math.max(0, jumpJets + partialWingBonus - mediumShieldPenalty - modularArmorPenalty);
+    return Math.max(0, jumpMP - mediumShieldPenalty - modularArmorPenalty);
   }
 
   private partialWingJumpBonus(equipment: readonly EntityMountedEquipment[]): number {
     if (!equipment.some(mount => isPartialWingEquipment(mount.equipment))) return 0;
     return partialWingJumpBonus(this.weightClass());
-  }
-
-  /** Mechanical jump boosters provide an alternative, not an additive, jump value. */
-  private mechanicalJumpBoosterMP(): number {
-    const booster = this.equipment().find(mount => isJumpBoosterEquipment(mount.equipment));
-    return booster ? Math.round(booster.size ?? 0) : 0;
   }
 
   private hasLargeShield(): boolean {

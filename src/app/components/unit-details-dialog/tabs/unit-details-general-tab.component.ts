@@ -18,6 +18,7 @@ import { UnitComponentItemComponent } from '../../unit-component-item/unit-compo
 import { ModeSwitchComponent } from '../../mode-switch/mode-switch.component';
 import { TooltipDirective } from '../../../directives/tooltip.directive';
 import type { TooltipLine } from '../../tooltip/tooltip.component';
+import { formatCBTUnitMovement } from '../../../utils/unit-data-table.util';
 import { getUnitSourceFilterValues } from '../../../utils/unit-search-shared.util';
 import { isJumpJetEquipment } from '../../../models/jump-equipment.model';
 import { isHeatSinkEquipment } from '../../../models/heat-equipment.model';
@@ -505,12 +506,7 @@ export class UnitDetailsGeneralTabComponent {
         return weaponTypes.map(wt => ({ ...wt, count: counts[wt.code] ?? 0 }));
     });
 
-    /** Walk / run [run with MASC] / jump / UMU, as the record sheet lists it. */
-    movementText = computed(() => {
-        const unit = this.unit();
-        return `${unit.walk} / ${unit.run}${unit.run2 != unit.run ? ` [${unit.run2}]` : ''}`
-            + `${unit.jump ? ` / ${unit.jump}` : ''}${unit.umu ? ` / ${unit.umu}` : ''}`;
-    });
+    movementText = computed(() => formatCBTUnitMovement(this.unit()));
 
     openTags({ unit, event }: TagClickEvent): void {
         void this.tagging.openTagSelector([unit], event.currentTarget as HTMLElement);

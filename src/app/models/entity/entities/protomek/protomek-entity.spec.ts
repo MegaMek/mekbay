@@ -16,7 +16,6 @@ describe('ProtoMekEntity jumpMP', () => {
 
     addTestEquipmentWithFlags(entity, 'F_PARTIAL_WING', { location: 'Torso' });
     expect(entity.jumpMP()).toBe(7);
-    expect(entity.maxJumpMP()).toBe(7);
     expect(entity.computeJumpMP(BV_MOVEMENT_CALCULATION)).toBe(5);
 
     entity.setEquipment([]);

@@ -240,37 +240,6 @@ describe('origin/next Mek movement and engine heat parity', () => {
         expect(movementHeat(profile, 'walk', 1, { conversionMode: 'fighter' })).toBe(0);
     });
 
-    it('uses a working jump booster only when no conventional jet is available', () => {
-        const base = heatProfile(createDirectMekRuntimeFixture(
-            'core-2026', 'unit:heat:jump-system-base',
-        ));
-        const boosterId = asComponentId('component:test-jump-booster');
-        const jetId = asComponentId('component:test-jump-jet');
-        const boosterOnly = Object.freeze({
-            ...base,
-            jump: Object.freeze({
-                ...base.jump,
-                kind: 'none' as const,
-                jets: Object.freeze([]),
-                boosterComponentIds: Object.freeze([boosterId]),
-            }),
-        });
-        const dual = Object.freeze({
-            ...boosterOnly,
-            jump: Object.freeze({
-                ...boosterOnly.jump,
-                kind: 'standard' as const,
-                jets: Object.freeze([{ componentId: jetId, mpContribution: 1 }]),
-            }),
-        });
-
-        expect(movementHeat(boosterOnly, 'jump', 5)).toBe(0);
-        expect(movementHeat(dual, 'jump', 5)).toBe(5);
-        expect(movementHeat(dual, 'jump', 5, {
-            committedUnavailableComponents: new Set([jetId]),
-        })).toBe(0);
-    });
-
     it('derives jump heat from the engine and jet kind as MegaMek does', () => {
         const fusion = heatProfile(createDirectMekRuntimeFixture(
             'core-2026', 'unit:heat:jump-kind-fusion',

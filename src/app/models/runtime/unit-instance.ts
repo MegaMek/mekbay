@@ -184,7 +184,7 @@ export interface MekUnitQueryPort extends CBTUnitQueryPort {
     /** The pilot checks that boundary leaves to roll, with their targets once pending damage is committed. */
     previewEndPhasePilotChecks(): readonly MekPilotCheckV2[];
     mekMovementMode():
-        | { readonly kind: 'supported'; readonly mode: MekMovementModeV2 | null }
+        | { readonly kind: 'supported'; readonly mode: MekMovementModeV2 | null; readonly mechanicalJumpBoosters: boolean }
         | { readonly kind: 'unsupported' };
     /** Effective station state, including death from a destroyed cockpit or command console. */
     crewEffectiveState(positionId: CrewPositionId): CrewMemberEffectiveState;
@@ -725,7 +725,11 @@ class MekRuntimeQuery {
             mekPilotChecks: pilotChecks,
             mekMovementMode: () => movementProjection().kind === 'unsupported'
                 ? Object.freeze({ kind: 'unsupported' as const })
-                : Object.freeze({ kind: 'supported' as const, mode: state.movementPsr.movement?.mode ?? null }),
+                : Object.freeze({
+                    kind: 'supported' as const,
+                    mode: state.movementPsr.movement?.mode ?? null,
+                    mechanicalJumpBoosters: state.movementPsr.movement?.mechanicalJumpBoosters === true,
+                }),
             attackerTargetingState: () => state.attackerTargeting,
             equipmentRowOrder: () => state.equipmentRowOrder,
             hasCondition: (condition: UnitConditionKey) => (
@@ -821,7 +825,7 @@ function reduceAttackerTargeting(
         // The same facts the panel's physical row carries, so the menu disables exactly what this rejects
         if (!defender || physicalRowTargetIssue({
             kind, hitTable, ...(reach === undefined ? {} : { reach }), ruleset: unit.ruleset,
-            jumpMp: movement.kind === 'supported' ? movement.jumpMp : undefined,
+            jumpMp: movement.kind === 'supported' ? movement.jumpJetMp : undefined,
             attackerWater: resolveMekUnitWaterState(unit.entity, state.turn.cover, runtime.hasCondition('prone')),
             insideBuilding: isUnitBuildingLevel(state.turn.cover),
             selection: attackerActionSelection(state.attackerTargeting, edit.target),
@@ -2796,6 +2800,7 @@ function projectRuntimeMekBattleValue(
             walk: movement.walkMp,
             run: movement.runMp,
             jump: movement.jumpMp,
+            jumpJet: movement.jumpJetMp,
             umu: movement.umuMp,
         }),
         engineHits: Math.min(3, countCommittedSystemHits(unit, state, 'Engine')),
@@ -5272,7 +5277,8 @@ function buildHeatKernelInput(
         movement: movement === undefined || movement === null
             ? null
             : Object.freeze({ mode: movement.mode, distance: movement.distance,
-                ...(movement.jumpJetsFired === undefined ? {} : { jumpJetsFired: movement.jumpJetsFired }) }),
+                ...(movement.jumpJetsFired === undefined ? {} : { jumpJetsFired: movement.jumpJetsFired }),
+                ...(movement.mechanicalJumpBoosters ? { mechanicalJumpBoosters: true as const } : {}) }),
         standAttempts: state.movementPsr.standAttempts,
         ...(state.conversionMode === undefined ? {} : { conversionMode: state.conversionMode }),
         destroyed: state.destroyed,

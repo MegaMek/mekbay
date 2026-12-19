@@ -111,6 +111,15 @@ describe('force storage codec', () => {
         expect(restored.movementPsr?.movement).toEqual(movement);
     });
 
+    it('round-trips a jump on mechanical jump boosters', () => {
+        const unit = createDirectMekRuntimeFixture('total-warfare').instance.serialize() as SerializedCBTUnitV2;
+        const movement = { mode: 'jump', distance: 2, boosterComponentIds: [], mechanicalJumpBoosters: true } as const;
+        const saved = { ...unit, movementPsr: { ...unit.movementPsr, movement } };
+        const stored = JSON.parse(JSON.stringify(encodeForceForStorage(forceWithUnit(saved, 'force:boosters', 'Boosters'))));
+        const restored = decodeForceFromStorage(stored).cbt!.units[0].unit as SerializedCBTUnitV2;
+        expect(restored.movementPsr?.movement).toEqual(movement);
+    });
+
     it('stores whether a check is immediate, and loads a row saved without it as an end-of-phase check', () => {
         const fixture = createDirectMekRuntimeFixture('total-warfare');
         const gyro = [...fixture.index.slots.values()].find(candidate => candidate.componentIds.some(componentId => {

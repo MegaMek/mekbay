@@ -53,7 +53,6 @@ import { EquipmentRelationships, type EquipmentBayInput } from './equipment-rela
 import {
   STANDARD_MOVEMENT_CALCULATION,
   RUN_WITHOUT_MASC_CALCULATION,
-  ANY_TYPE_JUMP_MOVEMENT_CALCULATION,
   BV_MOVEMENT_CALCULATION,
   ArmorFace,
   calculateCompositeStaticTechLevel,
@@ -814,7 +813,6 @@ export abstract class BaseEntity implements EntityTechnology {
 
   maxWalkMP = computed(() => this.computeWalkMP(BV_MOVEMENT_CALCULATION));
   maxRunMP = computed(() => this.computeRunMP(BV_MOVEMENT_CALCULATION));
-  maxJumpMP = computed(() => this.computeJumpMP(ANY_TYPE_JUMP_MOVEMENT_CALCULATION));
 
   /** TM p.316 offensive speed factor used by the BV calculator and export. */
   readonly offensiveSpeedFactor = computed(() => getOffensiveSpeedFactor(this));
@@ -936,6 +934,16 @@ export abstract class BaseEntity implements EntityTechnology {
 
   computeJumpMP(_options: MovementCalculationOptions): number {
     return this.equipment().filter((mount) => isJumpJetEquipment(mount.equipment)).length;
+  }
+
+  /** Jumping MP from the jump jets alone: a Mek's `computeJumpMP` also counts its mechanical jump boosters. */
+  computeJumpJetMP(options: MovementCalculationOptions): number {
+    return this.computeJumpMP(options);
+  }
+
+  /** Jumping MP from mechanical jump boosters, which only a Mek mounts as a second jump system. */
+  computeJumpBoosterMP(_options: MovementCalculationOptions): number {
+    return 0;
   }
 
   /** Effective tonnage per location. */

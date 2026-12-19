@@ -130,9 +130,9 @@ const CHECKED_FIELDS: FieldCheck[] = [
   { field: 'walk',          compare: 'exact', parity: 'verified' },
   { field: 'run',           compare: 'exact', parity: 'verified' },
   { field: 'jump',          compare: 'exact', parity: 'verified' },
+  { field: 'jumpJet',       compare: 'exact', parity: 'verified' },
   { field: 'walk2',         compare: 'exact', parity: 'verified' },
   { field: 'run2',          compare: 'exact', parity: 'verified' },
-  { field: 'jump2',         compare: 'exact', parity: 'verified' },
 
   // ── Remaining non-Alpha Strike fields ──────────────────────────────
   { field: 'armorPer',       compare: 'exact', parity: 'verified' },

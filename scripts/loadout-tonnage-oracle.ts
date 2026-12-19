@@ -4,5 +4,8 @@ export function isCalculableLoadoutTons(value: unknown): value is number {
 }
 
 export function getOracleFieldName(calculatedField: string): string {
-  return calculatedField === 'loadoutTonnage' ? 'loadoutTons' : calculatedField;
+  if (calculatedField === 'loadoutTonnage') return 'loadoutTons';
+  // MekBay's jump counts mechanical jump boosters, as MegaMekLab's jump2 does; MegaMekLab's jump is the jump jets alone.
+  if (calculatedField === 'jump') return 'jump2';
+  return calculatedField === 'jumpJet' ? 'jump' : calculatedField;
 }

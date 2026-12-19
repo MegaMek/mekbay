@@ -4,6 +4,7 @@
 
 import { inject, Pipe, type PipeTransform } from '@angular/core';
 import { UnitSearchIndexService } from '../services/unit-search-index.service';
+import { formatJumpWithBoosters } from '../models/jump-equipment.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import { UNIT_STAT_READERS, type UnitStatKey } from '../models/unit-statistics';
 
@@ -133,9 +134,14 @@ export class StatBarSpecsPipe implements PipeTransform {
       },
       { key: 'run2MP', label: 'Top Speed', description: 'Maximum running/cruising speed in hexes per turn' },
       {
+        // The bar measures the better jump system; the text names both.
         key: 'jumpMP',
         label: jumpLabel,
-        description: jumpLabel === 'VTOL' ? 'VTOL movement capability in hexes' : 'Jump movement capability in hexes',
+        valueText: formatJumpWithBoosters(unit.jumpJet, unit.jumpBooster),
+        description:
+          jumpLabel === 'VTOL'
+            ? 'VTOL movement capability in hexes'
+            : 'Jump movement capability in hexes. If two values are present, the first is for the jump jets and the second for the mechanical jump boosters; a jump uses one of the two',
       },
     );
 

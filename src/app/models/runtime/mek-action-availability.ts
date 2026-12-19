@@ -258,7 +258,8 @@ function physicalMovementUnavailable(runtime: MekActionRuntimePort, target: Reso
     if (movement.kind === 'unsupported') return true;
     const moveMode = movement.mode;
     if (moveMode === null) return false;
-    if (kind === 'death-from-above') return moveMode !== 'jump';
+    // TO:AUE p. 105: a jump on mechanical jump boosters cannot be a death from above.
+    if (kind === 'death-from-above') return moveMode !== 'jump' || movement.mechanicalJumpBoosters;
     if (moveMode === 'jump' && kind === 'charge') return true;
     return moveMode === 'stationary' && (kind === 'charge' || kind === 'airmek-ram');
 }

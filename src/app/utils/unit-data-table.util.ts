@@ -4,6 +4,7 @@
 
 import type { TemplateRef } from '@angular/core';
 import { GameSystem } from '../models/common.model';
+import { formatJumpWithBoosters } from '../models/jump-equipment.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import { FormatNumberPipe } from '../pipes/format-number.pipe';
 import type { DataTableCellContext, DataTableColumn, DataTableColumnTrack } from '../components/data-table/data-table.component';
@@ -134,8 +135,9 @@ export function formatUnitDataTableSortSlotValue(
         : String(rawValue);
 }
 
+/** Walk / run [run with MASC] / jump (mechanical jump boosters beside jump jets) / UMU. */
 export function formatCBTUnitMovement(unit: UnitSummary): string {
-    if (!unit.walk) {
+    if (!unit.walk && !unit.run && !unit.jump && !unit.umu) {
         return '';
     }
 
@@ -144,7 +146,7 @@ export function formatCBTUnitMovement(unit: UnitSummary): string {
         movement += ` [${unit.run2}]`;
     }
     if (unit.jump) {
-        movement += ` / ${unit.jump}`;
+        movement += ` / ${formatJumpWithBoosters(unit.jumpJet, unit.jumpBooster)}`;
     }
     if (unit.umu) {
         movement += ` / ${unit.umu}`;

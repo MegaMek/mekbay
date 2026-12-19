@@ -150,6 +150,22 @@ export class MekTurnSummaryRuntimeController {
         });
     }
 
+    /** Jumps on the other jump system, keeping as much of the declared distance as it can cover. */
+    public async setMechanicalJumpBoosters(boosters: boolean): Promise<void> {
+        const current = this.currentMovement();
+        const movement = this.snapshot().movement;
+        if (current?.mode !== 'jump' || movement.kind !== 'supported') return;
+        const { jumpJetsFired: _fired, mechanicalJumpBoosters: _boosters, ...jump } = current;
+        await this.dispatch({
+            type: 'declare-mek-movement',
+            declaration: {
+                ...jump,
+                distance: Math.min(jump.distance, boosters ? movement.jumpBoosterMp : movement.jumpJetMp),
+                ...(boosters ? { mechanicalJumpBoosters: true as const } : {}),
+            },
+        });
+    }
+
     public async setMovementDistance(value: number): Promise<void> {
         const current = this.currentMovement();
         if (!current || !Number.isSafeInteger(value)) return;

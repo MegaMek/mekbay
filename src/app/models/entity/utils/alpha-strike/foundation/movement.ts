@@ -64,10 +64,7 @@ export function alphaStrikeMovement(entity: BaseEntity): AlphaStrikeMovement {
   })) walk--;
 
   const baseMove = Math.max(0, Math.round(walk) * 2);
-  const jumpMove = entity.computeJumpMP({
-    ...AS_MOVEMENT_CALCULATION,
-    includeAlternateJumpSystems: true,
-  }) * 2;
+  const jumpMove = entity.computeJumpMP(AS_MOVEMENT_CALCULATION) * 2;
   const code = movementCode(entity);
   const values: MovementMap = {};
   let primary = code;

@@ -105,7 +105,7 @@ function formatMovement(entity: BaseEntity): string {
   return [
     `${getMotiveModeLabel('walk', facts)} ${formatMovementRate(facts.walk, facts.walk2)}`,
     `${getMotiveModeLabel('run', facts)} ${formatMovementRate(facts.run, facts.run2)}`,
-    `Jump ${formatMovementRate(facts.jump, entity.maxJumpMP())}`,
+    `Jump ${facts.jump}`,
     `UMU ${facts.umu}`,
   ].join(', ');
 }

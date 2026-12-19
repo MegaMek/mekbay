@@ -146,7 +146,7 @@ describe('UnitMetadataBuilder', () => {
       ...Array.from({ length: 5 }, (_, index) => miscMount(`jump-jet-${index}`, ['F_JUMP_JET'])),
     ]);
 
-    expect(entity.maxJumpMP()).toBe(7);
+    expect(entity.jumpMP()).toBe(7);
     expect(entity.computeJumpMP(BV_MOVEMENT_CALCULATION)).toBe(5);
     expect(builder.build(entity, CORE_2026_RULESET).offSpeedFactor).toBe(1.37);
   });

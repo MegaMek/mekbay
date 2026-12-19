@@ -495,6 +495,20 @@ export abstract class TurnTrackerControls {
         } else if (choice) control.value = String(choice.fired);
     }
 
+    /** A Mek with both working jump systems picks the one its jump uses (TO:AUE p. 105). */
+    readonly jumpSystemChoice = computed(() => {
+        const runtime = this.runtime();
+        const movement = runtime?.snapshot().movement;
+        const current = runtime?.currentMovement();
+        return movement?.kind === 'supported' && current?.mode === 'jump'
+            && movement.jumpJetMp > 0 && movement.jumpBoosterMp > 0
+            ? { boosters: current.mechanicalJumpBoosters === true } : null;
+    });
+
+    setMechanicalJumpBoosters(boosters: boolean): void {
+        void this.runtime()?.setMechanicalJumpBoosters(boosters);
+    }
+
     readonly moveDistance = computed(() => {
         const runtime = this.runtime();
         if (runtime) return runtime.movementDistance();

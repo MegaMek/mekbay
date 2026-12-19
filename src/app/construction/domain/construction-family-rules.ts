@@ -5,7 +5,7 @@ import type { BaseEntity } from '../../models/entity/base-entity';
 import { AmmoEquipment, Equipment, MiscEquipment, WeaponEquipment, ammoMatchesWeapon } from '../../models/equipment.model';
 import type { EquipmentFlag } from '../../models/equipment-flags.type';
 import { AeroEntity, BattleArmorEntity, InfantryEntity, JumpShipEntity, MekEntity, SmallCraftEntity, VehicleEntity } from '../../models/entity/entities';
-import { EntityMountedEquipment, type EntityType, type EntityValidationMessage } from '../../models/entity/types';
+import { EntityMountedEquipment, STANDARD_MOVEMENT_CALCULATION, type EntityType, type EntityValidationMessage } from '../../models/entity/types';
 import { calculateBattleArmorWeightBreakdown } from '../../models/entity/utils/weight/battle-armor-weight';
 import { parseBattleArmorTurret } from '../../models/battle-armor-equipment.model';
 import { getNumCriticalSlots } from '../../models/entity/utils/equipment-helpers';
@@ -214,9 +214,11 @@ export function constructionFamilyMessages(entity: BaseEntity): EntityValidation
     if (!constructionGyroApplies(entity, entity.gyroType())) add('MEK_GYRO_CLASS', 'This gyro is incompatible with the Mek chassis and cockpit.', 'structure');
     if (entity.chassisConfig === 'QuadVee' && entity.isSuperHeavy()) add('QUADVEE_WEIGHT', 'QuadVees cannot be superheavy.', 'weight');
     const improved = entity.equipment().some(mount => isImprovedJumpJetEquipment(mount.equipment));
-    if (!has('F_PARTIAL_WING') && entity.jumpMP() > Math.ceil(entity.originalWalkMP() * 1.5)) add('MEK_JUMP_RUN_LIMIT', 'Jump MP cannot exceed run MP.', 'movement');
-    if (!has('F_PARTIAL_WING') && !improved && entity.jumpMP() > entity.originalWalkMP()) add('MEK_JUMP_WALK_LIMIT', 'Standard jump jets cannot exceed walk MP.', 'movement');
-    if (entity.chassisConfig === 'LAM' && entity.jumpMP() < 3) add('LAM_JUMP_MINIMUM', 'LAMs need at least three jump MP.', 'movement');
+    // The Walking MP limits jump jets, not mechanical jump boosters (TO:AUE p. 104).
+    const jumpJetMP = entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION);
+    if (!has('F_PARTIAL_WING') && jumpJetMP > Math.ceil(entity.originalWalkMP() * 1.5)) add('MEK_JUMP_RUN_LIMIT', 'Jump MP cannot exceed run MP.', 'movement');
+    if (!has('F_PARTIAL_WING') && !improved && jumpJetMP > entity.originalWalkMP()) add('MEK_JUMP_WALK_LIMIT', 'Standard jump jets cannot exceed walk MP.', 'movement');
+    if (entity.chassisConfig === 'LAM' && jumpJetMP < 3) add('LAM_JUMP_MINIMUM', 'LAMs need at least three jump MP.', 'movement');
     if (entity.isIndustrial()) {
       if (!constructionEngineApplies(entity, engine.type(), engine.techBase)) add('INDUSTRIAL_ENGINE', 'This engine is incompatible with the IndustrialMek chassis.', 'engine');
     }

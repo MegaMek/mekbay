@@ -937,7 +937,7 @@ ${rightLeg}
     const entity = parseEntity(mek('CLPartialWing\nCLPartialWing\nCLPartialWing', 'Jump Jet\nJump Jet', 'Jump Jet'),
       'wing.mtf', catalog).entity;
 
-    expect(entity.maxJumpMP()).toBeGreaterThan(3);
+    expect(entity.jumpMP()).toBeGreaterThan(3);
     expect(encodeNativeEntity(entity)).toContain('\njump mp:3\n');
   });
 

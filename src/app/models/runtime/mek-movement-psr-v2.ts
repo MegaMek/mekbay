@@ -40,6 +40,7 @@ export type MekMovementModeV2 = 'stationary' | 'walk' | 'run' | 'sprint' | 'jump
 export interface MekMovementHeatInputV2 {
     readonly mode: MekMovementModeV2 | 'VTOL';
     readonly jumpJetsFired?: number;
+    readonly mechanicalJumpBoosters?: true;
     readonly distance: number;
 }
 export type MekActionIntentKindV2 = 'shutdown' | 'startup';
@@ -53,6 +54,8 @@ export interface MekMovementDeclarationV2 {
     readonly jumpJetsFired?: number;
     /** Water depth at takeoff, independent of the landing hex. Omitted on land. */
     readonly jumpFromDepth?: number;
+    /** The jump is made on the mechanical jump boosters, not the jump jets: a turn uses one (TO:AUE p. 105). */
+    readonly mechanicalJumpBoosters?: true;
     /** Exact active MASC/supercharger components selected for this Run or Sprint. */
     readonly boosterComponentIds: readonly ComponentId[];
 }
@@ -276,7 +279,10 @@ export interface MekMovementPsrProjectionV2 {
     readonly maximumRunMp: number;
     readonly sprintMp: number;
     readonly maximumSprintMp: number;
+    /** The longest jump either jump system can make: the larger of the two below. */
     readonly jumpMp: number;
+    readonly jumpJetMp: number;
+    readonly jumpBoosterMp: number;
     readonly umuMp: number;
     /** The MP a Mek has on its Tracks (TW p. 143); zero without them. */
     readonly trackedMp: number;
@@ -313,6 +319,7 @@ export type MekBattleValueMovementProjectionV2 =
         walkMp: number;
         runMp: number;
         jumpMp: number;
+        jumpJetMp: number;
         umuMp: number;
     }>
     | MekMovementPsrUnsupportedV2;
@@ -494,6 +501,8 @@ interface MovementNumbersV2 {
     readonly maximumSprintMp: number;
     readonly activeSprintMp: number;
     readonly jumpMp: number;
+    readonly jumpJetMp: number;
+    readonly jumpBoosterMp: number;
     readonly umuMp: number;
     /** The MP a Mek has on its Tracks; zero without them. */
     readonly trackedMp: number;
@@ -614,8 +623,9 @@ export function canonicalizeMekMovementDeclarationV2(
     value: MekMovementDeclarationV2,
 ): MekMovementDeclarationV2 {
     if (!isObjectLiteralRecord(value)
-        || !exactKeys(value, ['mode', 'distance', 'boosterComponentIds', 'jumpJetsFired', 'jumpFromDepth'])
+        || !exactKeys(value, ['mode', 'distance', 'boosterComponentIds', 'jumpJetsFired', 'jumpFromDepth', 'mechanicalJumpBoosters'])
         || (value.jumpJetsFired !== undefined && (value.mode !== 'jump' || !canonicalNonnegativeInteger(value.jumpJetsFired, MAX_MEK_MOVEMENT_MP_V2)))
+        || (value.mechanicalJumpBoosters !== undefined && (value.mode !== 'jump' || value.mechanicalJumpBoosters !== true || value.jumpJetsFired !== undefined))
         || (value.jumpFromDepth !== undefined && (value.mode !== 'jump' || !canonicalInteger(value.jumpFromDepth, 1, 3)))
         || !isMovementMode(value.mode)
         || !canonicalNonnegativeInteger(value.distance, MAX_MEK_MOVEMENT_MP_V2)
@@ -635,6 +645,7 @@ export function canonicalizeMekMovementDeclarationV2(
         boosterComponentIds: Object.freeze(boosters as ComponentId[]),
         ...(value.jumpJetsFired === undefined ? {} : { jumpJetsFired: value.jumpJetsFired }),
         ...(value.jumpFromDepth === undefined ? {} : { jumpFromDepth: value.jumpFromDepth }),
+        ...(value.mechanicalJumpBoosters ? { mechanicalJumpBoosters: true as const } : {}),
     });
 }
 
@@ -726,7 +737,7 @@ export function projectMekMovementPsrV2(
     const controlled = facts.functionalCrew || numbers.controlledByDrone;
     const damageAvailableMovement = [
         profile.movement.originalWalkMp > 0 ? numbers.damageWalkMp : null,
-        profile.movement.baseJumpMp > 0 && !facts.conditions.has('prone') ? numbers.jumpMp : null,
+        pristineJumpMp(profile) > 0 && !facts.conditions.has('prone') ? numbers.jumpMp : null,
         profile.movement.baseUmuMp > 0 && !facts.conditions.has('prone') ? numbers.umuMp : null,
         movesOnTracks(profile) && !facts.conditions.has('prone') ? numbers.trackedMp : null,
     ].filter((value): value is number => value !== null);
@@ -764,7 +775,7 @@ export function projectMekMovementPsrV2(
         return movementCheckSeeds(profile, facts, declaration);
     };
     const movementWarnings = (mode: 'run' | 'sprint' | 'jump') => {
-        const pristineMp = mode === 'jump' ? profile.movement.baseJumpMp : profile.movement.baseRunMp;
+        const pristineMp = mode === 'jump' ? pristineJumpMp(profile) : profile.movement.baseRunMp;
         // Preview actually moving, even when runtime damage or heat currently prevents it.
         const checks = pristineMp > 0 ? movementPilotChecks(mode, 1) : [];
         return [...warnings, ...checks.map(check => warning('PILOT_CHECK_REQUIRED', check.reason))];
@@ -838,6 +849,8 @@ export function projectMekMovementPsrV2(
         sprintMp: numbers.sprintMp,
         maximumSprintMp: numbers.maximumSprintMp,
         jumpMp: numbers.jumpMp,
+        jumpJetMp: numbers.jumpJetMp,
+        jumpBoosterMp: numbers.jumpBoosterMp,
         umuMp: numbers.umuMp,
         trackedMp: numbers.trackedMp,
         ...(numbers.airGroundMp === undefined ? {} : { airGroundMp: numbers.airGroundMp }),
@@ -883,6 +896,7 @@ export function projectMekBattleValueMovementV2(
         walkMp: numbers.potentialWalkMp,
         runMp: numbers.maximumRunMp,
         jumpMp: numbers.jumpMp,
+        jumpJetMp: numbers.jumpJetMp,
         umuMp: numbers.umuMp,
     });
 }
@@ -914,8 +928,17 @@ export function declareMekMovementV2(
         const { jumpFromDepth: _depth, ...intent } = canonicalDeclaration;
         canonicalDeclaration = { ...intent, ...(depth ? { jumpFromDepth: depth } : {}) };
     }
-    const candidate = freezeState({ ...canonicalState, movement: canonicalDeclaration });
-    const projected = projectMekMovementPsrV2(profile, facts, candidate);
+    const project = () => projectMekMovementPsrV2(
+        profile, facts, freezeState({ ...canonicalState, movement: canonicalDeclaration }));
+    let projected = project();
+    // The jump jets make a jump unless the player picks the mechanical jump boosters or only they can make it.
+    if (projected.kind === 'supported' && canonicalDeclaration.mode === 'jump'
+        && !canonicalDeclaration.mechanicalJumpBoosters && projected.jumpBoosterMp > 0
+        && (projected.jumpJetMp === 0 || canonicalDeclaration.distance > projected.jumpJetMp)) {
+        const { jumpJetsFired: _fired, ...jump } = canonicalDeclaration;
+        canonicalDeclaration = { ...jump, mechanicalJumpBoosters: true };
+        projected = project();
+    }
     if (projected.kind === 'unsupported') {
         return Object.freeze({ accepted: false, reason: 'UNSUPPORTED', blockers: projected.blockers });
     }
@@ -1928,12 +1951,14 @@ function movementNumbers(
     const wingBonus = jetMp > 0
         ? Math.max(0, profile.movement.baseJumpMp - profile.movement.installedJumpJetMp - wingSlotLoss)
         : 0;
-    const jump = activeLargeShields > 0 ? 0 : Math.max(
-        0,
-        jetMp + wingBonus
-            - activeMediumShields
-            - (modularArmorActive ? 1 : 0),
-    );
+    const jumpPenalty = activeMediumShields + (modularArmorActive ? 1 : 0);
+    const jetJump = activeLargeShields > 0 ? 0 : Math.max(0, jetMp + wingBonus - jumpPenalty);
+    // TO:AUE pp. 104-105: one critical hit disables the whole booster system, which works even underwater.
+    const lostBoosters = profile.jumpBoosters.filter(group => !groupAvailable(group, facts)).length;
+    const boosterJump = activeLargeShields > 0 || lostBoosters > 0
+        ? 0
+        : Math.max(0, profile.movement.jumpBoosterMp - jumpPenalty);
+    const jump = Math.max(jetJump, boosterJump);
     const lostUmus = profile.umus.filter(group => !groupAvailable(group, facts)).length;
     const umu = activeLargeShields > 0
         ? 0
@@ -1946,13 +1971,13 @@ function movementNumbers(
         ? 0
         : Math.max(0, Math.floor(preDamageWalk * (profile.tracks.length - lostTracks) / profile.tracks.length)
             + heatModifier);
-    impaired ||= heatModifier < 0 || workingJets.length < profile.jumpJets.length || wingSlotLoss > 0 || lostUmus > 0;
+    impaired ||= heatModifier < 0 || workingJets.length < profile.jumpJets.length || lostBoosters > 0
+        || wingSlotLoss > 0 || lostUmus > 0;
     // Compare with the current equipment configuration, not the original design.
     // Expended modular armor and discarded shields can improve that baseline.
     const baselineWalk = preDamageWalk + (tsmActive ? 2 : 0);
     const baselineRun = baselineWalk <= 0 ? 0 : Math.max(0, Math.round(baselineWalk * 1.5) - (hardened ? 1 : 0));
-    const baselineJump = activeLargeShields > 0 ? 0 : Math.max(0,
-        profile.movement.baseJumpMp - activeMediumShields - (modularArmorActive ? 1 : 0));
+    const baselineJump = activeLargeShields > 0 ? 0 : Math.max(0, pristineJumpMp(profile) - jumpPenalty);
     const baselineUmu = activeLargeShields > 0 ? 0 : profile.movement.baseUmuMp;
 
     const drone = profile.droneOperatingSystems.some(group => groupAvailable(group, facts));
@@ -1960,8 +1985,8 @@ function movementNumbers(
     // An AirMech or fighter moves on MP converted from the BattleMech mode's, without boosters; only BattleMech mode
     // jumps or sprints.
     const airGroundMp = conversion === undefined || conversion.mode === 'vehicle' ? null : Object.freeze({
-        grounded: mekConvertedMovementPoints(conversion.mode, false, walk, jump),
-        airborne: mekConvertedMovementPoints(conversion.mode, true, walk, jump),
+        grounded: mekConvertedMovementPoints(conversion.mode, false, walk, jetJump),
+        airborne: mekConvertedMovementPoints(conversion.mode, true, walk, jetJump),
     });
     const converted = airGroundMp === null ? null : facts.airborne ? airGroundMp.airborne : airGroundMp.grounded;
     const convertedNumbers = converted !== null ? {
@@ -1978,6 +2003,8 @@ function movementNumbers(
         maximumSprintMp: 0,
         activeSprintMp: 0,
         jumpMp: 0,
+        jumpJetMp: 0,
+        jumpBoosterMp: 0,
     };
     return Object.freeze({
         workingJetThrust: workingJets.map(jet => jet.mpContribution),
@@ -1999,6 +2026,8 @@ function movementNumbers(
         maximumSprintMp: maximumSprint,
         activeSprintMp: activeSprint,
         jumpMp: jump,
+        jumpJetMp: jetJump,
+        jumpBoosterMp: boosterJump,
         umuMp: umu,
         trackedMp: tracked,
         hardened,
@@ -2313,12 +2342,22 @@ function movementCapacityForDeclaration(
     if (!declaration) return 0;
     if (declaration.mode === 'stationary') return 0;
     if (declaration.mode === 'walk') return numbers.walkMp;
-    if (declaration.mode === 'jump') return numbers.jumpMp;
+    if (declaration.mode === 'jump') return declaredJumpMp(numbers, declaration);
     if (declaration.mode === 'UMU') return numbers.umuMp;
     if (declaration.mode === 'tracked') return numbers.trackedMp;
     return declaration.mode === 'sprint'
         ? selectedSprintCapacity(profile, facts, numbers, declaration.boosterComponentIds)
         : selectedRunCapacity(profile, facts, numbers, declaration.boosterComponentIds);
+}
+
+/** The undamaged Jumping MP of the better jump system. */
+function pristineJumpMp(profile: MekMechanicsProfile): number {
+    return Math.max(profile.movement.baseJumpMp, profile.movement.jumpBoosterMp);
+}
+
+/** The MP of the jump system the declaration jumps on. */
+function declaredJumpMp(numbers: MovementNumbersV2, declaration: MekMovementDeclarationV2): number {
+    return declaration.mechanicalJumpBoosters ? numbers.jumpBoosterMp : numbers.jumpJetMp;
 }
 
 function sprintBlockReasons(
@@ -2524,8 +2563,11 @@ function declarationLegality(
             );
         }
     }
+    if (declaration.mode === 'jump') {
+        maximumMp = Math.max(0, declaredJumpMp(numbers, declaration) - movementPointsSpent);
+    }
     let jumpJets: MekDeclarationLegalityV2['jumpJets'];
-    if (declaration.mode === 'jump' && numbers.workingJetThrust.length > 0) {
+    if (declaration.mode === 'jump' && !declaration.mechanicalJumpBoosters && numbers.workingJetThrust.length > 0) {
         const fractionalJets = profile.jumpJets.some(jet => jet.mpContribution < 1);
         if (fractionalJets || profile.partialWings.length > 0) {
             // TO:AUE p. 106: the wing supplies part of this jump at takeoff. Later criticals affect future jumps.
@@ -2603,7 +2645,8 @@ function movementCheckSeeds(
     const seeds: MekPilotCheckSeedV2[] = [];
     if (declaration.mode === 'sprint') seeds.push(...sprintBoosterCheckSeeds(profile, facts, declaration));
     // IO: Alternate Eras p. 114 requires a landing roll for any jump with primitive prototype jets.
-    if (declaration.mode === 'jump' && profile.jumpJets.some(jet => jet.kind === 'primitive-prototype')) {
+    if (declaration.mode === 'jump' && !declaration.mechanicalJumpBoosters
+        && profile.jumpJets.some(jet => jet.kind === 'primitive-prototype')) {
         seeds.push(seed({
             sourceKind: 'movement', triggerKind: 'primitive-prototype-jump',
             witness: canonicalWitness({ declaration }), criticalSlotIds: [], locationIds: [],

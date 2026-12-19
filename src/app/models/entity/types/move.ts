@@ -53,8 +53,6 @@ export interface MovementCalculationOptions {
   readonly ignoreConversion: boolean;
   readonly forceTSM: boolean;
   readonly ignoreShield: boolean;
-  /** Include Mek alternate jump systems, such as mechanical jump boosters. */
-  readonly includeAlternateJumpSystems: boolean;
   /** External bomb hardpoints currently carried; a runtime fact ignored with cargo. */
   readonly externalBombPoints?: number;
 }
@@ -77,18 +75,11 @@ export const STANDARD_MOVEMENT_CALCULATION: MovementCalculationOptions = {
   ignoreConversion: false,
   forceTSM: false,
   ignoreShield: false,
-  includeAlternateJumpSystems: false,
 };
 
 export const RUN_WITHOUT_MASC_CALCULATION: MovementCalculationOptions = {
   ...STANDARD_MOVEMENT_CALCULATION,
   ignoreMASC: true,
-};
-
-/** Java Entity.getAnyTypeMaxJumpMP(): standard jump conditions plus alternate jump systems. */
-export const ANY_TYPE_JUMP_MOVEMENT_CALCULATION: MovementCalculationOptions = {
-  ...STANDARD_MOVEMENT_CALCULATION,
-  includeAlternateJumpSystems: true,
 };
 
 export const BV_MOVEMENT_CALCULATION: MovementCalculationOptions = {
@@ -104,7 +95,6 @@ export const BV_MOVEMENT_CALCULATION: MovementCalculationOptions = {
   ignoreOptionalRules: true,
   ignoreConversion: true,
   forceTSM: true,
-  includeAlternateJumpSystems: true,
 };
 
 export const AS_MOVEMENT_CALCULATION: MovementCalculationOptions = {

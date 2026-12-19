@@ -47,6 +47,16 @@ describe('StatBarSpecsPipe', () => {
         expect(pipe.transform(units[0]).find(stat => stat.label === 'Damage/Turn')!.percent).toBe(0);
     });
 
+    it('fills the jump bar from the better jump system and names both', () => {
+        const unit = createEmptyUnit({ jump: 4, jumpJet: 4, jumpBooster: 2 });
+        const boostersOnly = createEmptyUnit({ jump: 2, jumpJet: 0, jumpBooster: 2 });
+        index.commitPreparedCatalogIndexes(index.prepareCatalogIndexes([unit, boostersOnly], [], []));
+        const jump = pipe.transform(unit).find(stat => stat.label === 'Jump')!;
+        expect(jump.value).toBe(4);
+        expect(jump.valueText).toBe('4 (2)');
+        expect(pipe.transform(boostersOnly).find(stat => stat.label === 'Jump')!.valueText).toBe('2');
+    });
+
     it('displays measured zero heat and legitimate values of 999', () => {
         const unit = createEmptyUnit({ heat: 0, dissipation: 10, armor: 999, dpt: 999 });
         index.commitPreparedCatalogIndexes(index.prepareCatalogIndexes([unit], [], []));

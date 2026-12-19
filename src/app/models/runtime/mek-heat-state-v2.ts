@@ -11,7 +11,7 @@ import type { ComponentId,CriticalSlotId } from '../entity/entity-identifiers';
 import { ImmutableSet } from '../entity/immutable-collections';
 import { MAX_OUTSIDE_HEAT_PER_TURN } from '../rules/inferno-rules';
 import type { UnitWaterState } from '../unit-cover.model';
-import { mekJumpHeat, wholeJumpJetMp } from '../jump-equipment.model';
+import { mekJumpHeat } from '../jump-equipment.model';
 import { isHeatOffset,isHeatValue,settleHeat,withPendingHeat,type CBTUnitHeatState } from './cbt-unit-runtime';
 import { compileMekHeatProfile,evaluateMekHeatScenarioSupport,type MekHeatProfile,type MekHeatScenarioInput } from './mek-heat-profile';
 import { MAX_MEK_MOVEMENT_MP_V2,type MekMovementHeatInputV2 } from './mek-movement-psr-v2';
@@ -607,12 +607,14 @@ function canonicalizeHeatMovement(
     if (value === null) return null;
     if (value === undefined || value === null || typeof value !== 'object'
         || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype
-        || Object.keys(value).some(key => key !== 'mode' && key !== 'distance' && key !== 'jumpJetsFired')
+        || Object.keys(value).some(key => key !== 'mode' && key !== 'distance' && key !== 'jumpJetsFired'
+            && key !== 'mechanicalJumpBoosters')
         || !['stationary', 'walk', 'run', 'sprint', 'jump', 'UMU', 'VTOL', 'tracked'].includes(value.mode)
         || !Number.isSafeInteger(value.distance)
         || value.distance < 0
         || value.distance > MAX_MEK_MOVEMENT_MP_V2
         || (value.jumpJetsFired !== undefined && (value.mode !== 'jump' || !Number.isSafeInteger(value.jumpJetsFired) || value.jumpJetsFired < 0))
+        || (value.mechanicalJumpBoosters !== undefined && (value.mode !== 'jump' || value.mechanicalJumpBoosters !== true))
         || (value.mode === 'stationary' && value.distance !== 0)) {
         throw new Error('Invalid Mek heat movement input');
     }
@@ -770,15 +772,11 @@ export function projectMekMovementHeatV2(
 }
 
 function jumpMovementHeat(profile: MekHeatProfile, input: MekMovementHeatFactsV2): number {
+    // TO:AUE p. 105: mechanical jump boosters generate no heat.
+    if (input.movement?.mechanicalJumpBoosters) return 0;
     const workingJumpJets = profile.jump.jets.filter(
         jet => !input.committedUnavailableComponents.has(jet.componentId),
     );
-    const workingJumpBooster = profile.jump.boosterComponentIds.some(
-        componentId => !input.committedUnavailableComponents.has(componentId),
-    );
-    // MegaMek chooses conventional jets on dual-system Meks; a booster-only
-    // jump is the one heatless path.
-    if (input.movement?.jumpJetsFired === undefined && workingJumpBooster && wholeJumpJetMp(workingJumpJets) === 0) return 0;
     const destroyedWingCriticals = profile.partialWing?.criticalSlotIds
         .filter(slotId => input.committedUnavailableCriticalSlots.has(slotId)).length ?? 0;
     const wingReduction = profile.partialWing === undefined

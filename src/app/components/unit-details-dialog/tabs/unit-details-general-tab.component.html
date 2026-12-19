@@ -191,10 +191,10 @@
           <dd>{{ unit().moveType }}</dd>
         </div>
       }
-      @if (unit().walk || unit().run || unit().jump || unit().umu) {
+      @if (movementText(); as movement) {
         <div class="pair">
           <dt>Movement</dt>
-          <dd>{{ movementText() }}</dd>
+          <dd>{{ movement }}</dd>
         </div>
       }
       @if (unit().engine) {

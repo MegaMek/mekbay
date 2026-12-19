@@ -1939,12 +1939,14 @@ function packMekMovementDeclaration(
         value.boosterComponentIds.length === 0 ? undefined : [...value.boosterComponentIds],
         value.jumpJetsFired,
         value.jumpFromDepth,
+        value.mechanicalJumpBoosters ? 1 : undefined,
     );
 }
 
 function unpackMekMovementDeclaration(value: unknown, path: string): unknown {
     const declaration = array(value, path);
-    if (declaration.length < 2 || declaration.length > 5) {
+    const mechanicalJumpBoosters = declaration[CBT_MOVEMENT_DECLARATION_INDEX.mechanicalJumpBoosters];
+    if (declaration.length < 2 || declaration.length > 6 || (mechanicalJumpBoosters != null && mechanicalJumpBoosters !== 1)) {
         throw new Error(`${path} is not a compact Mek movement declaration`);
     }
     const boosters = declaration[CBT_MOVEMENT_DECLARATION_INDEX.boosterComponentIds] == null
@@ -1959,6 +1961,7 @@ function unpackMekMovementDeclaration(value: unknown, path: string): unknown {
         boosterComponentIds: boosters,
         ...(declaration[CBT_MOVEMENT_DECLARATION_INDEX.jumpJetsFired] == null ? {} : { jumpJetsFired: rowInteger(declaration, CBT_MOVEMENT_DECLARATION_INDEX.jumpJetsFired, path) }),
         ...(declaration[CBT_MOVEMENT_DECLARATION_INDEX.jumpFromDepth] == null ? {} : { jumpFromDepth: rowInteger(declaration, CBT_MOVEMENT_DECLARATION_INDEX.jumpFromDepth, path) }),
+        ...(mechanicalJumpBoosters === 1 ? { mechanicalJumpBoosters: true as const } : {}),
     };
 }
 

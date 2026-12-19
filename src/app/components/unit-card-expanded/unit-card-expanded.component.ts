@@ -42,7 +42,7 @@ import {
 import { DEFAULT_GUNNERY_SKILL, DEFAULT_PILOTING_SKILL } from '../../models/crew-member.model';
 import { getNormalizationGunnery, getNormalizationPiloting, type UnitSearchNormalizationMatch } from '../../models/unit-search-result.model';
 import { caseRecordSheetLabel } from '../../models/case-equipment.model';
-import { UNIT_DATA_TABLE_SORT_KEY_GROUPS, isUnitDataTableSortActive } from '../../utils/unit-data-table.util';
+import { UNIT_DATA_TABLE_SORT_KEY_GROUPS, formatCBTUnitMovement, isUnitDataTableSortActive } from '../../utils/unit-data-table.util';
 import { formatASMovement, isAerospace } from '../../utils/as-common.util';
 import type { MegaMekUnitAvailabilityDetail } from '../../services/unit-availability-source.service';
 import { OptionsService } from '../../services/options.service';
@@ -447,6 +447,8 @@ export class UnitCardExpandedComponent {
     }
 
     protected readonly formatASMovement = formatASMovement;
+
+    protected readonly formatMovement = formatCBTUnitMovement;
 
     isSortActive(...keysOrGroups: string[]): boolean {
         return isUnitDataTableSortActive(this.sortKey(), ...keysOrGroups);

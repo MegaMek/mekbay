@@ -1265,7 +1265,7 @@ export function projectMekPhysicalAttackPresentation(
                 hitModifierBreakdown: hit.breakdown,
                 ruleset,
                 attackerWater: water,
-                jumpMp: movement.kind === 'supported' ? movement.jumpMp : undefined,
+                jumpMp: movement.kind === 'supported' ? movement.jumpJetMp : undefined,
                 insideBuilding: isUnitBuildingLevel(query.turnState().cover),
                 meetsWaterCover: physicalAttackMeetsWaterCover(ruleset, kind, hitTable, water),
                 meetsBuildingCover: physicalAttackMeetsBuildingCover(ruleset, kind, hitTable),

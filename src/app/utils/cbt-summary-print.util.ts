@@ -13,7 +13,7 @@ import type { EntityTechBase } from '../models/entity/types';
 import { AmmoEquipment } from '../models/equipment.model';
 import type { CBTForceMember } from '../models/force-member.model';
 import { isHeatSinkEquipment } from '../models/heat-equipment.model';
-import { isJumpJetEquipment } from '../models/jump-equipment.model';
+import { formatJumpWithBoosters, isJumpJetEquipment } from '../models/jump-equipment.model';
 import type { PrintAllOptions } from '../models/print-options.model';
 import { printInOverlay } from './print-overlay.util';
 import {
@@ -179,7 +179,8 @@ export class CBTSummaryPrintUtil {
         const parts: string[] = [];
         const walkMp = entity.computeWalkMP({ ...STANDARD_MOVEMENT_CALCULATION, ruleset });
         if (walkMp) parts.push(`${walkMp}/${entity.computeRunMP({ ...RUN_WITHOUT_MASC_CALCULATION, ruleset })}`);
-        if (entity.jumpMP()) parts.push(String(entity.jumpMP()));
+        if (entity.jumpMP()) parts.push(formatJumpWithBoosters(
+            entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION), entity.computeJumpBoosterMP(STANDARD_MOVEMENT_CALCULATION)));
         if (entity.umuMP()) parts.push(String(entity.umuMP()));
         return parts.join('/');
     }

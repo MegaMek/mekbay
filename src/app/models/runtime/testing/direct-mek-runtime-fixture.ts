@@ -372,6 +372,16 @@ export function createDirectBoosterRuntimeFixture(
     return createFixture(ruleset, instanceId, { includeSupercharger: true });
 }
 
+/** Parsed Mek with mechanical jump boosters; `jumpJets` adds two jump jets under modular armor. */
+export function createDirectJumpBoosterRuntimeFixture(
+    ruleset: CBTRuleset = CORE_2026_RULESET,
+    mechanicalJumpBoosterMp = 3,
+    jumpJets = false,
+    instanceId = 'unit:direct-jump-booster-fixture',
+): DirectMekRuntimeFixture {
+    return createFixture(ruleset, instanceId, { mechanicalJumpBoosterMp, includeModularArmor: jumpJets });
+}
+
 /** Parsed Mek with one airborne-only MASC-family Jet Booster. */
 export function createDirectJetBoosterRuntimeFixture(
     ruleset: CBTRuleset = CORE_2026_RULESET,
@@ -524,6 +534,7 @@ interface DirectFixtureOptions {
     readonly lam?: boolean;
     readonly quadVee?: boolean;
     readonly includeJetBooster?: boolean;
+    readonly mechanicalJumpBoosterMp?: number;
     readonly includeEscalatingFailureEquipment?: boolean;
     readonly includeExplosionEquipment?: boolean;
     readonly structure?: 'Standard' | 'Composite' | 'Clan Standard';
@@ -890,6 +901,11 @@ function directMekEquipmentRegistry(options: DirectFixtureOptions) {
         id: 'Test Jump Jet', name: 'Test Jump Jet', type: 'misc',
         flags: ['F_JUMP_JET'], stats: { criticalSlots: 1 },
     });
+    const jumpBooster = new MiscEquipment({
+        id: 'Test Jump Booster', name: 'Test Jump Booster', type: 'misc',
+        flags: ['F_MEK_EQUIPMENT', 'F_JUMP_BOOSTER', 'F_VARIABLE_SIZE'],
+        stats: { tonnage: 'variable', criticalSlots: 'variable', spreadable: true },
+    });
     const partialWing = new MiscEquipment({
         id: 'Test Partial Wing', name: 'Partial Wing', type: 'misc',
         flags: ['F_PARTIAL_WING'], stats: { criticalSlots: 3 },
@@ -1041,6 +1057,7 @@ function directMekEquipmentRegistry(options: DirectFixtureOptions) {
         [mediumShield.id]: mediumShield,
         [largeShield.id]: largeShield,
         [jumpJet.id]: jumpJet,
+        [jumpBooster.id]: jumpBooster,
         [partialWing.id]: partialWing,
         [umu.id]: umu,
         [tsm.id]: tsm,
@@ -1186,10 +1203,14 @@ function directMekMtf(options: DirectFixtureOptions): string {
     const rightTorso = rightTorsoEquipment.length === 0 ? '' : `Right Torso:
 ${[...rightTorsoEquipment, ...Array(12 - rightTorsoEquipment.length).fill('-Empty-')].join('\n')}
 `;
+    // TO:AUE p. 104: the boosters take two slots in each leg.
+    const jumpBoosterRows = options.mechanicalJumpBoosterMp
+        ? Array<string>(2).fill(`Test Jump Booster:SIZE:${options.mechanicalJumpBoosterMp}`) : [];
     const leftLegEquipment = [
         ...(includeLegAes || includeCompleteLegAes ? ['Test AES'] : []),
         ...(includeChargeEquipment ? ['Test Spikes'] : []),
         ...(includeTracks ? ['Test Tracks'] : []),
+        ...jumpBoosterRows,
     ];
     const leftLeg = leftLegEquipment.length === 0 ? '' : `Left Leg:
 Hip
@@ -1198,21 +1219,17 @@ Lower Leg Actuator
 Foot Actuator
 ${[...leftLegEquipment, ...Array(8 - leftLegEquipment.length).fill('-Empty-')].join('\n')}
 `;
-    const rightLeg = includeCompleteLegAes ? `Right Leg:
+    const rightLegEquipment = [
+        ...(includeCompleteLegAes ? ['Test AES'] : includeTracks ? ['Test Tracks'] : []),
+        ...jumpBoosterRows,
+    ];
+    const rightLeg = rightLegEquipment.length === 0 ? '' : `Right Leg:
 Hip
 Upper Leg Actuator
 Lower Leg Actuator
 Foot Actuator
-Test AES
-${Array(7).fill('-Empty-').join('\n')}
-` : includeTracks ? `Right Leg:
-Hip
-Upper Leg Actuator
-Lower Leg Actuator
-Foot Actuator
-Test Tracks
-${Array(7).fill('-Empty-').join('\n')}
-` : '';
+${[...rightLegEquipment, ...Array(8 - rightLegEquipment.length).fill('-Empty-')].join('\n')}
+`;
     return `uuid:${UUID}
 chassis:Direct Fixture
 model:DF-1

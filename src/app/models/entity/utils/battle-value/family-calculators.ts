@@ -410,10 +410,8 @@ export class MekBVCalculator extends HeatTrackingBVCalculator {
     )
       ? 0
       : this.entity.mountedEngine().descriptor().movementHeat.run;
-    const jumpMP = this.state?.movement.jump ?? this.entity.computeJumpMP({
-      ...BV_MOVEMENT_CALCULATION,
-      includeAlternateJumpSystems: false,
-    });
+    // Mechanical jump boosters make no heat (TO:AUE p. 105), so only the jump jets' MP is rated.
+    const jumpMP = this.state?.movement.jumpJet ?? this.entity.computeJumpJetMP(BV_MOVEMENT_CALCULATION);
     if (jumpMP <= 0) return { heat: runHeat, type: 'Run' };
 
     const partialWingBonus = this.entity.equipment().some(

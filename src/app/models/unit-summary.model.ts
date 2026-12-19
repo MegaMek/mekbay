@@ -13,7 +13,7 @@ import type { SourceHashCanary } from './source-hash-canary';
 import type { CatalogEntryOrigin, UnitProviderId, UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 /** Bump when generated UnitSummary fields or their meaning change. */
-export const UNIT_SUMMARY_VERSION = 48 as const;
+export const UNIT_SUMMARY_VERSION = 50 as const;
 
 /** Design ratings at the distances used by Campaign Operations pp. 61–66. */
 export function emptyClassicFormationStats() {
@@ -279,8 +279,12 @@ export interface UnitSummary {
   walk2: number;
   run: number;
   run2: number;
+  /** Jumping MP of the better jump system: what search, sorting and statistics read. */
   jump: number;
-  jump2: number;
+  /** Jumping MP from the jump jets alone. */
+  jumpJet: number;
+  /** Jumping MP from mechanical jump boosters; a unit that also has jump jets uses one system a turn. */
+  jumpBooster: number;
   umu: number;
   c3: string;
   /** Ten-turn Core design rating shared by search and every force ruleset. */

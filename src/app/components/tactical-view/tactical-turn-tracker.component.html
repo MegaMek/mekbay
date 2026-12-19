@@ -93,6 +93,18 @@
                     </label>
                 }
 
+                @if (jumpSystemChoice(); as system) {
+                    <div class="summary-row equipment-track-row">
+                        <span class="equipment-track-label">Jump with</span>
+                        <span class="equipment-track-choices">
+                            <button type="button" class="bt-button equipment-track-button" [class.selected]="!system.boosters"
+                                [attr.aria-pressed]="!system.boosters" (click)="setMechanicalJumpBoosters(false)">Jump jets</button>
+                            <button type="button" class="bt-button equipment-track-button" [class.selected]="system.boosters"
+                                [attr.aria-pressed]="system.boosters" (click)="setMechanicalJumpBoosters(true)">Mechanical boosters</button>
+                        </span>
+                    </div>
+                }
+
                 @if (prone() && canStandUp()) {
                     <div class="button-row">
                         <button type="button" class="bt-button move-button" [class.danger]="standUpRequiresPSR()"

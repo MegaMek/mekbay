@@ -10,7 +10,7 @@ import { InfantryBaseEntity } from '../models/entity/entities/infantry/infantry-
 import { InfantryEntity } from '../models/entity/entities/infantry/infantry-entity';
 import { JumpShipEntity } from '../models/entity/entities/largecraft/jumpship-entity';
 import { type UnitMaterialLayout, UnitSummary } from '../models/unit-summary.model';
-import { EntityType, MoveType } from '../models/entity/types';
+import { EntityType, MoveType, STANDARD_MOVEMENT_CALCULATION } from '../models/entity/types';
 import { encodeBlkArmorType } from '../models/entity/parsers/blk-codec';
 import { buildUnitCargoMetadata } from './unit-cargo-metadata-builder';
 import { buildUnitComponentMetadata } from './unit-component-metadata-builder';
@@ -97,7 +97,8 @@ export class UnitMetadataBuilder {
       run: entity.runMP(),
       run2: entity.maxRunMP(),
       jump: entity.jumpMP(),
-      jump2: entity.maxJumpMP(),
+      jumpJet: entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION),
+      jumpBooster: entity.computeJumpBoosterMP(STANDARD_MOVEMENT_CALCULATION),
       umu: entity.umuMP(),
       squads: this.buildSquadCount(entity),
       squadSize: this.buildSquadSize(entity),      

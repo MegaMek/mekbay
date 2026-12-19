@@ -258,7 +258,7 @@
                 @if (u.walk) {
                 <div class="info-item">
                     <span class="info-label muted">Movement:</span>
-                    <span class="info-value" [class.sort-slot]="isSortActive('movement')">{{ u.walk }} / {{ u.run }} @if(u.run2 != u.run){ [{{ u.run2 }}]} @if(u.jump){ / {{ u.jump }} } @if (u.umu) { / {{ u.umu }}}</span>
+                    <span class="info-value" [class.sort-slot]="isSortActive('movement')">{{ formatMovement(u) }}</span>
                 </div>
                 }
                 @if (megaMekAvailability() !== null) {

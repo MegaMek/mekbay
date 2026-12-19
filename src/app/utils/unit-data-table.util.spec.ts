@@ -8,6 +8,7 @@ import { GameSystem } from '../models/common.model';
 import type { UnitSummary } from '../models/unit-summary.model';
 import {
     buildUnitDataTableColumns,
+    formatCBTUnitMovement,
     getUnitDataTableSortSlotHeader,
     isUnitDataTableSortActive,
 } from './unit-data-table.util';
@@ -96,6 +97,18 @@ describe('unit data table utilities', () => {
         expect(columns.find(column => column.id === 'movement')?.sortActive).toBeTrue();
         expect(columns.find(column => column.id === 'tons')?.value?.({ unit }, 0)).toBe('55');
         expect(columns.find(column => column.id === 'type')?.value?.({ unit: null }, 0)).toBe('');
+    });
+
+    it('shows mechanical jump boosters after the jump jets they are mounted beside', () => {
+        const movement = (jumpJet: number, jumpBooster: number) => formatCBTUnitMovement({
+            walk: 4, run: 6, run2: 6, jump: Math.max(jumpJet, jumpBooster), jumpJet, jumpBooster, umu: 0,
+        } as UnitSummary);
+
+        expect(movement(4, 2)).toBe('4 / 6 / 4 (2)');
+        expect(movement(2, 4)).toBe('4 / 6 / 2 (4)');
+        expect(movement(0, 2)).toBe('4 / 6 / 2');
+        expect(movement(4, 0)).toBe('4 / 6 / 4');
+        expect(movement(0, 0)).toBe('4 / 6');
     });
 
     it('builds the Alpha Strike column set without CBT-only stats', () => {

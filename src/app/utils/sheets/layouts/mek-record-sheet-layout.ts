@@ -4,6 +4,7 @@ import { isMapsheetRange, mapsheetRangeFootnote } from '../../../models/rules/ar
 
 import { UNPRINTED_PHYSICAL_ATTACKS } from '../../../models/rules/physical-attack-rules';
 import { mekMovesOnTracks } from '../../../models/chassis-equipment.model';
+import { formatJumpWithBoosters } from '../../../models/jump-equipment.model';
 import { mekConversionModeLabel, mekConversionModes, mekConvertedMovementPoints, type MekConversionMode } from '../../../models/mek-conversion-mode';
 import { isModularArmorEquipment, MODULAR_ARMOR_POINTS_PER_MOUNT } from '../../../models/modular-armor.model';
 import { formatProtectionCounter } from '../record-sheet-protection-counter';
@@ -360,7 +361,8 @@ export function drawMekDataPanel(
             { ...movement, label: 'Running:', baseline: 56, id: 'mpRun', field: 'run',
                 value: formatMovementWithMaximum(entity.computeRunMP({ ...RUN_WITHOUT_MASC_CALCULATION, ruleset }), entity.computeRunMP(boosted)) },
             { ...movement, label: entity.umuMP() > 0 ? 'Underwater:' : 'Jumping:', baseline: 65, id: 'mpJump', field: 'jump',
-                value: String(entity.umuMP() > 0 ? entity.umuMP() : entity.jumpMP()),
+                value: entity.umuMP() > 0 ? String(entity.umuMP())
+                    : formatJumpWithBoosters(entity.computeJumpJetMP(standard), entity.computeJumpBoosterMP(standard)),
                 // A 'Mek built without jump jets never jumps, so its row stays muted.
                 className: entity.umuMP() <= 0 && entity.jumpMP() <= 0 ? 'unavailableMoveMode' : undefined },
             ...mekDataPanelFacts(entity, [38, 47, 56, 65]),
@@ -485,7 +487,8 @@ function drawQuadVeeMekDataHeader(
     const movementRows: readonly [string, string, string, string, string, string, string][] = [
         ['Walking:', String(entity.walkMP()), 'mpWalk', 'Cruising:', String(cruise), 'mpCruise', 'walk'],
         ['Running:', battleRun, 'mpRun', 'Flanking:', formatMovementWithMaximum(flank, maximumFlank), 'mpFlank', 'run'],
-        ['Jumping:', String(entity.jumpMP()), 'mpJump', '', '', '', 'jump'],
+        ['Jumping:', formatJumpWithBoosters(entity.computeJumpJetMP(STANDARD_MOVEMENT_CALCULATION), entity.computeJumpBoosterMP(STANDARD_MOVEMENT_CALCULATION)),
+            'mpJump', '', '', '', 'jump'],
     ];
     // Each column follows the widest text of the one before it: a mode's values (two digits at least, both of a
     // boosted "9 [12]") end clear of the next mode's modifier badge, and the facts move right for what is left.
