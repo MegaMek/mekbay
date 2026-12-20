@@ -35,7 +35,23 @@ export function readLegacyUnitStateV1(source: Pick<LegacyUnitSourceV1, 'payload'
     if (rawState !== undefined && !isRecord(rawState)) {
         throw new Error('V1 unit state must be an object');
     }
-    return rawState ?? {};
+    const state = { ...rawState };
+    // Before V1 stored locations together, it kept separate maps keyed by the same sheet codes.
+    if (state['locations'] === undefined) {
+        const locations = new Map<string, JsonObject>();
+        for (const field of ['armor', 'internal'] as const) {
+            const values = state[field];
+            if (!isRecord(values)) continue;
+            for (const [code, value] of Object.entries(values)) {
+                locations.set(code, { ...locations.get(code), [field]: value });
+            }
+            delete state[field];
+        }
+        if (locations.size) state['locations'] = Object.fromEntries(locations);
+    }
+    // The original per-unit C3 toggle defaulted to off, even on units without C3.
+    if (state['c3Linked'] === false) delete state['c3Linked'];
+    return state;
 }
 
 export interface DeferredUnitDescriptor {

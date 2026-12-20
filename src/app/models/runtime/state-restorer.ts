@@ -25,7 +25,6 @@ import {
     type C3EmergencyMasterRuntimeState,
     type MekUnitRuntimeState,
     type ComponentRuntimeState,
-    type EscalatingFailureRuntimeState,
     type InstanceBaselineRef,
     type LocationRuntimeState,
     type MekLocationConditionKey,
@@ -57,9 +56,16 @@ import {
 } from './mek-movement-psr-restoration-v1';
 import { createPristineMekMovementPsrStateV2 } from './mek-movement-psr-v2';
 import {
-    componentEscalatingFailureProfile,
-    type ComponentEscalatingFailureProfile,
-} from './component-escalating-failure';
+    equipmentNamesMatch,
+    isPristineLegacyCritical,
+    isPristineLegacyInventory,
+    legacyAmmoLoadout,
+    legacyEquipmentCandidates,
+    legacyStateMarker,
+    normalizeEquipmentName,
+    parseLegacyInventoryId,
+    readLegacyEquipmentState,
+} from './legacy-equipment-v1';
 import {
     PPC_CAPACITOR_CHARGED_STATE,
     PPC_CAPACITOR_CHARGING_STATE,
@@ -76,7 +82,6 @@ import {
 import {
     buildMekRuntimeIndex,
     type MekRuntimeIndex,
-    type MekIndexedComponent,
 } from './mek-runtime-index';
 import {
     mekAmmoCapacity,
@@ -85,6 +90,7 @@ import {
     mekIntrinsicMagazine,
 } from './mek-ammo';
 import type { CBTRuleset } from '../cbt-ruleset.model';
+import type { CBTRuntimeEquipment } from './cbt-unit-runtime';
 import {
     canonicalizeMekHeatStateV2,
     MAX_MEK_HEATSINKS_OFF_V2,
@@ -238,10 +244,10 @@ export async function restoreLegacyUnitState(
             if (mismatch && (hits > 0 || pendingHits !== 0)) {
                 warnings.push(`Applied saved damage to ${coordinate.locationCode} slot ${coordinate.slotIndex + 1} despite an occupant mismatch.`);
             }
-            restoreCriticalAmmo(critical, coordinate.id, unit, ammo, criticalAmmoConsumption, warnings);
+            restoreCriticalConsumption(critical, coordinate.id, unit, components, ammo, criticalAmmoConsumption, warnings);
             const unsupported = hasUnknownFields(critical, new Set([
                 'id', 'name', 'originalName', 'loc', 'slot', 'hits', 'pendingHits',
-                'consumed', 'totalAmmo', 'destroying', 'destroyed', 'destroyedTurn', 'armored',
+                'consumed', 'ammoUsed', 'totalAmmo', 'destroying', 'destroyed', 'destroyedTurn', 'armored',
             ]));
             if (unsupported) warnings.push('Unsupported critical-hit details were skipped');
             continue;
@@ -261,9 +267,27 @@ export async function restoreLegacyUnitState(
             idTranslation[string(critical['id']) ?? semantic.system] = semantic.id;
             const unsupported = hasUnknownFields(critical, new Set(['id', 'name', 'originalName', 'hits', 'destroyed']));
             if (unsupported) warnings.push('Unsupported system damage details were skipped');
-        } else {
+        } else if (!isPristineLegacyCritical(critical)) {
             warnings.push('No current physical or semantic critical target');
         }
+    }
+
+    // Physical and semantic V1 rows can both address the same slot. Bound their total before
+    // handing it to the strict V2 writer so one over-marked slot cannot reset the whole unit.
+    for (const id of new Set([...slots.keys(), ...pendingCritical.keys()])) {
+        const slot = unit.index.slots.get(id)!;
+        const maximum = mekCriticalSlotMaximumHits(unit.index, unit.ruleset, slot);
+        const current = slots.get(id);
+        const committed = Math.min(current?.hits ?? 0, maximum);
+        const delta = pendingCritical.get(id) ?? 0;
+        const pending = Math.max(-committed, Math.min(delta, maximum - committed));
+        if ((current?.hits ?? 0) !== committed || pending !== delta) {
+            const code = unit.index.locations.get(slot.locationId)!.code;
+            warnings.push(`V1 damage at ${code} slot ${slot.slotIndex + 1} exceeded current bounds and was clamped.`);
+        }
+        if (current && current.hits !== committed) slots.set(id, { ...current, hits: committed });
+        if (pending === 0) pendingCritical.delete(id);
+        else pendingCritical.set(id, pending);
     }
 
     for (const raw of array(rawState['inventory'])) {
@@ -272,37 +296,19 @@ export async function restoreLegacyUnitState(
             warnings.push('Inventory witness is not an object');
             continue;
         }
-        // Early V1 saves included pristine rows, including intrinsic physical
-        // attacks. They carry no mutable fact that requires an equipment mount.
-        if (Object.entries(inventory).every(([key, value]) =>
-            key === 'id' || (key === 'destroyed' && value === false))) continue;
+        if (isPristineLegacyInventory(inventory)) continue;
         const matched = matchInventoryComponent(inventory, unit);
         if (!matched) {
             warnings.push('Equipment-specific state has no unique compatible target');
             continue;
         }
-        const matchedDefinition = unit.index.components.get(matched.id)!;
         const current = components.get(matched.id) ?? {};
-        const destroyed = stateMarker(inventory['destroyed']);
-        const destroying = stateMarker(inventory['destroying']);
-        const disabled = disabledState(inventory['states']);
-        const intrinsicSystemStatus = matchedDefinition.kind === 'system'
-            && (destroyed || destroying || disabled);
-        if (intrinsicSystemStatus) {
-            warnings.push('Intrinsic system status requires authoritative critical-slot or location damage evidence');
-        }
-        const escalatingFailure = restoreLegacyEscalatingFailureState(
-            inventory['states'],
-            matchedDefinition.kind === 'equipment'
-                && matchedDefinition.mount.equipment !== undefined
-                ? componentEscalatingFailureProfile(
-                    matchedDefinition.mount.equipment.flags,
-                    unit.ruleset,
-                )
-                : null,
-        );
+        const equipment = matched.mount.equipment;
+        const equipmentKey = equipment?.id ?? matched.mount.equipmentId;
+        const { status, pendingStatus, jammed, escalatingFailure, unknownStates: remaining } =
+            readLegacyEquipmentState(inventory, equipment, unit.ruleset);
         const ppcCapacitor = restoreLegacyPpcCapacitorState(
-            escalatingFailure.unknownStates,
+            remaining,
             ppcCapacitorWeaponId(entity, unit.index, matched.id),
         );
         const bombastLaser = restoreLegacyBombastLaserState(
@@ -315,8 +321,7 @@ export async function restoreLegacyUnitState(
         );
         const gaussPower = restoreLegacyGaussPowerState(
             c3EmergencyMaster.unknownStates,
-            matchedDefinition.kind === 'equipment'
-                && isGaussEquipment(matchedDefinition.mount.equipment),
+            isGaussEquipment(equipment),
         );
         const intrinsicAmmo = restoreLegacyIntrinsicAmmoState(
             gaussPower.unknownStates,
@@ -324,14 +329,12 @@ export async function restoreLegacyUnitState(
             matched.id,
         );
         const unknownStates = intrinsicAmmo.unknownStates;
-        if ((!intrinsicSystemStatus && (destroyed || disabled))
-            || escalatingFailure.state || ppcCapacitor.state
+        if (status || jammed || escalatingFailure || ppcCapacitor.state
             || bombastLaser.state || c3EmergencyMaster.state || gaussPower.state) components.set(matched.id, {
             ...current,
-            ...(!intrinsicSystemStatus && (destroyed || disabled)
-                ? { statusOverride: destroyed ? 'destroyed' as const : 'disabled' as const }
-                : {}),
-            ...(escalatingFailure.state ? { escalatingFailure: escalatingFailure.state } : {}),
+            ...(status ? { statusOverride: status } : {}),
+            ...(jammed ? { jammed: true as const } : {}),
+            ...(escalatingFailure ? { escalatingFailure } : {}),
             ...(ppcCapacitor.state ? { ppcCapacitor: ppcCapacitor.state } : {}),
             ...(bombastLaser.state ? { bombastLaser: bombastLaser.state } : {}),
             ...(c3EmergencyMaster.state
@@ -339,52 +342,42 @@ export async function restoreLegacyUnitState(
                 : {}),
             ...(gaussPower.state ? { gaussPower: gaussPower.state } : {}),
         });
-        if (destroying && !intrinsicSystemStatus) pendingComponents.set(matched.id, 'destroyed');
+        if (pendingStatus) pendingComponents.set(matched.id, pendingStatus);
         const consumed = nonnegativeInteger(inventory['consumed']);
         const criticalEvidence = criticalAmmoConsumption.get(matched.id);
-        if (consumed !== null) {
-            const modularArmor = matchedDefinition.kind === 'equipment'
-                && isModularArmorEquipment(matchedDefinition.mount.equipment);
-            const capacity = modularArmor
-                ? MODULAR_ARMOR_POINTS_PER_MOUNT
-                : mekAmmoCapacity(entity, unit.index, matched.id, unit.ruleset);
-            if (capacity === null) {
-                warnings.push('Ammo consumption targeted equipment without an ammo-bin capability');
-            } else if (modularArmor) {
-                const damage = Math.min(consumed, capacity);
-                if (damage !== consumed) warnings.push(`${matched.equipmentKey} damage exceeded its current capacity`);
-                if (damage > 0) components.set(matched.id, {
-                    ...components.get(matched.id),
-                    modularArmorDamage: damage,
-                });
-            } else {
-                const shotsSpent = Math.min(consumed, capacity);
-                if (shotsSpent !== consumed) warnings.push(`${matched.equipmentKey} ammunition consumption exceeded current capacity`);
+        const currentAmmo = ammo.get(matched.id);
+        const requested = intrinsicAmmo.munitionOverride ?? inventory['ammo'] ?? currentAmmo?.munitionOverride;
+        const loadout = legacyAmmoLoadout(entity, matched.mount, unit.ruleset, requested, warnings);
+        if (consumed !== null && isModularArmorEquipment(equipment)) {
+            restoreModularArmorDamage(matched, consumed, components, warnings);
+        } else if (loadout && (consumed !== null || requested !== undefined)) {
+            let spent = currentAmmo?.shotsSpent ?? 0;
+            if (consumed !== null) {
                 if (criticalEvidence === null) {
-                    warnings.push(`${matched.equipmentKey} parent consumption cannot resolve conflicting first-critical evidence`);
+                    warnings.push(`${equipmentKey} parent consumption cannot resolve conflicting first-critical evidence`);
                 } else if (criticalEvidence !== undefined && criticalEvidence !== consumed) {
-                    warnings.push(`${matched.equipmentKey} parent consumption disagrees with its first critical slot`);
-                } else if (criticalEvidence === undefined) {
-                    ammo.set(matched.id, { shotsSpent });
+                    warnings.push(`${equipmentKey} parent consumption disagrees with its first critical slot`);
+                } else {
+                    spent = consumed;
                 }
             }
-        }
-        if (intrinsicAmmo.munitionOverride !== undefined) {
-            const currentAmmo = ammo.get(matched.id);
-            ammo.set(matched.id, Object.freeze({
-                shotsSpent: currentAmmo?.shotsSpent ?? 0,
-                munitionOverride: intrinsicAmmo.munitionOverride,
-            }));
+            const shotsSpent = Math.min(spent, loadout.capacity);
+            if (shotsSpent !== spent) warnings.push(`${equipmentKey} ammunition consumption exceeded current capacity`);
+            if (shotsSpent || loadout.munitionOverride) ammo.set(matched.id, {
+                shotsSpent,
+                ...(loadout.munitionOverride ? { munitionOverride: loadout.munitionOverride } : {}),
+            });
+        } else if (!loadout && (consumed !== null || requested !== undefined)) {
+            warnings.push('Ammo consumption targeted equipment without an ammo-bin capability');
         }
         const savedCapacity = nonnegativeInteger(inventory['totalAmmo']);
-        const currentCapacity = mekAmmoCapacity(entity, unit.index, matched.id, unit.ruleset);
-        if (savedCapacity !== null && currentCapacity !== null && savedCapacity !== currentCapacity) {
-            warnings.push(`${matched.equipmentKey} ammunition capacity changed from the saved baseline`);
+        if (savedCapacity !== null && loadout && savedCapacity !== loadout.capacity) {
+            warnings.push(`${equipmentKey} ammunition capacity changed from the saved baseline`);
         }
-        if (unknownStates.length > 0 || inventory['ammo'] !== undefined) {
+        if (unknownStates.length > 0) {
             warnings.push('Unsupported equipment modes or ammunition overrides were skipped');
         }
-        idTranslation[string(inventory['id']) ?? matched.equipmentKey] = matched.id;
+        idTranslation[string(inventory['id']) ?? equipmentKey] = matched.id;
     }
 
     if (rawState['crits'] !== undefined && !Array.isArray(rawState['crits'])) {
@@ -555,64 +548,83 @@ function semanticSystemTarget(raw: JsonObject, unit: MekRestoreUnit) {
     return candidates.length === 1 ? candidates[0] : null;
 }
 
-function restoreCriticalAmmo(
+function restoreModularArmorDamage(
+    panel: CBTRuntimeEquipment,
+    consumed: number,
+    components: Map<ComponentId, ComponentRuntimeState>,
+    warnings: string[],
+): void {
+    const damage = Math.min(consumed, MODULAR_ARMOR_POINTS_PER_MOUNT);
+    if (damage !== consumed) warnings.push(`${panel.mount.equipmentId} damage exceeded its current capacity`);
+    if (damage > 0) components.set(panel.id, { ...components.get(panel.id), modularArmorDamage: damage });
+}
+
+function restoreCriticalConsumption(
     raw: JsonObject,
     slotId: CriticalSlotId,
     unit: MekRestoreUnit,
+    components: Map<ComponentId, ComponentRuntimeState>,
     ammo: Map<ComponentId, AmmoRuntimeState>,
     criticalAmmoConsumption: Map<ComponentId, number | null>,
     warnings: string[],
 ): void {
-    const consumed = nonnegativeInteger(raw['consumed']);
-    if (consumed === null) return;
+    const consumed = nonnegativeInteger(raw['consumed'] ?? raw['ammoUsed']);
+    const requested = string(raw['originalName']) ? string(raw['name']) ?? undefined : undefined;
+    if (consumed === null && !requested) return;
     const slot = unit.index.slots.get(slotId)!;
-    const candidates = slot.componentIds.filter(id =>
-        mekAmmoCapacity(unit.entity, unit.index, id, unit.ruleset) !== null);
-    if (candidates.length !== 1 && consumed === 0) return;
-    // V1 exposes one consumption counter for identical bins sharing a
-    // superheavy slot. Distribute that total in the entity's stable mount order.
-    const firstBin = unit.index.components.get(candidates[0]);
-    if (candidates.length > 1 && firstBin?.kind === 'equipment'
-        && firstBin.mount.equipment instanceof AmmoEquipment
-        && candidates.every(id => {
-            const candidate = unit.index.components.get(id);
-            return candidate?.kind === 'equipment'
-                && candidate.mount.equipment?.id === firstBin.mount.equipment!.id;
-        })) {
-        let remaining = consumed;
-        for (const id of candidates) {
-            const capacity = mekAmmoCapacity(unit.entity, unit.index, id, unit.ruleset)!;
-            const shotsSpent = Math.min(remaining, capacity);
-            ammo.set(id, { shotsSpent });
-            remaining -= shotsSpent;
-        }
-        if (remaining > 0) warnings.push('Critical-slot ammunition consumption exceeded current capacity');
+    const equipment = slot.componentIds.map(id => unit.index.components.get(id))
+        .filter((c): c is CBTRuntimeEquipment => c?.kind === 'equipment');
+    // V1 used the same counter for shots expended and damage to a Modular Armor panel.
+    const panels = equipment.filter(c => isModularArmorEquipment(c.mount.equipment));
+    if (panels.length === 1 && consumed !== null && !requested) {
+        restoreModularArmorDamage(panels[0], consumed, components, warnings);
         return;
     }
-    if (candidates.length === 1) {
-        const componentId = candidates[0];
-        const capacity = mekAmmoCapacity(unit.entity, unit.index, componentId, unit.ruleset)!;
-        const shotsSpent = Math.min(consumed, capacity);
-        if (shotsSpent !== consumed) warnings.push('Critical-slot ammunition consumption exceeded current capacity');
-        if (mekIntrinsicMagazine(unit.entity, unit.index, componentId, unit.ruleset) === null) {
-            ammo.set(componentId, { shotsSpent });
-            return;
+    let bins = equipment.filter(c => mekAmmoCapacity(unit.entity, unit.index, c.id, unit.ruleset) !== null);
+    if (bins.length === 0) {
+        if (!consumed && !requested) return;
+        // The AS7-A's AC/5 bin moved between sheets. Only spent shots follow a unique
+        // catalog match across locations. Physical hits remain at the saved coordinate.
+        const name = expectedEquipmentName(raw);
+        const moved = [...unit.index.components.values()].filter((c): c is CBTRuntimeEquipment =>
+            c.kind === 'equipment' && c.mount.equipment instanceof AmmoEquipment && c.mount.equipment.id === name);
+        if (moved.length === 1) {
+            bins = moved;
+            warnings.push(`Restored V1 ammunition for ${name} at its new location.`);
         }
-        if (!isFirstComponentCritical(unit, componentId, slotId)) {
-            warnings.push('One-shot ammunition consumption outside the weapon first critical slot was skipped');
-            return;
+    }
+    // Identical bins sharing a superheavy slot had one counter, in stable mount order.
+    const first = bins[0]?.mount.equipment;
+    if (!bins.length || (bins.length > 1 && (!(first instanceof AmmoEquipment)
+        || bins.some(c => c.mount.equipment?.id !== first.id)))) {
+        if (consumed || requested) warnings.push('Ammo consumption has no unique bin at this coordinate');
+        return;
+    }
+    let remaining = consumed ?? 0;
+    for (const { id, mount } of bins) {
+        const loadout = legacyAmmoLoadout(unit.entity, mount, unit.ruleset, requested, warnings)!;
+        const shotsSpent = Math.min(remaining, loadout.capacity);
+        remaining -= shotsSpent;
+        if (mekIntrinsicMagazine(unit.entity, unit.index, id, unit.ruleset) !== null) {
+            if (!isFirstComponentCritical(unit, id, slotId)) {
+                warnings.push('One-shot ammunition consumption outside the weapon first critical slot was skipped');
+                return;
+            }
+            const current = criticalAmmoConsumption.get(id);
+            if (current !== undefined && current !== shotsSpent) {
+                warnings.push('Conflicting duplicate first-critical one-shot ammunition consumption was skipped');
+                ammo.delete(id);
+                criticalAmmoConsumption.set(id, null);
+                return;
+            }
+            criticalAmmoConsumption.set(id, shotsSpent);
         }
-        const current = criticalAmmoConsumption.get(componentId);
-        if (current === undefined) {
-            ammo.set(componentId, { shotsSpent });
-            criticalAmmoConsumption.set(componentId, shotsSpent);
-            return;
-        }
-        if (current === shotsSpent) return;
-        warnings.push('Conflicting duplicate first-critical one-shot ammunition consumption was skipped');
-        ammo.delete(componentId);
-        criticalAmmoConsumption.set(componentId, null);
-    } else warnings.push('Ammo consumption has no unique bin at this coordinate');
+        if (shotsSpent || loadout.munitionOverride) ammo.set(id, {
+            shotsSpent,
+            ...(loadout.munitionOverride ? { munitionOverride: loadout.munitionOverride } : {}),
+        });
+    }
+    if (remaining > 0) warnings.push('Critical-slot ammunition consumption exceeded current capacity');
 }
 
 function isFirstComponentCritical(
@@ -691,10 +703,12 @@ function restoreLocations(
         if (data['internal'] !== undefined && internal === null) {
             warnings.push(`Malformed internal damage at ${savedCode} was skipped`);
         }
-        const appliedInternal = internal === null
-            ? current.internalDamage
-            : Math.min(internal, location.internalPoints);
-        if (internal !== null && appliedInternal !== internal) warnings.push(`${savedCode} internal damage exceeded current capacity`);
+        // Both armor faces share one structure. V1 rear rows sometimes carried a zero placeholder.
+        const appliedInternal = Math.max(current.internalDamage, Math.min(internal ?? 0, location.internalPoints));
+        if (internal && internal > location.internalPoints) warnings.push(`${savedCode} internal damage exceeded current capacity`);
+        if (internal && current.internalDamage && current.internalDamage !== internal) {
+            warnings.push(`Conflicting V1 internal damage at ${code}. The larger value was kept.`);
+        }
         const face = location.armorFaceIds
             .map(faceId => unit.index.armorFaces.get(faceId)!)
             .find(candidate => candidate.face === (rear ? 'rear' : 'front'));
@@ -761,8 +775,7 @@ function restoreLegacyShieldTrack(
     const candidates = [...unit.index.components.values()].filter(component =>
         component.kind === 'equipment'
         && isShieldEquipment(component.mount.equipment)
-        && componentLocations(unit.index, component).some(locationId =>
-            unit.index.locations.get(locationId)?.code === armCode));
+        && component.mount.getOccupiedLocations().includes(armCode));
     const component = candidates.length === 1 ? candidates[0] : undefined;
     const profile = component?.kind === 'equipment'
         ? resolveShieldProfile(component.mount.equipment)
@@ -986,52 +999,22 @@ function clearRestoredNarcFromPhysicallyDestroyedLocations(
     }
 }
 
-interface MatchedInventoryComponent {
-    readonly id: ComponentId;
-    readonly equipmentKey: string;
-}
-
-function matchInventoryComponent(raw: JsonObject, unit: MekRestoreUnit): MatchedInventoryComponent | null {
-    const id = string(raw['id']) ?? '';
-    const evidence = parseLegacyInventoryId(id);
+function matchInventoryComponent(raw: JsonObject, unit: MekRestoreUnit): CBTRuntimeEquipment | null {
+    const id = string(raw['id']);
+    if (!id) return null;
     const exact = unit.index.components.get(id as ComponentId);
-    if (exact?.kind === 'equipment') return {
-        id: exact.id,
-        equipmentKey: exact.mount.equipment?.id ?? exact.mount.equipmentId,
-    };
-    const candidates = [...unit.index.components.values()].flatMap(component => {
-        if (component.kind !== 'equipment') return [];
-        const equipmentKey = component.mount.equipment?.id ?? component.mount.equipmentId;
-        const names = [equipmentKey, component.mount.equipment?.name]
-            .filter((item): item is string => !!item);
-        if (evidence.equipment
-            && !names.some(name => equipmentNamesMatch(evidence.equipment!, name))) return [];
-        if (evidence.location && !componentLocations(unit.index, component).some(locationId =>
-            unit.index.locations.get(locationId)?.code === evidence.location)) return [];
-        return [{ id: component.id, equipmentKey }];
-    });
+    if (exact?.kind === 'equipment') return exact;
+    const evidence = parseLegacyInventoryId(id);
+    if (!evidence.equipment) return null;
+    const candidates = legacyEquipmentCandidates(unit.index.components.values(), evidence.equipment)
+        .filter(({ mount }) => !evidence.location || mount.getOccupiedLocations().includes(evidence.location));
+    if (evidence.binIndex !== undefined) return candidates[evidence.binIndex] ?? null;
     if (candidates.length > 1 && evidence.location && evidence.slotIndex !== undefined) {
         const slot = criticalCoordinate({ loc: evidence.location, slot: evidence.slotIndex }, unit);
         const atCoordinate = candidates.filter(candidate => slot?.componentIds.includes(candidate.id));
         return atCoordinate.length === 1 ? atCoordinate[0] : null;
     }
     return candidates.length === 1 ? candidates[0] : null;
-}
-
-function parseLegacyInventoryId(id: string): { equipment?: string; location?: string; slotIndex?: number } {
-    const match = /^(.*?)@([^#]+)#([0-9]+)(?:\.[0-9]+)?$/u.exec(id);
-    if (!match) return id ? { equipment: id } : {};
-    return { equipment: match[1], location: match[2], slotIndex: Number(match[3]) };
-}
-
-function componentLocations(index: MekRuntimeIndex, component: MekIndexedComponent): readonly LocationId[] {
-    if (component.kind === 'system') {
-        return [...new Set(component.placements.map(item => item.locationId))];
-    }
-    const codes = new Set(component.mount.getOccupiedLocations());
-    return [...index.locations.values()]
-        .filter(location => codes.has(location.code))
-        .map(location => location.id);
 }
 
 function slotOccupants(unit: MekRestoreUnit, slotId: CriticalSlotId): readonly string[] {
@@ -1053,98 +1036,10 @@ function expectedEquipmentName(raw: JsonObject): string | null {
     return string(raw['originalName']) ?? string(raw['name']) ?? string(raw['id'])?.split('@')[0] ?? null;
 }
 
-function equipmentNamesMatch(left: string, right: string): boolean {
-    return normalizeEquipmentName(left) === normalizeEquipmentName(right);
-}
-
-function normalizeEquipmentName(value: string): string {
-    return value.trim().toLowerCase().replace(/^(?:is|clan)/u, '').replace(/[^a-z0-9]+/gu, '');
-}
-
 function committedHits(raw: JsonObject, destroyedMarkerCapacity = 1): number {
     const hits = nonnegativeInteger(raw['hits']);
     if (hits !== null) return hits;
-    return stateMarker(raw['destroyed']) ? destroyedMarkerCapacity : 0;
-}
-
-function disabledState(raw: JsonValue | undefined): boolean {
-    return array(raw).some(item => {
-        const state = recordObject(item);
-        return state?.['name'] === 'disabled' && state['value'] === 'true';
-    });
-}
-
-function stateMarker(raw: JsonValue | undefined): boolean {
-    return raw === true || (typeof raw === 'number' && Number.isFinite(raw));
-}
-
-function restoreLegacyEscalatingFailureState(
-    raw: JsonValue | undefined,
-    profile: ComponentEscalatingFailureProfile | null,
-): { readonly state?: EscalatingFailureRuntimeState; readonly unknownStates: readonly JsonValue[] } {
-    const states = array(raw);
-    const recognized = states.map(item => {
-        const state = recordObject(item);
-        return state?.['name'] === 'disabled' && state['value'] === 'true';
-    });
-    if (!profile) return { unknownStates: states.filter((_, index) => !recognized[index]) };
-    const keys = legacyEscalatingFailureStateKeys(profile.kind);
-
-    const sequenceIndexes = states.flatMap((item, index) =>
-        recordObject(item)?.['name'] === keys.sequence ? [index] : []);
-    const activeIndexes = states.flatMap((item, index) =>
-        recordObject(item)?.['name'] === keys.active ? [index] : []);
-    const sequenceIndex = sequenceIndexes.length === 1 ? sequenceIndexes[0] : -1;
-    const sequence = sequenceIndex < 0
-        ? null
-        : legacyEscalatingFailureSequence(
-            recordObject(states[sequenceIndex])?.['value'],
-            profile.targets.length,
-        );
-    if (sequence === null) {
-        return { unknownStates: states.filter((_, index) => !recognized[index]) };
-    }
-    recognized[sequenceIndex] = true;
-
-    const activeIndex = activeIndexes.length === 1 ? activeIndexes[0] : -1;
-    const active = activeIndex >= 0
-        && recordObject(states[activeIndex])?.['value'] === 'true';
-    if (active) recognized[activeIndex] = true;
-    return {
-        state: Object.freeze({ sequence, ...(active ? { active: true as const } : {}) }),
-        unknownStates: states.filter((_, index) => !recognized[index]),
-    };
-}
-
-function legacyEscalatingFailureStateKeys(
-    kind: ComponentEscalatingFailureProfile['kind'],
-): { readonly sequence: string; readonly active: string } {
-    switch (kind) {
-        case 'masc':
-            return { sequence: 'masc', active: 'mascActive' };
-        case 'radical-heat-sink':
-            return { sequence: 'radicalHeatSink', active: 'radicalHeatSinkActive' };
-        case 'blue-shield':
-            return { sequence: 'blueShieldUses', active: 'blueShieldUsedThisTurn' };
-        case 'risc-emergency-coolant-system':
-            return {
-                sequence: 'riscEmergencyCoolantSystem',
-                active: 'riscEmergencyCoolantSystemActive',
-            };
-        case 'risc-viral-jammer':
-            return { sequence: 'riscViralJammer', active: 'riscViralJammerActive' };
-    }
-}
-
-function legacyEscalatingFailureSequence(
-    value: JsonValue | undefined,
-    maximum: number,
-): EscalatingFailureRuntimeState['sequence'] | null {
-    if (typeof value !== 'string' || !/^\d+$/u.test(value)) return null;
-    const sequence = Number(value);
-    return Number.isSafeInteger(sequence) && sequence >= 1 && sequence <= maximum
-        ? sequence
-        : null;
+    return legacyStateMarker(raw['destroyed']) ? destroyedMarkerCapacity : 0;
 }
 
 function restoreLegacyPpcCapacitorState(

@@ -9,6 +9,7 @@ import { initializeUnitState } from './unit-state-initializer';
 import {
     createDirectEscalatingFailureRuntimeFixture,
     createDirectEngineHeatRuntimeFixture,
+    createDirectHotLoadedAmmoRuntimeFixture,
     createDirectMekRuntimeFixture,
     createDirectModularArmorRuntimeFixture,
     createDirectShieldRuntimeFixture,
@@ -16,8 +17,44 @@ import {
     createMixedHeatSinkFixture,
 } from './testing/direct-mek-runtime-fixture';
 import { isPrototypeDoubleHeatSinkEquipment } from '../heat-equipment.model';
+import { AmmoEquipment } from '../equipment.model';
 
 describe('V1 unit-state ingress', () => {
+    it('reads early AS7-D separate armor and internal maps, including rear armor, without editing the save', async () => {
+        const fixture = createDirectMekRuntimeFixture();
+        fixture.entity.setArmorValue('CT', 'rear', 7);
+        const source = record(fixture.identity, {
+            armor: { 'CT-rear': 7, RL: 4 }, internal: { RL: 1 }, c3Linked: false,
+        });
+        const original = structuredClone(source);
+        const restored = await restoreLegacyUnitState(source, fixture.entity, fixture.initialized);
+        const damage = (code: string) => restored.state.locations.get(
+            [...fixture.index.locations.values()].find(location => location.code === code)!.id);
+        const rear = damage('CT')!.armorDamage[0];
+        expect(fixture.index.armorFaces.get(rear.faceId)?.face).toBe('rear');
+        expect(rear.damage).toBe(7);
+        expect(damage('RL')?.armorDamage[0].damage).toBe(4);
+        expect(damage('RL')?.internalDamage).toBe(1);
+        expect(restored.warnings).toEqual([]);
+        expect(source).toEqual(original);
+    });
+
+    it('keeps the Piranha torso internals when the rear face has a zero placeholder in either order', async () => {
+        const fixture = createDirectMekRuntimeFixture();
+        fixture.entity.setArmorValue('LT', 'front', 8);
+        fixture.entity.setArmorValue('LT', 'rear', 2);
+        const torso = [...fixture.index.locations.values()].find(location => location.code === 'LT')!;
+        const rows = { LT: { armor: 8, internal: 5 }, 'LT-rear': { armor: 2, internal: 0 } };
+        for (const locations of [rows, Object.fromEntries(Object.entries(rows).reverse())]) {
+            const restored = await restoreLegacyUnitState(record(fixture.identity, { locations }),
+                fixture.entity, fixture.initialized);
+            const saved = restored.state.locations.get(torso.id)!;
+            expect(saved.internalDamage).toBe(5);
+            expect(saved.armorDamage.map(row => row.damage)).toEqual(jasmine.arrayWithExactContents([8, 2]));
+            expect(restored.warnings).toEqual([]);
+        }
+    });
+
     for (const shutdown of [false, true]) {
         it(`converts the early V1 shutdown boolean (${shutdown}) without a lost-state warning`, async () => {
             const fixture = createDirectMekRuntimeFixture();
@@ -295,6 +332,78 @@ describe('V1 unit-state ingress', () => {
         });
         expect(restored.state.locations.size).toBe(0);
         expect(restored.state.pendingCombat.armorDamage.size).toBe(0);
+        expect(restored.warnings).toEqual([]);
+    });
+
+    it('ignores unused V1 ammo counters at missing slots and warns for actual lost shots', async () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const obsolete = { name: 'IS Ammo SRM-6', loc: 'LT', slot: 12, hits: 0, destroyed: false };
+        const restored = await restoreLegacyUnitState(record(fixture.identity, {}, [], [
+            { ...obsolete, ammoUsed: 0 }, { ...obsolete, consumed: 0 }, { ...obsolete, consumed: 1 },
+        ]), fixture.entity, fixture.initialized);
+        expect(restored.state.ammo.size).toBe(0);
+        expect(restored.warnings).toEqual(['No current physical or semantic critical target']);
+    });
+
+    it('restores the ammunition choice even when the old critical row has zero spent shots', async () => {
+        // V1 stored the chosen munition in name and the installed bin in originalName.
+        const fixture = createDirectMekRuntimeFixture();
+        const bin = fixture.equipmentComponent('Test Artemis Ammo');
+        const slot = [...fixture.index.slots.values()].find(s => s.componentIds.includes(bin.id))!;
+        const alternate = new AmmoEquipment({
+            id: 'IS Ammo LRM-10 Semi-Guided', name: 'Semi-Guided LRM-10 Ammo', type: 'ammo',
+            ammo: { type: 'LRM', rackSize: 10, shots: 12, munitionType: ['M_SEMIGUIDED'] },
+        });
+        spyOn(fixture.equipment, 'getAmmoForAmmo').and.returnValue([alternate]);
+        const restored = await restoreLegacyUnitState(record(fixture.identity, {}, [], [{
+            loc: fixture.index.locations.get(slot.locationId)!.code, slot: slot.slotIndex,
+            originalName: 'Test Artemis Ammo', name: 'IS Ammo LRM-10 Semi-guided', hits: 0, consumed: 0,
+        }]), fixture.entity, fixture.initialized);
+
+        expect(restored.state.ammo.get(bin.id)).toEqual({ shotsSpent: 0, munitionOverride: alternate.id });
+        expect(restored.warnings).toEqual([]);
+    });
+
+    it('retains spent shots when the saved ammunition choice is unavailable', async () => {
+        const fixture = createDirectMekRuntimeFixture();
+        const bin = fixture.equipmentComponent('Test Ammo');
+        const slot = [...fixture.index.slots.values()].find(s => s.componentIds.includes(bin.id))!;
+        const restored = await restoreLegacyUnitState(record(fixture.identity, {}, [], [{
+            loc: fixture.index.locations.get(slot.locationId)!.code, slot: slot.slotIndex,
+            originalName: 'Test Ammo', name: 'Obsolete ammo', hits: 0, consumed: 7,
+        }]), fixture.entity, fixture.initialized);
+
+        expect(restored.state.ammo.get(bin.id)).toEqual({ shotsSpent: 7 });
+        expect(restored.warnings).toEqual([jasmine.stringContaining('Unsupported V1 ammunition')]);
+    });
+
+    it('follows a uniquely named relocated bin for spent shots while keeping damage at the saved slot', async () => {
+        // The AS7-A save records its AC/5 bin in a slot now occupied by a launcher.
+        const fixture = createDirectHotLoadedAmmoRuntimeFixture(false);
+        const bin = fixture.equipmentComponent('Test Ammo');
+        const slot = [...fixture.index.slots.values()].find(s =>
+            fixture.index.locations.get(s.locationId)?.code === 'CT' && s.slotIndex === 0)!;
+        const restored = await restoreLegacyUnitState(record(fixture.identity, {}, [], [
+            { name: 'Test Ammo', loc: 'CT', slot: 0, consumed: 1, hits: 1 },
+            { name: 'Test Artemis Ammo', loc: 'CT', slot: 1, consumed: 5, hits: 0 },
+        ]), fixture.entity, fixture.initialized);
+
+        expect([...restored.state.ammo]).toEqual([[bin.id, { shotsSpent: 1 }]]);
+        expect(restored.state.slots.get(slot.id)?.hits).toBe(1);
+        expect(restored.warnings).toContain(jasmine.stringContaining('no unique bin'));
+    });
+
+    it('restores the Malice V1 critical consumption as damage on the correct Modular Armor panel', async () => {
+        const fixture = createDirectModularArmorRuntimeFixture();
+        const panel = fixture.equipmentComponent('Test Modular Armor');
+        const slot = [...fixture.index.slots.values()].find(s => s.componentIds.includes(panel.id))!;
+        const restored = await restoreLegacyUnitState(record(fixture.identity, {}, [], [{
+            id: 'ISModularArmor@CT#11', name: 'ISModularArmor', loc: fixture.index.locations.get(slot.locationId)!.code,
+            slot: slot.slotIndex, hits: 0, consumed: 8,
+        }]), fixture.entity, fixture.initialized);
+
+        expect([...restored.state.components]).toEqual([[panel.id, { modularArmorDamage: 8 }]]);
+        expect(restored.state.ammo.size).toBe(0);
         expect(restored.warnings).toEqual([]);
     });
 

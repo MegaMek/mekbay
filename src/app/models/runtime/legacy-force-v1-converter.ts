@@ -53,6 +53,7 @@ import { projectC3EditorNetworksToEncounter,type C3EncounterPresentationUnit } f
 import type { C3UnitPosition } from '../c3-network.model';
 import { projectReadyC3Components } from '../cbt-force-c3';
 import type { BaseEntity } from '../entity/base-entity';
+import { weaponQuirkAddress } from '../entity/utils/weapon-quirks';
 import type {
 ArmorFaceId,
 ComponentId,
@@ -66,6 +67,10 @@ import type { CrewAssignment,CrewTopology } from './crew-assignment';
 import { createDefaultCrewAssignment } from './crew-assignment';
 import { encodeCBTEncounterStateV2 } from './encounter-runtime';
 import { canonicalNonMekAirborneState } from './non-mek-airborne-state';
+import {
+    isPristineLegacyCritical, isPristineLegacyInventory, legacyAmmoLoadout, legacyEquipmentCandidates,
+    legacyStateMarker, parseLegacyInventoryId, readLegacyEquipmentState,
+} from './legacy-equipment-v1';
 import { legacyHeatPointsV1, legacyTurnHeatLedgerV1, parseLegacyMekTurnStateV1 } from './legacy-mek-turn-state-v1';
 import { serializeTurnHeatLedger } from './turn-heat-ledger';
 import type { NonMekRuntimeIndex } from './non-mek-runtime-index';
@@ -352,12 +357,8 @@ export function convertPersistedNonMekUnitV1(
         issues.push('Malformed V1 critical container was skipped.');
     }
     const crewRows = readLegacyCrewRows(source, index.crewPositions, issues);
-    const locations = restoreLegacyEntityLocations(rawState['locations'], index, issues);
-    const componentState = new Map<ComponentId, {
-        status?: 'disabled' | 'destroyed';
-        mode?: string;
-        jammed?: true;
-    }>();
+    const locations = restoreLegacyEntityLocations(rawState['locations'], fresh, issues);
+    const componentState = new Map<ComponentId, LegacyComponentState>();
     const pendingComponentState = new Map<ComponentId, 'available' | 'disabled' | 'destroyed'>();
     const ammoState = new Map<ComponentId, { shotsSpent: number; munitionOverride?: string }>();
     const damageTrackState = new Map<SystemDamageTrackId, Readonly<{
@@ -371,7 +372,7 @@ export function convertPersistedNonMekUnitV1(
     for (const raw of Array.isArray(rawState['inventory']) ? rawState['inventory'] : []) {
         restoreLegacyEntityInventory(
             raw,
-            index,
+            fresh,
             componentState,
             pendingComponentState,
             ammoState,
@@ -390,7 +391,7 @@ export function convertPersistedNonMekUnitV1(
             pendingDamageTrackHits,
             issues,
         )) continue;
-        restoreLegacyNonMekComponentDamage(raw, index, componentState, pendingComponentState, issues);
+        restoreLegacyNonMekComponentDamage(raw, fresh, componentState, pendingComponentState, issues);
     }
 
     const savedConditions = restoreLegacyEntityConditions(rawState['conditions'], issues);
@@ -604,7 +605,7 @@ interface LegacyEntityLocationRestore {
 
 function restoreLegacyEntityLocations(
     raw: JsonValue | undefined,
-    index: NonMekRuntimeIndex,
+    fresh: CBTNonMekUnit,
     issues: string[],
 ): LegacyEntityLocationRestore {
     if (raw === undefined) return Object.freeze({ state: [], pendingInternal: [], pendingArmor: [] });
@@ -613,6 +614,8 @@ function restoreLegacyEntityLocations(
         return Object.freeze({ state: [], pendingInternal: [], pendingArmor: [] });
     }
 
+    const index = fresh.getIndex();
+    const definitions = fresh.getUnit().damageLocations();
     const locations = new Map<LocationId, {
         internalDamage: number;
         armorDamage: Map<ArmorFaceId, number>;
@@ -626,7 +629,10 @@ function restoreLegacyEntityLocations(
         }
         const rear = savedCode.endsWith('-rear');
         const code = rear ? savedCode.slice(0, -'-rear'.length) : savedCode;
-        const location = [...index.locations.values()].find(candidate => candidate.code === code);
+        // V1 keyed damage by the printed pips, including T1, T2, ... and the infantry soldier track.
+        const definition = definitions.find(entry => entry.code === code || entry.sheetCode === code
+            || (entry.soldierPips && code === 'TROOP'));
+        const location = [...index.locations.values()].find(candidate => candidate.code === definition?.code);
         if (!location) {
             issues.push(`V1 location ${savedCode} does not exist in the current Entity.`);
             continue;
@@ -639,31 +645,47 @@ function restoreLegacyEntityLocations(
             continue;
         }
         const current = locations.get(location.id) ?? { internalDamage: 0, armorDamage: new Map() };
-        const internal = boundedLegacyDamage(
+        let internal = boundedLegacyDamage(
             value['internal'],
             location.internalPoints,
             `${savedCode} internal damage`,
             issues,
         );
+        const combined = definition?.combinedPips && !internal
+            && (value['pendingInternal'] === undefined || value['pendingInternal'] === 0);
+        const armorMaximum = face.maximumPoints + (combined ? location.internalPoints : 0);
+        let armor = boundedLegacyDamage(value['armor'], armorMaximum, `${savedCode} armor damage`, issues);
+        let pendingA = boundedLegacyPendingDamage(
+            value['pendingArmor'],
+            armor ?? current.armorDamage.get(face.id) ?? 0,
+            armorMaximum,
+            `${savedCode} pending armor damage`,
+            issues,
+        );
+        // Battle Armor used one counter for armor and the trooper. Split both ends of a pending
+        // change, since damage and repairs can cross the boundary in either direction.
+        let pendingI: number | undefined;
+        if (combined) {
+            const committed = armor ?? 0;
+            const preview = committed + (pendingA ?? 0);
+            internal = Math.max(0, committed - face.maximumPoints);
+            armor = committed - internal;
+            pendingI = Math.max(0, preview - face.maximumPoints) - internal;
+            pendingA = (pendingA ?? 0) - pendingI;
+        }
         if (internal !== undefined) {
-            if (current.internalDamage !== 0 && current.internalDamage !== internal) {
-                issues.push(`Conflicting V1 internal damage at ${savedCode}; the larger value was kept.`);
+            if (internal && current.internalDamage && current.internalDamage !== internal) {
+                issues.push(`Conflicting V1 internal damage at ${code}. The larger value was kept.`);
             }
             current.internalDamage = Math.max(current.internalDamage, internal);
         }
-        const armor = boundedLegacyDamage(
-            value['armor'],
-            face.maximumPoints,
-            `${savedCode} armor damage`,
-            issues,
-        );
         if (armor !== undefined) {
             if (armor === 0) current.armorDamage.delete(face.id);
             else current.armorDamage.set(face.id, armor);
         }
         locations.set(location.id, current);
 
-        const pendingI = boundedLegacyPendingDamage(
+        pendingI ??= boundedLegacyPendingDamage(
             value['pendingInternal'],
             current.internalDamage,
             location.internalPoints,
@@ -671,13 +693,6 @@ function restoreLegacyEntityLocations(
             issues,
         );
         if (pendingI !== undefined && pendingI !== 0) pendingInternal.set(location.id, pendingI);
-        const pendingA = boundedLegacyPendingDamage(
-            value['pendingArmor'],
-            current.armorDamage.get(face.id) ?? 0,
-            face.maximumPoints,
-            `${savedCode} pending armor damage`,
-            issues,
-        );
         if (pendingA !== undefined && pendingA !== 0) pendingArmor.set(face.id, pendingA);
         if (value['conditions'] !== undefined) {
             issues.push(`V1 location conditions at ${savedCode} have no generic family runtime field.`);
@@ -708,10 +723,12 @@ function restoreLegacyEntityLocations(
     });
 }
 
+type LegacyComponentState = Omit<NonNullable<SerializedNonMekUnit['componentState']>[number], 'componentId'>;
+
 function restoreLegacyEntityInventory(
     raw: JsonValue,
-    index: NonMekRuntimeIndex,
-    componentState: Map<ComponentId, { status?: 'disabled' | 'destroyed'; mode?: string; jammed?: true }>,
+    fresh: CBTNonMekUnit,
+    componentState: Map<ComponentId, LegacyComponentState>,
     pendingComponentState: Map<ComponentId, 'available' | 'disabled' | 'destroyed'>,
     ammoState: Map<ComponentId, { shotsSpent: number; munitionOverride?: string }>,
     issues: string[],
@@ -720,28 +737,32 @@ function restoreLegacyEntityInventory(
         issues.push('A malformed V1 inventory row was skipped.');
         return;
     }
-    const component = matchLegacyNonMekComponent(raw, index);
+    if (isPristineLegacyInventory(raw)) return;
+    const component = matchLegacyNonMekComponent(raw, fresh);
     if (!component) {
         issues.push(`V1 inventory ${legacyRowLabel(raw)} has no unique current component.`);
         return;
     }
-    const destroyed = legacyStateMarker(raw['destroyed']);
-    const destroying = legacyStateMarker(raw['destroying']);
-    const states = Array.isArray(raw['states']) ? raw['states'] : [];
-    const disabled = states.some(state => isRecord(state)
-        && state['name'] === 'disabled' && state['value'] === 'true');
-    if (destroyed || disabled) {
+    const { status, pendingStatus, jammed, escalatingFailure, unknownStates } =
+        readLegacyEquipmentState(raw, component.mount.equipment, fresh.ruleset());
+    if (status || jammed || escalatingFailure) {
         componentState.set(component.id, Object.freeze({
             ...componentState.get(component.id),
-            status: destroyed ? 'destroyed' : 'disabled',
+            ...(status ? { status } : {}),
+            ...(jammed ? { jammed: true as const } : {}),
+            ...(escalatingFailure ? { escalatingFailure } : {}),
         }));
     }
-    if (destroying) pendingComponentState.set(component.id, 'destroyed');
+    if (pendingStatus) pendingComponentState.set(component.id, pendingStatus);
 
-    const capacity = component.mount.getAmmoShots();
+    const loadout = legacyAmmoLoadout(fresh.getUnit(), component.mount, fresh.ruleset(), raw['ammo'], issues);
+    const capacity = loadout?.capacity;
     const consumed = nonnegativeInteger(raw['consumed']);
-    const munition = boundedLegacyText(raw['ammo'], 256);
-    if (consumed !== null || munition !== undefined) {
+    const munition = loadout?.munitionOverride;
+    if (raw['consumed'] !== undefined && consumed === null) {
+        issues.push(`Malformed V1 ammunition use for ${legacyRowLabel(raw)} was skipped.`);
+    }
+    if (consumed !== null || raw['ammo'] !== undefined) {
         if (capacity === undefined) {
             issues.push(`V1 ammunition state for ${legacyRowLabel(raw)} targets a non-ammo component.`);
         } else {
@@ -749,29 +770,25 @@ function restoreLegacyEntityInventory(
             if (consumed !== null && shotsSpent !== consumed) {
                 issues.push(`V1 ammunition use for ${legacyRowLabel(raw)} exceeded current capacity.`);
             }
-            ammoState.set(component.id, Object.freeze({
+            if (shotsSpent || munition) ammoState.set(component.id, Object.freeze({
                 shotsSpent,
                 ...(munition === undefined ? {} : { munitionOverride: munition }),
             }));
         }
-    } else if (raw['consumed'] !== undefined) {
-        issues.push(`Malformed V1 ammunition use for ${legacyRowLabel(raw)} was skipped.`);
     }
     const savedCapacity = nonnegativeInteger(raw['totalAmmo']);
     if (savedCapacity !== null && capacity !== undefined && savedCapacity !== capacity) {
         issues.push(`Ammunition capacity for ${legacyRowLabel(raw)} changed from ${savedCapacity} to ${capacity}.`);
     }
-    const unsupportedStates = states.filter(state => !(isRecord(state)
-        && state['name'] === 'disabled' && state['value'] === 'true'));
-    if (unsupportedStates.length > 0) {
+    if (unknownStates.length > 0) {
         issues.push(`V1 equipment modes for ${legacyRowLabel(raw)} have no generic family runtime field.`);
     }
 }
 
 function restoreLegacyNonMekComponentDamage(
     raw: JsonValue,
-    index: NonMekRuntimeIndex,
-    componentState: Map<ComponentId, { status?: 'disabled' | 'destroyed'; mode?: string; jammed?: true }>,
+    fresh: CBTNonMekUnit,
+    componentState: Map<ComponentId, LegacyComponentState>,
     pendingComponentState: Map<ComponentId, 'available' | 'disabled' | 'destroyed'>,
     issues: string[],
 ): void {
@@ -779,13 +796,13 @@ function restoreLegacyNonMekComponentDamage(
         issues.push('A malformed V1 critical row was skipped.');
         return;
     }
-    const component = matchLegacyNonMekComponent(raw, index);
+    const component = matchLegacyNonMekComponent(raw, fresh);
     const hits = nonnegativeInteger(raw['hits']) ?? 0;
     const destroyed = legacyStateMarker(raw['destroyed']) || hits > 0;
     const destroying = legacyStateMarker(raw['destroying'])
         || (integer(raw['pendingHits']) ?? 0) > 0;
     if (!component) {
-        if (destroyed || destroying || Object.keys(raw).some(key => !['id', 'name', 'loc', 'slot'].includes(key))) {
+        if (!isPristineLegacyCritical(raw)) {
             issues.push(`V1 critical ${legacyRowLabel(raw)} has no unique current component.`);
         }
         return;
@@ -794,7 +811,10 @@ function restoreLegacyNonMekComponentDamage(
         ...componentState.get(component.id),
         status: 'destroyed',
     }));
-    if (destroying) pendingComponentState.set(component.id, 'destroyed');
+    if (destroying && !destroyed) pendingComponentState.set(component.id, 'destroyed');
+    if (destroyed && (raw['destroying'] === false || (integer(raw['pendingHits']) ?? 0) < 0)) {
+        pendingComponentState.set(component.id, 'available');
+    }
 }
 
 /**
@@ -846,9 +866,9 @@ function restoreLegacyGroupedStabilizers(
         committedTimestamps: number[]; previewHit: boolean; pendingTimestamps: number[];
     }>();
     for (const row of rows) {
-        if (!isRecord(row) || typeof row['id'] !== 'string') continue;
-        const groupedScopes = scopes[row['id']];
-        if (!groupedScopes) continue;
+        if (!isRecord(row)) continue;
+        const groupedScopes = scopes[legacyRowLabel(row)];
+        if (!Array.isArray(groupedScopes)) continue;
         const targets = [...index.damageTracks.values()].filter(track => track.system === 'stabilizer'
             && track.scope !== undefined && groupedScopes.includes(track.scope));
         if (targets.length === 0) continue;
@@ -910,7 +930,7 @@ function restoreLegacyDamageTrackValue(
             value['hitTimestamps'],
             rowHits,
             restoredHits,
-            (current?.hitTimestamps.at(-1) ?? -1) + 1,
+            nonnegativeInteger(value['destroyed']) ?? (current?.hitTimestamps.at(-1) ?? -1) + 1,
             `${label} committed hits`,
             issues,
         );
@@ -929,12 +949,11 @@ function restoreLegacyDamageTrackValue(
     if (parsedPending === null) {
         issues.push(`Malformed V1 pending system damage for ${label} was skipped.`);
     }
-    const rowPending = parsedPending ?? 0;
-    const requestedPending = rowPending !== 0
-        ? rowPending
-        : legacyStateMarker(value['destroying'])
-            ? 1
-            : 0;
+    // Committing a V1 checkbox copied destroying into destroyed without clearing destroying.
+    // It is a preview of the same hit. Counted tracks have a separate signed pending delta.
+    const requestedPending = value['pendingHits'] !== undefined ? parsedPending ?? 0
+        : rowHits === 0 && legacyStateMarker(value['destroying']) ? 1
+        : rowHits > 0 && value['destroying'] === false ? -1 : 0;
     const currentPending = pending.get(track.id);
     const committedHits = committed.get(track.id)?.hits ?? 0;
     const currentDelta = currentPending?.hitDelta ?? 0;
@@ -952,7 +971,7 @@ function restoreLegacyDamageTrackValue(
                 value['pendingHitTimestamps'],
                 Math.max(0, requestedPending),
                 restoredPending,
-                Math.max(
+                nonnegativeInteger(value['destroying']) ?? Math.max(
                     committed.get(track.id)?.hitTimestamps.at(-1) ?? -1,
                     currentPending?.hitTimestamps.at(-1) ?? -1,
                 ) + 1,
@@ -975,8 +994,7 @@ function matchLegacyNonMekDamageTrack(
     raw: Readonly<Record<string, JsonValue>>,
     index: NonMekRuntimeIndex,
 ): SystemDamageDefinition | null {
-    if (typeof raw['id'] !== 'string') return null;
-    const id = raw['id'];
+    const id = legacyRowLabel(raw);
     const matches = [...index.damageTracks.values()].filter(track =>
         track.id === id || legacySystemDamageToken(track) === id
             || (track.system === 'life-support' && id === 'life_support_hit'));
@@ -1038,26 +1056,32 @@ function legacyDamageTrackTimestamps(
 
 function matchLegacyNonMekComponent(
     raw: Readonly<Record<string, JsonValue>>,
-    index: NonMekRuntimeIndex,
+    fresh: CBTNonMekUnit,
 ): CBTRuntimeEquipment | null {
+    const index = fresh.getIndex();
+    const entity = fresh.getUnit();
     const id = typeof raw['id'] === 'string' ? raw['id'] : '';
     const exact = index.components.get(id as ComponentId);
     if (exact) return exact;
-    const match = /^(.*?)@([^#]+)#([0-9]+)(?:\.[0-9]+)?$/u.exec(id);
-    const expectedName = match?.[1]
+    const evidence = parseLegacyInventoryId(id);
+    const expectedName = (evidence.location && evidence.equipment)
         || (typeof raw['originalName'] === 'string' ? raw['originalName'] : undefined)
         || (typeof raw['name'] === 'string' ? raw['name'] : undefined)
         || id;
-    const expectedLocation = match?.[2]
+    const expectedLocation = evidence.location
         || (typeof raw['loc'] === 'string' ? raw['loc'] : undefined);
     if (!expectedName) return null;
-    const candidates = [...index.components.values()].filter(component => {
-        const names = [component.mount.equipment?.id, component.mount.equipment?.name, component.mount.equipmentId]
-            .filter((value): value is string => typeof value === 'string');
-        if (!names.some(name => legacyEquipmentNamesMatch(expectedName, name))) return false;
-        return expectedLocation === undefined
-            || component.mount.getOccupiedLocations().includes(expectedLocation);
-    });
+    const candidates = legacyEquipmentCandidates(index.components.values(), expectedName).filter(({ mount }) =>
+        expectedLocation === undefined || mount.getOccupiedLocations().includes(expectedLocation)
+        || weaponQuirkAddress(entity, mount).location === expectedLocation);
+    // Direct bins were numbered within each name/location group. The catalog row before
+    // the dot is not a slot. For ordinary sheet entries the slot is the native BLK address.
+    if (evidence.binIndex !== undefined) return candidates[evidence.binIndex] ?? null;
+    const slot = evidence.slotIndex ?? nonnegativeInteger(raw['slot']);
+    if (candidates.length > 1 && slot !== null) {
+        const atSlot = candidates.filter(c => weaponQuirkAddress(entity, c.mount).slot === slot);
+        return atSlot.length === 1 ? atSlot[0] : null;
+    }
     return candidates.length === 1 ? candidates[0] : null;
 }
 
@@ -1264,22 +1288,10 @@ function boundedLegacyPendingDamage(
     return bounded;
 }
 
-function legacyEquipmentNamesMatch(left: string, right: string): boolean {
-    return normalizeLegacyEquipmentName(left) === normalizeLegacyEquipmentName(right);
-}
-
-function normalizeLegacyEquipmentName(value: string): string {
-    return value.trim().toLowerCase().replace(/^(?:is|clan)/u, '').replace(/[^a-z0-9]+/gu, '');
-}
-
-function legacyStateMarker(value: JsonValue | undefined): boolean {
-    return value === true || (typeof value === 'number' && Number.isFinite(value));
-}
-
 function legacyRowLabel(raw: Readonly<Record<string, JsonValue>>): string {
     return boundedLegacyText(raw['id'], 512)
-        ?? boundedLegacyText(raw['name'], 512)
-        ?? '<unknown>';
+        || boundedLegacyText(raw['name'], 512)
+        || '<unknown>';
 }
 
 function boundedLegacyText(value: JsonValue | undefined, maximum: number): string | undefined {

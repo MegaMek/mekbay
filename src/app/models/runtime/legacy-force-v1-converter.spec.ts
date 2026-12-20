@@ -2,14 +2,32 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { asUnitUuid } from '../../services/unit-catalog/unit-catalog.types';
-import { CORE_2026_RULESET } from '../cbt-ruleset.model';
+import { CORE_2026_RULESET, TOTAL_WARFARE_RULESET, type CBTRuleset } from '../cbt-ruleset.model';
 import { GameSystem } from '../common.model';
+import type { BaseEntity } from '../entity/base-entity';
+import { asArmorFaceId, asLocationId } from '../entity/entity-identifiers';
 import {
 TestAeroSpaceFighterEntity,
+TestBattleArmorEntity,
+TestConvFighterEntity,
+TestDropShipEntity,
+TestFixedWingSupportEntity,
+TestHandheldWeaponEntity,
+TestInfantryEntity,
+TestJumpShipEntity,
 TestLargeSupportTankEntity,
+TestProtoMekEntity,
+TestSmallCraftEntity,
+TestSpaceStationEntity,
+TestSupportNavalEntity,
+TestSupportTankEntity,
+TestSupportVtolEntity,
 TestTankEntity,
 TestVtolEntity,
+TestWarShipEntity,
 } from '../entity/testing/test-entities';
+import { createTestEquipmentRegistry } from '../entity/testing/test-equipment-registry';
+import { addTestEquipment } from '../entity/testing/test-mounted-equipment';
 import type { SerializedForce,SerializedGroup } from '../force-serialization';
 import type { JsonObject,JsonValue,LegacyUnitSourceV1,PersistedUnitIdentity } from '../persisted-unit-state';
 import { createNonMekUnit,restoreNonMekUnit } from './cbt-non-mek-unit';
@@ -23,8 +41,9 @@ type PersistedForceV1ConversionWarning,
 } from './legacy-force-v1-converter';
 
 import { C3NetworkType } from '../c3-network.model';
-import { MiscEquipment } from '../equipment.model';
+import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../equipment.model';
 import { systemDamageId } from '../rules/system-damage-rules';
+import { componentIdForMount } from './unit-runtime-index';
 import { createDirectMekRuntimeFixture } from './testing/direct-mek-runtime-fixture';
 import { DEFAULT_FORCE_DEPLOYMENT_ID,initializeUnitState } from './unit-state-initializer';
 
@@ -37,6 +56,31 @@ const CLASSIC_OPTIONS: PersistedForceV1ConversionOptions = {
 };
 
 describe('CBT V1 force converter', () => {
+    it('keeps a damaged Mek when a V1 critical slot has too many committed or pending hits', async () => {
+        // HBK-4P and NSR-9J critical rows from the same force in mekbay.forces.json.
+        const force = v1Force();
+        delete force.c3Networks;
+        force.groups![0].units = [force.groups![0].units[0]];
+        (force.groups![0].units[0] as unknown as JsonObject)['state'] = {
+            locations: { LA: { armor: 5 } },
+            crits: [
+                { name: 'Upper Arm Actuator', loc: 'RA', slot: 1, hits: 2, destroyed: 10, destroying: 10 },
+                { name: 'ISDoubleHeatSink', loc: 'LT', slot: 3, hits: 2, destroying: 1772854754390 },
+            ],
+        };
+        const warnings: PersistedForceV1ConversionWarning[] = [];
+        const result = await convertPersistedForceV1(force, {
+            ...CLASSIC_OPTIONS, materializeUnit: materializeMek, onWarning: warning => warnings.push(warning),
+        });
+        expect(warnings.map(warning => warning.kind)).toEqual(['state-partial']);
+        expect(warnings[0].message).toContain('clamped');
+        expect(result.cbt!.units[0].unit).toEqual(jasmine.objectContaining({
+            locationState: [{ target: 'f:la', damage: 5 }],
+            slotState: [{ target: 's:ra:1', hits: 1 }],
+            pendingCombat: { slotHits: [{ target: 's:lt:3', hits: 1 }] },
+        }));
+    });
+
     for (const legacyFields of [
         { asfGunnerySkill: 0, asfPilotingSkill: 7 },
         { asfGunnery: 0, asfPiloting: 7 },
@@ -702,22 +746,217 @@ for (const type of [GameSystem.CBT, GameSystem.AS]) {
     });
 }
 
+// Only the relevant state from mekbay.forces.json and mekbay.forces.drake.json.
+// The complete saves contain private force and pilot data and are not checked in.
+function convertNonMekState(entity: BaseEntity, state: JsonObject, ruleset: CBTRuleset = CORE_2026_RULESET) {
+    entity.uuid.set(UUID);
+    const scenario = { ...SCENARIO, ruleset };
+    const fresh = createNonMekUnit(entity, {
+        instanceId: 'unit:legacy', uuid: UUID, deployment: { id: DEFAULT_FORCE_DEPLOYMENT_ID },
+        scenario, initialStateProfileId: 'pristine-non-mek',
+    });
+    const issues: string[] = [];
+    const saved = convertPersistedNonMekUnitV1({
+        payload: { unit: entity.entityType, state }, identity: { kind: 'resolved', uuid: UUID },
+    }, fresh, message => issues.push(message));
+    return { issues, saved, restored: restoreNonMekUnit(saved, entity, UUID, scenario) };
+}
+
+describe('V1 record-sheet damage', () => {
+    it('uses the same sheet codes in early split damage maps and keeps warnings for incomplete C3 links', () => {
+        const entity = new TestTankEntity();
+        entity.setArmorValue('Front', 'front', 10);
+        const { saved, issues } = convertNonMekState(entity, {
+            armor: { FR: 6 }, internal: {}, c3Linked: true, crits: [{ name: 'turret_locked_r', destroyed: false }],
+        });
+        expect(saved.locationState?.[0].armorDamage?.[0].damage).toBe(6);
+        expect(issues).toEqual(['V1 family field c3Linked has no current generic runtime field.']);
+    });
+
+    for (const [unit, Entity, key, code, armor] of [
+        ['Ahab', TestAeroSpaceFighterEntity, 'AFT', 'Aft', 10],
+        ['Zahn', TestTankEntity, 'LS', 'Left', 6],
+        ['Atlantia', TestSupportNavalEntity, 'LS', 'Left', 16],
+        ['Aeron', TestVtolEntity, 'RO', 'Rotor', 2],
+        ['Basilisk', TestProtoMekEntity, 'T', 'Torso', 12],
+        ['Union-C', TestDropShipEntity, 'LS', 'Left Side', 15],
+        ['Kimagure', TestWarShipEntity, 'NOS', 'Nose', 21],
+        ['Astrolux', TestSmallCraftEntity, 'NOS', 'Nose', 12],
+        // Exercise the same sheet conventions on families without damaged examples in the archives.
+        ['conventional fighter', TestConvFighterEntity, 'NOS', 'Nose', 2],
+        ['fixed-wing support', TestFixedWingSupportEntity, 'NOS', 'Nose', 2],
+        ['JumpShip', TestJumpShipEntity, 'NOS', 'Nose', 2],
+        ['support vehicle', TestSupportTankEntity, 'FR', 'Front', 2],
+        ['support VTOL', TestSupportVtolEntity, 'RO', 'Rotor', 2],
+        ['handheld weapon', TestHandheldWeaponEntity, 'GUN', 'Gun', 2],
+    ] as const) {
+        it(`restores ${unit} damage from ${key} to ${code}`, () => {
+            const entity = new Entity();
+            entity.setArmorValue(code, 'front', armor);
+            const { issues, saved } = convertNonMekState(entity, { locations: { [key]: { armor } } });
+            expect(issues).toEqual([]);
+            expect(saved.locationState).toEqual([{
+                locationId: asLocationId(`location:${code}`),
+                armorDamage: [{ faceId: asArmorFaceId(`armor:location:${code}:front`), damage: armor }],
+            }]);
+        });
+    }
+
+    it('keeps Pavise aft and collar damage when the current station has no sail', () => {
+        const entity = new TestSpaceStationEntity();
+        entity.setArmorValue('Aft', 'front', 550);
+        entity.transporters.set(Array.from({ length: 12 }, (_, i) => ({
+            id: `collar-${i}`, kind: 'docking-collar', collarNumber: i + 1, omni: false,
+        })));
+        const { issues, saved } = convertNonMekState(entity, {
+            locations: { AFT: { armor: 550 }, SAIL: { internal: 13 }, DC: { internal: 12 } },
+        });
+        expect(issues).toEqual(['V1 location SAIL does not exist in the current Entity.']);
+        expect(saved.locationState).toEqual([
+            { locationId: asLocationId('location:Aft'),
+                armorDamage: [{ faceId: asArmorFaceId('armor:location:Aft:front'), damage: 550 }] },
+            { locationId: asLocationId('location:DC'), internalDamage: 12 },
+        ]);
+    });
+
+    it('keeps conventional infantry casualties and pending repairs on the soldier track', () => {
+        const entity = new TestInfantryEntity();
+        entity.squadCount.set(4);
+        entity.squadSize.set(7);
+        const { issues, saved } = convertNonMekState(entity, {
+            locations: { TROOP: { armor: 0, internal: 7, pendingInternal: -2 } },
+        });
+        expect(issues).toEqual([]);
+        const locationId = asLocationId('location:Infantry');
+        expect(saved.locationState).toEqual([{ locationId, internalDamage: 7 }]);
+        expect(saved.pendingCombat?.internalDamage).toEqual([{ locationId, damage: -2 }]);
+    });
+
+    it('splits the Sylph combined pips at the last armor point, including pending damage and repairs', () => {
+        const entity = new TestBattleArmorEntity();
+        entity.trooperCount.set(5);
+        entity.setArmorValue('Squad', 'front', 5);
+        const { issues, saved } = convertNonMekState(entity, { locations: {
+            T3: { armor: 6 }, T4: { armor: 4, pendingArmor: 2 }, T5: { armor: 6, internal: 0, pendingArmor: -3 },
+        } });
+        expect(issues).toEqual([]);
+        expect(saved.locationState?.map(l => [String(l.locationId), l.armorDamage?.[0].damage, l.internalDamage])).toEqual([
+            ['location:Trooper 3', 5, 1], ['location:Trooper 4', 4, undefined], ['location:Trooper 5', 5, 1],
+        ]);
+        expect(saved.pendingCombat?.internalDamage?.map(l => l.damage)).toEqual([1, -1]);
+        expect(saved.pendingCombat?.armorDamage?.map(l => l.damage)).toEqual([1, -2]);
+    });
+
+    it('keeps the Lightning wing weapons separate and spends shots from the second fuselage bin', () => {
+        const entity = new TestAeroSpaceFighterEntity();
+        entity.structuralIntegrity.set(6);
+        entity.setArmorValue('Nose', 'front', 65);
+        const laser = new WeaponEquipment({ id: 'Medium Laser', name: 'Medium Laser', type: 'weapon' });
+        const ammo = new AmmoEquipment({ id: 'IS Ammo AC/20', name: 'AC/20 Ammo', type: 'ammo',
+            ammo: { type: 'AC', rackSize: 20, shots: 5 } });
+        const [left, right] = ['Left Wing', 'Right Wing'].map(location =>
+            componentIdForMount(addTestEquipment(entity, laser, { location })));
+        addTestEquipment(entity, ammo, { location: 'Fuselage' });
+        const bin = componentIdForMount(addTestEquipment(entity, ammo, { location: 'Fuselage' }));
+        const { issues, restored, saved } = convertNonMekState(entity, {
+            locations: { NOS: { armor: 7, pendingArmor: 3 }, SI: { internal: 1 } },
+            inventory: [
+                { id: 'Medium Laser@LWG#0', destroyed: true },
+                { id: 'Medium Laser@RWG#0', destroying: true },
+                { id: 'IS Ammo AC/20@FSLG#7.1', consumed: 2, totalAmmo: 5 },
+            ],
+            crits: [{ id: 'engine_hit_1', destroyed: 12, destroying: 12 }, { id: 'landing_gear_hit_1', destroying: 15 }],
+        });
+        expect(issues).toEqual([]);
+        expect(saved.locationState?.map(l => String(l.locationId))).toEqual(['location:Nose', 'location:SI']);
+        expect(saved.pendingCombat?.armorDamage?.[0].damage).toBe(3);
+        expect(restored.snapshot().components.get(left)?.statusOverride).toBe('destroyed');
+        expect(restored.snapshot().pendingCombat.componentStatus.get(right)).toBe('destroyed');
+        expect(saved.ammoState).toEqual([{ componentId: bin, shotsSpent: 2 }]);
+        expect(restored.snapshot().damageTracks.get(systemDamageId('engine', 1))?.hits).toBe(1);
+        expect([...restored.snapshot().pendingCombat.damageTrackHits.keys()]).toEqual([systemDamageId('landing-gear', 1)]);
+    });
+
+    it('uses the location slot for identical weapons and the matching bin ordinal for ammo', () => {
+        const gun = new WeaponEquipment({ id: 'Thunderbolt 5', name: 'Thunderbolt 5', type: 'weapon' });
+        const ammo = new AmmoEquipment({ id: 'Clan LB 20-X AC Ammo', name: 'LB 20-X Ammo', type: 'ammo',
+            ammo: { type: 'AC_LBX', rackSize: 20, shots: 5 } });
+        const cluster = new AmmoEquipment({ id: 'Clan LB 20-X Cluster Ammo', name: 'LB 20-X Cluster', type: 'ammo',
+            ammo: { type: 'AC_LBX', rackSize: 20, shots: 5, munitionType: ['M_CLUSTER'] } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [ammo.id]: ammo, [cluster.id]: cluster }));
+        addTestEquipment(entity, new WeaponEquipment({ id: 'ISGaussRifle', name: 'Gauss Rifle', type: 'weapon' }),
+            { location: 'Turret' });
+        const guns = Array.from({ length: 8 }, () => componentIdForMount(addTestEquipment(entity, gun, { location: 'Turret' })));
+        const bins = Array.from({ length: 4 }, () => componentIdForMount(addTestEquipment(entity, ammo)));
+        const { issues, restored } = convertNonMekState(entity, { inventory: [
+            { id: 'Thunderbolt 5@TU#4', destroyed: true }, { id: 'Thunderbolt 5@TU#8', destroyed: true },
+            { id: 'Clan LB 20-X AC Ammo@BD#2.2', consumed: 3, ammo: cluster.id, totalAmmo: 5 },
+            { id: 'Clan LB 20-X AC Ammo@BD#2.3', ammo: cluster.id, totalAmmo: 5 },
+            { id: 'Charge@—', destroyed: false },
+        ] });
+        expect(issues).toEqual([]);
+        expect([...restored.snapshot().components.keys()]).toEqual(jasmine.arrayWithExactContents([guns[3], guns[7]]));
+        expect(restored.snapshot().ammo.get(bins[2])).toEqual({ shotsSpent: 3, munitionOverride: cluster.id });
+        expect(restored.snapshot().ammo.get(bins[3])).toEqual({ shotsSpent: 0, munitionOverride: cluster.id });
+        expect(restored.snapshot().ammo.size).toBe(2);
+    });
+
+    it('restores the Undine Point ammo bin and warns instead of reusing it for a missing bin', () => {
+        const entity = new TestBattleArmorEntity();
+        entity.techBase.set('Clan');
+        const ammo = new AmmoEquipment({ id: 'BACL Ammo LRM-3', name: 'LRM-3 Ammo', type: 'ammo',
+            ammo: { type: 'LRM', rackSize: 3, shots: 4 } });
+        const id = componentIdForMount(addTestEquipment(entity, ammo, { location: 'Squad' }));
+        const { issues, saved } = convertNonMekState(entity, { inventory: [
+            { id: 'BACL Ammo LRM-3@Point#4.0', consumed: 1, totalAmmo: 4 },
+            { id: 'BACL Ammo LRM-3@Point#4.1', consumed: 3 },
+        ] });
+        expect(saved.ammoState).toEqual([{ componentId: id, shotsSpent: 1 }]);
+        expect(issues).toEqual(['V1 inventory BACL Ammo LRM-3@Point#4.1 has no unique current component.']);
+    });
+
+    it('restores the Garuda jet booster sequence from its body inventory row', () => {
+        const entity = new TestVtolEntity();
+        const booster = new MiscEquipment({ id: 'ISVTOLJetBooster', name: 'VTOL Jet Booster',
+            type: 'misc', flags: ['F_MASC', 'S_JET_BOOSTER'] });
+        const id = componentIdForMount(addTestEquipment(entity, booster, { location: 'Body' }));
+        const { issues, restored } = convertNonMekState(entity, { inventory: [{
+            id: 'ISVTOLJetBooster@BD#0', states: [{ name: 'masc', value: '2' }, { name: 'mascActive', value: 'true' }],
+        }] });
+        expect(issues).toEqual([]);
+        expect(restored.snapshot().components.get(id)?.escalatingFailure).toEqual({ sequence: 2, active: true });
+    });
+
+    it('restores the SM1 jam only where the active ruleset supports it', () => {
+        const entity = new TestTankEntity();
+        const gun = new WeaponEquipment({ id: 'CLUltraAC20', name: 'Ultra AC/20', type: 'weapon',
+            weapon: { ammoType: 'AC_ULTRA', rackSize: 20 } });
+        const id = componentIdForMount(addTestEquipment(entity, gun, { location: 'Front' }));
+        const state = { inventory: [{ id: 'CLUltraAC20@FR#0', states: [{ name: 'state', value: 'jammed' }] }] };
+        const tw = convertNonMekState(entity, state, TOTAL_WARFARE_RULESET);
+        expect(tw.issues).toEqual([]);
+        expect(tw.restored.snapshot().components.get(id)?.jammed).toBeTrue();
+        const core = convertNonMekState(entity, state);
+        expect(core.issues).toEqual([jasmine.stringContaining('equipment modes')]);
+        expect(core.saved.componentState).toBeUndefined();
+    });
+
+    it('reads name-only Pegasus criticals and does not count an Ajax committed motive hit twice', () => {
+        const { issues, restored } = convertNonMekState(new TestTankEntity(), { crits: [
+            { name: 'sensor_hit_1', destroyed: true }, { name: 'stabilizer_hit_front', destroyed: true },
+            { id: 'motive_system_hit_2', destroyed: 1781473837281, destroying: 1781473837281 },
+        ] });
+        expect(issues).toEqual([]);
+        expect(restored.snapshot().damageTracks.get(systemDamageId('sensors', 1))?.hits).toBe(1);
+        expect(restored.snapshot().damageTracks.get(systemDamageId('stabilizer', undefined, 'Front'))?.hits).toBe(1);
+        expect(restored.snapshot().damageTracks.get(systemDamageId('motive', 2))?.hits).toBe(1);
+        expect(restored.snapshot().pendingCombat.damageTrackHits.size).toBe(0);
+    });
+});
+
 describe('V1 grouped stabilizers', () => {
     function convert(crits: readonly JsonValue[]) {
-        const entity = new TestLargeSupportTankEntity();
-        entity.uuid.set(UUID);
-        const fresh = createNonMekUnit(entity, {
-            instanceId: 'unit:large-support-v1', uuid: UUID,
-            deployment: { id: DEFAULT_FORCE_DEPLOYMENT_ID }, scenario: SCENARIO,
-            initialStateProfileId: 'pristine-non-mek',
-        });
-        const issues: string[] = [];
-        const saved = convertPersistedNonMekUnitV1({
-            payload: { unit: 'Legacy large support tank', state: { crits: [...crits] } },
-            identity: { kind: 'resolved', uuid: UUID },
-        }, fresh, issue => issues.push(issue));
-        const restored = restoreNonMekUnit(saved, entity, UUID, SCENARIO);
-        return { saved, restored, issues };
+        return convertNonMekState(new TestLargeSupportTankEntity(), { crits: [...crits] });
     }
 
     for (const [group, locations] of [
@@ -757,7 +996,7 @@ describe('V1 grouped stabilizers', () => {
     it('unions overlapping groups so repairing one leaves the other group damaged', () => {
         const rows: readonly JsonValue[] = [
             { id: 'stabilizer_hit_front', hits: 1, hitTimestamps: [40], pendingHits: -1 },
-            { id: 'stabilizer_hit_left', hits: 1, hitTimestamps: [20] },
+            { name: 'stabilizer_hit_left', hits: 1, hitTimestamps: [20] },
         ];
         const { saved, restored, issues } = convert(rows);
         const shared = systemDamageId('stabilizer', undefined, 'Front Left');
