@@ -774,9 +774,11 @@ export function nonMekHitDestroysComponent(index: NonMekRuntimeIndex, state: Non
     return criticalHitsDestroyEquipment(ruleset, 'non-mek', equipment, previousHits + incomingHits);
 }
 
-export function canDestroyComponents(command: CBTUnitCommand): command is
+export type ComponentDestructionCommand =
     | Extract<CBTUnitCommand, { type: 'hit-components' }>
-    | (Extract<CBTUnitCommand, { type: 'set-component-status' | 'set-component-statuses' }> & { status: 'destroyed' }) {
+    | (Extract<CBTUnitCommand, { type: 'set-component-status' | 'set-component-statuses' }> & { status: 'destroyed' });
+
+export function canDestroyComponents(command: CBTUnitCommand): command is ComponentDestructionCommand {
     return command.type === 'hit-components'
         || ((command.type === 'set-component-status' || command.type === 'set-component-statuses')
             && command.status === 'destroyed');

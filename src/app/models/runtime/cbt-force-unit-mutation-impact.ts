@@ -10,6 +10,7 @@ export function commandMayChangeOperationalC3(command: CBTUnitCommand): boolean 
         case 'repair-critical':
         case 'apply-mek-blow-off':
         case 'apply-mek-critical-roll':
+        case 'explode-mek-charged-weapon':
         case 'set-system-critical-level':
         case 'set-component-status':
         case 'set-component-statuses':
@@ -116,6 +117,7 @@ export function commandMayChangeBaseBattleValue(command: CBTUnitCommand): boolea
         case 'resolve-mek-rule-check':
         case 'set-crew-state':
         case 'queue-mek-critical-hits':
+        case 'explode-mek-charged-weapon':
         case 'settle-mek-crew-hits':
         case 'resolve-mek-explosion':
         case 'declare-mek-movement':

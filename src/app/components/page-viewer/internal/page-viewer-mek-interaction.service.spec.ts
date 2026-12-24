@@ -4,7 +4,7 @@
 import { ComponentFixture,TestBed } from '@angular/core/testing';
 import { Subject,of } from 'rxjs';
 import { createUnitEditContextFixture } from '../../../models/runtime/testing/unit-edit-context-fixture';
-import { createDirectHotLoadedAmmoRuntimeFixture } from '../../../models/runtime/testing/direct-mek-runtime-fixture';
+import { createDirectExplosionRuntimeFixture, createDirectHotLoadedAmmoRuntimeFixture } from '../../../models/runtime/testing/direct-mek-runtime-fixture';
 import type { RecordSheetInteraction } from '../record-sheet-interaction';
 
 import type { CBTEquipmentChoiceCommand } from '../../../models/cbt-force.types';
@@ -28,6 +28,7 @@ import { PickerFactoryService } from '../../../services/picker-factory.service';
 import { ToastService } from '../../../services/toast.service';
 import { asUnitUuid } from '../../../services/unit-catalog/unit-catalog.types';
 import { MekCriticalChanceDialogComponent } from '../mek-critical-chance-dialog.component';
+import { MekCriticalSlotRollDialogComponent, type MekCriticalSlotRollDialogData } from '../mek-critical-slot-roll-dialog.component';
 import { PageViewerZoomPanService } from '../page-viewer-zoom-pan.service';
 import { UnitStateDropdownComponent } from '../unit-state-dropdown.component';
 import { PageViewerMekInteractionService } from './page-viewer-mek-interaction.service';
@@ -441,6 +442,44 @@ describe('PageViewerMekInteractionService', () => {
             count: 2, target: 'pending', destructionCheck: true,
         }, editContext(1));
     });
+
+    for (const action of ['apply', 'close', 'stale']) {
+        it(`opens Critical Roll with the slot table and dice and only queues a confirmed current selection (${action})`, () => {
+            const { instance, index, entity, equipmentComponent } = createDirectExplosionRuntimeFixture('core-2026', { protection: 'case' });
+            const weapon = equipmentComponent('Test Explosive Weapon');
+            const slot = [...index.slots.values()].find(row => row.componentIds.includes(weapon.id))!;
+            force.getUnitSnapshot.and.callFake(() => ({
+                entity, index, query: instance.query(), state: instance.snapshot(), editContext: editContext(revision),
+                crewAssignment: instance.query().crewAssignment(),
+            }));
+            const closed = new Subject<readonly number[] | undefined>();
+            dialogs.createDialog.and.returnValue({ closed } as any);
+            service.handle(member, {
+                kind: 'location-condition-menu', locationId: slot.locationId, context: editContext(1),
+            }, anchoredMouseEvent());
+            dropdownFixture.componentInstance.selected.emit('critical-roll');
+            const [component, config] = dialogs.createDialog.calls.mostRecent().args;
+            expect(component).toBe(MekCriticalSlotRollDialogComponent);
+            const data = config!.data as MekCriticalSlotRollDialogData;
+            expect(data.locationLabel).toBe('Right Torso');
+            expect(data.explosionProtection).toBe('case');
+            expect(data.slots.length).toBe(12);
+            expect(data.describe(data.roll())?.applies).toBeTrue();
+            const option = data.slots[slot.slotIndex]!.option!;
+            expect(option.explosive).toBeTrue();
+            expect(data.describe(option.dice)?.slotNumber).toBe(slot.slotIndex + 1);
+            expect(force.dispatchUnitCommand).not.toHaveBeenCalled();
+            if (action === 'stale') revision++;
+            closed.next(action === 'close' ? undefined : option.dice);
+            closed.complete();
+            if (action === 'apply') {
+                expect(force.dispatchUnitCommand).toHaveBeenCalledOnceWith(member.id, {
+                    type: 'queue-mek-critical-hits', locationId: slot.locationId, eventId: jasmine.any(String),
+                    target: 'pending', count: 1, selection: { roll: option.dice, rolledSlotId: slot.id },
+                }, editContext(1));
+            } else expect(force.dispatchUnitCommand).not.toHaveBeenCalled();
+        });
+    }
 
     it('ports every production Mek condition-menu control of its Core unit (no skidding) through direct sparse state', () => {
         service.handle(member, {

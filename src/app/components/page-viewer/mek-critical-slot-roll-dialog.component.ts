@@ -4,10 +4,18 @@
 import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
 import { ChangeDetectionStrategy, Component, computed, inject, signal, viewChild } from '@angular/core';
 
+import type { CBTMekUnitSnapshot } from '../../models/cbt-unit-snapshot';
+import { getMekLocationLabel } from '../../models/entity/types';
 import {
+    diceForSlotIndex,
+    mekCriticalHitApplies,
     mekExplosionProtectionBadge,
+    rollMekCriticalSlot,
+    type MekCriticalRollPlanV2,
+    type MekCriticalRollProfileV2,
     type MekInstalledExplosionProtection,
 } from '../../models/runtime/mek-critical-hit-v2';
+import type { MekPendingCriticalHitV2 } from '../../models/runtime/mek-turn-state-v2';
 import { DiceRollerComponent } from '../dice-roller/dice-roller.component';
 
 /** One slot of the location's critical table. */
@@ -52,6 +60,58 @@ export interface MekCriticalSlotRollDialogData {
 
 /** The dice to apply, or `discard` for a physical roll that hit no explosive slot. */
 export type MekCriticalSlotRollDialogResult = readonly number[] | 'discard';
+
+export function criticalHitEffects(plan: Extract<MekCriticalRollPlanV2, { kind: 'applied' }>): readonly string[] {
+    const explosion = plan.explosion ?? plan.pendingExplosion;
+    return [
+        plan.armoredAbsorption ? 'Component armor absorbs the critical hit' : 'Critical slot is destroyed',
+        ...(explosion ? [`${explosion.equipment} can explode for ${explosion.rawDamage} base damage`] : []),
+    ];
+}
+
+/** A standalone roll and an owed hit use the same slot table, including transferred hits. */
+export function mekCriticalSlotRollDialogData(
+    unit: CBTMekUnitSnapshot,
+    profile: MekCriticalRollProfileV2,
+    subject: string,
+    hit: Pick<MekPendingCriticalHitV2, 'target' | 'locationDestroyed' | 'remainingHits'>,
+    queuePosition?: string,
+): MekCriticalSlotRollDialogData {
+    const targetCode = unit.index.locations.get(profile.targetLocationId)!.code;
+    const source = getMekLocationLabel(profile.sourceLocationCode) ?? profile.sourceLocationCode;
+    const target = getMekLocationLabel(targetCode) ?? targetCode;
+    const slotRoll = (dice: readonly number[]) => unit.query.mekCriticalRoll(
+        profile.sourceLocationId, dice, hit.target, { destructionCheck: hit.locationDestroyed });
+    return {
+        subject,
+        ...(queuePosition ? { queuePosition } : {}),
+        locationLabel: profile.sourceLocationId === profile.targetLocationId ? target : `${source} → ${target}`,
+        remainingHits: hit.remainingHits,
+        locationDestroyed: hit.locationDestroyed ?? false,
+        explosionProtection: profile.explosionProtection,
+        explosionProtectionNote: profile.explosionProtectionNote,
+        diceCount: profile.diceCount,
+        slots: Array.from({ length: profile.diceCount * 6 }, (_, slotIndex) => {
+            const dice = diceForSlotIndex(targetCode, slotIndex);
+            const plan = slotRoll(dice);
+            return plan.kind === 'applied'
+                ? { option: { dice, label: plan.equipment, explosive: plan.explosiveSlot }, destroyed: false }
+                : { destroyed: plan.kind === 'not-applied' && plan.reason === 'already-damaged' };
+        }),
+        roll: () => rollMekCriticalSlot(profile.validRolls),
+        describe: dice => {
+            const plan = slotRoll(dice);
+            if (plan.kind !== 'applied') return null;
+            const applies = mekCriticalHitApplies(plan, hit.locationDestroyed);
+            return {
+                applies,
+                slotNumber: plan.slotNumber,
+                lines: [`Slot ${plan.slotNumber}: ${plan.equipment}`,
+                    ...(applies ? criticalHitEffects(plan) : ['This critical hit is discarded.'])],
+            };
+        },
+    };
+}
 
 interface StagedRoll {
     readonly dice: readonly number[];

@@ -141,8 +141,6 @@ export type CBTUnitCommand =
         readonly applyExplosion?: boolean;
         /** Defaults to true. Pilot-hit automation may review these injuries separately. */
         readonly applyPilotHits?: boolean;
-        /** Resolves charged-component explosions now so one reviewed command owns the outcome. */
-        readonly settlePendingExplosion?: boolean;
     }
     | {
         readonly type: 'queue-mek-critical-hits';
@@ -153,6 +151,8 @@ export type CBTUnitCommand =
         readonly count: number;
         readonly destructionCheck?: true;
     }
+    /** Phase end: the next weapon hit while still charged explodes and queues its crew rolls and critical checks. */
+    | { readonly type: 'explode-mek-charged-weapon'; readonly eventId: string; readonly checkCriticals: boolean }
     | {
         readonly type: 'resolve-mek-explosion';
         readonly eventId: string;

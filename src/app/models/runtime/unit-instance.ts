@@ -1265,9 +1265,7 @@ function reduce(
             );
             if (plan.kind !== 'applied' || !mekCriticalHitApplies(plan, command.destructionCheck)) return unchanged(state);
             if ((command.applyExplosion !== undefined && typeof command.applyExplosion !== 'boolean')
-                || (command.applyPilotHits !== undefined && typeof command.applyPilotHits !== 'boolean')
-                || (command.settlePendingExplosion !== undefined
-                    && typeof command.settlePendingExplosion !== 'boolean')) {
+                || (command.applyPilotHits !== undefined && typeof command.applyPilotHits !== 'boolean')) {
                 return unchanged(state);
             }
             let turn = state.turn;
@@ -1290,10 +1288,18 @@ function reduce(
                 command.target,
                 command.applyExplosion ?? true,
                 command.applyPilotHits ?? true,
-                command.settlePendingExplosion ?? false,
-                statusTopology,
                 command.explosionFollowUp,
             );
+            break;
+        }
+        case 'explode-mek-charged-weapon': {
+            const charged = projectPendingMekCriticalExplosionV2(
+                entity, index, ruleset, criticalRuntimeView(unit, state, statusTopology), new Set());
+            if (!charged) return unchanged(state);
+            changed = applyMekEquipmentExplosionPlan(unit, state, charged.explosion, 'pending', false, {
+                eventId: command.eventId, checkCriticals: command.checkCriticals,
+                locationId: charged.explosion.locations[0]!.locationId,
+            });
             break;
         }
         case 'queue-mek-critical-hits': {
@@ -3484,8 +3490,6 @@ function applyMekCriticalRollPlan(
     target: 'committed' | 'pending',
     applyExplosion: boolean,
     applyPilotHits: boolean,
-    settlePendingExplosion: boolean,
-    statusTopology: RuntimeEquipmentStatusTopology,
     followUp?: Extract<CBTUnitCommand, { type: 'apply-mek-critical-roll' }>['explosionFollowUp'],
 ): MekUnitRuntimeState {
     const slot = unit.index.slots.get(plan.slotId);
@@ -3495,7 +3499,7 @@ function applyMekCriticalRollPlan(
         : withCriticalHits(state, slot, 1);
     if (!applyExplosion) {
         if (plan.explosion || plan.pendingExplosion) {
-            for (const componentId of slot.componentIds) {
+            for (const componentId of plan.pendingExplosion?.destroyComponentIds ?? slot.componentIds) {
                 next = clearDestroyedComponentLifecycle(next, componentId);
             }
         }
@@ -3505,18 +3509,7 @@ function applyMekCriticalRollPlan(
     if (plan.explosion) {
         return applyMekEquipmentExplosionPlan(unit, next, plan.explosion, target, applyPilotHits, event);
     }
-    if (plan.pendingExplosion && settlePendingExplosion) {
-        const pending = projectPendingMekCriticalExplosionV2(
-            unit.entity,
-            unit.index,
-            unit.ruleset,
-            criticalRuntimeView(unit, next, statusTopology),
-            new Set<string>(),
-        );
-        return pending
-            ? applyMekEquipmentExplosionPlan(unit, next, pending.explosion, target, applyPilotHits, event)
-            : next;
-    }
+    // Charged weapons only explode at consolidation if still charged (Core pp. 185, 188).
     return next;
 }
 

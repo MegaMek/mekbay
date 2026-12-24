@@ -5,7 +5,6 @@ import { inject,Injectable,Injector } from '@angular/core';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 
 import type { AutomationCheck,AutomationCheckResolution } from '../models/automation-check.model';
-import type { AutomationReviewEvent } from '../models/automation-review.model';
 import type { CBTForce } from '../models/cbt-force.model';
 import type { CBTForceUnitCommandDispatch,CBTForceUnitCommandResult } from '../models/cbt-force.types';
 import {
@@ -34,7 +33,7 @@ import { aeroExplosionStructuralIntegrityDamage, type AeroCriticalType } from '.
 import { projectAeroRuntimeRules } from '../models/rules/aero-runtime-rules';
 import { projectAeroHeatAutomationChecks } from '../models/runtime/aero-heat-automation-rules';
 import { heatAmmoExplosionCandidates, roll2D6, rollD6, twoD6Total, type HeatAmmoExplosionCandidate } from '../models/runtime/mek-automation-rules';
-import { canDestroyComponents, vehicleHotLoadBlasts } from '../models/runtime/non-mek-unit-instance';
+import { canDestroyComponents } from '../models/runtime/non-mek-unit-instance';
 import type { CBTRuntimeLocation } from '../models/runtime/cbt-unit-runtime';
 import type { NonMekRuntimeIndex } from '../models/runtime/non-mek-runtime-index';
 import { projectNonMekEndTurnHeat,type NonMekControlRecoveryCause,type NonMekControlRecoveryWorkflow,type NonMekUnitRuntimeState } from '../models/runtime/non-mek-unit-instance';
@@ -119,6 +118,7 @@ type NonMekSnapshot = Omit<CBTUnitSnapshot, 'entity' | 'index' | 'state'> & Read
 
 export interface PreparedDirectNonMekAutomationCommand {
     readonly command: CBTUnitCommand;
+    readonly explosion?: (dispatch: CBTForceUnitCommandDispatch) => Promise<boolean>;
     readonly crewHits?: readonly ResolvedCrewHits[];
     readonly cancelled?: true;
     readonly heatEffects?: PreparedEndTurnHeatEffects<StagedAeroHeatEffects>;
@@ -437,22 +437,9 @@ export class DirectNonMekAutomationService {
         instanceId: string,
         command: CBTUnitCommand,
     ): Promise<PreparedDirectNonMekAutomationCommand> {
-        if (canDestroyComponents(command) && command.applyExplosion === undefined) {
+        if (canDestroyComponents(command)) {
             const snapshot = this.nonMekSnapshot(force, instanceId);
-            if (snapshot && isVehicleEntity(snapshot.entity)) {
-                const blasts = vehicleHotLoadBlasts(snapshot, snapshot.state, () => snapshot.query, command);
-                const damage = blasts.reduce((sum, blast) => sum + blast.damage, 0);
-                const effects = blasts.map(blast => `${blast.name} (${blast.location.code}): ${blast.damage} base explosion damage`);
-                if (damage > 0) {
-                    const event: AutomationReviewEvent = { id: 'hot-loaded-launchers', subject: this.subject(snapshot),
-                        event: 'Hot-loaded launcher explosion', delta: damage, effects,
-                        description: 'Resolve the explosion in each launcher’s location. Vehicles do not roll for a secondary ammo explosion.' };
-                    const accepted = await this.automation.resolve('internalExplosionsCheck', [event],
-                        { title: 'Review Internal Explosion', allowCancel: true });
-                    return accepted === null ? Object.freeze({ command, cancelled: true })
-                        : Object.freeze({ command: { ...command, applyExplosion: accepted.has(event.id) } });
-                }
-            }
+            return snapshot ? this.criticals.prepareComponentHit(force, snapshot, command) : { command };
         }
         if (command.type === 'set-crew-state') {
             const snapshot = this.nonMekSnapshot(force, instanceId);
@@ -524,6 +511,7 @@ export class DirectNonMekAutomationService {
         dispatch: CBTForceUnitCommandDispatch,
     ): Promise<boolean> {
         if (!result.accepted || !result.changed) return true;
+        if (prepared.explosion && !await prepared.explosion(dispatch)) return false;
         if (before && prepared.crewHits) this.crewHitAutomation.showConsciousnessToasts(before, prepared.crewHits);
         if (prepared.command.type === 'set-cover' && isUnitWaterDepth(prepared.command.cover)
             && !isUnitWaterDepth(before?.state.turn.cover)) {

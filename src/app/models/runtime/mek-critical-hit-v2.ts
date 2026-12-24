@@ -154,17 +154,14 @@ export interface MekAutomaticCriticalV2 {
 export interface MekEquipmentExplosionPlanV2 {
     readonly equipment: string;
     readonly rawDamage: number;
+    /** Remaining rounds for a single ammunition bin. */
+    readonly shots?: number;
     readonly pilotHits: number;
     readonly locations: readonly MekExplosionLocationDamageV2[];
     readonly destroyComponentIds: readonly ComponentId[];
     readonly automaticCritical?: MekAutomaticCriticalV2;
     /** The explosion met prototype CASE: its 1D6 vent roll, or null until rolled, which resolves as CASE. */
     readonly prototypeCaseRoll?: number | null;
-}
-
-export interface MekPendingEquipmentExplosionV2 {
-    readonly equipment: string;
-    readonly rawDamage: number;
 }
 
 export type MekCriticalRollPlanV2 =
@@ -191,7 +188,8 @@ export type MekCriticalRollPlanV2 =
         explosiveSlot: boolean;
         explosion?: MekEquipmentExplosionPlanV2;
         hotLoadAmmoIds?: readonly ComponentId[];
-        pendingExplosion?: MekPendingEquipmentExplosionV2;
+        /** Preview only. A charged weapon can still discharge before phase end. */
+        pendingExplosion?: MekEquipmentExplosionPlanV2;
     }>;
 
 export interface MekCriticalRollProfileV2 {
@@ -219,6 +217,7 @@ export interface MekPendingCriticalExplosionV2 {
 interface ExplosionSource {
     readonly equipment: string;
     readonly rawDamage: number;
+    readonly shots?: number;
     readonly pilotHits: number;
     readonly destroyComponentIds?: readonly ComponentId[];
     readonly automaticCriticalComponentId?: ComponentId;
@@ -383,11 +382,8 @@ export function projectMekCriticalRollV2(
     const directHitApplied = currentHits + 1 >= mekCriticalSlotDirectHitThreshold(slot);
     const slotExplosion = criticalExplosionSource(entity, index, ruleset, runtime, slot, target);
     const sourceExplosion = directHitApplied ? slotExplosion : null;
-    const pendingExplosion = sourceExplosion !== null && target === 'pending'
-        && isDelayedCriticalExplosion(sourceExplosion)
-        ? Object.freeze({ equipment: sourceExplosion.equipment, rawDamage: sourceExplosion.rawDamage })
-        : undefined;
-    let explosion = sourceExplosion !== null && pendingExplosion === undefined
+    const delayed = sourceExplosion !== null && target === 'pending' && isDelayedCriticalExplosion(sourceExplosion);
+    let explosion = sourceExplosion !== null
         ? resolveExplosionPlan(
             entity,
             index,
@@ -419,8 +415,7 @@ export function projectMekCriticalRollV2(
                 return Object.freeze({ kind: 'invalid', reason: 'invalid-dice' });
             }
             const ammo = runtime.ammoLoadout(ammoId).equipment;
-            const damage = ammo.isExplosive()
-                ? runtime.remainingAmmo(ammoId) * ammoRackSize(ammo) * ammoExplosionDamagePerShot(ammo) : 0;
+            const damage = ammoBinExplosionDamage(ammo, runtime.remainingAmmo(ammoId), ruleset);
             const first = explosion;
             const secondary = resolveExplosionPlan(entity, index, ruleset, {
                 ...runtime,
@@ -458,8 +453,7 @@ export function projectMekCriticalRollV2(
         equipment: criticalSlotLabel(entity, index, slot) ?? 'System',
         armoredAbsorption: !directHitApplied,
         explosiveSlot: slotExplosion !== null,
-        ...(explosion === undefined ? {} : { explosion }),
-        ...(pendingExplosion === undefined ? {} : { pendingExplosion }),
+        ...(explosion === undefined ? {} : delayed ? { pendingExplosion: explosion } : { explosion }),
         ...(hotLoadAmmoIds === undefined ? {} : { hotLoadAmmoIds }),
     });
 }
@@ -699,17 +693,16 @@ function slotAmmoExplosionSource(
         if (!(equipment instanceof AmmoEquipment)) return [];
         const ammo = runtime.ammoLoadout(componentId)?.equipment ?? equipment;
         const remaining = runtime.remainingAmmo(componentId);
-        const rawDamage = ammo.ammoType === 'COOLANT_POD'
-            ? (remaining > 0 ? (ruleset === 'core-2026' ? 2 : 10) : 0)
-            : ammo.isExplosive() ? remaining * ammoRackSize(ammo) * ammoExplosionDamagePerShot(ammo) : 0;
-        return rawDamage > 0 ? [{ name: ammo.name, rawDamage }] : [];
+        const rawDamage = ammoBinExplosionDamage(ammo, remaining, ruleset);
+        return rawDamage > 0 ? [{ name: ammo.name, rawDamage, shots: remaining }] : [];
     });
     if (bins.length === 0) return null;
-    return explosionSource(
-        [...new Set(bins.map(bin => bin.name))].join(' + '),
-        bins.reduce((total, bin) => total + bin.rawDamage, 0),
-        gameRulesFor(ruleset).getMekInternalExplosionPilotHits(),
-    );
+    return {
+        equipment: [...new Set(bins.map(bin => bin.name))].join(' + '),
+        rawDamage: bins.reduce((total, bin) => total + bin.rawDamage, 0),
+        pilotHits: gameRulesFor(ruleset).getMekInternalExplosionPilotHits(),
+        ...(bins.length === 1 ? { shots: bins[0]!.shots } : {}),
+    };
 }
 
 function delayedExplosionSource(
@@ -882,6 +875,7 @@ function resolveExplosionPlan(
     return Object.freeze({
         equipment: source.equipment,
         rawDamage: source.rawDamage,
+        ...(source.shots ? { shots: source.shots } : {}),
         pilotHits: source.pilotHits,
         locations: Object.freeze(locations),
         destroyComponentIds: Object.freeze([...(source.destroyComponentIds ?? [])]),
@@ -984,6 +978,12 @@ function explosionSource(equipment: string, rawDamage: number, pilotHits: number
 export function ammoRackSize(ammo: AmmoEquipment): number {
     if (ammo.hasFlag('F_CAP_MISSILE') || ammo.ammoType === 'SCREEN_LAUNCHER') return 1;
     return Math.max(0, ammo.rackSize);
+}
+
+export function ammoBinExplosionDamage(ammo: AmmoEquipment, shots: number, ruleset: CBTRuleset): number {
+    if (shots <= 0) return 0;
+    if (ammo.ammoType === 'COOLANT_POD') return ruleset === 'core-2026' ? 2 : 10;
+    return ammo.isExplosive() ? shots * ammoRackSize(ammo) * ammoExplosionDamagePerShot(ammo) : 0;
 }
 
 export function ammoExplosionDamagePerShot(ammo: AmmoEquipment): number {

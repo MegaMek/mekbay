@@ -227,7 +227,8 @@ describe('DirectNonMekAutomationService', () => {
         const accepted = await service.prepareCommand(force, runtime.instanceId, command);
         expect(accepted.command).toEqual({ ...command, applyExplosion: true });
         expect(resolveAutomation.calls.mostRecent().args[0]).toBe('internalExplosionsCheck');
-        expect(resolveAutomation.calls.mostRecent().args[1][0].delta).toBe(10);
+        expect(resolveAutomation.calls.mostRecent().args[1][0].effects[0]).toContain('10 base damage');
+        expect(resolveAutomation.calls.mostRecent().args[2].interactive).toBeTrue();
         resolveAutomation.and.resolveTo(null);
         expect((await service.prepareCommand(force, runtime.instanceId, command)).cancelled).toBeTrue();
         resolveAutomation.and.resolveTo(new Set());

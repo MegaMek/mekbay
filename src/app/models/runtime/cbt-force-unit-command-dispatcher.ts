@@ -373,11 +373,13 @@ export class CBTForceUnitCommandDispatcher {
                     interactive,
                     dispatch,
                 )) return false;
+                // The badge resolves work mid-phase, while a charged weapon can still discharge.
                 if (!await automation.resumePendingAutomation(
                     this.force,
                     instanceId,
                     dispatch,
                     interactive,
+                    !interactive,
                 )) return false;
                 return this.settleMekPhaseWork(
                     automation,
@@ -841,6 +843,7 @@ export class CBTForceUnitCommandDispatcher {
                     request.instanceId,
                     mekDispatch(request.instanceId),
                     false,
+                    true,
                 )) {
                     return this.failedPhasePreparationBatch(instanceIds, snapshots);
                 }

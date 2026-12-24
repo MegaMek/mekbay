@@ -4,16 +4,18 @@
 import { inject, Injectable } from '@angular/core';
 
 import type { AutomationReviewEvent } from '../models/automation-review.model';
+import { caseKindLabel } from '../models/case-equipment.model';
 import type { CBTForce } from '../models/cbt-force.model';
 import type { CBTForceUnitCommandDispatch } from '../models/cbt-force.types';
 import { hasMekRuntime, hasNonMekRuntime, type CBTNonMekUnitSnapshot } from '../models/cbt-unit-snapshot';
 import type { InternalBayLoad } from '../models/runtime/internal-bay-loads';
 import type { ComponentId, LocationId } from '../models/entity/entity-identifiers';
-import { asComponentId } from '../models/entity/entity-identifiers';
 import { supportVehicleBarRating } from '../models/entity/entities/support-vehicle';
 import type { VehicleMotiveType } from '../models/entity/types/motive';
 import { isAeroEntity, isCapitalAeroVessel, isProtoMekEntity, isVehicleEntity } from '../models/entity/utils/entity-type-guards';
-import { AmmoEquipment, WeaponEquipment } from '../models/equipment.model';
+import { AmmoEquipment, MiscEquipment, WeaponEquipment } from '../models/equipment.model';
+import { escalatingFailureCriticalExplosionDamage } from '../models/escalating-equipment.model';
+import { supportEquipmentExplosionDamage } from '../models/support-equipment.model';
 import {
     AERO_CRITICAL_LABELS,
     AERO_CRITICAL_TARGET,
@@ -48,10 +50,16 @@ import {
 import type { CBTRuntimeLocation, RuntimeStatePerspective } from '../models/runtime/cbt-unit-runtime';
 import { rollD6, roll2D6, twoD6Total } from '../models/runtime/mek-automation-rules';
 import { nonMekWeaponAttackGroups } from '../models/runtime/non-mek-weapon-attack-groups';
-import { nonMekHitDestroysComponent, vehicleExplosionProtection, vehicleInternalExplosionDamage } from '../models/runtime/non-mek-unit-instance';
 import {
-    ammoExplosionDamagePerShot,
-    ammoRackSize,
+    type ComponentDestructionCommand,
+    nonMekHitDestroysComponent,
+    vehicleExplosionProtection,
+    vehicleHotLoadBlasts,
+    vehicleInternalExplosionDamage,
+} from '../models/runtime/non-mek-unit-instance';
+import {
+    ammoBinExplosionDamage,
+    mekExplosionProtectionBadge,
     explosiveWeapon,
     resolveMekCriticalChance,
 } from '../models/runtime/mek-critical-hit-v2';
@@ -59,11 +67,12 @@ import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import { componentIdForMount } from '../models/runtime/unit-runtime-index';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { CBTAutomationService } from './cbt-automation.service';
+import { explosionBaseDamage, reviewInternalExplosion } from './internal-explosion-review';
 import { remainingInternalBayLoads } from '../models/runtime/internal-bay-loads';
 import { systemDamageStageCaption } from '../models/runtime/system-damage-presentation';
 import { CBTCrewHitAutomationService } from './cbt-crew-hit-automation.service';
 import { directAutomationSubject } from './direct-automation-subject';
-import type { NonMekDamageGroup, NonMekDamageGroupOutcome } from './direct-non-mek-automation.service';
+import type { NonMekDamageGroup, NonMekDamageGroupOutcome, PreparedDirectNonMekAutomationCommand } from './direct-non-mek-automation.service';
 import { OptionsService } from './options.service';
 
 type Target = 'committed' | 'pending';
@@ -265,12 +274,13 @@ export class NonMekCriticalAutomationService {
                     locationId: struck.id, amount: internal, target })).accepted;
             } };
         }
-        const vehicle = this.vehicleEffect(snapshot, location, effect, facts, target);
+        const vehicle = this.vehicleEffect(force, snapshot, location, effect, facts, target);
         return Object.freeze({ description, effects: vehicle.effects, apply: vehicle.apply });
     }
 
     /** The commands and consequences of one Vehicle Critical Hits Table result. */
     private vehicleEffect(
+        force: CBTForce,
         snapshot: CBTNonMekUnitSnapshot,
         location: CBTRuntimeLocation,
         effect: VehicleCriticalEffect,
@@ -317,17 +327,10 @@ export class NonMekCriticalAutomationService {
             case 'weapon-destroyed': {
                 const { choice, weapon } = chooseDestroyedWeapon(weapons.filter(weapon => weapon.status !== 'destroyed'))!;
                 const hit = weaponCriticalHit(snapshot, weapon, target);
-                const explosion = hit.destroyed && weapon.explosionDamage > 0
-                    ? this.explosion(snapshot, location, weapon.explosionDamage, facts, target)
-                    : null;
-                return Object.freeze({
-                    effects: Object.freeze([
-                        `1D6 ${choice}: the ${choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`,
-                        ...(explosion?.effects ?? []),
-                    ]),
-                    apply: async (dispatch: CBTForceUnitCommandDispatch) => await dispatchAll(dispatch, [hit.command])
-                        && (!explosion || await explosion.apply(dispatch)),
-                });
+                return {
+                    effects: [`1D6 ${choice}: the ${choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`],
+                    apply: dispatch => this.applyComponentHit(force, snapshot, hit.command, location.code, dispatch),
+                };
             }
             case 'stabilizer':
                 return commands([`Attacker movement modifier doubled for weapons in the ${location.code}`],
@@ -345,15 +348,13 @@ export class NonMekCriticalAutomationService {
             case 'fuel-tank':
                 return commands(['The fuel tank explodes and destroys the vehicle'], track('fuel-tank', 1));
             case 'ammunition': {
-                const bins = ammunition(snapshot, perspective);
-                const damage = bins.reduce((total, bin) => total + bin.damage, 0);
-                const explosion = this.explosion(snapshot, location, damage, facts, target);
-                return Object.freeze({
-                    effects: Object.freeze(['All ammunition explodes', ...explosion.effects]),
-                    apply: async (dispatch: CBTForceUnitCommandDispatch) => await dispatchAll(dispatch, bins.map(bin => ({
-                        type: 'set-component-status', componentId: bin.componentId, status: 'destroyed', target,
-                    }) as const)) && explosion.apply(dispatch),
-                });
+                const componentIds = ammunition(snapshot, perspective);
+                return {
+                    effects: ['All ammunition bins with shots remaining are lost'],
+                    apply: dispatch => this.applyComponentHit(force, snapshot, {
+                        type: 'set-component-statuses', componentIds, status: 'destroyed', target,
+                    }, location.code, dispatch),
+                };
             }
             case 'turret-jam':
                 return commands(['The turret is stuck in its current facing until the crew spends a Weapon Attack Phase, '
@@ -373,15 +374,132 @@ export class NonMekCriticalAutomationService {
         }
     }
 
+    /** A sheet hit uses the equipment's location. Table results supply the struck location or weapon arc. */
+    async prepareComponentHit(
+        force: CBTForce,
+        snapshot: CBTNonMekUnitSnapshot,
+        command: ComponentDestructionCommand,
+        struck?: string,
+    ): Promise<PreparedDirectNonMekAutomationCommand> {
+        if (command.applyExplosion !== undefined || (!isVehicleEntity(snapshot.entity) && !isAeroEntity(snapshot.entity))) {
+            return { command };
+        }
+        const target = command.target;
+        const perspective = perspectiveOf(target);
+        const ids = command.type === 'set-component-status' ? [command.componentId] : command.componentIds;
+        const hotLoads = vehicleHotLoadBlasts(snapshot, snapshot.state, () => snapshot.query, command);
+        const sources = ids.flatMap(id => {
+            const mount = snapshot.index.components.get(id)?.mount;
+            if (!mount || snapshot.query.componentStatus(id, perspective) === 'destroyed'
+                || (command.type === 'hit-components'
+                    && !nonMekHitDestroysComponent(snapshot.index, snapshot.state, snapshot.ruleset, id, perspective))) return [];
+            const equipment = mount.equipment;
+            // Only the vehicle table's Ammunition result supplies bins and a struck location (TW p. 194).
+            // Editing a bin is never a critical hit. Aerospace heat explosions have their own trigger.
+            const ammo = struck !== undefined && isVehicleEntity(snapshot.entity) && equipment instanceof AmmoEquipment
+                ? snapshot.query.ammoEquipment(id) : null;
+            const shots = ammo ? snapshot.query.remainingAmmo(id) : 0;
+            let damage = 0;
+            if (ammo) {
+                damage = ammoBinExplosionDamage(ammo, shots, snapshot.ruleset);
+            } else if (equipment instanceof WeaponEquipment && explosiveWeapon(equipment)) {
+                damage = gameRulesFor(snapshot.ruleset).getExplosiveWeaponDamage(equipment,
+                    typeof equipment.critSlots === 'number' ? equipment.critSlots : 0);
+            } else if (equipment instanceof MiscEquipment && equipment.isExplosive()) {
+                damage = supportEquipmentExplosionDamage(equipment) ?? escalatingFailureCriticalExplosionDamage(
+                    equipment, snapshot.state.components.get(id)?.escalatingFailure?.active === true) ?? 0;
+            }
+            return damage > 0 ? [{ name: ammo?.name ?? mount.displayName(), code: mount.location, damage, shots }] : [];
+        });
+        const source = sources[0];
+        if (!source && !hotLoads.length) return { command };
+        const mode = this.options.cbtAutomationMode('internalExplosionsCheck');
+        if (mode === 'no') {
+            return { command: { ...command, applyExplosion: false } };
+        }
+
+        // Closing cancels a sheet edit. A received attack keeps no owed hit, so closing would drop the rest of it.
+        const manual = struck === undefined;
+        const subject = directAutomationSubject(snapshot, this.options.options().displayUnitNameFormat);
+        const id = `explosion:${snapshot.instanceId}:${++this.reviews}`;
+        if (hotLoads.length) {
+            // The runtime applies these with the launcher hit, including the CASE-P roll.
+            const applyExplosion = await reviewInternalExplosion(this.automation, {
+                id, subject, event: 'Hot-loaded launcher explosion',
+                description: 'Each launcher explodes in its own location. Vehicles do not roll for a secondary ammo explosion.',
+                effects: hotLoads.map(blast => `${blast.name} · ${blast.location.code} · ${blast.damage} base damage`),
+            }, manual, manual);
+            return applyExplosion === null ? { command, cancelled: true } : { command: { ...command, applyExplosion } };
+        }
+        if (!source) return { command };
+        let explosion: CriticalEffect;
+        const arc = struck ?? source.code;
+        const damage = sources.reduce((sum, row) => sum + row.damage, 0);
+        if (isVehicleEntity(snapshot.entity)) {
+            const location = [...snapshot.index.locations.values()].find(row => row.code === arc && row.internalPoints > 0);
+            if (!location) return { command };
+            explosion = this.vehicleExplosion(snapshot, location, damage, target);
+        } else {
+            explosion = this.aeroExplosion(force, snapshot, arc, sources.map(row => row.damage), target);
+        }
+        const equipment = [...new Set(sources.map(row => row.name))].join(' + ');
+        const apply = await reviewInternalExplosion(this.automation, {
+            id, subject, event: `${equipment} · ${arc}`,
+            description: explosionBaseDamage(damage, sources.length === 1 ? source.shots : undefined),
+            effects: explosion.effects,
+        }, manual, manual);
+        if (apply === null) return { command, cancelled: true };
+        if (!apply) return { command };
+        if (manual || mode !== 'yes') return { command, explosion: explosion.apply };
+        return { command, explosion: async dispatch => {
+            if (!await explosion.apply(dispatch)) return false;
+            this.automationToasts.show(snapshot.instanceId, subject,
+                `${equipment} explosion · ${damage} base damage · ${explosion.effects.join(' · ')}`, 'error');
+            return true;
+        } };
+    }
+
+    private async applyComponentHit(
+        force: CBTForce, snapshot: CBTNonMekUnitSnapshot, command: ComponentDestructionCommand,
+        struck: string, dispatch: CBTForceUnitCommandDispatch,
+    ): Promise<boolean> {
+        const prepared = await this.prepareComponentHit(force, snapshot, command, struck);
+        if (prepared.cancelled) return false;
+        const result = await dispatch(prepared.command, false);
+        return result.accepted && (!result.changed || !prepared.explosion || prepared.explosion(dispatch));
+    }
+
+    /** Explosive weapons cost SI. Only aerospace fighters and small craft suffer feedback (TW pp. 41, 161, 240). */
+    private aeroExplosion(
+        force: CBTForce, snapshot: CBTNonMekUnitSnapshot, arc: string, damages: readonly number[], target: Target,
+    ): CriticalEffect {
+        const perspective = perspectiveOf(target);
+        const si = [...snapshot.index.locations.values()].find(candidate => candidate.code === 'SI');
+        if (!si) return { effects: [], apply: async () => true };
+        const protection = snapshot.entity.ammoCaseProtection(arc, mount =>
+            snapshot.query.componentStatus(componentIdForMount(mount), perspective) === 'available');
+        const damage = Math.min(damages.reduce((sum, raw) => sum + aeroExplosionStructuralIntegrityDamage(raw, protection), 0),
+            snapshot.query.remainingInternal(si.id, perspective));
+        const pilotHit = snapshot.entity.entityType === 'Aero' || snapshot.entity.entityType === 'SmallCraft';
+        return {
+            effects: [
+                `${damage} structural integrity damage` + (protection
+                    ? ` [${caseKindLabel(protection)}]` : ''),
+                ...(pilotHit ? ['1 pilot hit'] : []),
+            ],
+            apply: async dispatch => (!damage || (await dispatch({ type: 'damage-internal', locationId: si.id,
+                amount: damage, target }, false)).accepted) && (!pilotHit || this.applyPilotHits(force, snapshot.instanceId, 1, dispatch)),
+        };
+    }
+
     /**
      * Core resolves ammunition and component explosions in the struck location (pp. 96–97, 207).
      * Under TW vehicle CASE vents the blast into rear armor and stuns the crew (p. 194).
      */
-    private explosion(
+    private vehicleExplosion(
         snapshot: CBTNonMekUnitSnapshot,
         location: CBTRuntimeLocation,
         damage: number,
-        facts: VehicleCriticalFacts,
         target: Target,
     ): CriticalEffect {
         const perspective = perspectiveOf(target);
@@ -391,10 +509,10 @@ export class NonMekCriticalAutomationService {
         const rearFace = ventsRear ? [...snapshot.index.locations.values()].find(candidate => candidate.code === 'Rear')?.armorFaceIds[0]
             : undefined;
         if (rearFace !== undefined) {
-            const stun = applicableVehicleCriticalEffect('crew-stunned', facts);
+            const stun = applicableVehicleCriticalEffect('crew-stunned', vehicleCriticalFacts(snapshot, location, perspective));
             const armor = Math.min(damage, snapshot.query.remainingArmor(rearFace, perspective));
             return Object.freeze({
-                effects: Object.freeze([...ventResult, `CASE vents ${damage} damage into the rear armor`,
+                effects: Object.freeze([...ventResult, `CASE vents the blast · ${armor} rear armor damage`,
                     ...(stun ? [`The crew is ${stun === 'crew-killed' ? 'killed' : 'stunned'}`] : [])]),
                 apply: (dispatch: CBTForceUnitCommandDispatch) => dispatchAll(dispatch, [
                     ...(armor > 0 ? [{ type: 'damage-armor', faceId: rearFace, amount: armor, target } as const] : []),
@@ -404,7 +522,8 @@ export class NonMekCriticalAutomationService {
         }
         const blast = vehicleInternalExplosionDamage(snapshot.ruleset, snapshot.query, location, perspective, damage, protection);
         return Object.freeze({
-            effects: Object.freeze([...ventResult, `${blast.internalDamage} damage to the ${location.code} internal structure`,
+            effects: Object.freeze([...ventResult, ...(protection === 'none' ? [] : [mekExplosionProtectionBadge(protection)]),
+                `${blast.internalDamage} damage to the ${location.code} internal structure`,
                 ...(blast.armorDamage > 0 ? [`${blast.armorDamage} damage to the ${location.code} armor`] : [])]),
             apply: (dispatch: CBTForceUnitCommandDispatch) => dispatchAll(dispatch, [
                 ...(blast.internalDamage > 0 ? [
@@ -629,27 +748,11 @@ export class NonMekCriticalAutomationService {
                     : location.code;
                 const hit = chooseAeroWeaponHit(snapshot, arc, target);
                 if (!hit) return none([`No weapon in ${arc}: no effect`]);
-                // A destroyed weapon that can explode is an ammunition explosion where it is mounted (TW p.240): it
-                // costs structural integrity (TW p.161) and 1 pilot hit (TW p.41)
-                const si = hit.explosions.length > 0
-                    ? [...snapshot.index.locations.values()].find(candidate => candidate.code === 'SI')
-                    : undefined;
-                const protection = si && snapshot.entity.ammoCaseProtection(arc,
-                    mount => snapshot.query.componentStatus(asComponentId(mount.mountId), perspective) === 'available');
-                const siDamage = si === undefined ? 0 : Math.min(hit.explosions.reduce((sum, damage) =>
-                    sum + aeroExplosionStructuralIntegrityDamage(damage, protection ?? null), 0),
-                snapshot.query.remainingInternal(si.id, perspective));
-                return Object.freeze({
+                return {
                     description,
-                    effects: Object.freeze([
-                        `1D6 ${hit.choice}: the ${hit.choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`,
-                        ...(si === undefined ? [] : [`It explodes: ${siDamage} structural integrity damage, 1 pilot hit`]),
-                    ]),
-                    apply: async (dispatch: CBTForceUnitCommandDispatch) => await dispatchAll(dispatch, [
-                        hit.command,
-                        ...(si && siDamage > 0 ? [{ type: 'damage-internal', locationId: si.id, amount: siDamage, target } as const] : []),
-                    ]) && (si === undefined || await this.applyPilotHits(force, snapshot.instanceId, 1, dispatch)),
-                });
+                    effects: [`1D6 ${hit.choice}: the ${hit.choice <= 3 ? 'defender' : 'attacker'} chooses — ${hit.effect}`],
+                    apply: dispatch => this.applyComponentHit(force, snapshot, hit.command, arc, dispatch),
+                };
             }
             case 'bomb': {
                 const bomb = (snapshot.state.bombs ?? []).find(load => load.spent < load.count);
@@ -940,11 +1043,10 @@ function weaponCriticalHit(
     weapon: Readonly<{ componentId: ComponentId; name: string | undefined }>,
     target: Target,
     alreadyStruck = false,
-): Readonly<{ destroyed: boolean; effect: string; command: CBTUnitCommand }> {
+) {
     const destroyed = nonMekHitDestroysComponent(snapshot.index, snapshot.state, snapshot.ruleset,
         weapon.componentId, perspectiveOf(target), alreadyStruck ? 2 : 1);
     return Object.freeze({
-        destroyed,
         effect: destroyed ? `${weapon.name} is destroyed` : `${weapon.name} takes its first autocannon hit and keeps working`,
         command: { type: 'hit-components' as const, componentIds: [weapon.componentId], target },
     });
@@ -957,8 +1059,7 @@ function chooseAeroWeaponHit(snapshot: CBTNonMekUnitSnapshot, arc: string, targe
         const chosen = chooseDestroyedWeapon(intact);
         if (!chosen) return null;
         const hit = weaponCriticalHit(snapshot, chosen.weapon, target);
-        return { ...hit, choice: chosen.choice,
-            explosions: hit.destroyed && chosen.weapon.explosionDamage > 0 ? [chosen.weapon.explosionDamage] : [] };
+        return { ...hit, choice: chosen.choice };
     }
     const byId = new Map(intact.map(weapon => [weapon.componentId, weapon]));
     const chosen = chooseDestroyedWeapon(nonMekWeaponAttackGroups(snapshot.entity, snapshot.index, snapshot.state).flatMap(bay => {
@@ -971,12 +1072,10 @@ function chooseAeroWeaponHit(snapshot: CBTNonMekUnitSnapshot, arc: string, targe
         choice: chosen.choice,
         effect: `${arc} ${name} is destroyed`,
         command: { type: 'set-component-statuses', componentIds: members.map(member => member.componentId), status: 'destroyed', target } as const,
-        explosions: members.flatMap(member => member.explosionDamage > 0 ? [member.explosionDamage] : []),
     };
 }
 
 function locationWeapons(snapshot: CBTNonMekUnitSnapshot, code: string, perspective: RuntimeStatePerspective) {
-    const rules = gameRulesFor(snapshot.ruleset);
     return [...snapshot.index.components.values()].flatMap(component => {
         const equipment = component.mount.equipment;
         if (!(equipment instanceof WeaponEquipment) || !component.mount.getOccupiedLocations().includes(code)) return [];
@@ -985,25 +1084,15 @@ function locationWeapons(snapshot: CBTNonMekUnitSnapshot, code: string, perspect
             name: equipment.name,
             status: snapshot.query.componentStatus(component.id, perspective),
             bv: typeof equipment.bv === 'number' ? equipment.bv : 0,
-            // An explosive (X) weapon deals its ruleset's damage: Core 2 per slot it takes, on any unit (Core pp.96, 183)
-            explosionDamage: explosiveWeapon(equipment)
-                ? rules.getExplosiveWeaponDamage(equipment, typeof equipment.critSlots === 'number' ? equipment.critSlots : 0)
-                : 0,
         })];
     });
 }
 
-/** Every bin with shots left, and the damage it adds to a vehicle ammunition explosion. */
+/** TW p.194: all loaded bins are lost together. One-shot rounds belong to the weapon, never a bin. */
 function ammunition(snapshot: CBTNonMekUnitSnapshot, perspective: RuntimeStatePerspective) {
-    return [...snapshot.index.components.values()].flatMap(component => {
-        if (!(component.mount.equipment instanceof AmmoEquipment)
-            || snapshot.query.componentStatus(component.id, perspective) !== 'available') return [];
-        const shots = snapshot.query.remainingAmmo(component.id);
-        const ammo = snapshot.query.ammoEquipment(component.id);
-        if (shots <= 0) return [];
-        const damage = ammo?.isExplosive() ? shots * ammoRackSize(ammo) * ammoExplosionDamagePerShot(ammo) : 0;
-        return [Object.freeze({ componentId: component.id as ComponentId, damage })];
-    });
+    return [...snapshot.index.components.values()].flatMap(({ id, mount }) =>
+        mount.equipment instanceof AmmoEquipment && snapshot.query.componentStatus(id, perspective) === 'available'
+            && snapshot.query.remainingAmmo(id) > 0 ? [id] : []);
 }
 
 /** TW pp. 239–240 rounds up both the percentage and the loss from the cargo actually carried. */

@@ -14,14 +14,15 @@ import type { JumpShipEntity } from '../models/entity/entities/largecraft/jumpsh
 import type { LocationId } from '../models/entity/entity-identifiers';
 import {
     TestAeroSpaceFighterEntity, TestDropShipEntity, TestInfantryEntity, TestJumpShipEntity, TestProtoMekEntity,
-    TestSpaceStationEntity, TestSupportTankEntity, TestSupportVtolEntity, TestTankEntity, TestWarShipEntity,
+    TestConvFighterEntity, TestSmallCraftEntity, TestSpaceStationEntity, TestSupportTankEntity, TestSupportVtolEntity,
+    TestTankEntity, TestWarShipEntity,
 } from '../models/entity/testing/test-entities';
 import type { CBTForceMember } from '../models/force-member.model';
 import { attackDamagePreview, readAttackHitLocation } from '../models/runtime/attack-hit-location';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import { addTestEquipment, addTestEquipmentWithFlags } from '../models/entity/testing/test-mounted-equipment';
 import type { ArmorType } from '../models/entity/types';
-import { AmmoEquipment, ArmorEquipment, WeaponEquipment } from '../models/equipment.model';
+import { AmmoEquipment, ArmorEquipment, MiscEquipment, WeaponEquipment } from '../models/equipment.model';
 import { aeroCriticalType } from '../models/rules/aero-critical-rules';
 import { systemDamageId, workingBayDoors } from '../models/rules/system-damage-rules';
 import { restoreNonMekRuntimeForTest } from '../models/runtime/testing/unit-runtime-owner-fixture';
@@ -70,10 +71,14 @@ describe('NonMekCriticalAutomationService', () => {
         service = TestBed.inject(DirectNonMekAutomationService);
     });
 
+    const ammo = new AmmoEquipment({ id: 'Ammo_AC_5_Critical_Test', name: 'AC/5 Ammo', type: 'ammo',
+        stats: { explosive: true }, ammo: { type: 'AC', rackSize: 5, shots: 20, damagePerShot: 1 } });
+    const gauss = new WeaponEquipment({ id: 'Critical_Test_Gauss', name: 'Gauss Rifle', type: 'weapon',
+        flags: ['F_BALLISTIC', 'F_DIRECT_FIRE'], stats: { explosive: true, criticalSlots: 7 },
+        weapon: { ammoType: 'GAUSS', rackSize: 15, damage: '15', ranges: [7, 15, 22], explosionDamage: 20 } });
+
     function tank(withAmmo = false, withAutocannon = false, armorType?: ArmorType, ruleset: CBTRuleset = 'core-2026',
         caseFlag?: 'F_CASE' | 'F_CASE_P' | 'F_CASE_II', troopBay = false) {
-        const ammo = new AmmoEquipment({ id: 'Ammo_AC_5_Critical_Test', name: 'AC/5 Ammo', type: 'ammo',
-            stats: { explosive: true }, ammo: { type: 'AC', rackSize: 5, shots: 20, damagePerShot: 1 } });
         // Catalogued explosive with an explosion damage, as the shipped AC/5 is, though no autocannon explodes
         const autocannon = new WeaponEquipment({ id: 'Critical_Test_AC5', name: 'AC/5', type: 'weapon',
             flags: ['F_AC', 'F_BALLISTIC', 'F_DIRECT_FIRE'], stats: { explosive: true, criticalSlots: 4 },
@@ -143,9 +148,6 @@ describe('NonMekCriticalAutomationService', () => {
     /** A fighter with 20 points of nose armor (Damage Threshold 2) and SI 10, and a nose Gauss rifle if asked. */
     function fighter(withGauss = false, ruleset: CBTRuleset = 'core-2026', transport = false,
         passenger?: ReturnType<typeof createDirectMekRuntimeFixture> | ReturnType<typeof tank>) {
-        const gauss = new WeaponEquipment({ id: 'Critical_Test_Gauss', name: 'Gauss Rifle', type: 'weapon',
-            flags: ['F_BALLISTIC', 'F_DIRECT_FIRE'], stats: { explosive: true, criticalSlots: 7 },
-            weapon: { ammoType: 'GAUSS', rackSize: 15, damage: '15', ranges: [7, 15, 22], explosionDamage: 20 } });
         const registry = createTestEquipmentRegistry({ [gauss.id]: gauss });
         const entity = transport ? new TestDropShipEntity(registry) : new TestAeroSpaceFighterEntity(registry);
         entity.heatSinkType.set('Double');
@@ -174,7 +176,7 @@ describe('NonMekCriticalAutomationService', () => {
         const apply = (groups: readonly NonMekDamageGroup[], target: 'pending' | 'committed' = 'committed') =>
             service.applyWeaponHits(force, runtime.instanceId, groups, target, async (command: CBTUnitCommand) => runtime.dispatch(command));
         const hits = (id: ReturnType<typeof systemDamageId>) => runtime.snapshot().damageTracks.get(id)?.hits ?? 0;
-        return { entity, runtime, location, apply, hits, gaussId };
+        return { entity, runtime, force, location, apply, hits, gaussId };
     }
 
     function rolls(...dice: number[]): void {
@@ -450,6 +452,7 @@ describe('NonMekCriticalAutomationService', () => {
 
     it('explodes all ammunition into the struck location', async () => {
         const unit = tank(true);
+        const notice = spyOn(TestBed.inject(CBTAutomationToastService), 'show');
         // 11 on the rear column: Ammunition, 2 shots × 5 damage into the rear structure.
         rolls(5, 6);
         const rear = unit.location('Rear');
@@ -457,6 +460,105 @@ describe('NonMekCriticalAutomationService', () => {
         expect(await unit.apply([group(rear, 2, { effects: ['critical'] })])).toBeTrue();
         expect(unit.runtime.query().componentStatus(unit.ammoId!)).toBe('destroyed');
         expect(unit.runtime.query().remainingInternal(rear)).toBe(Math.max(0, before - 10));
+        expect(notice).toHaveBeenCalledWith(unit.runtime.instanceId, jasmine.any(String),
+            jasmine.stringMatching(/AC\/5 Ammo explosion · 10 base damage/), 'error');
+    });
+
+    it('reviews a manual extended fuel tank critical as a 20-point explosion', async () => {
+        const fuel = new MiscEquipment({ id: 'Test Fuel', name: 'Extended Fuel Tank', type: 'misc',
+            flags: ['F_FUEL'], stats: { explosive: true } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [fuel.id]: fuel }));
+        entity.setTonnage(50);
+        const componentId = componentIdForMount(addTestEquipment(entity, fuel, { location: 'Rear' }));
+        const { runtime, force } = criticalRuntime(entity, 'total-warfare');
+        const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.callThrough();
+        await service.prepareCommand(force, runtime.instanceId, {
+            type: 'set-component-status', componentId, status: 'destroyed', target: 'pending',
+        });
+        const [key, events, options] = resolve.calls.mostRecent().args;
+        expect(key).toBe('internalExplosionsCheck');
+        expect(options?.interactive).toBeTrue();
+        expect(events[0]!.description).toBe('20 base damage.');
+    });
+
+    it('resolves a vehicle Ammunition result once for all loaded bins at the struck location, excluding one-shots', async () => {
+        const single = new WeaponEquipment({ id: 'One-shot AC/5', name: 'One-shot AC/5', type: 'weapon',
+            flags: ['F_ONE_SHOT'], weapon: { ammoType: 'AC', rackSize: 5 } });
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [ammo.id]: ammo, [single.id]: single }));
+        entity.setTonnage(200);
+        entity.hasTurret.set(true);
+        entity.setArmorValue('Turret', 'front', 20);
+        const body = componentIdForMount(addTestEquipment(entity, ammo, { location: 'Body', shotsCount: 1 }));
+        const rear = componentIdForMount(addTestEquipment(entity, ammo, { location: 'Rear', shotsCount: 2 }));
+        const weapon = componentIdForMount(addTestEquipment(entity, single, { location: 'Front' }));
+        const { runtime, location, apply } = criticalRuntime(entity, 'total-warfare');
+        const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.callThrough();
+        const turret = location('Turret');
+        rolls(5, 6);
+        expect(await apply([group(turret, 1, { effects: ['critical'] })], 'pending')).toBeTrue();
+        const reviews = resolve.calls.allArgs().filter(([key]) => key === 'internalExplosionsCheck');
+        expect(reviews.length).toBe(1);
+        expect(reviews[0]![1][0]!.description).toContain('15 base damage');
+        expect(runtime.query().componentStatus(body, 'preview')).toBe('destroyed');
+        expect(runtime.query().componentStatus(rear, 'preview')).toBe('destroyed');
+        expect(runtime.query().componentStatus(weapon, 'preview')).toBe('available');
+        expect(runtime.query().remainingAmmo(weapon)).toBe(1);
+        expect(runtime.query().remainingInternal(turret, 'preview')).toBe(5);
+        expect(runtime.query().remainingInternal(location('Rear'), 'preview')).toBe(20);
+        expect(runtime.query().remainingInternal(turret, 'committed')).toBe(20);
+    });
+
+    for (const Unit of [TestTankEntity, TestAeroSpaceFighterEntity]) {
+        it(`does not turn a ${Unit.name} bin edit into an ammunition critical`, async () => {
+            const entity = new Unit(createTestEquipmentRegistry({ [ammo.id]: ammo }));
+            const componentId = componentIdForMount(addTestEquipment(entity, ammo, {
+                location: Unit === TestTankEntity ? 'Rear' : 'Nose', shotsCount: 5,
+            }));
+            const { runtime, force } = criticalRuntime(entity, 'total-warfare');
+            const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve');
+            const command = { type: 'hit-components', componentIds: [componentId], target: 'pending' } as const;
+            expect(await service.prepareCommand(force, runtime.instanceId, command)).toEqual({ command });
+            expect(resolve).not.toHaveBeenCalled();
+        });
+    }
+
+    it('reviews a manual vehicle Gauss hit under Auto and damages its mount without destroying other ammunition', async () => {
+        const entity = new TestTankEntity(createTestEquipmentRegistry({ [ammo.id]: ammo, [gauss.id]: gauss }));
+        entity.setTonnage(200);
+        const bin = componentIdForMount(addTestEquipment(entity, ammo, { location: 'Body', shotsCount: 2 }));
+        const weapon = componentIdForMount(addTestEquipment(entity, gauss, { location: 'Front' }));
+        const { runtime, force, location } = criticalRuntime(entity, 'total-warfare');
+        const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.callThrough();
+        const before = force.getUnitSnapshot(runtime.instanceId)!;
+        const prepared = await service.prepareCommand(force, runtime.instanceId, {
+            type: 'hit-components', componentIds: [weapon], target: 'pending',
+        });
+        const [key, events, options] = resolve.calls.mostRecent().args;
+        expect(key).toBe('internalExplosionsCheck');
+        expect(options?.interactive).toBeTrue();
+        expect(events[0]!.description).toContain('20 base damage');
+        const result = runtime.dispatch(prepared.command);
+        expect(await service.afterCommand(force, runtime.instanceId, before, prepared, result,
+            async command => runtime.dispatch(command))).toBeTrue();
+        expect(runtime.query().remainingInternal(location('Front'), 'preview')).toBe(0);
+        expect(runtime.query().remainingInternal(location('Rear'), 'preview')).toBe(20);
+        expect(runtime.query().componentStatus(bin, 'preview')).toBe('available');
+    });
+
+    it('lets combat mark ammunition destroyed without applying the explosion or forcing an interactive review', async () => {
+        const unit = tank(true);
+        const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.callFake(async (key, events) =>
+            new Set(key === 'internalExplosionsCheck' ? [] : events.map(event => event.id)));
+        const rear = unit.location('Rear');
+        const before = unit.runtime.query().remainingInternal(rear);
+        rolls(5, 6);
+        expect(await unit.apply([group(rear, 2, { effects: ['critical'] })])).toBeTrue();
+        expect(resolve.calls.allArgs().map(args => args[0])).toEqual(['criticalHitChanceCheck', 'internalExplosionsCheck']);
+        expect(resolve.calls.mostRecent().args[2]?.interactive).toBeUndefined();
+        // Closing would drop the rest of the attack, which keeps no owed hit to come back to.
+        expect(resolve.calls.mostRecent().args[2]?.allowCancel).toBeFalse();
+        expect(unit.runtime.query().componentStatus(unit.ammoId!)).toBe('destroyed');
+        expect(unit.runtime.query().remainingInternal(rear)).toBe(before);
     });
 
     it('applies the Core explosion caps to turret structure and armor, including a CASE-P vent roll', async () => {
@@ -605,6 +707,54 @@ describe('NonMekCriticalAutomationService', () => {
         rolls(4, 4, 1, 6, 6);
         expect(await unit.apply([group(unit.location('Torso'), 1)])).toBeTrue();
         expect(unit.runtime.query().componentStatus(unit.laserId)).toBe('destroyed');
+    });
+
+    for (const [Unit, feedback] of [
+        [TestAeroSpaceFighterEntity, true], [TestSmallCraftEntity, true],
+        [TestConvFighterEntity, false], [TestDropShipEntity, false],
+    ] as const) {
+        it(`applies explosive weapon SI damage ${feedback ? 'with' : 'without'} feedback for ${Unit.name}`, async () => {
+            const entity = new Unit(createTestEquipmentRegistry({ [gauss.id]: gauss }));
+            entity.structuralIntegrity.set(10);
+            const gaussId = componentIdForMount(addTestEquipment(entity, gauss, { location: 'Nose' }));
+            const { runtime, force, location } = criticalRuntime(entity, 'total-warfare');
+            const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.callThrough();
+            const before = force.getUnitSnapshot(runtime.instanceId)!;
+            const prepared = await service.prepareCommand(force, runtime.instanceId, {
+                type: 'hit-components', componentIds: [gaussId], target: 'committed',
+            });
+            const effects = resolve.calls.mostRecent().args[1][0]!.effects!;
+            expect(effects).toContain('2 structural integrity damage');
+            expect(effects.includes('1 pilot hit')).toBe(feedback);
+            const result = runtime.dispatch(prepared.command);
+            rolls(6, 6);
+            expect(await service.afterCommand(force, runtime.instanceId, before, prepared, result,
+                async command => runtime.dispatch(command))).toBeTrue();
+            expect(runtime.query().remainingInternal(location('SI'))).toBe(8);
+            expect(runtime.query().crewState(runtime.getCrewAssignment().positions[0]!.positionId).wounds).toBe(feedback ? 1 : 0);
+        });
+    }
+
+    it('cancels a manual aerospace Gauss hit before any changes and skips just the explosion on Skip', async () => {
+        const { force, runtime, gaussId, location } = fighter(true);
+        const resolve = spyOn(TestBed.inject(CBTAutomationService), 'resolve').and.resolveTo(null);
+        const command = { type: 'hit-components', componentIds: [gaussId!], target: 'committed' } as const;
+        const before = force.getUnitSnapshot(runtime.instanceId)!;
+        const si = location('SI');
+        const remaining = runtime.query().remainingInternal(si);
+        expect((await service.prepareCommand(force, runtime.instanceId, command)).cancelled).toBeTrue();
+        expect(resolve.calls.mostRecent().args[2]?.interactive).toBeTrue();
+        expect(resolve.calls.mostRecent().args[2]?.allowCancel).toBeTrue();
+        expect(resolve.calls.mostRecent().args[1][0]!.effects).toEqual(['1 structural integrity damage', '1 pilot hit']);
+        expect(runtime.query().componentStatus(gaussId!)).toBe('available');
+        resolve.and.resolveTo(new Set());
+        const prepared = await service.prepareCommand(force, runtime.instanceId, command);
+        const result = runtime.dispatch(prepared.command);
+        expect(await service.afterCommand(force, runtime.instanceId, before, prepared, result,
+            async edit => runtime.dispatch(edit))).toBeTrue();
+        expect(runtime.query().componentStatus(gaussId!)).toBe('destroyed');
+        expect(runtime.query().remainingInternal(si)).toBe(remaining);
+        expect(runtime.query().crewState(runtime.getCrewAssignment().positions[0]!.positionId).wounds).toBe(0);
     });
 
     it('applies an exploding aerospace weapon as an ammunition explosion of its location', async () => {

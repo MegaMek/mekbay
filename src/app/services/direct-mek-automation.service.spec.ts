@@ -1,8 +1,7 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { createComponent, EnvironmentInjector, Injector } from '@angular/core';
-import { DIALOG_DATA, DialogRef } from '@angular/cdk/dialog';
+import { Injector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { of } from 'rxjs';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
@@ -22,10 +21,11 @@ import { createMekUnit, restoreMekUnit } from '../models/runtime/cbt-mek-unit';
 import { decodeForceFromStorage, encodeForceForStorage } from '../models/runtime/force-storage-codec';
 import { forceWithUnit, personnelForUnits } from '../models/runtime/testing/force-with-unit';
 import type { AutomationCheck } from '../models/automation-check.model';
-import type { AutomationReviewEvent } from '../models/automation-review.model';
+import type { AutomationReviewDialogData, AutomationReviewEvent } from '../models/automation-review.model';
 import type { SerializedCBTUnitV2 } from '../models/runtime/persistence-v2';
 import { CBTForceUnitCommandDispatcher } from '../models/runtime/cbt-force-unit-command-dispatcher';
 import { diceForSlotIndex } from '../models/runtime/mek-critical-hit-v2';
+import { PPC_CAPACITOR_CHARGING_STATE } from '../models/runtime/component-ppc-capacitor';
 import { MEK_TORSO_CRIPPLING_RULE_CHECK_KEY } from '../models/runtime/mek-destruction-state-v2';
 import { mekLocationId } from '../models/entity/mek-entity-conventions';
 import { parseMtf } from '../models/entity/parsers/mtf-parser';
@@ -47,8 +47,8 @@ createDirectTripodRuntimeFixture,
 type DirectMekRuntimeFixture,
 } from '../models/runtime/testing/direct-mek-runtime-fixture';
 import { MekCriticalChanceDialogComponent } from '../components/page-viewer/mek-critical-chance-dialog.component';
-import { MekCriticalRollDialogComponent } from '../components/page-viewer/mek-critical-roll-dialog.component';
-import type { MekCriticalSlotRollDialogData } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
+import { MekCriticalSlotRollDialogComponent, type MekCriticalSlotRollDialogData } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
+import { AutomationReviewDialogComponent } from '../components/automation-review-dialog/automation-review-dialog.component';
 import { CBTAutomationCheckService,resolveAutomationChecksAutomatically } from './cbt-automation-check.service';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { CBTAutomationService } from './cbt-automation.service';
@@ -154,12 +154,50 @@ describe('DirectMekAutomationService', () => {
         expect(prepared.command).toEqual(jasmine.objectContaining({
             hotLoadExplosion: { dice: [1, 1], ammoComponentId: ammoId }, applyExplosion: true,
         }));
-        expect(resolveAutomation.calls.mostRecent().args[1][0].description)
-            .toBe('Apply 130 points of internal explosion damage. Hot-load check: 1 + 1.');
+        const review = resolveAutomation.calls.mostRecent().args[1][0];
+        expect(review.description).toContain('130 base damage.');
+        expect(review.description).toContain('Hot-load check: 1 + 1.');
         expect((await harness.dispatch(prepared.command)).changed).toBeTrue();
         expect(fixture.instance.query().componentStatus(launcher)).toBe('destroyed');
         expect(fixture.instance.query().componentStatus(ammoId)).toBe('destroyed');
     });
+    }
+
+    for (const accept of [true, false]) {
+        it(`reviews a charged PPC hit once and ${accept ? 'waits for phase end' : 'prevents a skipped blast at phase end'}`, async () => {
+            const h = createHarness();
+            const { instance, index, equipmentComponent } = h.fixture;
+            const weaponId = equipmentComponent('Test PPC').id;
+            const capacitorId = equipmentComponent('Test PPC Capacitor').id;
+            const slot = [...index.slots.values()].find(s => s.componentIds.includes(weaponId))!;
+            expect(instance.dispatch({ type: 'set-ppc-capacitor-charge', weaponId, capacitorId,
+                state: PPC_CAPACITOR_CHARGING_STATE }).changed).toBeTrue();
+            instance.dispatch({ type: 'end-turn', policy: 'automatic' });
+            const internal = () => instance.query().remainingInternal(slot.locationId, 'preview');
+            const before = internal();
+            if (!accept) resolveAutomation.and.resolveTo(new Set());
+            await gameDispatcher(h).dispatch(h.instanceId, { type: 'hit-critical', slotId: slot.id, hits: 1, target: 'pending' });
+            expect(resolveAutomation).toHaveBeenCalledTimes(1);
+            expect(resolveAutomation.calls.mostRecent().args[1][0].description).toContain('at phase end');
+            expect(instance.query().criticalHits(slot.id, 'preview')).toBe(1);
+            expect(internal()).toBe(before);
+            automationModes['pilotSkillCheck'] = 'no';
+            // 3 + 3: the pilot stays awake and the damaged location takes no critical hit.
+            spyOn(Math, 'random').and.returnValue(0.4);
+            expect((await gameDispatcher(h).dispatch(h.instanceId, { type: 'end-phase' })).accepted).toBeTrue();
+            expect(internal() < before).toBe(accept);
+            // The blast owes the same consciousness roll and critical check as any other explosion (Core p. 97).
+            const pilot = instance.query().crewAssignment().positions[0]!.positionId;
+            expect(instance.query().crewState(pilot).wounds).toBe(accept ? 1 : 0);
+            expect(resolveChecksAutomation.calls.allArgs().filter(([key, checks]) =>
+                key === 'pilotHitsAndConsciousnessCheck' && checks.length > 0).length).toBe(accept ? 1 : 0);
+            const damaged = [...index.locations.values()].filter(location =>
+                instance.query().remainingInternal(location.id) < location.internalPoints).map(location => location.id);
+            const checked = resolveAutomation.calls.allArgs().filter(([key]) => key === 'criticalHitChanceCheck')
+                .map(([, events]) => damaged.find(id => events[0].id.endsWith(id)));
+            expect(checked.sort()).toEqual(damaged.sort());
+            expect(instance.query().turnState().pendingCriticalEvents).toBeUndefined();
+        });
     }
 
     it('rolls the prototype CASE vent check into the reviewed explosion (IO:AE p. 65)', async () => {
@@ -1712,7 +1750,6 @@ describe('DirectMekAutomationService', () => {
             type: 'apply-mek-critical-roll',
             applyExplosion: true,
             applyPilotHits: false,
-            settlePendingExplosion: true,
         }));
 
         const pilotId = [...harness.fixture.index.crewPositions.keys()][0]!;
@@ -3823,16 +3860,10 @@ describe('DirectMekAutomationService', () => {
                     });
                     const dispatcher = gameDispatcher(h);
                     if (standalone) {
-                        h.force.dispatchUnitCommand = (id, cmd, context) => dispatcher.dispatch(id, cmd, context);
-                        const dialog = createComponent(MekCriticalRollDialogComponent, { environmentInjector: TestBed.inject(EnvironmentInjector),
-                            elementInjector: Injector.create({ providers: [
-                                { provide: DIALOG_DATA, useValue: { member: { id: h.instanceId, force: h.force }, locationId: ltId, target: 'pending' } },
-                                { provide: DialogRef, useValue: { close() {} } },
-                            ] }) });
-                        try {
-                            await dialog.instance.onFinished({ results: [1, 4] });
-                            expect(dialog.instance.outcome()).toBeNull();
-                        } finally { dialog.destroy(); }
+                        await dispatcher.dispatch(h.instanceId, {
+                            type: 'queue-mek-critical-hits', eventId: 'standalone', count: 1, locationId: ltId, target: 'pending',
+                            selection: { roll: [1, 4], rolledSlotId: bin.id },
+                        });
                     } else {
                         h.fixture.instance.dispatch({ type: 'replace-turn-state', turn: { ...h.fixture.instance.query().turnState(),
                             pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'owed', locationId: ltId, target: 'pending',
@@ -4177,33 +4208,27 @@ describe('DirectMekAutomationService', () => {
                     force.dispatchUnitCommand = (id, command, context) => game.dispatch(id, command, context);
                     if (manual) automationModes['criticalHitChanceCheck'] = 'no';
                     const random = spyOn(Math, 'random').and.callThrough();
-                    const dialog = manual ? createComponent(MekCriticalRollDialogComponent, {
-                        environmentInjector: TestBed.inject(EnvironmentInjector),
-                        elementInjector: Injector.create({ providers: [
-                            { provide: DIALOG_DATA, useValue: { member: { id: instanceId, force }, locationId: arm,
-                                target, destructionCheck: true } },
-                            { provide: DialogRef, useValue: { close: () => undefined } },
-                        ] }),
-                    }) : undefined;
-                    try {
-                        for (const [i, roll] of rolls.entries()) {
-                            if (dialog) {
-                                await dialog.instance.onFinished({ results: roll });
-                            } else {
-                                const choices = instance.query().mekCriticalRollProfile(arm, target, true).validRolls;
-                                const choice = choices.findIndex(dice => dice[0] === 1 && dice[1] === roll[1]);
-                                expect(choice).toBeGreaterThanOrEqual(0);
-                                random.and.returnValue((choice + 0.5) / choices.length);
-                                instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(),
-                                    pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'arm-' + i, locationId: arm, target,
-                                        locationDestroyed: true, remainingHits: 1, caseIIDiscards: [false] }] } });
-                                expect(await service.resumePendingAutomation(force, instanceId, dispatch)).toBeTrue();
-                            }
-                            const query = instance.query();
-                            expect([query.criticalHits(shoulder, 'preview'), query.criticalHits(gauss, 'preview'),
-                                query.crewState(pilot).wounds]).toEqual(expected[i]!);
+                    for (const [i, roll] of rolls.entries()) {
+                        if (manual) {
+                            createDialog.and.returnValue({ closed: of(roll) });
+                            await game.dispatch(instanceId, {
+                                type: 'queue-mek-critical-hits', eventId: 'arm-' + i, count: 1, locationId: arm,
+                                target, destructionCheck: true,
+                            });
+                        } else {
+                            const choices = instance.query().mekCriticalRollProfile(arm, target, true).validRolls;
+                            const choice = choices.findIndex(dice => dice[0] === 1 && dice[1] === roll[1]);
+                            expect(choice).toBeGreaterThanOrEqual(0);
+                            random.and.returnValue((choice + 0.5) / choices.length);
+                            instance.dispatch({ type: 'replace-turn-state', turn: { ...instance.query().turnState(),
+                                pendingCriticalEvents: [{ type: 'critical-hit', eventId: 'arm-' + i, locationId: arm, target,
+                                    locationDestroyed: true, remainingHits: 1, caseIIDiscards: [false] }] } });
+                            expect(await service.resumePendingAutomation(force, instanceId, dispatch)).toBeTrue();
                         }
-                    } finally { dialog?.destroy(); }
+                        const query = instance.query();
+                        expect([query.criticalHits(shoulder, 'preview'), query.criticalHits(gauss, 'preview'),
+                            query.crewState(pilot).wounds]).toEqual(expected[i]!);
+                    }
                 });
             }
 
@@ -4305,6 +4330,157 @@ describe('DirectMekAutomationService', () => {
         expect([...fixture.index.slots.values()].map(slot =>
             fixture.instance.query().criticalHits(slot.id, 'committed')))
             .toEqual(criticalHitsBefore);
+    });
+});
+
+describe('King Crab KGC-000 internal explosions through the force dispatcher', () => {
+    const uuid = asUnitUuid('019f583e-c59c-7b4a-a4ac-9c196644ccb4');
+    const rt = mekLocationId('RT')!;
+    let entity: ReturnType<typeof parseMtf>;
+    let explosions: 'ask' | 'yes' | 'no';
+    let chances: 'ask' | 'yes' | 'no';
+    let decision: 'accept' | 'skip' | 'cancel';
+    let reviews: AutomationReviewDialogData[];
+    let picks: MekCriticalSlotRollDialogData[];
+
+    beforeAll(async () => {
+        const [mtf, equipment] = await Promise.all([
+            fetch(`/online-assets/generated/units/${uuid}.mtf`).then(response => response.text()),
+            fetch('/online-assets/static/equipment.json').then(response => response.json()),
+        ]);
+        entity = parseMtf(mtf, new ParseContext('King Crab KGC-000.mtf', buildEquipmentRegistry(equipment)));
+    });
+
+    beforeEach(() => {
+        explosions = 'yes';
+        chances = 'no';
+        decision = 'accept';
+        reviews = [];
+        picks = [];
+        const createDialog = (component: unknown, { data }: { data: unknown }) => {
+            if (component === MekCriticalChanceDialogComponent) {
+                return { closed: of(picks.length ? { kind: 'none' } : { kind: 'critical-hits', count: 1 }) };
+            }
+            if (component === MekCriticalSlotRollDialogComponent) {
+                const picker = data as MekCriticalSlotRollDialogData;
+                picks.push(picker);
+                return { closed: of(picker.slots[4]!.option!.dice) };
+            }
+            expect(component).toBe(AutomationReviewDialogComponent);
+            const review = data as AutomationReviewDialogData;
+            reviews.push(review);
+            return { closed: of(decision === 'cancel' ? undefined
+                : { acceptedEventIds: decision === 'accept' ? [review.events[0]!.id] : [] }) };
+        };
+        TestBed.configureTestingModule({ providers: [
+            { provide: OptionsService, useValue: {
+                options: () => ({ trackPhaseAndTurn: true, CBTOptionalRules: {} }),
+                cbtAutomationMode: (key: string) => key === 'internalExplosionsCheck' ? explosions
+                    : key === 'criticalHitChanceCheck' ? chances : 'no',
+            } },
+            { provide: DialogsService, useValue: { createDialog } },
+            { provide: CBTAutomationToastService, useValue: { show: jasmine.createSpy() } },
+        ] });
+    });
+
+    async function kingCrab() {
+        const instanceId = 'king-crab';
+        const unit = await createMekUnit({ uuid, instanceId }, entity, uuid, {
+            profileId: 'pristine', deployment: { id: 'default' }, scenario: { id: 'megamek', ruleset: 'core-2026' },
+        });
+        const index = unit.getIndex();
+        const game = gameDispatcher(createHarnessForFixture({ entity, index, instance: unit, identity: uuid }, 'core-2026', instanceId));
+        const bin = [...index.slots.values()].find(slot => slot.locationId === rt && slot.slotIndex === 4)!;
+        const rear = [...index.armorFaces.values()].find(face => face.locationId === rt && face.face === 'rear')!;
+        const pilot = unit.query().crewAssignment().positions[0]!.positionId;
+        const state = () => [unit.query().criticalHits(bin.id, 'preview'), unit.query().remainingInternal(rt, 'preview'),
+            unit.query().remainingArmor(rear.id, 'preview'), unit.query().crewState(pilot).wounds];
+        const mark = (target: 'pending' | 'committed' = 'pending') => game.dispatch(instanceId,
+            { type: 'hit-critical', slotId: bin.id, hits: 1, target });
+        return { unit, game, bin, mark, state, instanceId };
+    }
+
+    for (const mode of ['ask', 'yes'] as const) {
+        it(`asks before a manual hit in ${mode}, showing the base damage, CASE vent and pilot injury`, async () => {
+            explosions = mode;
+            const h = await kingCrab();
+            await h.mark(mode === 'ask' ? 'committed' : 'pending');
+            expect(reviews.length).toBe(1);
+            expect(reviews[0]!.message).toContain('Skip marks only the hit');
+            const event = reviews[0]!.events[0]!;
+            expect(event.event).toContain('AC/20 Ammo · Right Torso');
+            expect(event.description).toContain('5 shots × 20 damage = 100 base damage');
+            expect(event.description).toContain('Caps internal damage at 10');
+            expect(event.effects).toEqual(['Right Torso · [CASE] · 10 internal · 10 rear armor', 'MechWarrior feedback · 1 hit']);
+            expect(h.state()).toEqual([1, 11, 2, 1]);
+        });
+
+        it(`resolves a received weapon hit once with Internal Explosions on ${mode}`, async () => {
+            explosions = mode;
+            chances = 'ask';
+            const h = await kingCrab();
+            expect(await h.game.applyWeaponHits(h.instanceId, { family: 'mek', groups: [{
+                location: 'RT', rear: false, damage: 1, arc: 'front',
+                throughArmorCritical: true, source: { kind: 'weapon', types: [] },
+            }] }, 'pending')).toBeTrue();
+            expect(picks.length).toBe(1);
+            expect(reviews.length).toBe(mode === 'ask' ? 1 : 0);
+            expect(h.state()).toEqual([1, 11, 2, 1]);
+            expect(h.unit.query().turnState().pendingCriticalEvents).toBeUndefined();
+            expect(h.unit.query().turnState().weaponAttack).toBeUndefined();
+        });
+    }
+
+    it('can roll, select and detonate the bin during fully automatic combat', async () => {
+        const h = await kingCrab();
+        chances = 'yes';
+        // An 8 owes one hit. The last of the five eligible slots is the ammo. No secondary critical.
+        spyOn(Math, 'random').and.returnValues(d6Random(4), d6Random(4), 0.99, 0, 0, 0);
+        expect(await h.game.applyWeaponHits(h.instanceId, { family: 'mek', groups: [{
+            location: 'RT', rear: false, damage: 1, arc: 'front',
+            throughArmorCritical: true, source: { kind: 'weapon', types: [] },
+        }] }, 'pending')).toBeTrue();
+        expect(picks).toEqual([]);
+        expect(reviews).toEqual([]);
+        expect(h.state()).toEqual([1, 11, 2, 1]);
+        expect(TestBed.inject(CBTAutomationToastService).show).toHaveBeenCalledWith(h.instanceId, jasmine.any(String),
+            jasmine.stringMatching(/AC\/20 Ammo explosion · 100 base damage.*10 internal · 10 rear armor/), 'error');
+    });
+
+    it('keeps only the hit on Skip or No, leaves Cancel unchanged and ignores an empty bin', async () => {
+        const h = await kingCrab();
+        decision = 'cancel';
+        await h.mark();
+        expect(h.state()).toEqual([0, 21, 12, 0]);
+        decision = 'skip';
+        await h.mark();
+        expect(h.state()).toEqual([1, 21, 12, 0]);
+        const repair = () => h.game.dispatch(h.instanceId, { type: 'repair-critical', slotId: h.bin.id, hits: 1, target: 'pending' });
+        await repair();
+        decision = 'accept';
+        explosions = 'no';
+        await h.mark();
+        expect(h.state()).toEqual([1, 21, 12, 0]);
+        await repair();
+        explosions = 'yes';
+        await h.game.dispatch(h.instanceId, { type: 'spend-ammo', componentId: h.bin.componentIds[0]!, amount: 5 });
+        await h.mark();
+        expect(h.state()).toEqual([1, 21, 12, 0]);
+        expect(reviews.length).toBe(2);
+    });
+
+    it('asks under Auto for a manually selected Critical Roll or Critical Chance hit', async () => {
+        for (const standalone of [true, false]) {
+            const h = await kingCrab();
+            await h.game.dispatch(h.instanceId, {
+                type: 'queue-mek-critical-hits', eventId: 'sheet', locationId: rt, target: 'pending', count: 1,
+                ...(standalone && { selection: { roll: [1, 5], rolledSlotId: h.bin.id } }),
+            });
+            expect(h.state()).toEqual([1, 11, 2, 1]);
+        }
+        expect(reviews.length).toBe(2);
+        expect(picks.length).toBe(1);
+        expect(picks[0]!.slots[4]!.option?.explosive).toBeTrue();
     });
 });
 

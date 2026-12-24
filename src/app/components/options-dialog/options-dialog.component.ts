@@ -159,7 +159,7 @@ const CBT_AUTOMATION_OPTIONS: readonly CBTAutomationOptionDefinition[] = [
     {
         key: 'internalExplosionsCheck',
         label: 'Internal explosions',
-        description: 'Resolve effects caused by explosive equipment and ammunition.',
+        description: 'Resolve explosions from ammunition and equipment. Manual critical hits ask for confirmation on both Ask and Auto.',
     },
     {
         key: 'criticalHitChanceCheck',

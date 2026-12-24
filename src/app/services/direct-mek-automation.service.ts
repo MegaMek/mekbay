@@ -9,7 +9,8 @@ type MekCriticalChanceDialogData,
 } from '../components/page-viewer/mek-critical-chance-dialog.component';
 import {
 MekCriticalSlotRollDialogComponent,
-type MekCriticalSlotRollDialogData,
+criticalHitEffects,
+mekCriticalSlotRollDialogData,
 type MekCriticalSlotRollDialogResult,
 } from '../components/page-viewer/mek-critical-slot-roll-dialog.component';
 import type { MekDamageGroup, MekPendingWeaponAttack, MekWeaponHit } from '../models/runtime/mek-weapon-damage';
@@ -53,6 +54,8 @@ mekCriticalHitApplies,
 type MekCriticalChanceModifier,
 type MekCriticalChanceResult,
 type MekCriticalRollPlanV2,
+type MekEquipmentExplosionPlanV2,
+mekExplosionProtectionBadge,
 type MekInstalledExplosionProtection,
 } from '../models/runtime/mek-critical-hit-v2';
 import {
@@ -105,6 +108,7 @@ resolveAutomationChecksAutomatically,
 } from './cbt-automation-check.service';
 import { CBTAutomationToastService } from './cbt-automation-toast.service';
 import { CBTAutomationService } from './cbt-automation.service';
+import { explosionBaseDamage, reviewInternalExplosion } from './internal-explosion-review';
 import {
 CBTCrewHitAutomationService,
 type PreparedCrewRecovery,
@@ -381,57 +385,50 @@ export class DirectMekAutomationService {
                 ? Object.freeze({ command, cancelled: true })
                 : Object.freeze({ command, pilotCheckFall: fall });
         }
-        if (command.type === 'hit-critical' && command.hits === 1) {
-            const slot = snapshot.index.slots.get(command.slotId);
-            if (slot) {
-                const results = diceForSlotIndex(snapshot.index.locations.get(slot.locationId)!.code, slot.slotIndex);
-                const plan = snapshot.query.mekCriticalRoll(slot.locationId, results, command.target);
-                if (plan.kind === 'applied' && plan.slotId === slot.id && plan.hotLoadAmmoIds !== undefined) {
-                    return this.prepareCommand(force, instanceId, {
-                        type: 'apply-mek-critical-roll', locationId: slot.locationId, results, target: command.target,
-                    });
-                }
+        const slot = command.type === 'hit-critical' && command.hits === 1
+            ? snapshot.index.slots.get(command.slotId) : undefined;
+        const roll: CBTUnitCommand = slot && command.type === 'hit-critical'
+            ? {
+                type: 'apply-mek-critical-roll' as const,
+                locationId: slot.locationId,
+                results: diceForSlotIndex(snapshot.index.locations.get(slot.locationId)!.code, slot.slotIndex),
+                target: command.target,
             }
-        }
-        if (command.type !== 'apply-mek-critical-roll') {
-            return Object.freeze({ command });
-        }
+            : command;
+        if (roll.type !== 'apply-mek-critical-roll') return { command };
 
-        const { plan, hotLoadExplosion, prototypeCaseRoll } = rolledExplosionPlan(snapshot, command);
-        if (plan.kind !== 'applied' || (!plan.explosion && !plan.pendingExplosion)) {
-            return Object.freeze({ command });
-        }
-        const rawDamage = plan.explosion?.rawDamage ?? plan.pendingExplosion?.rawDamage ?? 0;
+        const { plan, hotLoadExplosion, prototypeCaseRoll } = rolledExplosionPlan(snapshot, roll);
+        // A sheet edit must never land on a different slot through critical transfer.
+        if (plan.kind !== 'applied' || (slot && plan.slotId !== slot.id)) return { command };
+        const explosion = plan.explosion ?? plan.pendingExplosion;
+        if (!explosion) return { command };
+
+        const pending = snapshot.state.turn.pendingCriticalEvents?.[0];
+        const manual = !!slot || (pending?.type === 'critical-hit' && pending.manual === true
+            && pending.eventId === roll.pendingHit?.eventId);
         const reviewId = uuidv4();
-        const event: AutomationReviewEvent = Object.freeze({
+        const location = getMekLocationLabel(plan.targetLocationCode) ?? plan.targetLocationCode;
+        const event: AutomationReviewEvent = {
             id: `explosion:${reviewId}`,
             subject: this.subject(snapshot),
-            event: `${plan.equipment} Explosion`,
-            description: `Apply ${rawDamage} points of internal explosion damage.`
+            event: `${explosion.equipment} · ${location}`,
+            description: mekExplosionDescription(snapshot, explosion)
                 + (hotLoadExplosion ? ` Hot-load check: ${hotLoadExplosion.dice.join(' + ')}.` : '')
-                + prototypeCaseDescription(prototypeCaseRoll),
-            delta: rawDamage,
-            effects: Object.freeze(plan.explosion?.locations.map(location =>
-                `${getMekLocationLabel(location.locationCode) ?? location.locationCode}: `
-                + `${location.internalDamage} internal, ${location.armorDamage} armor`) ?? []),
-        });
-        const explosionAccepted = await this.automation.resolve(
-            'internalExplosionsCheck',
-            [event],
-            { title: 'Review Internal Explosion', allowCancel: true },
-        );
-        if (explosionAccepted === null) {
+                + prototypeCaseDescription(prototypeCaseRoll)
+                + (plan.pendingExplosion ? ' Resolves at phase end only if the weapon is still charged.' : ''),
+            effects: mekExplosionEffects(explosion),
+        };
+        const applyExplosion = await reviewInternalExplosion(this.automation, event, manual);
+        if (applyExplosion === null) {
             return Object.freeze({ command, cancelled: true });
         }
-        const applyExplosion = explosionAccepted.has(event.id);
         return Object.freeze({
             command: {
-                ...command,
+                ...roll,
                 applyExplosion,
-                ...(applyExplosion ? { explosionFollowUp: { eventId: reviewId,
+                ...(applyExplosion && plan.explosion ? { explosionFollowUp: { eventId: reviewId,
                     checkCriticals: this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no' } } : {}),
                 applyPilotHits: false,
-                settlePendingExplosion: true,
                 ...(hotLoadExplosion === undefined ? {} : { hotLoadExplosion }),
                 ...(prototypeCaseRoll === undefined ? {} : { prototypeCaseRoll }),
             },
@@ -1019,8 +1016,16 @@ export class DirectMekAutomationService {
         instanceId: string,
         dispatch: CBTForceUnitCommandDispatch,
         interactive = true,
+        phaseEnd = false,
     ): Promise<boolean> {
-        return this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive);
+        while (true) {
+            if (!await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive)) return false;
+            if (!phaseEnd) return true;
+            // A weapon hit while charged explodes only now (Core pp. 185, 188). Its follow-ups can hit another one.
+            const exploded = await dispatch({ type: 'explode-mek-charged-weapon', eventId: uuidv4(),
+                checkCriticals: this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no' }, false);
+            if (!exploded.accepted || !exploded.changed) return exploded.accepted;
+        }
     }
 
     /** Resumes durable fall consequences before lower-priority badge work. */
@@ -1218,57 +1223,14 @@ export class DirectMekAutomationService {
         if (rollProfile.validRolls.length === 0) {
             return this.consumePendingCriticalHit(force, instanceId, pending, dispatch);
         }
-        const rollDice = () => rollMekCriticalSlot(rollProfile.validRolls);
         const slotRoll = (dice: readonly number[]) =>
             snapshot!.query.mekCriticalRoll(pending.locationId, dice, pending.target, { destructionCheck: pending.locationDestroyed });
         let results = pending.roll;
         const playerRolls = pending.manual || (!results && this.options.cbtAutomationMode('criticalHitChanceCheck') === 'ask');
         if (playerRolls && !results) {
-            // The player rolls or picks the slot and applies it from the dialog, so no review follows.
-            const targetCode = snapshot.index.locations.get(rollProfile.targetLocationId)!.code;
-            const source = getMekLocationLabel(rollProfile.sourceLocationCode) ?? rollProfile.sourceLocationCode;
-            const target = getMekLocationLabel(targetCode) ?? targetCode;
             const ref = this.dialogs.createDialog<MekCriticalSlotRollDialogResult | undefined>(
                 MekCriticalSlotRollDialogComponent,
-                {
-                    data: {
-                        subject: this.subject(snapshot),
-                        ...(queuePosition ? { queuePosition } : {}),
-                        locationLabel: rollProfile.sourceLocationId === rollProfile.targetLocationId
-                            ? target : `${source} → ${target}`,
-                        remainingHits: pending.remainingHits,
-                        locationDestroyed: pending.locationDestroyed ?? false,
-                        explosionProtection: rollProfile.explosionProtection,
-                        explosionProtectionNote: rollProfile.explosionProtectionNote,
-                        diceCount: rollProfile.diceCount,
-                        slots: Array.from({ length: rollProfile.diceCount * 6 }, (_, slotIndex) => {
-                            const dice = diceForSlotIndex(targetCode, slotIndex);
-                            const plan = slotRoll(dice);
-                            return plan.kind === 'applied'
-                                ? {
-                                    option: {
-                                        dice,
-                                        label: plan.equipment,
-                                        explosive: plan.explosiveSlot,
-                                    },
-                                    destroyed: false,
-                                }
-                                : { destroyed: plan.kind === 'not-applied' && plan.reason === 'already-damaged' };
-                        }),
-                        roll: rollDice,
-                        describe: dice => {
-                            const plan = slotRoll(dice);
-                            if (plan.kind !== 'applied') return null;
-                            const applies = mekCriticalHitApplies(plan, pending.locationDestroyed);
-                            return {
-                                applies,
-                                slotNumber: plan.slotNumber,
-                                lines: [`Slot ${plan.slotNumber}: ${plan.equipment}`,
-                                    ...(applies ? criticalHitEffects(plan) : ['This critical hit is discarded.'])],
-                            };
-                        },
-                    } satisfies MekCriticalSlotRollDialogData,
-                },
+                { data: mekCriticalSlotRollDialogData(snapshot, rollProfile, this.subject(snapshot), pending, queuePosition) },
             );
             const rolled = await firstValueFrom(ref.closed);
             // Closing keeps the unrolled hit on the unit badge.
@@ -1276,7 +1238,7 @@ export class DirectMekAutomationService {
             if (rolled === 'discard') return this.consumePendingCriticalHit(force, instanceId, pending, dispatch);
             results = rolled;
         } else if (!results) {
-            results = rollDice();
+            results = rollMekCriticalSlot(rollProfile.validRolls);
         }
         const chosen = slotRoll(results);
         if (!pending.roll && chosen.kind === 'applied') {
@@ -1339,6 +1301,14 @@ export class DirectMekAutomationService {
         }
         const result = await dispatch({ ...command, hotLoadExplosion: explosion.hotLoadExplosion,
             prototypeCaseRoll: explosion.prototypeCaseRoll }, true);
+        if (result.accepted && result.changed && !pending.manual && explosion.plan.kind === 'applied'
+            && this.options.cbtAutomationMode('internalExplosionsCheck') === 'yes') {
+            const blast = explosion.plan.explosion ?? explosion.plan.pendingExplosion;
+            if (blast) {
+                const outcome = explosion.plan.pendingExplosion ? 'pending until phase end' : mekExplosionEffects(blast).join(' · ');
+                this.toast(snapshot, `${blast.equipment} explosion · ${blast.rawDamage} base damage · ${outcome}`, 'error');
+            }
+        }
         return result.accepted && result.changed;
     }
 
@@ -2563,7 +2533,6 @@ export class DirectMekAutomationService {
                 ...(pilotHits ? { consciousness: { completedStages: pilotHits,
                     failed: resolvedCrew.filter(row => row.unconscious).map(row => row.id as CrewPositionId).sort() } } : {}) },
             applyPilotHits: false,
-            settlePendingExplosion: true,
             ...(prototypeCaseRoll === undefined ? {} : { prototypeCaseRoll }),
         }, false);
         const owed = this.snapshot(force, instanceId)?.state.turn.pendingCriticalEvents?.[0];
@@ -2632,18 +2601,36 @@ export class DirectMekAutomationService {
 
 const DESTROYED_LOCATION_CRITICAL_NOTE = 'Only explosive hits take effect in a destroyed location.';
 
-function criticalHitEffects(plan: Extract<MekCriticalRollPlanV2, { readonly kind: 'applied' }>): readonly string[] {
-    return Object.freeze([
-        plan.armoredAbsorption
-            ? 'Component armor absorbs the critical hit'
-            : 'Critical slot is destroyed',
-        plan.explosion
-            ? `${plan.explosion.equipment} explodes for ${plan.explosion.rawDamage} damage`
-            : undefined,
-        plan.pendingExplosion
-            ? `${plan.pendingExplosion.equipment} explosion is pending until phase end`
-            : undefined,
-    ].filter((effect): effect is string => effect !== undefined));
+function mekExplosionDescription(snapshot: MekSnapshot, explosion: MekEquipmentExplosionPlanV2): string {
+    const { shots, rawDamage, locations } = explosion;
+    const base = explosionBaseDamage(rawDamage, shots);
+    const protection = locations[0]?.protection;
+    if (protection && protection !== 'none') {
+        return `${base} ${mekExplosionProtectionBadge(protection)} ${gameRulesFor(snapshot.ruleset).getMekExplosionProtectionNote(protection)}`;
+    }
+    return base + (locations.length > 1 ? ' Excess damage transfers inward, bypassing armor.' : '')
+        + (snapshot.ruleset === 'core-2026' && rawDamage > 20
+            ? ' Each explosion is capped at 20 internal damage. Excess damage vents through armor if the last location survives.'
+            : '');
+}
+
+function mekExplosionEffects(explosion: MekEquipmentExplosionPlanV2): string[] {
+    const effects = explosion.locations.map(row => {
+        const parts = [getMekLocationLabel(row.locationCode) ?? row.locationCode];
+        if (row.protection !== 'none') parts.push(mekExplosionProtectionBadge(row.protection));
+        if (row.internalDamage) parts.push(`${row.internalDamage} internal`);
+        if (row.armorDamage) parts.push(`${row.armorDamage} ${row.armorRear ? 'rear ' : ''}armor`);
+        if (!row.internalDamage && !row.armorDamage) parts.push('No damage');
+        return parts.join(' · ');
+    });
+    if (explosion.pilotHits) {
+        effects.push(`MechWarrior feedback · ${explosion.pilotHits} hit${explosion.pilotHits === 1 ? '' : 's'}`);
+    }
+    const critical = explosion.automaticCritical;
+    if (critical) {
+        effects.push(`Automatic critical · ${critical.equipment} · ${getMekLocationLabel(critical.locationCode) ?? critical.locationCode} slot ${critical.slotNumber}`);
+    }
+    return effects;
 }
 
 /** The dice as rolled: `2 + 4 = 6`, modified `2 + 4 − 1 = 5`; one unmodified die stands alone. */

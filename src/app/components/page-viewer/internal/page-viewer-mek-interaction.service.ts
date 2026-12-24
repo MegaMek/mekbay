@@ -41,11 +41,13 @@ import { rollD6 } from '../../../models/runtime/mek-automation-rules';
 import { rollFloatingMekHitLocation } from '../../../models/runtime/attack-hit-location';
 import { mekUnitHeight, mekUnitWaterState } from '../../../models/runtime/mek-targeting-rules';
 import { isUnitBuildingLevel, resolveUnitBuildingCoverState } from '../../../models/unit-cover.model';
-import type {
-MekCriticalChanceResult,
-MekCriticalMutationTarget,
+import {
+mekCriticalHitApplies,
+type MekCriticalChanceResult,
+type MekCriticalMutationTarget,
 } from '../../../models/runtime/mek-critical-hit-v2';
 import { DialogsService } from '../../../services/dialogs.service';
+import { directAutomationSubject } from '../../../services/direct-automation-subject';
 import { OptionsService } from '../../../services/options.service';
 import { ToastService } from '../../../services/toast.service';
 import { recordSheetAmmoName } from '../../../utils/record-sheet-ammo.util';
@@ -57,9 +59,10 @@ MekCriticalChanceDialogComponent,
 type MekCriticalChanceDialogData,
 } from '../mek-critical-chance-dialog.component';
 import {
-MekCriticalRollDialogComponent,
-type MekCriticalRollDialogData,
-} from '../mek-critical-roll-dialog.component';
+MekCriticalSlotRollDialogComponent,
+mekCriticalSlotRollDialogData,
+type MekCriticalSlotRollDialogResult,
+} from '../mek-critical-slot-roll-dialog.component';
 import {
 recordSheetCommand,
 namedDamagePicker,
@@ -763,14 +766,29 @@ export class PageViewerMekInteractionService {
         const target = this.criticalMutationTarget();
         const unit = this.currentMekUnit(member, context);
         if (!unit || !hasMekRuntime(unit)) return;
-        this.dialogs.createDialog(MekCriticalRollDialogComponent, {
-            data: {
-                member,
-                locationId,
-                context,
-                target,
-                destructionCheck: unit.query.remainingInternal(locationId, target === 'pending' ? 'preview' : 'committed') === 0,
-            } satisfies MekCriticalRollDialogData,
+        const destructionCheck = unit.query.remainingInternal(locationId, target === 'pending' ? 'preview' : 'committed') === 0;
+        const profile = unit.query.mekCriticalRollProfile(locationId, target, destructionCheck);
+        if (!profile.validRolls.length) {
+            this.toast.showToast(destructionCheck ? 'No explosive critical slots remain in this location.'
+                : 'No valid critical slots remain in this location.', 'info');
+            return;
+        }
+        const subject = directAutomationSubject(unit, this.options.options().displayUnitNameFormat);
+        const ref = this.dialogs.createDialog<MekCriticalSlotRollDialogResult | undefined>(MekCriticalSlotRollDialogComponent, {
+            data: mekCriticalSlotRollDialogData(unit, profile, subject, {
+                target, remainingHits: 1, ...(destructionCheck && { locationDestroyed: true }),
+            }),
+        });
+        ref.closed.subscribe(roll => {
+            if (!roll || roll === 'discard' || !this.currentMekUnit(member, context)) return;
+            const plan = unit.query.mekCriticalRoll(locationId, roll, target, { destructionCheck });
+            if (plan.kind !== 'applied' || !mekCriticalHitApplies(plan, destructionCheck)) return;
+            // Only a confirmed standalone roll is owed if the subsequent explosion review is closed.
+            void this.dispatchCommand(member, {
+                type: 'queue-mek-critical-hits', eventId: uuidv4(), locationId, target, count: 1,
+                selection: { roll, rolledSlotId: plan.slotId },
+                ...(destructionCheck && { destructionCheck: true }),
+            }, context);
         });
     }
 
