@@ -13,7 +13,7 @@
             </button>
         </div>
     }
-    <div dialog-body class="dialog-body" [class.card-zoomed]="activeTab() === 'Card' && cardTabRef()?.isZoomPanActive()" swipe [direction]="'horizontal'" [shouldBlockSwipe]="shouldBlockSwipe"
+    <div dialog-body class="dialog-body" [class.pans-sideways]="tabPansSideways()" swipe [direction]="'horizontal'" [shouldBlockSwipe]="shouldBlockSwipe"
         (swipestart)="onSwipeStart()" (swipemove)="onSwipeMove($event)" (swipeend)="onSwipeEnd($event)">
 
         <!-- Swipe animation container -->

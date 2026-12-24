@@ -22,19 +22,22 @@ import { OptionsService } from '../../services/options.service';
 import { TaggingService } from '../../services/tagging.service';
 import { ToastService } from '../../services/toast.service';
 import { UnitDetailsSummaryService } from '../../services/unit-details-summary.service';
+import { UnitAvailabilitySourceService } from '../../services/unit-availability-source.service';
 import { UrlService } from '../../services/url.service';
 import { createEmptyUnit } from '../../testing/unit-test-helpers';
 import { BaseDialogComponent } from '../base-dialog/base-dialog.component';
 import { UnitCardExpandedComponent } from '../unit-card-expanded/unit-card-expanded.component';
 import { UnitDetailsFooterComponent } from '../unit-details-footer/unit-details-footer.component';
+import { UnitDetailsFactionTabComponent } from './tabs/unit-details-factions-tab.component';
 import { UnitDetailsVariantsTabComponent } from './tabs/unit-details-variants-tab.component';
 import { UnitDetailsDialogComponent, type UnitDetailsDialogData } from './unit-details-dialog.component';
 
-describe('UnitDetailsDialogComponent variant selection', () => {
+describe('UnitDetailsDialogComponent', () => {
     const mek = createDirectMekRuntimeFixture();
     const original = createEmptyUnit({ uuid: mek.identity, model: 'DF-1' });
     const variant = createEmptyUnit({ model: 'DF-2' });
     const changeVariant = jasmine.createSpy('changeVariant');
+    const options = signal({ factionAvailabilityViewMode: 'list' });
 
     beforeEach(() => {
         changeVariant.calls.reset();
@@ -49,17 +52,18 @@ describe('UnitDetailsDialogComponent variant selection', () => {
             { provide: KeyboardShortcutService, useValue: { register: () => {} } },
             { provide: FloatingOverlayService, useValue: { hide: () => {} } },
             { provide: LayoutService, useValue: { windowWidth: () => 1000, windowHeight: () => 800 } },
-            { provide: OptionsService, useValue: { options: signal({}) } },
+            { provide: OptionsService, useValue: { options } },
             { provide: ToastService, useValue: { showToast: () => {} } },
             { provide: TaggingService, useValue: {} },
             { provide: AsAbilityLookupService, useValue: {} },
             { provide: CustomUnitsService, useValue: {} },
+            { provide: UnitAvailabilitySourceService, useValue: {} },
         ] }).overrideComponent(UnitDetailsDialogComponent, { set: {
-            imports: [BaseDialogComponent, UnitDetailsVariantsTabComponent, UnitDetailsFooterComponent],
+            imports: [BaseDialogComponent, UnitDetailsFactionTabComponent, UnitDetailsVariantsTabComponent, UnitDetailsFooterComponent],
             schemas: [NO_ERRORS_SCHEMA],
         } }).overrideComponent(UnitCardExpandedComponent, { set: {
             imports: [], template: '<button (click)="onCardClick()">View variant</button>',
-        } });
+        } }).overrideComponent(UnitDetailsFactionTabComponent, { set: { imports: [], template: '' } });
     });
 
     async function openVariant(owned: boolean) {
@@ -106,5 +110,23 @@ describe('UnitDetailsDialogComponent variant selection', () => {
         expect(change.disabled).toBeTrue();
         change.click();
         expect(changeVariant).not.toHaveBeenCalled();
+    });
+
+    it('swipes between units on the faction list but leaves sideways drags to the faction grid', () => {
+        const ref = TestBed.inject(Dialog).open(UnitDetailsDialogComponent, {
+            data: { unitList: [original, variant], unitIndex: 0, hideAddButton: true } satisfies UnitDetailsDialogData,
+        });
+        const component = ref.componentInstance!;
+        const body = () => ref.overlayRef.overlayElement.querySelector('.dialog-body')!;
+        component.activeTab.set('Factions');
+        TestBed.tick();
+        expect(component.shouldBlockSwipe()).toBeFalse();
+        expect(body()).not.toHaveClass('pans-sideways');
+
+        options.set({ factionAvailabilityViewMode: 'grid' });
+        TestBed.tick();
+        expect(component.shouldBlockSwipe()).toBeTrue();
+        expect(body()).toHaveClass('pans-sideways');
+        ref.close();
     });
 });

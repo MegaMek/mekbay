@@ -114,6 +114,10 @@ export class UnitDetailsDialogComponent {
     baseDialogRef = viewChild('baseDialog', { read: ElementRef });
     sheetTabRef = viewChild<UnitDetailsSheetTabComponent>(UnitDetailsSheetTabComponent);
     cardTabRef = viewChild(UnitDetailsCardTabComponent);
+    factionsTabRef = viewChild(UnitDetailsFactionTabComponent);
+    /** The zoomed card and the faction grid scroll sideways themselves. */
+    tabPansSideways = computed(() => (this.activeTab() === 'Card' && !!this.cardTabRef()?.isZoomPanActive())
+        || (this.activeTab() === 'Factions' && this.factionsTabRef()?.selectedView() === 'grid'));
     currentPanelRef = viewChild<ElementRef<HTMLElement>>('currentPanel');
     incomingPanelRef = viewChild<ElementRef<HTMLElement>>('incomingPanel');
     shareButtonInActions = computed(() => this.layoutService.windowWidth() > 600);
@@ -658,14 +662,11 @@ export class UnitDetailsDialogComponent {
     }
 
     public shouldBlockSwipe = (): boolean => {
-        // The faction matrix owns horizontal gestures for column scrolling.
-        if (this.activeTab() === 'Factions') return true;
-
         // Don't block if already swiping - only block before swipe starts
         if (this.isSwiping()) return false;
 
         if (this.activeTab() === 'Sheet' && this.isSheetSwipeBlocked()) return true;
-        if (this.activeTab() === 'Card' && this.cardTabRef()?.isZoomPanActive()) return true;
+        if (this.tabPansSideways()) return true;
 
         // Block if animation is in progress
         if (this.isSwipeAnimating()) return true;
