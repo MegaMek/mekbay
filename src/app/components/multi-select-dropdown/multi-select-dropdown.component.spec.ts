@@ -260,6 +260,27 @@ describe('MultiSelectDropdownComponent', () => {
         expect(emittedSelection).toEqual([]);
     });
 
+    it('hands focus back to its field after a single-select pick only when the host asks for it', () => {
+        for (const restoreFocus of [true, false]) {
+            const fixture = TestBed.createComponent(MultiSelectDropdownComponent);
+            fixture.componentRef.setInput('multiselect', false);
+            fixture.componentRef.setInput('restoreFocus', restoreFocus);
+            fixture.componentRef.setInput('options', createOptions(3));
+            fixture.detectChanges();
+
+            const displayArea = fixture.nativeElement.querySelector('.display-area') as HTMLElement;
+            displayArea.click();
+            fixture.detectChanges();
+            // The list holds focus, as after a mouse press on one of its options.
+            (overlayContainerElement.querySelector('.options-list') as HTMLElement).focus();
+            (overlayContainerElement.querySelector('.option-item') as HTMLElement).click();
+            fixture.detectChanges();
+
+            expect(document.activeElement === displayArea).toBe(restoreFocus);
+            fixture.destroy();
+        }
+    });
+
     it('can restrict multistate toggles to selected and unselected only', () => {
         const fixture = TestBed.createComponent(MultiSelectDropdownComponent);
         let emittedSelection: unknown;

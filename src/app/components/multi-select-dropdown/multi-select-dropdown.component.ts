@@ -110,6 +110,11 @@ export class MultiSelectDropdownComponent {
     stateCycle = input<readonly SelectableMultiState[]>(['or', 'and', 'not']);
     countable = input<boolean>(false);
     keepUnavailableVisible = input<boolean>(false);
+    /**
+     * Focus goes back to the field when a choice, a clear or Escape removes the control that held it, as a native
+     * select keeps it. Off where the keys should return to the page: the search's arrow keys walk its results.
+     */
+    restoreFocus = input<boolean>(false);
     semanticOnly = input<boolean>(false);
     displayText = input<string | undefined>();  // Text to display instead of pills when in semantic-only mode (fallback)
     displayItems = input<{ text: string; state: 'or' | 'and' | 'not' }[] | undefined>();  // Structured display items with state
@@ -604,6 +609,12 @@ export class MultiSelectDropdownComponent {
         this.resetOverlayState();
     }
 
+    private restoreTriggerFocus() {
+        if (this.restoreFocus()) {
+            this.displayAreaEl()?.nativeElement.focus({ preventScroll: true });
+        }
+    }
+
     private focusFilterInput() {
         const inputEl = this.filterInput()?.nativeElement;
         if (inputEl) {
@@ -863,6 +874,7 @@ export class MultiSelectDropdownComponent {
                 event.preventDefault();
                 event.stopPropagation();
                 this.closeDropdown();
+                this.restoreTriggerFocus();
                 break;
         }
     }
@@ -899,6 +911,7 @@ export class MultiSelectDropdownComponent {
                 event.preventDefault();
                 event.stopPropagation();
                 this.closeDropdown();
+                this.restoreTriggerFocus();
                 break;
         }
     }
@@ -1272,11 +1285,13 @@ export class MultiSelectDropdownComponent {
         if (!this.multiselect()) {
             this.selectionChange.emit([optionName]);
             this.closeDropdown();
+            this.restoreTriggerFocus();
         }
     }
 
     removeOption(option: string, event: MouseEvent) {
         event.stopPropagation();
+        this.restoreTriggerFocus();
         if (this.multistate()) {
             const sel = this.selected();
             const currentSelection: MultiStateSelection = (sel && !Array.isArray(sel)) ? { ...sel } : {};
