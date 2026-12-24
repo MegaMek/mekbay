@@ -415,7 +415,9 @@ export class DirectMekAutomationService {
             description: mekExplosionDescription(snapshot, explosion)
                 + (hotLoadExplosion ? ` Hot-load check: ${hotLoadExplosion.dice.join(' + ')}.` : '')
                 + prototypeCaseDescription(prototypeCaseRoll)
-                + (plan.pendingExplosion ? ' Resolves at phase end only if the weapon is still charged.' : ''),
+                + (plan.pendingExplosion ? ' Resolves at phase end only if the weapon is still charged.' : '')
+                + (plan.pendingExplosion?.prototypeCaseRoll === null
+                    ? ' CASE-P is checked then and fails on 1 or 2; the damage shown assumes it vents.' : ''),
             effects: mekExplosionEffects(explosion),
         };
         const applyExplosion = await reviewInternalExplosion(this.automation, event, manual);
@@ -1022,9 +1024,17 @@ export class DirectMekAutomationService {
             if (!await this.resumePendingCriticalEvents(force, instanceId, dispatch, interactive)) return false;
             if (!phaseEnd) return true;
             // A weapon hit while charged explodes only now (Core pp. 185, 188). Its follow-ups can hit another one.
-            const exploded = await dispatch({ type: 'explode-mek-charged-weapon', eventId: uuidv4(),
+            const snapshot = this.snapshot(force, instanceId);
+            const explosion = snapshot?.query.mekChargedExplosion();
+            if (!snapshot || !explosion) return true;
+            const prototypeCaseRoll = explosion.prototypeCaseRoll === null ? rollD6() : undefined;
+            const exploded = await dispatch({ type: 'explode-mek-charged-weapon', eventId: uuidv4(), prototypeCaseRoll,
                 checkCriticals: this.options.cbtAutomationMode('criticalHitChanceCheck') !== 'no' }, false);
             if (!exploded.accepted || !exploded.changed) return exploded.accepted;
+            if (prototypeCaseRoll !== undefined) {
+                this.toast(snapshot, `${explosion.equipment} explosion.${prototypeCaseDescription(prototypeCaseRoll)}`,
+                    prototypeCaseFails(prototypeCaseRoll) ? 'error' : 'info');
+            }
         }
     }
 

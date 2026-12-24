@@ -465,6 +465,7 @@ export function projectPendingMekCriticalExplosionV2(
     ruleset: CBTRuleset,
     runtime: MekCriticalRuntimeViewV2,
     excludedKeys: ReadonlySet<string>,
+    prototypeCaseRoll?: number,
 ): MekPendingCriticalExplosionV2 | null {
     const slots = [...index.slots.values()].sort((left, right) =>
         left.locationId.localeCompare(right.locationId) || left.slotIndex - right.slotIndex);
@@ -485,6 +486,7 @@ export function projectPendingMekCriticalExplosionV2(
                 'pending',
                 candidate.source,
                 slot,
+                prototypeCaseRoll,
             ),
         });
     }

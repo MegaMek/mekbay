@@ -163,16 +163,21 @@ describe('DirectMekAutomationService', () => {
     });
     }
 
+    /** Charges the PPC's capacitor and returns the slot whose critical hit sets it off. */
+    const chargePpc = ({ fixture: { instance, index, equipmentComponent } }: ReturnType<typeof createHarness>) => {
+        const weaponId = equipmentComponent('Test PPC').id;
+        const capacitorId = equipmentComponent('Test PPC Capacitor').id;
+        expect(instance.dispatch({ type: 'set-ppc-capacitor-charge', weaponId, capacitorId,
+            state: PPC_CAPACITOR_CHARGING_STATE }).changed).toBeTrue();
+        instance.dispatch({ type: 'end-turn', policy: 'automatic' });
+        return [...index.slots.values()].find(s => s.componentIds.includes(weaponId))!;
+    };
+
     for (const accept of [true, false]) {
         it(`reviews a charged PPC hit once and ${accept ? 'waits for phase end' : 'prevents a skipped blast at phase end'}`, async () => {
             const h = createHarness();
-            const { instance, index, equipmentComponent } = h.fixture;
-            const weaponId = equipmentComponent('Test PPC').id;
-            const capacitorId = equipmentComponent('Test PPC Capacitor').id;
-            const slot = [...index.slots.values()].find(s => s.componentIds.includes(weaponId))!;
-            expect(instance.dispatch({ type: 'set-ppc-capacitor-charge', weaponId, capacitorId,
-                state: PPC_CAPACITOR_CHARGING_STATE }).changed).toBeTrue();
-            instance.dispatch({ type: 'end-turn', policy: 'automatic' });
+            const { instance, index } = h.fixture;
+            const slot = chargePpc(h);
             const internal = () => instance.query().remainingInternal(slot.locationId, 'preview');
             const before = internal();
             if (!accept) resolveAutomation.and.resolveTo(new Set());
@@ -221,6 +226,29 @@ describe('DirectMekAutomationService', () => {
         expect(resolveAutomation.calls.mostRecent().args[1][0].description)
             .toContain('CASE-P check: 1, it fails to vent the explosion.');
     });
+
+    for (const [random, roll, outcome, damagedLocations] of [
+        [0, 1, 'it fails to vent the explosion', ['LA', 'LT']], [0.4, 3, 'it vents the explosion', ['LA']],
+    ] as const) {
+        it(`rolls the vent check of a charged PPC in a prototype CASE location at phase end: ${roll} (IO:AE p. 65)`, async () => {
+            const h = createHarness();
+            const { instance, index, entity } = h.fixture;
+            const slot = chargePpc(h);
+            spyOn(entity, 'ammoCaseProtection').and.callFake(code => code === 'LA' ? 'prototype' : null);
+            await gameDispatcher(h).dispatch(h.instanceId, { type: 'hit-critical', slotId: slot.id, hits: 1, target: 'pending' });
+            expect(resolveAutomation.calls.mostRecent().args[1][0].description).toContain('CASE-P is checked then');
+            automationModes['pilotSkillCheck'] = 'no';
+            showAutomationToast.calls.reset();
+            spyOn(Math, 'random').and.returnValue(random);
+
+            expect((await gameDispatcher(h).dispatch(h.instanceId, { type: 'end-phase' })).accepted).toBeTrue();
+
+            expect([...index.locations.values()].filter(location => instance.query().remainingInternal(location.id) < location.internalPoints)
+                .map(location => location.code).sort()).toEqual([...damagedLocations]);
+            const vents = showAutomationToast.calls.allArgs().map(([, , message]) => message as string).filter(message => message.includes('CASE-P'));
+            expect(vents).toEqual([jasmine.stringContaining(`CASE-P check: ${roll}, ${outcome}.`)]);
+        });
+    }
 
     const laser = { kind: 'weapon' as const, types: ['DE' as const] };
     /** The outside heat the Heat Phase will apply. */

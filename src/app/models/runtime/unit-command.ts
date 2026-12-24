@@ -152,7 +152,12 @@ export type CBTUnitCommand =
         readonly destructionCheck?: true;
     }
     /** Phase end: the next weapon hit while still charged explodes and queues its crew rolls and critical checks. */
-    | { readonly type: 'explode-mek-charged-weapon'; readonly eventId: string; readonly checkCriticals: boolean }
+    | {
+        readonly type: 'explode-mek-charged-weapon';
+        readonly eventId: string;
+        readonly checkCriticals: boolean;
+        readonly prototypeCaseRoll?: number;
+    }
     | {
         readonly type: 'resolve-mek-explosion';
         readonly eventId: string;

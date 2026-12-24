@@ -135,6 +135,8 @@ export interface MekUnitQueryPort extends CBTUnitQueryPort {
         target: 'committed' | 'pending',
         options?: MekCriticalRollOptions,
     ): MekCriticalRollPlanV2;
+    /** The next weapon hit while charged that explodes at phase end. */
+    mekChargedExplosion(): MekEquipmentExplosionPlanV2 | null;
     mekDestruction(): MekDestructionProjectionResultV2;
     mekRuleCheck(key: MekRuleCheckKeyV2): MekRuleCheckStateV2 | undefined;
     /** Effective location availability, including inherited torso loss or flooding. */
@@ -538,6 +540,13 @@ class MekRuntimeQuery {
                 target,
                 options,
             ),
+            mekChargedExplosion: () => projectPendingMekCriticalExplosionV2(
+                unit.entity,
+                unit.index,
+                unit.ruleset,
+                criticalView(),
+                new Set(),
+            )?.explosion ?? null,
             mekDestruction: mechanicsProjection,
             mekRuleCheck: (key: MekRuleCheckKeyV2) => {
                 if (key !== MEK_TORSO_CRIPPLING_RULE_CHECK_KEY) {
@@ -1294,7 +1303,7 @@ function reduce(
         }
         case 'explode-mek-charged-weapon': {
             const charged = projectPendingMekCriticalExplosionV2(
-                entity, index, ruleset, criticalRuntimeView(unit, state, statusTopology), new Set());
+                entity, index, ruleset, criticalRuntimeView(unit, state, statusTopology), new Set(), command.prototypeCaseRoll);
             if (!charged) return unchanged(state);
             changed = applyMekEquipmentExplosionPlan(unit, state, charged.explosion, 'pending', false, {
                 eventId: command.eventId, checkCriticals: command.checkCriticals,
