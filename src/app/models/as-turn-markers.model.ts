@@ -32,6 +32,8 @@ export interface ASMovementModeDefinition {
     readonly label: string;
     /** Attacker movement modifier (p. 44); null when the unit cannot attack this turn (sprinting, p. 38). */
     readonly attackModifier: number | null;
+    /** What the mode itself adds to the unit's TMM (p. 44). */
+    readonly tmmModifier?: number;
     /** Token colors, after the movement dice convention (p. 37). */
     readonly color: string;
     readonly textColor: string;
@@ -66,7 +68,7 @@ export const AS_MOVEMENT_MODE_DEFINITIONS: Readonly<Record<ASMovementTokenMode, 
     minimum: { label: 'Minimum', attackModifier: 0, color: '#ecece8', textColor: '#1d1d1d' },
     submerge: { label: 'Submerged', attackModifier: 0, color: '#295369', textColor: '#fff' },
     'sub-sprint': { label: 'Sub sprint', attackModifier: null, color: '#f5a81c', textColor: '#1d1d1d' },
-    jump: { label: 'Jump', attackModifier: 2, color: '#c62828', textColor: '#fff' },
+    jump: { label: 'Jump', attackModifier: 2, tmmModifier: 1, color: '#c62828', textColor: '#fff' },
     sprint: { label: 'Sprint', attackModifier: null, color: '#f5a81c', textColor: '#1d1d1d' },
     immobile: { label: 'Immobile', attackModifier: -1, color: '#455a64', textColor: '#fff' },
     airborne: { label: 'Airborne', attackModifier: 0, color: '#176486', textColor: '#fff' },

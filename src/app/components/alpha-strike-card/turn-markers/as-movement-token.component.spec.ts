@@ -31,7 +31,10 @@ describe('AsMovementTokenComponent', () => {
         fixture.detectChanges();
         expect(token.querySelector('.value')?.textContent).toBe('+4');
         expect(token.querySelector('.breakdown')?.textContent).toBe('TMM 3 +1 AIR');
-        expect(token.querySelector('.attack')?.textContent).toBe('ATTACK +0');
+        expect(token.querySelector('.attack')?.textContent).toBe('TO HIT +0');
+        fixture.componentRef.setInput('cropped', true);
+        fixture.detectChanges();
+        expect(token.querySelector('.attack')).toBeNull();
 
         fixture.componentRef.setInput('option', movement);
         fixture.detectChanges();
@@ -50,7 +53,8 @@ describe('movement token picker', () => {
         fixture.detectChanges();
         const token: Element = fixture.nativeElement.querySelector('.move-token');
         expect(token.querySelector('.value')?.textContent).toBe('TMM: 4');
-        expect(token.querySelector('.attack')?.textContent).toBe('ATTACK +2');
+        expect(token.querySelector('.label')?.textContent).toBe('JUMP +1');
+        expect(token.querySelector('.attack')?.textContent).toBe('TO HIT +2');
         expect(token.getAttribute('aria-label')).toBe('Jump, TMM: 4');
     });
 

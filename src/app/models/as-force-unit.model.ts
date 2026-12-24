@@ -1019,7 +1019,7 @@ export class ASForceUnit implements ForceUnit {
         const groundTmm = groundMode !== undefined && movement[groundMode] > 0 ? tmm[groundMode] ?? tmm[''] ?? 0 : undefined;
         if (groundTmm !== undefined) options.push(option('ground', groundTmm));
         if (movement['j'] > 0) {
-            options.push(option('jump', (tmm['j'] ?? tmm[''] ?? 0) + 1));
+            options.push(option('jump', (tmm['j'] ?? tmm[''] ?? 0) + AS_MOVEMENT_MODE_DEFINITIONS.jump.tmmModifier!));
         }
         if (groundTmm !== undefined) options.push(option('sprint', groundTmm));
         if (movement['s'] > 0 && groundMode !== 's') {
