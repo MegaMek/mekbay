@@ -111,7 +111,7 @@ describe('Alpha Strike standard SVG layout', () => {
         await fixture.whenStable();
         expect(openPicker).toHaveBeenCalledTimes(1);
         expect(marker.querySelector('.token-body .label')?.textContent).toBe('GROUNDED');
-        expect(marker.querySelector('.token-body .value')?.textContent).toBe('−4');
+        expect(marker.querySelector('.token-body .value')?.textContent).toBe('TMM: −4');
         marker.dispatchEvent(new MouseEvent('click', { bubbles: true }));
         await fixture.whenStable();
         expect(openPicker).toHaveBeenCalledTimes(2);

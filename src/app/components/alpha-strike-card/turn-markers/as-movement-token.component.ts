@@ -3,7 +3,7 @@
 // Author: Drake
 
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { AS_MOVEMENT_MODE_DEFINITIONS, formatASModifier, formatASTargetModifier, isASFlightToken, type ASMovementOption } from '../../../models/as-turn-markers.model';
+import { AS_MOVEMENT_MODE_DEFINITIONS, formatASModifier, formatASTargetModifier, formatASTmm, isASFlightToken, type ASMovementOption } from '../../../models/as-turn-markers.model';
 
 /** Circumradius of the token's flat-topped hexagon, in the units of the SVG it is drawn in, centered on the origin. */
 export const AS_MOVEMENT_TOKEN_RADIUS = 82;
@@ -14,7 +14,7 @@ export function hexPoints(radius: number): string {
     return `${radius},0 ${half},${rise} ${-half},${rise} ${-radius},0 ${-half},${-rise} ${half},${-rise}`;
 }
 
-/** A movement token: the mode in its color, the target movement modifier and the attacker movement modifier. */
+/** A movement token: the mode in its color, the TMM (or the signed total to be hit) and the attacker movement modifier. */
 @Component({
     selector: 'g[as-movement-token]',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -23,7 +23,7 @@ export function hexPoints(radius: number): string {
         <svg:polygon class="face" [attr.points]="face" [attr.fill]="view().color" />
         <svg:polygon class="bevel" [attr.points]="bevel" [attr.stroke]="view().textColor" />
         <svg:text class="label" y="-31" [attr.fill]="view().textColor">{{ view().label }}</svg:text>
-        <svg:text class="value" [class.with-breakdown]="view().breakdown" [attr.y]="view().breakdown ? 10 : 24" [attr.fill]="view().textColor">{{ view().target }}</svg:text>
+        <svg:text class="value" [class.with-breakdown]="view().breakdown" [attr.y]="view().breakdown ? 10 : 24" [attr.fill]="view().textColor">@if (view().showsTmm) {<svg:tspan class="tmm">TMM: </svg:tspan>}{{ view().value }}</svg:text>
         @if (view().breakdown; as breakdown) {
             <svg:text class="breakdown" y="30" [attr.fill]="view().textColor">{{ breakdown }}</svg:text>
         }
@@ -39,6 +39,7 @@ export function hexPoints(radius: number): string {
         .label { font: 900 19px 'Roboto Condensed', sans-serif; letter-spacing: 0.9px; }
         .value { font: 900 62px Roboto, sans-serif; }
         .value.with-breakdown { font-size: 47px; }
+        .tmm { font: 900 20px 'Roboto Condensed', sans-serif; }
         .breakdown { font: 700 14px 'Roboto Condensed', sans-serif; }
         .attack { font: 700 14.5px 'Roboto Condensed', sans-serif; letter-spacing: 0.7px; opacity: 0.85; }
     `],
@@ -52,12 +53,14 @@ export class AsMovementTokenComponent {
     protected readonly view = computed(() => {
         const { mode, tmm, airborneModifier, airToAirModifier, attack } = this.option();
         const definition = AS_MOVEMENT_MODE_DEFINITIONS[mode];
+        const tmmAlone = formatASTmm(this.option());
         const target = formatASTargetModifier(this.option());
         return {
             color: definition.color,
             textColor: definition.textColor,
             label: definition.label.toUpperCase(),
-            target: target ?? '✓',
+            showsTmm: tmmAlone !== null,
+            value: tmmAlone ?? target ?? '✓',
             breakdown: airToAirModifier !== undefined ? 'FROM GROUND'
                 : tmm !== null && airborneModifier ? `TMM ${tmm} ${formatASModifier(airborneModifier)} AIR` : null,
             caption: target === null ? null : airToAirModifier !== undefined ? `${formatASModifier(airToAirModifier)} FROM AIR`

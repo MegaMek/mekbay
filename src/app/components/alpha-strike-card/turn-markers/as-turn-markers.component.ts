@@ -4,7 +4,7 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import type { ASForceUnit } from '../../../models/as-force-unit.model';
-import { AS_MOVEMENT_MODE_DEFINITIONS, asStatusDurationLabel, asUnitStatusDefinition, formatASModifier, formatASTargetModifier, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
+import { AS_MOVEMENT_MODE_DEFINITIONS, asStatusDurationLabel, asUnitStatusDefinition, formatASModifier, formatASTargetModifier, formatASTmm, type ASUnitStatusId } from '../../../models/as-turn-markers.model';
 import { AS_MOVEMENT_TOKEN_RADIUS, AsMovementTokenComponent, hexPoints } from './as-movement-token.component';
 
 // Card units (1120 × 800). The tabs hang from the inner edge of the card's frame down to the bottom of the PV box
@@ -70,6 +70,8 @@ export class AsTurnMarkersComponent {
             const label = AS_MOVEMENT_MODE_DEFINITIONS[declared.mode].label;
             const target = formatASTargetModifier(declared);
             if (target === null) return label;
+            const tmm = formatASTmm(declared);
+            if (tmm !== null) return `${label}, TMM: ${tmm}`;
             if (declared.airToAirModifier !== undefined) {
                 return `${label}, ${target} from ground, ${formatASModifier(declared.airToAirModifier)} from air`;
             }

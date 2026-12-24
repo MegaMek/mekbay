@@ -50,6 +50,11 @@ export interface ASMovementOption {
     readonly attack: number | null;
 }
 
+/** The TMM as the card prints it: 2, −4. Null when the target modifier is not the TMM alone. */
+export function formatASTmm({ tmm, airborneModifier }: ASMovementOption): string | null {
+    return tmm === null || airborneModifier ? null : String(tmm).replace('-', '−');
+}
+
 export function formatASTargetModifier(option: ASMovementOption): string | null {
     if (option.tmm === null && option.airborneModifier === undefined) return null;
     return formatASModifier((option.tmm ?? 0) + (option.airborneModifier ?? 0));

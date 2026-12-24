@@ -35,12 +35,25 @@ describe('AsMovementTokenComponent', () => {
 
         fixture.componentRef.setInput('option', movement);
         fixture.detectChanges();
-        expect(token.querySelector('.value')?.textContent).toBe('+3');
+        expect(token.querySelector('.value')?.textContent).toBe('TMM: 3');
         expect(token.querySelector('.breakdown')).toBeNull();
     });
 });
 
 describe('movement token picker', () => {
+    it('shows the final TMM of a jump, with the +1 for jumping (p. 44)', () => {
+        const force = new ASForce('Test', {} as DataService, TestBed.inject(Injector));
+        const unit = force.addUnit(createEmptyUnit({ as: { TP: 'BM', MVm: { '': 10, j: 12 }, TMM: 2, Str: 3, specials: ['JMPS1'] } }));
+        unit.setMovement('jump');
+        const fixture = TestBed.createComponent(AsTurnMarkersComponent);
+        fixture.componentRef.setInput('forceUnit', unit);
+        fixture.detectChanges();
+        const token: Element = fixture.nativeElement.querySelector('.move-token');
+        expect(token.querySelector('.value')?.textContent).toBe('TMM: 4');
+        expect(token.querySelector('.attack')?.textContent).toBe('ATTACK +2');
+        expect(token.getAttribute('aria-label')).toBe('Jump, TMM: 4');
+    });
+
     it('keeps every choice selectable on a mixed ground and submersible card', async () => {
         const close = jasmine.createSpy('close');
         const data: AsMovementPickerDialogData = { options: [], declared: 'ground', x: 150, y: 150 };
