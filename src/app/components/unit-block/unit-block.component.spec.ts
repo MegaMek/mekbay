@@ -1,9 +1,10 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { provideZonelessChangeDetection, signal, type WritableSignal } from '@angular/core';
+import { Injector, provideZonelessChangeDetection, signal, type WritableSignal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
+import { ASForce } from '../../models/as-force.model';
 import type { CBTForce } from '../../models/cbt-force.model';
 import { GameSystem } from '../../models/common.model';
 import { CBTForceMember } from '../../models/force-member.model';
@@ -22,7 +23,9 @@ import { createNonMekRuntimeForTest } from '../../models/runtime/testing/unit-ru
 import { CORE_2026_RULESET } from '../../models/cbt-ruleset.model';
 import { asUnitUuid } from '../../services/unit-catalog/unit-catalog.types';
 import { createUnitTagEcmCapabilitySummary } from '../../models/unit-capability-summary.model';
+import { DataService } from '../../services/data.service';
 import { OptionsService } from '../../services/options.service';
+import { createEmptyUnit } from '../../testing/unit-test-helpers';
 import { projectRuntimePendingNotification } from '../unit-notification-badges/unit-notification-badges.component';
 import { UnitBlockComponent } from './unit-block.component';
 
@@ -41,6 +44,21 @@ describe('UnitBlockComponent capability badges', () => {
                 } },
             ],
         }).compileComponents();
+    });
+
+    it('keeps a zero TMM visible beside the full jump token', () => {
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        const unit = force.addUnit(createEmptyUnit({ as: {
+            TMM: 0, MVm: { '': 4, j: 6 }, specials: ['JMPS1'], Str: 3,
+        } }));
+        unit.setMovement('jump');
+        const fixture = TestBed.createComponent(UnitBlockComponent);
+        fixture.componentRef.setInput('forceUnit', unit);
+        fixture.detectChanges();
+        const stats: HTMLElement = fixture.nativeElement.querySelector('.third-info');
+        expect(stats.textContent).toContain('TMM: 0');
+        expect(stats.textContent).not.toContain('0/1j');
+        expect(fixture.componentInstance.asMovementToken()?.tmm).toBe(2);
     });
 
     it('keeps every crew station visible and displays effective rather than stored fixed piloting', () => {

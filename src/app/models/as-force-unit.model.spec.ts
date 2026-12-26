@@ -421,6 +421,24 @@ describe('ASForceUnit ability effects', () => {
         expect(strong.movementOptions().find(o => o.mode === 'submerge')?.tmm).toBe(0);
     });
 
+    it('shows a heat split even when weak jump jets make the two movement ratings equal', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 2, MVm: { '': 10, j: 6 }, specials: ['JMPW1'] } }));
+        unit.getState().heat.set(1);
+        expect(unit.cardTmm()).toBe('2');
+        unit.getState().heat.set(2);
+        expect(unit.cardTmm()).toBe('1/2j');
+        expect(unit.movementOptions().find(option => option.mode === 'jump')?.tmm).toBe(2);
+    });
+
+    it('omits a jump rating when MP damage has removed jump movement', () => {
+        const unit = createForceUnit(createTestUnit({ as: { TMM: 3, MVm: { '': 16, j: 2 } } }));
+        unit.getState().heat.set(2);
+        unit.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        expect(unit.currentMovement()).toEqual({ '': 4, j: 0 });
+        expect(unit.cardTmm()).toBe('0');
+        expect(unit.movementOptions().some(option => option.mode === 'jump')).toBeFalse();
+    });
+
     it('treats a zero-Move trailer as immobile and a gliding ProtoMech as a jumping attacker', () => {
         const trailer = createForceUnit(createTestUnit({ as: { TP: 'SV', MVm: { w: 0 } } }));
         expect(trailer.declaredMovement()).toEqual({ mode: 'immobile', tmm: -4, attack: -1 });
@@ -455,6 +473,7 @@ describe('ASForceUnit ability effects', () => {
         lam.setMovement('ground');
         expect(lam.declaredMovement()).toEqual({ mode: 'ground', tmm: 1, airborneModifier: 1, attack: 2 });
         lam.setStatus('fighter-mode', true);
+        expect(lam.cardTmm()).toBe('');
         expect(lam.declaredMovement()).toBeNull();
         expect(moves()).toEqual(['airborne', 'grounded']);
         expect(lam.getState().statuses().has('airmech-mode')).toBeFalse();

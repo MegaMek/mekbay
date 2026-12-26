@@ -14,7 +14,7 @@ describe('ASSummaryPrintUtil', () => {
             formationAbilities: () => [],
             adjustedPv: () => 52,
             pilotSkill: () => 4,
-            effectiveTmm: () => ({ '': 2 }),
+            cardTmm: () => '0',
             effectiveMovement: () => ({ '': 8 }),
             movementDisplayValue: (_mode: string, inches: number) => ({ baseInches: inches }),
             getSummary: () => ({
@@ -58,6 +58,7 @@ describe('ASSummaryPrintUtil', () => {
 
         const overlay = document.getElementById('as-summary-print-container')!;
         expect(overlay.querySelector('.as-roster-summary')).not.toBeNull();
+        expect(overlay.querySelector('.as-roster-table tbody td:nth-child(7)')?.textContent).toBe('0');
         expect(overlay.querySelector('.as-rules-reference')).not.toBeNull();
         expect(overlay.querySelector('.as-print-page')).toBeNull();
         expect(overlay.querySelector('.as-card-cell')).toBeNull();

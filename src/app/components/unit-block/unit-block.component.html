@@ -156,9 +156,9 @@ L25.311,132.56z M128.335,129.929l-9.917,2.643l-7.262-7.262l2.649-9.917l9.923-2.6
               <div class="info-slot slim centered">
                 <span class="value">PV: {{ displayedBvPv() }}</span>
               </div>
-              @if (showTMM()) {
+              @if (cardTmm(); as tmm) {
                 <div class="info-slot slim centered">
-                  <span class="value">TMM: {{ getEffectiveTmm() }}</span>
+                  <span class="value">TMM: {{ tmm }}</span>
                 </div>
               }
               <div class="info-slot slim centered">

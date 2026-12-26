@@ -887,30 +887,23 @@ export class ASForceUnit implements ForceUnit {
         return entries.every(([, inches]) => inches <= 0);
     });
 
-    /**
-     * Core TMM calculation logic.
-     * @param isImmobilized Whether the unit is immobilized
-     * @param heat Heat level for TMM penalty
-     * @param mpHits MP critical hits count (for non-vehicles)
-     * @param orderedCrits Ordered crits array (for vehicles)
-     */
-    private calculateTmm(
-        movement: Readonly<Record<string, number>>,
-        isImmobilized: boolean,
-        heat: number,
-        mpHits: number,
-        orderedCrits: { key: string; timestamp: number }[]
-    ): { [mode: string]: number } {
-        // Immobilized units have TMM of -4
-        if (isImmobilized) {
-            return { '': -4 };
-        }
-
+    // MP hits affect all movement. Heat reduces only the non-jumping TMM (AS:CE pp. 50–52).
+    private readonly tmmRatings = computed(() => {
         const stats = this.unit.as;
-        if (stats.TMM == null || this.isAerospace()) return {};
-        const base = this.isVehicle()
+        const byMode: Record<string, number> = {};
+        if (this.isImmobilized()) {
+            byMode[''] = -4;
+            return { byMode, ground: -4, jump: null };
+        }
+        if (stats.TMM == null || this.isAerospace()) return { byMode, ground: null, jump: null };
+        const movement = this.currentMovement();
+        const orderedCrits = this.state.getCommittedCritsOrdered();
+        const mpHits = this.effectiveCritHits('mp', this.state.getCommittedCritHits('mp'), 'committed');
+        const base = Math.max(0, this.isVehicle()
             ? stats.TMM - this.calculateVehicleTmmPenaltyWithCrits(orderedCrits)
-            : this.applyMpHitsTmmReduction(stats.TMM, mpHits);
+            : this.applyMpHitsTmmReduction(stats.TMM, mpHits));
+        const ground = this.effectiveHeatForPenalties('committed') >= 2 ? Math.max(0, base - 1) : base;
+        const jump = movement['j'] > 0 ? base : null;
         const halves = this.isVehicle()
             ? orderedCrits.filter(crit => crit.key === 'motive2' || crit.key === 'engine').length
             : mpHits;
@@ -918,30 +911,25 @@ export class ASForceUnit implements ForceUnit {
             const special = stats.specials?.find(entry => entry.startsWith(prefix));
             return special ? Math.max(0, Number(special.slice(prefix.length)) - loss) : 0;
         };
-        const values: Record<string, number> = {};
         for (const mode of Object.keys(movement)) {
             if (isAerospaceMovementMode(mode)) continue;
-            let value = Math.max(0, base - (mode !== 'j' && heat >= 2 ? 1 : 0));
-            if (mode === 'j') value += rating('JMPS', halves) - rating('JMPW', 0);
+            let value = ground;
+            if (mode === 'j') value = base + rating('JMPS', halves) - rating('JMPW', 0);
             if (mode === 's') value += rating('SUBS', halves) - rating('SUBW', halves);
-            if (mode === '' || value !== values['']) values[mode] = value;
+            if (mode === '' || value !== byMode['']) byMode[mode] = value;
         }
-        return values;
-    }
+        return { byMode, ground, jump };
+    });
 
-    /**
-     * Get effective TMM values after applying committed crits and heat.
-     * Returns { [mode: string]: number }
-     * Modes with the same TMM are merged (e.g., if ground and jump have same TMM, only '' is returned).
-     */
-    effectiveTmm = computed<{ [mode: string]: number }>(() => {
-        return this.calculateTmm(
-            this.currentMovement(),
-            this.isImmobilized(),
-            this.effectiveHeatForPenalties('committed'),
-            this.effectiveCritHits('mp', this.state.getCommittedCritHits('mp'), 'committed'),
-            this.state.getCommittedCritsOrdered()
-        );
+    /** Movement options include the movement specials. Equal modes share the default rating. */
+    readonly effectiveTmm = computed(() => this.tmmRatings().byMode);
+
+    /** Show the two base ratings only when jumping avoids a penalty. */
+    readonly cardTmm = computed(() => {
+        if (this.usesAerospaceMovement()) return '';
+        const { ground, jump } = this.tmmRatings();
+        if (ground === null) return '';
+        return jump !== null && jump !== ground ? `${ground}/${jump}j` : String(ground);
     });
 
     /**

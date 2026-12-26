@@ -97,7 +97,7 @@ export class ASSummaryPrintUtil {
                     { content: String(forceUnit.pilotSkill()) },
                     { content: String(adjustedPv) },
                     { content: unit.role || '' },
-                    { content: this.formatRosterTmm(forceUnit) },
+                    { content: forceUnit.cardTmm() },
                     { content: this.formatRosterMovement(forceUnit, useHex), renderAsHtml: true },
                     { content: as.dmg.dmgS },
                     { content: as.dmg.dmgM },
@@ -131,14 +131,6 @@ export class ASSummaryPrintUtil {
         }
 
         return container;
-    }
-
-    private static formatRosterTmm(forceUnit: ASForceUnit): string {
-        const isBattleMek = forceUnit.getSummary().as.TP === 'BM';
-        return Object.entries(forceUnit.effectiveTmm())
-            .filter(([mode]) => !isBattleMek || (mode !== 'a' && mode !== 'g'))
-            .map(([mode, value]) => `${value}${mode}`)
-            .join('/');
     }
 
     private static formatOV(OV: number): string {

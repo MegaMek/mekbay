@@ -66,7 +66,7 @@ describe('Alpha Strike standard SVG layout', () => {
         }
     });
 
-    function createVesselCardFixture(openPicker: jasmine.Spy) {
+    function createCardFixture(openPicker: jasmine.Spy) {
         TestBed.overrideProvider(DialogsService, { useValue: { createDialog: openPicker } });
         TestBed.overrideProvider(OptionsService, { useValue: { options: () => ({}) } });
         TestBed.overrideProvider(PickerFactoryService, { useValue: {} });
@@ -74,9 +74,70 @@ describe('Alpha Strike standard SVG layout', () => {
         return TestBed.createComponent(AlphaStrikeCardComponent);
     }
 
+    it('shows the ground TMM on the card and the full jump TMM on the token', () => {
+        const fixture = createCardFixture(jasmine.createSpy('createDialog'));
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        fixture.componentRef.setInput('fluffImageUrl', null);
+        fixture.componentRef.setInput('interactive', true);
+        const card: HTMLElement = fixture.nativeElement;
+        for (const [TP, TMM, MVp, ground, jump, special, jumpTmm] of [
+            ['BM', 1, '', 8, 14, 'JMPS2', 4], // Jade Phoenix A
+            ['BM', 2, '', 12, 14, 'JMPS1', 4], // Gyrfalcon 2
+            ['BM', 0, '', 4, 6, 'JMPS1', 2], // Great Turtle GTR-1
+            ['CV', 3, 'h', 16, 12, 'JMPW1', 3], // Kanga Medium Hovertank
+            ['CV', 4, 'g', 20, 10, 'JMPW2', 3], // Pandion Combat WiGE
+            ['PM', 3, '', 14, 10, 'JMPW1', 3], // Satyr 3
+        ] as const) {
+            const unit = force.addUnit(createEmptyUnit({ as: {
+                TP, TMM, MVp, MVm: { [MVp]: ground, j: jump }, specials: [special], Str: 3,
+            } }));
+            unit.setMovement('jump');
+            fixture.componentRef.setInput('forceUnit', unit);
+            fixture.detectChanges();
+            const stats = [...card.querySelectorAll('.stats-box text')].map(text => text.textContent);
+            expect(stats.find(text => text?.startsWith('TMM:'))).withContext(special).toBe('TMM:' + TMM);
+            expect(stats.find(text => text?.startsWith('MV:'))).withContext(special).toContain('j');
+            expect(card.querySelector('.move-token .value')?.textContent).withContext(special).toBe('TMM: ' + jumpTmm);
+        }
+    });
+
+    it('splits the base ratings for heat and applies MP hits to both movement modes', () => {
+        const fixture = createCardFixture(jasmine.createSpy('createDialog'));
+        const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
+        const mek = force.addUnit(createEmptyUnit({ as: {
+            TP: 'BM', TMM: 2, MVm: { '': 12, j: 14 }, specials: ['JMPS1'], Str: 3, usesOV: true,
+        } }));
+        fixture.componentRef.setInput('fluffImageUrl', null);
+        fixture.componentRef.setInput('forceUnit', mek);
+        const card: HTMLElement = fixture.nativeElement;
+        const stat = (label: string) => [...card.querySelectorAll('.stats-box text')]
+            .find(text => text.textContent?.startsWith(label))?.querySelector('.as-value')?.textContent;
+        mek.getState().heat.set(3);
+        for (const [mode, token] of [['ground', 1], ['jump', 4]] as const) {
+            mek.setMovement(mode);
+            fixture.detectChanges();
+            expect(stat('MV:')).toBe('6″/14″j');
+            expect(stat('TMM:')).toBe('1/2j');
+            expect(card.querySelector('.move-token .value')?.textContent).toBe('TMM: ' + token);
+        }
+        mek.getState().heat.set(0);
+        mek.getState().crits.set([{ key: 'mp', timestamp: 1 }]);
+        fixture.detectChanges();
+        expect(stat('MV:')).toBe('6″/7″j');
+        expect(stat('TMM:')).toBe('1');
+        expect(card.querySelector('.move-token .value')?.textContent).toBe('TMM: 2');
+        mek.getState().heat.set(3);
+        fixture.detectChanges();
+        expect(stat('TMM:')).toBe('0/1j');
+        expect(card.querySelector('.move-token .value')?.textContent).toBe('TMM: 2');
+        mek.getState().heat.set(4);
+        fixture.detectChanges();
+        expect(stat('TMM:')).toBe('-4');
+    });
+
     it('places the spheroid movement hex over the front artwork and clears it at end of turn', async () => {
         const openPicker = jasmine.createSpy('createDialog').and.returnValue({ closed: of('grounded') });
-        const fixture = createVesselCardFixture(openPicker);
+        const fixture = createCardFixture(openPicker);
         const unit = createEmptyUnit({ chassis: 'Arondight Pocket Warship', model: '(SCC)',
             as: { TP: 'DS', MVp: 'p', MVm: { p: 5 }, Arm: 43, Str: 10, Th: 4 } });
         fixture.componentRef.setInput('fluffImageUrl', '/images/random-black.svg');
@@ -133,7 +194,7 @@ describe('Alpha Strike standard SVG layout', () => {
 
     it('shows the front-card MOVE hex and the correct activated token on every other vessel type', async () => {
         const picker = jasmine.createSpy('createDialog');
-        const fixture = createVesselCardFixture(picker);
+        const fixture = createCardFixture(picker);
         const force = new ASForce('Test', TestBed.inject(DataService), TestBed.inject(Injector));
         fixture.componentRef.setInput('fluffImageUrl', null);
         fixture.componentRef.setInput('interactive', true);

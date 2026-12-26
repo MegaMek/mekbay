@@ -387,24 +387,10 @@ export class UnitBlockComponent {
         return unit.model.replace(/\s*\(.*?\)\s*/g, '').trim();
     });
 
-    /** Get the effective TMM for Alpha Strike units */
-    getEffectiveTmm = computed<string>(() => {
+    readonly cardTmm = computed(() => {
         const forceUnit = this.forceUnit();
-        if (!forceUnit) return '';
-        if (isCBTForceMember(forceUnit)) return '';
-        if (forceUnit instanceof ASForceUnit) {
-            return this.formatTmm(forceUnit.effectiveTmm());
-        }
-        return '';
+        return forceUnit instanceof ASForceUnit ? forceUnit.cardTmm() : '';
     });
-
-    private formatTmm(tmm: { [mode: string]: number }): string {
-        const entries = Object.entries(tmm);
-        if (entries.length === 0) return '';
-        return entries
-            .map(([mode, value]) => `${value}${mode}`)
-            .join('/');
-    }
 
     /** Get the effective movement display for Alpha Strike units */
     getEffectiveMovement = computed<string>(() => {
@@ -427,16 +413,6 @@ export class UnitBlockComponent {
         const display = forceUnit.movementDisplayValue(mode, inches);
         return formatMovement(display.baseInches, mode, useHex, forceUnit.getSummary().as.TP, display.adjustedInches);
     }
-
-    showTMM = computed<boolean>(() => {
-        const forceUnit = this.forceUnit();
-        if (!forceUnit) return true;
-        if (isCBTMekForceMember(forceUnit)) return true;
-        if (forceUnit instanceof ASForceUnit) {
-            return !forceUnit.isAerospace();
-        }
-        return true;
-    });
 
     private getMovementEntries(mvm: Record<string, number> | undefined): Array<[string, number]> {
         if (!mvm) return [];

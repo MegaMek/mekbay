@@ -74,22 +74,7 @@ export class AsLayoutStandardComponent extends AsLayoutBaseComponent {
         return this.formatSprintMovementDisplay('', sprintInches);
     });
 
-    tmmDisplay = computed<string>(() => {
-        const fu = this.forceUnit();
-        if (!fu) {
-            const tmm = this.asStats().TMM;
-            return tmm !== undefined && tmm !== null ? tmm.toString() : '';
-        }
-        return this.formatTmm(fu.effectiveTmm());
-    });
-
-    private formatTmm(tmm: { [mode: string]: number }): string {
-        const entries = Object.entries(tmm);
-        if (entries.length === 0) return '';
-        return entries
-            .map(([mode, value]) => `${value}${mode}`)
-            .join('/');
-    }
+    tmmDisplay = computed(() => this.forceUnit()?.cardTmm() ?? this.asStats().TMM?.toString() ?? '');
 
     // Range distances
     rangeShort = computed<string>(() => this.useHex() ? '0~3' : '0"~6"');
