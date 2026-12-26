@@ -86,7 +86,7 @@ export interface ShareForceDialogData {
                         }
                     </button>
                     @if (force.gameSystem === GameSystem.CBT) {
-                        <button class="bt-button export-btn" (click)="exportToMUL()" [disabled]="isExporting()">
+                        <button class="bt-button export-btn" (click)="exportToMUL()" [disabled]="isExporting()" title="Includes custom MTF and BLK designs">
                             @if (isExporting()) {
                                 EXPORTING...
                             } @else {

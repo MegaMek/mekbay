@@ -96,7 +96,7 @@ export class EntityRepository {
             );
         }
         validateSource(source);
-        const key = cacheKey(source.uuid, source.sourceHash);
+        const key = cacheKey(source.uuid, source.sourceHash, source.isCustom);
         const cached = this.cache.get(key);
         if (cached !== undefined) return cached;
 
@@ -120,7 +120,7 @@ export class EntityRepository {
     public async loadSavedSource(source: NativeEntitySource): Promise<LoadedEntity> {
         const captured = captureSource(source)!;
         validateSource(captured);
-        const key = cacheKey(captured.uuid, captured.sourceHash);
+        const key = cacheKey(captured.uuid, captured.sourceHash, captured.isCustom);
         const existing = this.cache.get(key);
         if (existing) return existing;
         const loading = Promise.resolve().then(() => loadedEntity(captured, this.equipmentRegistry, this.parseOptions));
@@ -151,8 +151,10 @@ export class EntityRepository {
     }
 }
 
-function cacheKey(uuid: UnitUuid, hash: SourceHash): string {
-    return `${uuid}\0${hash}`;
+function cacheKey(uuid: UnitUuid, hash: SourceHash, isCustom = false): string {
+    // LoadedEntity also carries the source. Only custom copies must travel with the force,
+    // even when a catalog unit has exactly the same UUID and bytes.
+    return `${uuid}\0${hash}\0${isCustom}`;
 }
 
 function loadedEntity(

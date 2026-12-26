@@ -151,7 +151,7 @@ export abstract class MekEntity extends BaseEntity {
   abstract override get locationOrder(): readonly MekLocation[];
 
   override componentLocationOrder(): readonly MekLocation[] {
-    if (this.chassisConfig === 'Quad') return ['HD', 'CT', 'RT', 'LT', 'FRL', 'FLL', 'RRL', 'RLL'];
+    if (this.chassisConfig === 'Quad' || this.chassisConfig === 'QuadVee') return ['HD', 'CT', 'RT', 'LT', 'FRL', 'FLL', 'RRL', 'RLL'];
     if (this.chassisConfig === 'Tripod') return ['HD', 'CT', 'RT', 'LT', 'RA', 'LA', 'RL', 'LL', 'CL'];
     return ['HD', 'CT', 'RT', 'LT', 'RA', 'LA', 'RL', 'LL'];
   }

@@ -1619,18 +1619,21 @@ export class ForceLoadDialogComponent {
             const forceName = file.name.replace(/\.mul$/i, '').trim() || 'Imported MUL Force';
             const { force, issues } = await parseMulForce(text, forceName, this.dataService, this.injector);
 
-            const warningCount = issues.filter(issue => issue.severity === 'warning').length;
             const loadedCount = force.members().length;
-            this.toastService.showToast(
-                warningCount > 0
-                    ? `Loaded ${loadedCount} units from MUL with ${warningCount} warning${warningCount === 1 ? '' : 's'}.`
-                    : `Loaded ${loadedCount} units from MUL.`,
-                warningCount > 0 ? 'info' : 'success'
-            );
+            if (issues.length) {
+                const errors = issues.filter(issue => issue.severity === 'error');
+                const warnings = issues.filter(issue => issue.severity === 'warning');
+                const details = [`Loaded ${loadedCount} of ${loadedCount + errors.length} units from MUL.`];
+                if (errors.length) details.push('Skipped units', ...errors.map(issue => `• ${issue.message}`));
+                if (warnings.length) details.push('Warnings', ...warnings.map(issue => `• ${issue.message}`));
+                await this.dialogsService.showNotice(details.join('\n'), 'MUL Import Report');
+            } else {
+                this.toastService.showToast(`Loaded ${loadedCount} unit${loadedCount === 1 ? '' : 's'} from MUL.`, 'success');
+            }
             await this.onLoadForce(force);
         } catch (err) {
             console.error('Failed to load MUL:', err);
-            this.toastService.showToast(err instanceof Error ? err.message : 'Failed to load MUL.', 'error');
+            await this.dialogsService.showNotice(err instanceof Error ? err.message : 'Failed to load MUL.', 'MUL Import Failed');
         } finally {
             if (input) {
                 input.value = '';

@@ -1,6 +1,6 @@
 // Copyright (C) 2026 The MegaMek Team
 // SPDX-License-Identifier: GPL-3.0-or-later
-import { deflate, Inflate } from 'pako';
+import { deflate, gzip, Inflate } from 'pako';
 import { assertImageFreeUnitSource } from './entity/native-unit-artwork';
 import { decodeCustomDesignPreview, decodePinnedCustomUnitSource, type CustomDesignPreview, type PinnedCustomUnitSource } from './pinned-custom-unit-source';
 import { asUnitUuid, type UnitUuid } from '../services/unit-catalog/unit-catalog.types';
@@ -20,14 +20,17 @@ export interface CompressedCustomDesign { uuid: UnitUuid; format: 'mtf' | 'blk';
 export interface CompressedCustomDesignTable { encoding: 'deflate'; data: string; previews?: readonly CustomDesignPreview[] }
 export interface EmbeddedCustomDesign { uuid: UnitUuid; source: PinnedCustomUnitSource }
 
-function deflateText(source: string): string {
-    const bytes = deflate(new TextEncoder().encode(source), { level: 9 });
+/** MegaMek MUL uses gzip. MekBay's own design tables use zlib-wrapped deflate. */
+export function compressDesignText(source: string, encoding: 'gzip' | 'deflate' = 'deflate'): string {
+    const compress = encoding === 'gzip' ? gzip : deflate;
+    const bytes = compress(new TextEncoder().encode(source), { level: 9 });
     let binary = '';
     for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
     return btoa(binary);
 }
 
-function inflateText(data: string, maxBytes: number): string {
+/** Inflate accepts either wrapper. Bound the decoded bytes as each chunk arrives. */
+export function inflateDesignText(data: string, maxBytes: number): string {
     const chunks: Uint8Array[] = [];
     let length = 0;
     const inflater = new Inflate({ chunkSize: 8192 });
@@ -46,7 +49,7 @@ function inflateText(data: string, maxBytes: number): string {
 /** Cloud designs remain individually compressed and addressable by UUID/hash. */
 export function compressCustomDesign(uuid: UnitUuid, source: PinnedCustomUnitSource): CompressedCustomDesign {
     assertImageFreeUnitSource(source.source, source.format);
-    return { uuid, format: source.format, data: deflateText(source.source) };
+    return { uuid, format: source.format, data: compressDesignText(source.source) };
 }
 
 export function decompressCustomDesign(value: unknown): EmbeddedCustomDesign {
@@ -54,13 +57,13 @@ export function decompressCustomDesign(value: unknown): EmbeddedCustomDesign {
     const v = value as Record<string, unknown>;
     if (Object.keys(v).some(k => !['uuid', 'format', 'data'].includes(k)) || typeof v['uuid'] !== 'string'
         || (v['format'] !== 'mtf' && v['format'] !== 'blk') || typeof v['data'] !== 'string' || v['data'].length > MAX_UNIT_SOURCE_BYTES * 2) throw new Error('Invalid custom design');
-    return { uuid: asUnitUuid(v['uuid']), source: decodePinnedCustomUnitSource({ format: v['format'], source: inflateText(v['data'], MAX_UNIT_SOURCE_BYTES) }) };
+    return { uuid: asUnitUuid(v['uuid']), source: decodePinnedCustomUnitSource({ format: v['format'], source: inflateDesignText(v['data'], MAX_UNIT_SOURCE_BYTES) }) };
 }
 
 /** One transport block for the entire force table; callers retain its small decoded index. */
 export function compressEmbeddedCustomDesigns(designs: readonly EmbeddedCustomDesign[]): CompressedCustomDesignTable {
     designs.forEach(({ source }) => assertImageFreeUnitSource(source.source, source.format));
-    return { encoding: 'deflate', data: deflateText(JSON.stringify(designs.map(({ uuid, source }) => ({ uuid, format: source.format, source: source.source })))),
+    return { encoding: 'deflate', data: compressDesignText(JSON.stringify(designs.map(({ uuid, source }) => ({ uuid, format: source.format, source: source.source })))),
         ...(designs.some(({ source }) => source.preview !== undefined)
             ? { previews: designs.map(({ source }): CustomDesignPreview => source.preview ? [...source.preview] : ['', '', '', '']) } : {}),
     };
@@ -80,7 +83,7 @@ export function decompressEmbeddedCustomDesigns(value: unknown): readonly Embedd
     const packed = value as Record<string, unknown>;
     if (Object.keys(packed).some(k => !['encoding', 'data', 'previews'].includes(k)) || packed['encoding'] !== 'deflate' || typeof packed['data'] !== 'string') throw new Error('Invalid embedded custom design table');
     const previews = decodeCustomDesignPreviews(packed['previews']);
-    const rows: unknown = JSON.parse(inflateText(packed['data'], MAX_EMBEDDED_CUSTOM_EXPANDED_BYTES));
+    const rows: unknown = JSON.parse(inflateDesignText(packed['data'], MAX_EMBEDDED_CUSTOM_EXPANDED_BYTES));
     if (!Array.isArray(rows) || rows.length > MAX_EMBEDDED_CUSTOM_DESIGNS) throw new Error('Too many embedded custom designs');
     if (previews && previews.length !== rows.length) throw new Error('Custom design previews do not match the source table');
     const designs = rows.map((raw, index) => {

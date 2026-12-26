@@ -6,9 +6,11 @@ import type { Injector } from '@angular/core';
 import { APP_VERSION_STRING } from '../build-meta';
 import { CBTForce } from '../models/cbt-force.model';
 import {
-hasMekRuntime,
-hasNonMekRuntime,
-type CBTNonMekUnitSnapshot,
+    hasMekRuntime,
+    hasNonMekRuntime,
+    type CBTMekUnitSnapshot,
+    type CBTNonMekUnitSnapshot,
+    type CBTUnitSnapshot,
 } from '../models/cbt-unit-snapshot';
 import {
     bombLoadoutIssue,
@@ -19,23 +21,34 @@ import {
     type BombSection,
 } from '../models/aerospace-bomb.model';
 import { GameSystem } from '../models/common.model';
-import { DEFAULT_GUNNERY_SKILL,DEFAULT_PILOTING_SKILL } from '../models/crew-member.model';
-import type { ArmorFaceId,LocationId } from '../models/entity/entity-identifiers';
+import { DEFAULT_GUNNERY_SKILL, DEFAULT_PILOTING_SKILL } from '../models/crew-member.model';
+import { compressDesignText, inflateDesignText, type EmbeddedCustomDesign } from '../models/custom-design-policy';
+import type { BaseEntity } from '../models/entity/base-entity';
+import type { ArmorFaceId, LocationId } from '../models/entity/entity-identifiers';
+import { extractNativeUnitArtwork, MAX_NATIVE_IMPORT_BYTES } from '../models/entity/native-unit-artwork';
+import { weaponQuirkAddress } from '../models/entity/utils/weapon-quirks';
+import { encodeNativeEntity } from '../models/entity/write-entity';
+import { AmmoEquipment } from '../models/equipment.model';
+import type { UnitGroup } from '../models/force.model';
 import {
-isCBTForceMember,
-isCBTMekForceMember,
-type CBTForceMember,
-type CBTMekForceMember,
+    isCBTMekForceMember,
+    type CBTForceMember,
+    type CBTMekForceMember,
 } from '../models/force-member.model';
+import type { CBTRuntimeComponent } from '../models/runtime/cbt-unit-runtime';
+import { entityAmmoLoadout } from '../models/runtime/mek-ammo';
 import type {
-MekRecordSheetCriticalSlot,
-MekRecordSheetLocation,
-MekRecordSheetSnapshot,
+    MekRecordSheetCriticalSlot,
+    MekRecordSheetLocation,
+    MekRecordSheetSnapshot,
 } from '../models/runtime/mek-record-sheet';
 import type { CBTUnitCommand } from '../models/runtime/unit-command';
 import type { UnitSummary } from '../models/unit-summary.model';
+import { CustomUnitsService } from '../services/custom-units.service';
 import type { DataService } from '../services/data.service';
 import { ForceUnitAdmissionService } from '../services/force-unit-admission.service';
+import { MAX_UNIT_SOURCE_BYTES } from '../services/unit-catalog/core-unit-manifest';
+import { asUnitUuid, type UnitUuid } from '../services/unit-catalog/unit-catalog.types';
 
 import { uuidv7 } from './uuid.util';
 import { formatUnitName } from './unit-display-name.util';
@@ -54,17 +67,6 @@ const DEFAULT_ENTITY_ATTRIBUTES: Readonly<Record<string, string>> = Object.freez
     deploymentZoneAnySEy: '-1',
     neverDeployed: 'true',
 });
-
-const LOCATION_INDEX_BY_CODE = new Map<string, number>([
-    ['HD', 0], ['NOS', 0], ['BODY', 0], ['CT', 1], ['RT', 2], ['LT', 3],
-    ['RA', 4], ['LA', 5], ['RL', 6], ['LL', 7], ['CL', 8], ['FRL', 9],
-    ['FLL', 10], ['RRL', 11], ['RLL', 12], ['TROOP', 0], ['SI', 0],
-]);
-
-const CODE_BY_LOCATION_INDEX = new Map<number, string>([
-    [0, 'HD'], [1, 'CT'], [2, 'RT'], [3, 'LT'], [4, 'RA'], [5, 'LA'],
-    [6, 'RL'], [7, 'LL'], [8, 'CL'], [9, 'FRL'], [10, 'FLL'], [11, 'RRL'], [12, 'RLL'],
-]);
 
 export interface MulParseIssue {
     readonly severity: 'warning' | 'error';
@@ -88,8 +90,7 @@ interface ParsedMulCrewMember {
 }
 
 interface ParsedMulSlot {
-    readonly loc: string;
-    readonly slot: number;
+    readonly slot: number | null;
     readonly type: string;
     readonly shots?: number;
     readonly armorHit?: boolean;
@@ -135,38 +136,59 @@ export async function serializeForceToMul(force: CBTForce): Promise<string> {
     const doc = document.implementation.createDocument('', 'unit');
     const root = doc.documentElement;
     setAttributes(root, { version: `mekbay-${APP_VERSION_STRING}` });
-    let index = 0;
-    for (const rosterMember of roster.snapshot.members) {
+    for (const [index, rosterMember] of roster.snapshot.members.entries()) {
         const member = force.getCBTMember(rosterMember.instanceId);
-        if (!member) throw new Error(`MUL export requires ready runtime ${rosterMember.instanceId}`);
-        const sheet = force.getMekRecordSheetSnapshot(member.id);
-        const snapshot = force.getUnitSnapshot(member.id);
-        let element: Element | null = null;
-        if (sheet && snapshot && hasMekRuntime(snapshot)) {
-            element = createMekEntityElement(
-                doc,
-                sheet,
-                snapshot.entity.quirks().map(({ quirk, value }) => ({
-                    key: quirk.key,
-                    ...(value === undefined ? {} : { value }),
-                })),
-                rosterMember.commander === true,
-                member.id,
-                index,
-            );
-        } else if (snapshot && hasNonMekRuntime(snapshot)) {
-            element = createEntityRuntimeElement(
-                doc,
-                member,
-                snapshot,
-                rosterMember.commander === true,
-                index,
-            );
+        const snapshot = force.getUnitSnapshot(rosterMember.instanceId);
+        if (!member || !snapshot) throw new Error(`MUL export requires ready runtime ${rosterMember.instanceId}`);
+        const element = doc.createElement('entity');
+        const quirks = snapshot.entity.quirks();
+        setAttributes(element, {
+            chassis: member.entity.fullChassis(),
+            model: member.entity.model(),
+            unitFileUUID: snapshot.uuid,
+            type: member.entity.motiveType(),
+            commander: rosterMember.commander === true,
+            ...DEFAULT_ENTITY_ATTRIBUTES,
+            externalId: member.id,
+            quirks: quirks.length === 0
+                ? undefined
+                : quirks.map(({ quirk, value }) => value ? `${quirk.key}=${value}` : quirk.key).join('::'),
+        });
+        if (hasMekRuntime(snapshot)) {
+            const sheet = force.getMekRecordSheetSnapshot(member.id);
+            if (!sheet) throw new Error(`MUL export cannot project runtime ${member.id}`);
+            appendIndented(element, doc, createCrewElement(doc, sheet), '\t\t');
+            for (const location of createLocationElements(doc, sheet, snapshot)) {
+                appendIndented(element, doc, location, '\t\t');
+            }
+        } else if (hasNonMekRuntime(snapshot)) {
+            appendIndented(element, doc, createEntityRuntimeCrewElement(doc, member, snapshot), '\t\t');
+            for (const location of createNonMekRuntimeLocationElements(doc, snapshot)) {
+                appendIndented(element, doc, location, '\t\t');
+            }
+            const bombs = createBombsElement(doc, snapshot.state.bombs ?? []);
+            if (bombs) appendIndented(element, doc, bombs, '\t\t');
         }
-        if (!element) throw new Error(`MUL export cannot project runtime ${member.id}`);
+        const game = doc.createElement('Game');
+        setAttributes(game, { id: index + 1 });
+        appendIndented(element, doc, game, '\t\t');
+        const group = roster.snapshot.groups[rosterMember.groupOrder];
+        if (group.name || roster.snapshot.groups.length > 1) {
+            const name = group.name?.replaceAll('|', ' ').trim() || `Group ${group.groupOrder + 1}`;
+            const row = doc.createElement('Force');
+            row.setAttribute('force', `${name}|${group.groupOrder}||`);
+            appendIndented(element, doc, row, '\t\t');
+        }
+        const custom = force.getUnitCustomSource(member.id);
+        if (custom) {
+            const data = doc.createElement('construction_data');
+            data.setAttribute('filename', `${sanitizeMulFilename(member.entity.displayName())}.${custom.format}`);
+            data.textContent = compressDesignText(custom.source, 'gzip');
+            appendIndented(element, doc, data, '\t\t');
+        }
+        appendClosingIndent(element, doc, '\t');
         appendIndented(root, doc, element, '\t');
         root.appendChild(doc.createTextNode('\n'));
-        index += 1;
     }
     appendClosingIndent(root, doc, '');
     return `<?xml version="1.0" encoding="UTF-8"?>\n\n${new XMLSerializer().serializeToString(doc)}`;
@@ -193,111 +215,80 @@ export async function parseMulForce(
 ): Promise<MulParseResult> {
     const doc = parseMulDocument(xmlText);
     const issues: MulParseIssue[] = [];
-    const unitLookup = createUnitLookup(dataService.getUnits());
+    const unitsByName = createUnitLookup(dataService.getUnits());
     const force = new CBTForce(forceName || 'Imported MUL Force', dataService, injector);
     const admission = injector.get(ForceUnitAdmissionService);
-    const group = force.groups()[0] ?? await force.addGroup();
+    const groups = new Map<string, UnitGroup<never>>();
+    const embedded = new Map<string, EmbeddedCustomDesign>();
 
     for (const entity of getMulEntityElements(doc)) {
         const chassis = entity.getAttribute('chassis') ?? '';
         const model = entity.getAttribute('model') ?? '';
-        const summary = unitLookup.get(unitLookupKey(chassis, model));
-        if (!summary) {
-            issues.push({ severity: 'error', message: `Unit "${[chassis, model].filter(Boolean).join(' ')}" was not found.` });
+        const fileId = entity.getAttribute('unitFileUUID')?.trim().toLowerCase();
+        const name = [chassis, model].filter(Boolean).join(' ') || fileId || '(unnamed)';
+        let uuid: UnitUuid | undefined;
+        if (fileId) {
+            try { uuid = asUnitUuid(fileId); } catch { /* Older saves can have unusable file IDs. */ }
+        }
+        const byId = uuid ? dataService.getUnitByUuid(uuid) : undefined;
+        const named = unitsByName.get(unitLookupKey(chassis, model)) ?? [];
+        const summary = matchMulUnit(byId, named);
+        let design: EmbeddedCustomDesign | undefined;
+        const construction = entity.querySelectorAll(':scope > construction_data');
+        if (construction.length) {
+            try {
+                if (construction.length !== 1) throw new Error('Multiple embedded designs.');
+                design = readMulConstruction(construction[0], uuid, embedded, dataService, injector);
+            } catch (error) {
+                const reason = `Could not read the embedded design for "${name}". ${errorMessage(error)}`;
+                if (!summary) {
+                    issues.push({ severity: 'error', message: `${reason} No unique installed match was found.` });
+                    continue;
+                }
+                issues.push({ severity: 'warning', message: `${reason} Using installed "${formatUnitName(summary)}".` });
+            }
+        }
+        const designId = design?.uuid ?? summary?.uuid;
+        if (!designId) {
+            issues.push({ severity: 'error', message: named.length
+                ? `Multiple designs match "${name}". Provide a unique model name or unitFileUUID.`
+                : `Unit "${name}" was not found. For a custom design, import its MTF or BLK first.` });
             continue;
         }
-        const crew = parseEntityCrew(entity);
-        let admitted: CBTForceMember | null = null;
+
+        // MegaMek writes a path of Name|id[|camo category|file]|| segments. MekBay has one group level.
+        const path = entity.querySelector(':scope > Force')?.getAttribute('force') ?? '';
+        let group = groups.get(path);
+        let admitted: CBTForceMember | undefined;
         try {
-            const member = await admission.admit({
+            group ??= await force.addGroup(path.split('||').filter(Boolean).at(-1)?.split('|')[0]?.trim());
+            const crew = parseEntityCrew(entity);
+            const member = await admission.admitCBT({
                 force,
-                summary,
-                group,
+                uuid: designId,
+                customSource: design?.source,
                 rosterGroupId: group.id,
                 gunnerySkill: crew[0]?.gunnerySkill ?? DEFAULT_GUNNERY_SKILL,
                 pilotingSkill: crew[0]?.pilotingSkill ?? DEFAULT_PILOTING_SKILL,
                 commander: parseBoolean(entity.getAttribute('commander')),
                 instanceId: entity.getAttribute('externalId') || undefined,
             });
-            if (!isCBTForceMember(member)) throw new Error('MUL admission did not create a canonical CBT unit');
             admitted = member;
             await applyMulCrew(force, member, crew);
-            await applyMulLocations(force, member, parseEntityLocations(entity), issues);
+            await applyMulLocations(force, member, parseEntityLocations(entity, member.entity), issues);
             await applyMulBombs(force, member, parseEntityBombs(entity), issues);
+            groups.set(path, group);
         } catch (error) {
             if (admitted) await force.removeCBTMember(admitted.id);
-            issues.push({ severity: 'error', message: `Could not import ${formatUnitName(summary)}: ${errorMessage(error)}` });
+            if (group && !groups.has(path)) await force.removeGroup(group);
+            issues.push({ severity: 'error', message: `Could not import "${name}". ${errorMessage(error)}` });
         }
     }
     if (force.getRuntimeInstanceIds().length === 0) {
-        throw new Error(issues.find(issue => issue.severity === 'error')?.message || 'The MUL file did not contain any loadable units.');
+        throw new Error(issues.filter(issue => issue.severity === 'error').map(issue => issue.message).join('\n')
+            || 'The MUL file did not contain any loadable units.');
     }
     return Object.freeze({ force, issues: Object.freeze(issues.map(issue => Object.freeze(issue))) });
-}
-
-function createMekEntityElement(
-    doc: XMLDocument,
-    sheet: MekRecordSheetSnapshot,
-    quirks: readonly { readonly key: string; readonly value?: string }[],
-    commander: boolean,
-    instanceId: string,
-    index: number,
-): Element {
-    const entity = doc.createElement('entity');
-    setAttributes(entity, {
-        chassis: sheet.identity.baseChassis,
-        model: sheet.identity.model,
-        type: sheet.movement.motiveType,
-        commander,
-        ...DEFAULT_ENTITY_ATTRIBUTES,
-        externalId: instanceId,
-        quirks: quirks.length === 0 ? undefined : quirks.map(quirk => quirk.value ? `${quirk.key}=${quirk.value}` : quirk.key).join('::'),
-    });
-    appendIndented(entity, doc, createCrewElement(doc, sheet), '\t\t');
-    for (const location of createLocationElements(doc, sheet)) appendIndented(entity, doc, location, '\t\t');
-    const game = doc.createElement('Game');
-    setAttributes(game, { id: index + 1 });
-    appendIndented(entity, doc, game, '\t\t');
-    appendClosingIndent(entity, doc, '\t');
-    return entity;
-}
-
-function createEntityRuntimeElement(
-    doc: XMLDocument,
-    member: CBTForceMember,
-    snapshot: CBTNonMekUnitSnapshot,
-    commander: boolean,
-    index: number,
-): Element {
-    if (snapshot.state.components.size > 0 || snapshot.state.ammo.size > 0) {
-        throw new Error(
-            `MUL export cannot safely map component state for ${member.entity.displayName()} without family slot rules`,
-        );
-    }
-    const quirks = snapshot.entity.quirks();
-    const entity = doc.createElement('entity');
-    setAttributes(entity, {
-        chassis: member.entity.fullChassis(),
-        model: member.entity.model(),
-        type: snapshot.entity.motiveType(),
-        commander,
-        ...DEFAULT_ENTITY_ATTRIBUTES,
-        externalId: member.id,
-        quirks: quirks.length === 0
-            ? undefined
-            : quirks.map(({ quirk, value }) => value ? `${quirk.key}=${value}` : quirk.key).join('::'),
-    });
-    appendIndented(entity, doc, createEntityRuntimeCrewElement(doc, member, snapshot), '\t\t');
-    for (const location of createNonMekRuntimeLocationElements(doc, snapshot)) {
-        appendIndented(entity, doc, location, '\t\t');
-    }
-    const bombs = createBombsElement(doc, snapshot.state.bombs ?? []);
-    if (bombs) appendIndented(entity, doc, bombs, '\t\t');
-    const game = doc.createElement('Game');
-    setAttributes(game, { id: index + 1 });
-    appendIndented(entity, doc, game, '\t\t');
-    appendClosingIndent(entity, doc, '\t');
-    return entity;
 }
 
 /** MegaMek EntityListFile bomb choices: type is the bomb internal name, load the bombs still carried. */
@@ -340,7 +331,7 @@ async function applyMulBombs(
         issues.push({ severity: 'warning', message: `Skipped bombs on ${formatUnitName(member.entity)}: ${issue}` });
         return;
     }
-    await dispatchEntity(force, member, { type: 'configure-bombs', loads: choices });
+    await dispatchMulCommand(force, member, { type: 'configure-bombs', loads: choices });
 }
 
 function parseEntityBombs(entity: Element): ParsedMulBomb[] {
@@ -391,47 +382,76 @@ function createNonMekRuntimeLocationElements(
     snapshot: CBTNonMekUnitSnapshot,
 ): Element[] {
     const destroyed = snapshot.query.destroyed();
-    return [...snapshot.index.locations.values()].flatMap((location, index) => {
-        const current = snapshot.state.locations.get(location.id);
-        if (!destroyed && !current) return [];
-        const internalRemaining = destroyed
-            ? 0
-            : Math.max(0, location.internalPoints - (current?.internalDamage ?? 0));
-        const changedArmor = location.armorFaceIds.flatMap(faceId => {
-            const face = snapshot.index.armorFaces.get(faceId);
-            if (!face) return [];
-            const damage = destroyed
-                ? face.maximumPoints
-                : current?.armorDamage.find(value => value.faceId === faceId)?.damage ?? 0;
-            return damage === 0 ? [] : [{ face, remaining: Math.max(0, face.maximumPoints - damage) }];
-        });
-        const internalChanged = internalRemaining < location.internalPoints;
-        if (!internalChanged && changedArmor.length === 0) return [];
+    const order = mulLocationOrder(snapshot.entity);
+    const locations = new Map<string, Element>();
+    const locationElement = (code: string) => {
+        const existing = locations.get(code);
+        if (existing) return existing;
+        const index = order.indexOf(code);
+        if (index < 0) throw new Error(`Cannot map MUL location ${code} on ${snapshot.entity.displayName()}.`);
         const element = doc.createElement('location');
-        setAttributes(element, {
-            index,
-            isDestroyed: internalRemaining <= 0 || undefined,
-        });
-        element.appendChild(doc.createTextNode(` ${location.code}`));
-        for (const { face, remaining } of changedArmor) {
+        setAttributes(element, { index });
+        element.appendChild(doc.createTextNode(` ${code}`));
+        locations.set(code, element);
+        return element;
+    };
+
+    for (const location of snapshot.index.locations.values()) {
+        const current = snapshot.state.locations.get(location.id);
+        if (!destroyed && !current) continue;
+        const internalRemaining = destroyed ? 0 : Math.max(0, location.internalPoints - (current?.internalDamage ?? 0));
+        if (location.code === 'SI') {
+            const structural = doc.createElement('structural');
+            setAttributes(structural, { integrity: internalRemaining });
+            locations.set(location.code, structural);
+            continue;
+        }
+        for (const faceId of location.armorFaceIds) {
+            const face = snapshot.index.armorFaces.get(faceId);
+            if (!face) continue;
+            const damage = destroyed ? face.maximumPoints : current?.armorDamage.find(value => value.faceId === faceId)?.damage ?? 0;
+            if (!damage) continue;
             const row = doc.createElement('armor');
             setAttributes(row, {
-                points: remaining <= 0 ? 'Destroyed' : remaining,
+                points: damage >= face.maximumPoints ? 'Destroyed' : face.maximumPoints - damage,
                 type: face.face === 'rear' ? 'Rear' : undefined,
             });
-            appendIndented(element, doc, row, '\t\t\t');
+            appendIndented(locationElement(location.code), doc, row, '\t\t\t');
         }
-        if (internalChanged) {
+        if (internalRemaining < location.internalPoints) {
+            const element = locationElement(location.code);
+            if (internalRemaining === 0) element.setAttribute('isDestroyed', 'true');
             const row = doc.createElement('armor');
-            setAttributes(row, {
-                points: internalRemaining <= 0 ? 'Destroyed' : internalRemaining,
-                type: 'Internal',
-            });
+            setAttributes(row, { points: internalRemaining || 'Destroyed', type: 'Internal' });
             appendIndented(element, doc, row, '\t\t\t');
         }
-        appendClosingIndent(element, doc, '\t\t');
-        return [element];
-    });
+    }
+
+    // ProtoMek bins are identified by their sequence, so preceding full bins must be included too.
+    const proto = snapshot.entity.entityType === 'ProtoMek';
+    for (const { id, mount } of snapshot.index.components.values()) {
+        const ammo = snapshot.state.ammo.get(id);
+        const state = snapshot.state.components.get(id);
+        const bin = mount.equipment instanceof AmmoEquipment;
+        if (!ammo && !state && !(proto && bin && (snapshot.state.ammo.size || snapshot.state.components.size))) continue;
+        const slot = weaponQuirkAddress(snapshot.entity, mount).slot;
+        if (slot < 0 || (proto && !bin) || (ammo && (!bin || ammo.hotLoaded))
+            || (state && (state.statusOverride !== 'destroyed' || Object.keys(state).length !== 1))) {
+            throw new Error(`MUL export cannot safely map ${mount.equipmentId} state on ${snapshot.entity.displayName()}.`);
+        }
+        const row = doc.createElement('slot');
+        setAttributes(row, {
+            index: proto ? 'N/A' : slot + 1,
+            type: ammo?.munitionOverride ?? mount.equipmentId,
+            shots: bin ? snapshot.query.remainingAmmo(id) : undefined,
+            isDestroyed: state?.statusOverride === 'destroyed' || undefined,
+        });
+        appendIndented(locationElement(mount.location), doc, row, '\t\t\t');
+    }
+    for (const element of locations.values()) {
+        if (element.tagName === 'location') appendClosingIndent(element, doc, '\t\t');
+    }
+    return [...locations.values()];
 }
 
 function createCrewElement(doc: XMLDocument, sheet: MekRecordSheetSnapshot): Element {
@@ -480,9 +500,10 @@ function createCrewElement(doc: XMLDocument, sheet: MekRecordSheetSnapshot): Ele
     return element;
 }
 
-function createLocationElements(doc: XMLDocument, sheet: MekRecordSheetSnapshot): Element[] {
+function createLocationElements(doc: XMLDocument, sheet: MekRecordSheetSnapshot, snapshot: CBTMekUnitSnapshot): Element[] {
+    const order = snapshot.entity.componentLocationOrder();
     return [...sheet.locations]
-        .sort((a, b) => locationIndex(a.code) - locationIndex(b.code) || a.code.localeCompare(b.code))
+        .sort((a, b) => order.indexOf(a.code) - order.indexOf(b.code))
         .flatMap(location => {
             const slots = sheet.criticalSlots.filter(slot => slot.locationId === location.locationId && slotHasPersistentState(slot));
             const armor = location.armor.filter(face => face.committedRemaining < face.maximum);
@@ -490,7 +511,7 @@ function createLocationElements(doc: XMLDocument, sheet: MekRecordSheetSnapshot)
             if (!internalChanged && armor.length === 0 && slots.length === 0) return [];
             const element = doc.createElement('location');
             setAttributes(element, {
-                index: locationIndex(location.code),
+                index: order.indexOf(location.code),
                 isDestroyed: location.committedRemainingInternal <= 0 || undefined,
             });
             element.appendChild(doc.createTextNode(` ${locationName(location.code)}`));
@@ -512,13 +533,13 @@ function createLocationElements(doc: XMLDocument, sheet: MekRecordSheetSnapshot)
             }
             for (const slot of slots.sort((a, b) => a.slotIndex - b.slotIndex)) {
                 const component = slot.components[0];
+                const mount = component && snapshot.index.components.get(component.componentId)?.mount;
                 const row = doc.createElement('slot');
                 setAttributes(row, {
                     index: slot.slotIndex + 1,
-                    type: component?.label ?? component?.system ?? 'System',
-                    shots: component?.ammo && component.ammo.remaining < component.ammo.capacity
-                        ? component.ammo.remaining
-                        : undefined,
+                    type: mount?.equipment instanceof AmmoEquipment ? component.ammo?.munitionKey ?? mount.equipmentId
+                        : mount?.equipmentId ?? 'System',
+                    shots: component?.ammo?.remaining,
                     armorHit: slot.armored && slot.committedHits > 0 ? true : undefined,
                     isHit: slot.committedHits >= (slot.armored ? 2 : 1) ? true : undefined,
                     isDestroyed: slot.components.some(value => value.status === 'destroyed') || undefined,
@@ -554,26 +575,13 @@ async function applyMulCrew(
     });
     const replaced = await force.replaceUnitCrewProfile(member.id, positions);
     if (!replaced) throw new Error('The MUL crew could not be applied');
-    if (isCBTMekForceMember(member)) {
-        const sheet = requiredSheet(force, member);
-        for (const position of sheet.crew) {
-            const value = byOccurrence.get(position.occurrence);
-            if (!value || (value.hits === 0 && !value.ejected)) continue;
-            await dispatchMek(force, member, {
-                type: 'set-crew-state',
-                positionId: position.positionId,
-                wounds: Math.max(0, Math.min(6, value.hits)),
-                unconscious: false,
-                ejected: value.ejected,
-            });
-        }
-        return;
-    }
-    const snapshot = requiredEntitySnapshot(force, member);
+    if (!imported.some(value => value.hits || value.ejected)) return;
+    const snapshot = force.getUnitSnapshot(member.id);
+    if (!snapshot) throw new Error(`Missing canonical runtime ${member.id}`);
     for (const position of snapshot.index.crewPositions.values()) {
         const value = byOccurrence.get(position.occurrence);
         if (!value || (value.hits === 0 && !value.ejected)) continue;
-        await dispatchEntity(force, member, {
+        await dispatchMulCommand(force, member, {
             type: 'set-crew-state',
             positionId: position.id,
             wounds: Math.max(0, Math.min(6, value.hits)),
@@ -589,11 +597,19 @@ async function applyMulLocations(
     locations: readonly ParsedMulLocation[],
     issues: MulParseIssue[],
 ): Promise<void> {
-    if (!isCBTMekForceMember(member)) {
-        await applyMulEntityLocations(force, member, locations, issues);
-        return;
-    }
+    if (!locations.length) return;
+    const snapshot = force.getUnitSnapshot(member.id);
+    if (!snapshot) throw new Error(`Missing canonical runtime ${member.id}`);
     for (const imported of locations) {
+        if (!imported.loc) {
+            issues.push({ severity: 'warning', message: `MUL location index ${imported.index} does not exist on ${member.entity.displayName()}.` });
+            continue;
+        }
+        if (hasNonMekRuntime(snapshot)) {
+            await applyMulEntityLocation(force, member, snapshot, imported, issues);
+            continue;
+        }
+        if (!isCBTMekForceMember(member)) throw new Error(`Missing Mek runtime ${member.id}`);
         const sheet = requiredSheet(force, member);
         const location = sheet.locations.find(value => value.code === imported.loc);
         if (!location) {
@@ -603,40 +619,42 @@ async function applyMulLocations(
         await applyRemainingArmor(force, member, location, 'front', imported.destroyed ? 'Destroyed' : imported.armor);
         await applyRemainingArmor(force, member, location, 'rear', imported.destroyed ? 'Destroyed' : imported.rearArmor);
         await applyRemainingInternal(force, member, location, imported.destroyed ? 'Destroyed' : imported.internal);
-        for (const importedSlot of imported.slots) {
+        for (const saved of imported.slots) {
             const current = requiredSheet(force, member);
-            const slot = current.criticalSlots.find(value => value.locationCode === importedSlot.loc && value.slotIndex === importedSlot.slot);
+            const slot = current.criticalSlots.find(value => value.locationCode === imported.loc && value.slotIndex === saved.slot);
+            // EntityListFile explicitly records absent arm actuators on biped Meks.
+            if (!slot && saved.type === 'Empty' && saved.shots === undefined && !saved.hit && !saved.destroyed && !saved.armorHit) continue;
+            const address = mulSlotDescription(member, imported, saved);
             if (!slot) {
-                issues.push({ severity: 'warning', message: `MUL slot ${importedSlot.loc} #${importedSlot.slot + 1} (${importedSlot.type}) did not match a published critical slot on ${current.identity.displayName}.` });
+                issues.push({ severity: 'warning', message: `${address} did not match a critical slot.` });
                 continue;
             }
-            const labels = slot.components.flatMap(value => [value.label, value.system]).filter((value): value is string => !!value);
-            if (labels.length > 0 && !labels.includes(importedSlot.type)) {
-                issues.push({ severity: 'warning', message: `MUL slot ${importedSlot.loc} #${importedSlot.slot + 1} has type "${importedSlot.type}"; using published component "${labels[0]}".` });
+            const matched = slot.components.find(value => {
+                const component = snapshot.index.components.get(value.componentId);
+                return value.label === saved.type || value.system === saved.type || value.ammo?.munitionKey === saved.type
+                    || (value.system && saved.type === 'System') || (component && matchesMount(component, saved.type));
+            });
+            if (saved.shots !== undefined) {
+                const bin = matched ?? slot.components.find(value => value.ammo);
+                const component = bin && snapshot.index.components.get(bin.componentId);
+                if (!component || !await applyMulAmmo(force, member, snapshot, component, saved, !!matched, issues)) {
+                    issues.push({ severity: 'warning', message: `${address} did not match a compatible ammunition bin.` });
+                    continue;
+                }
+            } else if (!matched) {
+                issues.push({ severity: 'warning', message: `${address} did not match "${slot.components[0]?.label ?? 'Empty'}".` });
+                continue;
             }
-            const desiredHits = importedSlot.armorHit ? (importedSlot.hit ? 2 : 1) : importedSlot.hit ? 1 : 0;
+            const desiredHits = Number(!!saved.armorHit) + Number(saved.hit);
             if (desiredHits > slot.committedHits) {
-                await dispatchMek(force, member, {
+                await dispatchMulCommand(force, member, {
                     type: 'hit-critical', slotId: slot.slotId, hits: desiredHits - slot.committedHits, target: 'committed',
                 });
             }
-            const ammo = slot.components.find(value => value.ammo)?.ammo;
-            const ammoComponent = slot.components.find(value => value.ammo);
-            if (ammo && ammoComponent && importedSlot.shots !== undefined) {
-                await dispatchMek(force, member, {
-                    type: 'configure-ammo-source',
-                    componentId: ammoComponent.componentId,
-                    munitionKey: ammo.munitionKey,
-                    remaining: Math.max(0, Math.min(ammo.capacity, importedSlot.shots)),
-                });
-            }
-            if (importedSlot.destroyed) {
+            if (saved.destroyed) {
                 for (const component of slot.components.filter(value => value.status !== 'destroyed')) {
-                    await dispatchMek(force, member, {
-                        type: 'set-component-status',
-                        componentId: component.componentId,
-                        status: 'destroyed',
-                        target: 'committed',
+                    await dispatchMulCommand(force, member, {
+                        type: 'set-component-status', componentId: component.componentId, status: 'destroyed', target: 'committed',
                     });
                 }
             }
@@ -644,59 +662,87 @@ async function applyMulLocations(
     }
 }
 
-async function applyMulEntityLocations(
+function mulSlotDescription(member: CBTForceMember, location: ParsedMulLocation, slot: ParsedMulSlot): string {
+    return `${member.entity.displayName()} ${location.loc} #${slot.slot === null ? 'N/A' : slot.slot + 1} (${slot.type})`;
+}
+
+function matchesMount(component: CBTRuntimeComponent, type: string): boolean {
+    const mount = component.mount;
+    return mount?.equipmentId === type || mount?.equipment?.name === type || mount?.equipment?.aliases.includes(type) === true;
+}
+
+async function applyMulAmmo(
     force: CBTForce,
     member: CBTForceMember,
-    locations: readonly ParsedMulLocation[],
+    snapshot: CBTUnitSnapshot,
+    component: CBTRuntimeComponent,
+    saved: ParsedMulSlot,
+    matchesDefault: boolean,
+    issues: MulParseIssue[],
+): Promise<boolean> {
+    if (!component.mount || saved.shots === undefined || !Number.isSafeInteger(saved.shots)) return false;
+    const override = matchesDefault ? undefined : member.entity.getEquipmentRegistry().findEquipment(saved.type)?.internalName ?? saved.type;
+    const loadout = entityAmmoLoadout(member.entity, component.mount, snapshot.ruleset, override);
+    if (!loadout) return false;
+    const remaining = Math.max(0, Math.min(loadout.capacity, saved.shots));
+    if (remaining !== saved.shots) {
+        issues.push({ severity: 'warning', message: `${member.entity.displayName()} ${saved.type} had ${saved.shots} shots. Adjusted to ${remaining}.` });
+    }
+    await dispatchMulCommand(force, member, {
+        type: 'configure-ammo-source', componentId: component.id, munitionKey: loadout.munitionKey, remaining,
+    });
+    return true;
+}
+
+async function applyMulEntityLocation(
+    force: CBTForce,
+    member: CBTForceMember,
+    snapshot: CBTNonMekUnitSnapshot,
+    imported: ParsedMulLocation,
     issues: MulParseIssue[],
 ): Promise<void> {
-    for (const imported of locations) {
-        const snapshot = requiredEntitySnapshot(force, member);
-        const location = [...snapshot.index.locations.values()][imported.index];
-        if (!location) {
-            issues.push({
-                severity: 'warning',
-                message: `MUL location index ${imported.index} does not exist on ${member.entity.displayName()}.`,
-            });
+    const location = [...snapshot.index.locations.values()].find(value => value.code === imported.loc);
+    if (location) {
+        const destroyed = imported.destroyed ? 'Destroyed' as const : undefined;
+        for (const faceId of location.armorFaceIds) {
+            const face = snapshot.index.armorFaces.get(faceId);
+            if (!face) continue;
+            const remaining = face.face === 'rear' ? imported.rearArmor : imported.armor;
+            await applyEntityRemainingArmor(force, member, face.id, face.maximumPoints, destroyed ?? remaining);
+        }
+        await applyEntityRemainingInternal(force, member, location.id, location.internalPoints, destroyed ?? imported.internal);
+    } else if (imported.destroyed || imported.armor !== undefined || imported.rearArmor !== undefined || imported.internal !== undefined) {
+        issues.push({ severity: 'warning', message: `${member.entity.displayName()} has no damage track for ${imported.loc}.` });
+    }
+    if (!imported.slots.length) return;
+    const components = [...snapshot.index.components.values()].filter(value => value.mount.location === imported.loc);
+    const bins = components.filter(value => value.mount.equipment instanceof AmmoEquipment);
+    let nextBin = 0;
+    for (const saved of imported.slots) {
+        // BLK equipment slots follow the same location order as MegaMek weapon quirks.
+        // ProtoMeks and gun emplacements instead write their ammunition in sequence with index="N/A".
+        const index = saved.slot;
+        const component = index === null
+            ? bins[nextBin++]
+            : components.find(value => index >= 0 && weaponQuirkAddress(member.entity, value.mount).slot === index);
+        const compatible = component && (saved.shots === undefined
+            ? matchesMount(component, saved.type)
+            : await applyMulAmmo(force, member, snapshot, component, saved, matchesMount(component, saved.type), issues));
+        if (!compatible) {
+            issues.push({ severity: 'warning', message: `${mulSlotDescription(member, imported, saved)} did not match a compatible component.` });
             continue;
         }
-        const front = location.armorFaceIds
-            .map(id => snapshot.index.armorFaces.get(id))
-            .find(face => face?.face === 'front');
-        const rear = location.armorFaceIds
-            .map(id => snapshot.index.armorFaces.get(id))
-            .find(face => face?.face === 'rear');
-        const destroyed = imported.destroyed ? 'Destroyed' as const : undefined;
-        if (front) {
-            await applyEntityRemainingArmor(
-                force,
-                member,
-                front.id,
-                front.maximumPoints,
-                destroyed ?? imported.armor,
-            );
-        }
-        if (rear) {
-            await applyEntityRemainingArmor(
-                force,
-                member,
-                rear.id,
-                rear.maximumPoints,
-                destroyed ?? imported.rearArmor,
-            );
-        }
-        await applyEntityRemainingInternal(
-            force,
-            member,
-            location.id,
-            location.internalPoints,
-            destroyed ?? imported.internal,
-        );
-        if (imported.slots.length > 0) {
-            issues.push({
-                severity: 'warning',
-                message: `MUL critical slots for ${member.entity.displayName()} ${location.code} require family slot rules and were not applied.`,
+        if (saved.destroyed) {
+            await dispatchMulCommand(force, member, {
+                type: 'set-component-status', componentId: component.id, status: 'destroyed', target: 'committed', applyExplosion: false,
             });
+        } else if (saved.hit) {
+            await dispatchMulCommand(force, member, {
+                type: 'hit-components', componentIds: [component.id], target: 'committed', applyExplosion: false,
+            });
+        }
+        if (saved.armorHit) {
+            issues.push({ severity: 'warning', message: `Could not apply critical slot armor damage to ${mulSlotDescription(member, imported, saved)}.` });
         }
     }
 }
@@ -710,7 +756,7 @@ async function applyEntityRemainingArmor(
 ): Promise<void> {
     if (remaining === undefined) return;
     const desired = remaining === 'Destroyed' ? 0 : Math.max(0, Math.min(maximum, remaining));
-    await dispatchEntity(force, member, {
+    await dispatchMulCommand(force, member, {
         type: 'set-armor-damage',
         faceId,
         damage: maximum - desired,
@@ -726,7 +772,7 @@ async function applyEntityRemainingInternal(
 ): Promise<void> {
     if (remaining === undefined) return;
     const desired = remaining === 'Destroyed' ? 0 : Math.max(0, Math.min(maximum, remaining));
-    await dispatchEntity(force, member, {
+    await dispatchMulCommand(force, member, {
         type: 'set-internal-damage',
         locationId,
         damage: maximum - desired,
@@ -745,7 +791,7 @@ async function applyRemainingArmor(
     if (!target) return;
     const desired = remaining === 'Destroyed' ? 0 : Math.max(0, Math.min(target.maximum, remaining));
     const amount = target.committedRemaining - desired;
-    if (amount > 0) await dispatchMek(force, member, { type: 'damage-armor', faceId: target.faceId, amount, target: 'committed' });
+    if (amount > 0) await dispatchMulCommand(force, member, { type: 'damage-armor', faceId: target.faceId, amount, target: 'committed' });
 }
 
 async function applyRemainingInternal(
@@ -757,34 +803,16 @@ async function applyRemainingInternal(
     if (remaining === undefined) return;
     const desired = remaining === 'Destroyed' ? 0 : Math.max(0, Math.min(location.maximumInternal, remaining));
     const amount = location.committedRemainingInternal - desired;
-    if (amount > 0) await dispatchMek(force, member, { type: 'damage-internal', locationId: location.locationId, amount, target: 'committed' });
+    if (amount > 0) await dispatchMulCommand(force, member, { type: 'damage-internal', locationId: location.locationId, amount, target: 'committed' });
 }
 
-async function dispatchMek(
-    force: CBTForce,
-    member: CBTMekForceMember,
-    command: CBTUnitCommand,
-): Promise<void> {
-    const snapshot = force.getUnitSnapshot(member.id);
-    if (!snapshot || !hasMekRuntime(snapshot)) {
-        throw new Error(`Missing canonical runtime ${member.id}`);
-    }
-    const result = await force.dispatchUnitCommand(member.id, {
-        ...command,
-    } as CBTUnitCommand);
-    if (!result.accepted) throw new Error('Cannot import MUL state into a read-only force');
-}
-
-async function dispatchEntity(
+async function dispatchMulCommand(
     force: CBTForce,
     member: CBTForceMember,
     command: CBTUnitCommand,
 ): Promise<void> {
-    requiredEntitySnapshot(force, member);
-    const result = await force.dispatchUnitCommand(member.id, {
-        ...command,
-    } as CBTUnitCommand);
-    if (!result.accepted) throw new Error('Cannot import MUL state into a read-only force');
+    const result = await force.dispatchUnitCommand(member.id, command);
+    if (!result.accepted) throw new Error('Cannot apply the saved MUL state to this unit.');
 }
 
 function requiredSheet(force: CBTForce, member: CBTMekForceMember): MekRecordSheetSnapshot {
@@ -793,20 +821,9 @@ function requiredSheet(force: CBTForce, member: CBTMekForceMember): MekRecordShe
     return sheet;
 }
 
-function requiredEntitySnapshot(
-    force: CBTForce,
-    member: CBTForceMember,
-): CBTNonMekUnitSnapshot {
-    const snapshot = force.getUnitSnapshot(member.id);
-    if (!snapshot || !hasNonMekRuntime(snapshot)) {
-        throw new Error(`Missing canonical Entity runtime ${member.id}`);
-    }
-    return snapshot;
-}
-
 function slotHasPersistentState(slot: MekRecordSheetCriticalSlot): boolean {
     return slot.committedHits > 0 || slot.components.some(component =>
-        component.status !== 'available' || (component.ammo !== undefined && component.ammo.remaining < component.ammo.capacity));
+        component.status !== 'available' || (component.ammo && (component.ammo.custom || component.ammo.remaining < component.ammo.capacity)));
 }
 
 function getCrewType(sheet: MekRecordSheetSnapshot): MulCrewType {
@@ -854,12 +871,18 @@ function parseEntityCrew(entity: Element): ParsedMulCrewMember[] {
     }));
 }
 
-function parseEntityLocations(entity: Element): ParsedMulLocation[] {
-    return Array.from(entity.querySelectorAll(':scope > location')).map(location => {
-        const index = Math.max(0, parseNumber(location.getAttribute('index'), 0));
+function mulLocationOrder(unit: BaseEntity): readonly string[] {
+    // MegaMek numbers equipment-only locations too. Battle armor also has an index for each trooper.
+    return unit.entityType === 'BattleArmor' ? unit.locationOrder : unit.componentLocationOrder();
+}
+
+function parseEntityLocations(entity: Element, unit: BaseEntity): ParsedMulLocation[] {
+    const order = mulLocationOrder(unit);
+    const locations = Array.from(entity.querySelectorAll(':scope > location')).map(location => {
+        const index = parseNumber(location.getAttribute('index'), -1);
         const parsed: ParsedMulLocation = {
             index,
-            loc: CODE_BY_LOCATION_INDEX.get(index) ?? '',
+            loc: order[index] ?? '',
             destroyed: parseBoolean(location.getAttribute('isDestroyed')),
             slots: [],
         };
@@ -870,31 +893,86 @@ function parseEntityLocations(entity: Element): ParsedMulLocation[] {
             else parsed.armor = points;
         }
         parsed.slots = Array.from(location.querySelectorAll(':scope > slot')).map(slot => ({
-            loc: parsed.loc,
-            slot: Math.max(0, parseNumber(slot.getAttribute('index'), 1) - 1),
+            slot: slot.getAttribute('index') === 'N/A' ? null : parseNumber(slot.getAttribute('index'), 0) - 1,
             type: slot.getAttribute('type') ?? 'System',
-            shots: slot.hasAttribute('shots') ? parseNumber(slot.getAttribute('shots'), 0) : undefined,
+            shots: slot.hasAttribute('shots') ? parseNumber(slot.getAttribute('shots'), Number.NaN) : undefined,
             armorHit: slot.hasAttribute('armorHit') ? parseBoolean(slot.getAttribute('armorHit')) : undefined,
             hit: parseBoolean(slot.getAttribute('isHit')),
             destroyed: parseBoolean(slot.getAttribute('isDestroyed')),
         }));
         return parsed;
     });
+    const structural = entity.querySelector(':scope > structural');
+    if (structural) {
+        locations.push({ index: -1, loc: 'SI', destroyed: false, slots: [],
+            internal: parseArmorPoints(structural.getAttribute('integrity')) });
+    }
+    return locations;
 }
 
-function createUnitLookup(units: readonly UnitSummary[]): Map<string, UnitSummary> {
-    const result = new Map<string, UnitSummary>();
-    for (const unit of units) {
-        if (unit.isCustom) continue;
-        const key = unitLookupKey(unit.chassis, unit.model);
-        if (!result.has(key)) result.set(key, unit);
+function readMulConstruction(
+    element: Element,
+    fileId: UnitUuid | undefined,
+    embedded: Map<string, EmbeddedCustomDesign>,
+    dataService: DataService,
+    injector: Injector,
+): EmbeddedCustomDesign {
+    const filename = element.getAttribute('filename')?.toLowerCase();
+    const format = filename?.endsWith('.mtf') ? 'mtf' : filename?.endsWith('.blk') ? 'blk' : null;
+    if (!format) throw new Error('Expected an embedded MTF or BLK file.');
+    const data = element.textContent?.replace(/\s/g, '') ?? '';
+    if (!data || data.length > MAX_NATIVE_IMPORT_BYTES * 2) throw new Error('Invalid embedded file size.');
+    // MegaMek repeats the same source per instance. UUID-less copies must share a single pinned design.
+    const key = `${format}:${fileId ?? ''}:${data}`;
+    const existing = embedded.get(key);
+    if (existing) return existing;
+    let decoded: string;
+    try {
+        decoded = inflateDesignText(data, MAX_NATIVE_IMPORT_BYTES);
+    } catch {
+        throw new Error(`The embedded ${format.toUpperCase()} is unreadable or exceeds the file size limit.`);
     }
-    for (const unit of units) result.set(unit.uuid, unit);
+    const { source } = extractNativeUnitArtwork(decoded, format);
+    if (new TextEncoder().encode(source).byteLength > MAX_UNIT_SOURCE_BYTES) throw new Error('Embedded design is too large.');
+    const draft = injector.get(CustomUnitsService).parseDraft(source, format);
+    if (!draft.chassis().trim()) throw new Error('The embedded design has no chassis.');
+    const error = draft.loadIssues().find(issue => issue.severity === 'error');
+    if (error) throw new Error(error.message);
+    // The native parser generates a fresh UUID when the file has none. Keep an authored source
+    // verbatim unless it reuses a core ID, as refits sometimes do.
+    const authored = source.includes(draft.uuid());
+    const uuid = authored ? draft.uuid() : fileId ?? draft.uuid();
+    const installed = dataService.getUnitByUuid(uuid);
+    draft.uuid.set(installed && !installed.isCustom ? asUnitUuid(uuidv7()) : uuid);
+    const design: EmbeddedCustomDesign = {
+        uuid: draft.uuid(),
+        source: { format, source: authored && draft.uuid() === uuid ? source : encodeNativeEntity(draft) },
+    };
+    embedded.set(key, design);
+    return design;
+}
+
+function matchMulUnit(byId: UnitSummary | undefined, named: readonly UnitSummary[]): UnitSummary | undefined {
+    // Older refits can retain their parent's UUID. A different, known saved name identifies the refit.
+    if (byId && (!named.length || named.some(unit => unit.uuid === byId.uuid))) return byId;
+    const core = named.filter(unit => !unit.isCustom);
+    const candidates = core.length ? core : named;
+    return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+function createUnitLookup(units: readonly UnitSummary[]): Map<string, UnitSummary[]> {
+    const result = new Map<string, UnitSummary[]>();
+    for (const unit of units) {
+        const key = unitLookupKey(unit.chassis, unit.model);
+        const matches = result.get(key);
+        if (matches) matches.push(unit);
+        else result.set(key, [unit]);
+    }
     return result;
 }
 
 function unitLookupKey(chassis: string, model: string): string {
-    return normalizeUnitLookup(`${chassis} ${model}`.trim());
+    return `${normalizeUnitLookup(chassis)}\0${normalizeUnitLookup(model)}`;
 }
 
 function normalizeUnitLookup(value: string): string {
@@ -915,10 +993,6 @@ function parseNumber(value: string | null, fallback: number): number {
 
 function parseBoolean(value: string | null): boolean {
     return value === 'true' || value === '1';
-}
-
-function locationIndex(code: string): number {
-    return LOCATION_INDEX_BY_CODE.get(code) ?? 0;
 }
 
 function locationName(code: string): string {

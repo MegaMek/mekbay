@@ -53,6 +53,23 @@ describe('EntityRepository', () => {
         expect(loaded.source.format).toBe('blk');
     });
 
+    for (const first of ['core', 'embedded']) {
+        it(`keeps an identical embedded design portable when the ${first} copy loads first`, async () => {
+            const source = nativeBlkSource(HASH);
+            const repository = new EntityRepository({ read: async () => source }, registry());
+            const embedded = () => repository.loadSavedSource({ ...source, isCustom: true });
+            const core = () => repository.load({ uuid: UUID, sourceHash: HASH });
+            if (first === 'core') await core();
+            else await embedded();
+
+            const pinned = await embedded();
+            expect(pinned.source.isCustom).toBeTrue();
+            expect((await core()).source.isCustom).toBeUndefined();
+            expect((await repository.load({ uuid: UUID })).source.isCustom).toBeUndefined();
+            expect((await embedded()).entity).toBe(pinned.entity);
+        });
+    }
+
     it('uses a catalog-supplied source revision before reopening native content', async () => {
         let reads = 0;
         const repository = new EntityRepository(
