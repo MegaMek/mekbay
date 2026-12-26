@@ -128,6 +128,7 @@ const COMMAND_PROFILE_COVERAGE = Object.freeze({
     // These reach the Mek runtime but have no benchmark scenario yet; the report lists them.
     'acknowledge-artillery': 'unprofiled',
     'queue-mek-critical-hits': 'unprofiled',
+    'explode-mek-charged-weapon': 'unprofiled',
     'resolve-mek-explosion': 'unprofiled',
     'resolve-mek-heat-malfunction': 'unprofiled',
     'settle-mek-crew-hits': 'unprofiled',
