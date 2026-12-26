@@ -293,7 +293,11 @@
       </button>
       @if (dropLocation(); as destination) {
         <div class="equipment-drop-hint" [class.drop-rejected]="!!dropIssue()" role="status">
-          {{ dropIssue() || 'Release to place equipment at ' + displayLocation(destination) }}
+          @if (dropWarning()) {
+            Invalid placement. {{ dropWarning() }} Release to install anyway.
+          } @else {
+            {{ dropIssue() || 'Release to place equipment at ' + displayLocation(destination) }}
+          }
         </div>
       }
       <div class="map-zoom">

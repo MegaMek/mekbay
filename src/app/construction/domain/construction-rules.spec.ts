@@ -183,11 +183,15 @@ describe('unit construction domain', () => {
     expect(equipmentPlacementIssues(fighter, ammo, 'Fuselage')).toEqual([]);
   });
 
-  it('mounts conventional infantry field guns and their ammunition only in Field Guns', () => {
+  it('flags misplaced conventional infantry field guns until moved to Field Guns', () => {
     const infantry = createConstructionEntity('Infantry', registry);
     expect(constructionEquipmentApplies(infantry, laser)).toBeFalse();
-    expect(() => installConstructionEquipment(infantry, autocannon, 'Infantry')).toThrowError(/Field Guns/);
-    installConstructionEquipment(infantry, autocannon, 'Field Guns');
+    const mount = installConstructionEquipment(infantry, autocannon, 'Infantry');
+    const misplaced = () => validateConstruction(infantry).messages.some(issue =>
+      issue.mountId === mount.mountId && issue.code === 'MOUNT_PLACEMENT' && issue.message.includes('Field Guns'));
+    expect(misplaced()).toBeTrue();
+    moveConstructionEquipment(infantry, mount, 'Field Guns');
+    expect(misplaced()).toBeFalse();
     expect(equipmentPlacementIssues(infantry, ammo, 'Field Guns')).toEqual([]);
     const loaded = parseEntity(encodeNativeEntity(infantry), 'fieldgun.blk', registry).entity;
     expect(loaded.equipment().some(mount => mount.equipmentId === autocannon.id && mount.location === 'Field Guns')).toBeTrue();

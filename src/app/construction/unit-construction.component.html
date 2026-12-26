@@ -8,6 +8,8 @@
 >
   @let placing = canPlaceSelectedEquipment();
   @let placementActive = placing || !!dragging();
+  @let dropTarget = dragTarget();
+  @let activeDrop = dropTarget && dropPlans().get(dropTarget.location);
   @let placementName =
     dragging()
       ? dragLabel()
@@ -746,19 +748,15 @@
         [cdkDropListEnterPredicate]="acceptEquipmentDrop"
         (cdkDropListDropped)="onDrop($event)"
         [style.grid-template-rows]="location.slotTracks"
-        [class.drop-rejected]="
-          dragging() && dragTarget()?.location === location.id && !!dropPlans().get(location.id)?.issue
-        "
+        [class.drop-rejected]="dropTarget?.location === location.id && !!activeDrop?.issue"
+        [class.drop-warning]="dropTarget?.location === location.id && !!activeDrop?.warning"
       >
-        @if (dragging() && dragTarget()?.location === location.id && dropPlans().get(location.id)?.issue) {
-          <div class="drop-reason" role="status">{{ dropPlans().get(location.id)?.issue }}</div>
-        }
         @for (preview of dropPreview(); track preview.location + ':' + preview.index) {
           @if (preview.location === location.id) {
             <div class="slot-drop-preview" [style.grid-row]="preview.index + 1 + ' / span ' + preview.span">
               <span class="drop-preview-label"
                 ><ng-container [ngTemplateOutlet]="placementArrow" />{{
-                  dragTarget()?.location === location.id && dragTarget()?.shareSlotIndex === preview.index
+                  dropTarget?.location === location.id && dropTarget?.shareSlotIndex === preview.index
                     ? 'SHARE SLOT'
                     : 'DROP HERE'
                 }}</span
@@ -890,7 +888,7 @@
                     dragging()?.mountId === mount.mountId &&
                     dragging()?.sourceLocation === location.id &&
                     (dragging()?.sourceSlotIndex === undefined || dragging()?.sourceSlotIndex === row.index) &&
-                    (dragTarget()?.location !== location.id || !dropArrangement())
+                    (dropTarget?.location !== location.id || !dropArrangement())
                   ) {
                     <div class="slot-drag-origin" aria-hidden="true">
                       <span>{{ mountLabel }}</span
@@ -1543,8 +1541,9 @@
             [absoluteCoordinates]="absoluteCoordinates()"
             (absoluteCoordinatesChange)="setAbsoluteCoordinates($event)"
             [disabled]="!designEditing()"
-            [dropLocation]="dragTarget()?.location ?? null"
-            [dropIssue]="dropPlans().get(dragTarget()?.location ?? '')?.issue ?? ''"
+            [dropLocation]="dropTarget?.location ?? null"
+            [dropIssue]="activeDrop?.issue ?? ''"
+            [dropWarning]="activeDrop?.warning ?? ''"
             (equipmentDropped)="onTopologyDrop($event)"
             (editRequested)="change($event)"
           >
@@ -2389,6 +2388,18 @@
     }
   </main>
 
+  @if (panel() === 'loadout' && dropTarget && activeDrop && (activeDrop.issue || activeDrop.warning)) {
+    <div class="drop-reason" [class.blocked]="!!activeDrop.issue" role="status">
+      <strong>
+        {{ locationLabel(dropTarget.location) }} · {{ activeDrop.issue ? 'Cannot place' : 'Invalid placement' }}
+      </strong>
+      {{ activeDrop.issue || activeDrop.warning }}
+      @if (activeDrop.warning) {
+        <b>Release to install anyway.</b>
+      }
+    </div>
+  }
+
   <footer
     #constructionFooter
     class="workshop-footer"
@@ -2846,7 +2857,7 @@
             @if (isMountUnallocated(mount)) {
               <button
                 class="bt-button install-equipment"
-                [disabled]="!canEditMount(mount) || !!selectedMountInstallIssues().length"
+                [disabled]="!canEditMount(mount) || selectedMountInstallBlocked()"
                 (click)="spread ? autoAllocateSpread() : moveSelected(selectedLocation())"
                 [title]="
                   spread ? 'Auto-allocate all required slots' : 'Install in ' + locationLabel(selectedLocation())
@@ -2876,7 +2887,7 @@
           @if (requiredMount(mount)) {
             <p class="muted">Required by the chassis configuration. Change the chassis material to remove it.</p>
           }
-          @for (issue of selectedMountInstallIssues(); track $index) {
+          @for (issue of selectedIssues(); track $index) {
             <p class="placement-issue">{{ issue }}</p>
           }
 

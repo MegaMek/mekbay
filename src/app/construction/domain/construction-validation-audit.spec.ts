@@ -272,7 +272,7 @@ describe('shared picker and Issues conflict rules', () => {
   ];
   for (const [first, second, code] of pairs)
     for (const reverse of [false, true]) {
-      it(`rejects ${reverse ? first : second} against ${reverse ? second : first} before installation`, () => {
+      it(`flags ${reverse ? first : second} against ${reverse ? second : first} before and after installation`, () => {
         const entity = design();
         const a = misc('installed', [reverse ? second : first, 'F_MEK_EQUIPMENT']);
         const b = misc('candidate', [reverse ? first : second, 'F_MEK_EQUIPMENT']);
@@ -280,8 +280,7 @@ describe('shared picker and Issues conflict rules', () => {
         const issue = constructionEquipmentConflictMessages(entity, b).find((message) => message.code === code)!;
         expect(issue).toBeDefined();
         expect(constructionEquipmentEligibilityIssues(entity, b)).toContain(issue.message);
-        expect(() => installConstructionEquipment(entity, b, 'LT')).toThrow();
-        addTestEquipment(entity, b, { location: 'LT' });
+        installConstructionEquipment(entity, b, 'LT');
         expect(codes(entity)).toContain(code);
       });
     }

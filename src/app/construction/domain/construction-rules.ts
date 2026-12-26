@@ -281,8 +281,7 @@ export function constructionEquipmentEligibilityIssues(
 /** Platform and chassis eligibility, independent of technology and location. */
 export function constructionEquipmentPlatformIssues(entity: BaseEntity, equipment: Equipment): string[] {
   const issues: string[] = [];
-  if (!constructionEquipmentApplies(entity, equipment))
-    issues.push(`${equipment.name} is not applicable to this unit family.`);
+  if (!constructionEquipmentApplies(entity, equipment)) issues.push('Not applicable to this unit family.');
   issues.push(...constructionEquipmentChassisMessages(entity, equipment).map((message) => message.message));
   // MML's default "Ammo w/o Weapon" filter permits coolant pods independently of weapon inventory.
   if (
@@ -617,6 +616,21 @@ export function setConstructionArmor(entity: BaseEntity, location: string, front
 
 type PlacementMode = 'design' | 'reconfigure';
 
+/** A design can break construction rules. A reconfiguration must still fit the existing unit. */
+export function equipmentPlacementBlockers(
+  entity: BaseEntity,
+  equipment: Equipment,
+  location: string | undefined,
+  ignoreMount?: EntityMountedEquipment,
+  mode: PlacementMode = 'design',
+): readonly string[] {
+  if (mode === 'reconfigure')
+    return location === undefined
+      ? constructionEquipmentEligibilityIssues(entity, equipment, ignoreMount)
+      : equipmentPlacementIssues(entity, equipment, location, ignoreMount, mode);
+  return location === undefined ? [] : equipmentAllocationIssues(entity, equipment, location, ignoreMount, mode);
+}
+
 /** Location rules are adapted from TestMek/Tank/ProtoMek/Aero; no weapon hardpoint fiction. */
 export function equipmentPlacementIssues(
   entity: BaseEntity,
@@ -634,8 +648,8 @@ export function equipmentPlacementIssues(
   ];
 }
 
-/** Physical placement and capacity, independent of construction eligibility. */
-export function equipmentLocationIssues(
+/** A mount needs a real destination and, on a fixed grid, a representable allocation. */
+function equipmentAllocationIssues(
   entity: BaseEntity,
   equipment: Equipment,
   location: string,
@@ -655,6 +669,46 @@ export function equipmentLocationIssues(
         !(equipment instanceof WeaponEquipment && equipment.isInfantryWeapon())),
     'Invalid equipment location.',
   );
+  if (entity instanceof ProtoMekEntity && constructionProtoMekRequiresSlot(equipment)) {
+    const usage = constructionProtoMekLocationUsage(entity, location, ignoreMount);
+    must(usage.maxSlots > 0, 'This ProtoMek location cannot mount equipment.');
+    must(usage.slots + 1 <= usage.maxSlots, 'The ProtoMek location has no equipment slots left.');
+  }
+  if (entity instanceof MekEntity) {
+    const needed =
+      equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment
+        ? constructionMaterialSlotCount(entity, equipment)
+        : getNumCriticalSlots(entity, equipment, ignoreMount?.size ?? 1);
+    const distribution = requiredMekDistribution(entity, equipment);
+    if (distribution)
+      must(distribution.has(location), 'This distributed system requires one of its prescribed locations.');
+    if (equipment.hasFlag('F_MOBILE_HPG'))
+      must(['CT', 'LT', 'RT'].includes(location), 'Ground mobile HPGs require torso locations.');
+    if (mode !== 'ignoreCapacity' && needed !== undefined)
+      must(
+        distribution
+          ? [...distribution].every(([target, count]) => freeMekSlots(entity, target, ignoreMount).length >= count)
+          : availableMekPlacements(entity, equipment, location, ignoreMount).length > 0 ||
+              needed === 0 ||
+              planConstructionSpreadRelocation(entity, equipment, location, ignoreMount, mode).length > 0,
+        `Requires ${needed} critical slots in contiguous blocks in this location${equipment.canSplit() ? ' or two adjacent non-leg locations' : equipment.isSpreadable ? ' or other eligible locations' : ''}.`,
+      );
+  }
+  return issues;
+}
+
+/** Location rules and capacity, independent of warehouse eligibility. */
+export function equipmentLocationIssues(
+  entity: BaseEntity,
+  equipment: Equipment,
+  location: string,
+  ignoreMount?: EntityMountedEquipment,
+  mode: PlacementMode | 'ignoreCapacity' = 'design',
+): string[] {
+  const issues = equipmentAllocationIssues(entity, equipment, location, ignoreMount, mode);
+  const must = (condition: boolean, message: string) => {
+    if (!condition) issues.push(message);
+  };
   if (entity instanceof StaticEmplacementEntity && entity.isMobile()) {
     issues.push(
       ...constructionEquipmentConflictMessages(entity, equipment, ignoreMount, location).map(
@@ -798,7 +852,6 @@ export function equipmentLocationIssues(
   } else if (entity instanceof ProtoMekEntity) {
     const needsSlot = constructionProtoMekRequiresSlot(equipment);
     if (!needsSlot) must(location === 'Body', 'This equipment belongs in the ProtoMek body.');
-    else must((constructionSlotCapacity(entity, location) ?? 0) > 0, 'This ProtoMek location cannot mount equipment.');
     if (equipment.hasFlag('S_PROTOMEK_WEAPON'))
       must(location.endsWith('Arm'), 'ProtoMek melee weapons require an arm.');
     if (any(equipment, ['F_MAGNETIC_CLAMP', 'S_PROTO_QMS'])) must(location === 'Torso', 'Requires the ProtoMek torso.');
@@ -809,7 +862,6 @@ export function equipmentLocationIssues(
       must(!entity.isQuad(), 'Arm melee weapons cannot be mounted on quad ProtoMeks.');
     if (needsSlot) {
       const usage = constructionProtoMekLocationUsage(entity, location, ignoreMount);
-      must(usage.slots + 1 <= usage.maxSlots, 'The ProtoMek location has no equipment slots left.');
       const candidate = ignoreMount ?? constructionEquipmentCandidate(entity, equipment, location);
       const tons = usage.tons + (getEquipmentTonnage(entity, candidate) ?? 0);
       must(tons <= usage.maxTons + 1e-9, `Equipment exceeds this location's ${usage.maxTons} t limit.`);
@@ -839,26 +891,6 @@ export function equipmentLocationIssues(
       must(!['Wings', 'Fuselage', 'Body'].includes(location), 'Requires a location with a firing arc.');
     if (equipment instanceof WeaponEquipment && equipment.ammoType === 'GAUSS_HEAVY')
       must(['Nose', 'Aft'].includes(location), 'Heavy Gauss rifles require the nose or aft.');
-  }
-  if (entity instanceof MekEntity) {
-    const needed =
-      equipment instanceof ArmorEquipment || equipment instanceof StructureEquipment
-        ? constructionMaterialSlotCount(entity, equipment)
-        : getNumCriticalSlots(entity, equipment, ignoreMount?.size ?? 1);
-    const distribution = requiredMekDistribution(entity, equipment);
-    if (distribution)
-      must(distribution.has(location), 'This distributed system requires one of its prescribed locations.');
-    if (equipment.hasFlag('F_MOBILE_HPG'))
-      must(['CT', 'LT', 'RT'].includes(location), 'Ground mobile HPGs require torso locations.');
-    if (mode !== 'ignoreCapacity' && needed !== undefined)
-      must(
-        distribution
-          ? [...distribution].every(([target, count]) => freeMekSlots(entity, target, ignoreMount).length >= count)
-          : availableMekPlacements(entity, equipment, location, ignoreMount).length > 0 ||
-              needed === 0 ||
-              planConstructionSpreadRelocation(entity, equipment, location, ignoreMount, mode).length > 0,
-        `Requires ${needed} critical slots in contiguous blocks in this location${equipment.canSplit() ? ' or two adjacent non-leg locations' : equipment.isSpreadable ? ' or other eligible locations' : ''}.`,
-      );
   }
   return issues;
 }
@@ -1140,10 +1172,7 @@ export function installConstructionEquipment(
   slotIndex?: number,
   mode: PlacementMode = 'design',
 ): EntityMountedEquipment {
-  const issues =
-    location === undefined
-      ? constructionEquipmentEligibilityIssues(entity, equipment)
-      : equipmentPlacementIssues(entity, equipment, location, undefined, mode);
+  const issues = equipmentPlacementBlockers(entity, equipment, location, undefined, mode);
   if (issues.length) throw new Error(issues.join(' '));
   // An item that needs no slot has nothing to wait for: added without a location, it is installed location-less.
   let allocation: EntityMountedEquipment['allocation'] =
@@ -1352,7 +1381,7 @@ export function moveConstructionEquipment(
 ): EntityMountedEquipment {
   const equipment = source.equipment;
   if (!equipment) throw new Error('Resolve this equipment before moving it.');
-  const issues = equipmentPlacementIssues(entity, equipment, location, source, mode);
+  const issues = equipmentPlacementBlockers(entity, equipment, location, source, mode);
   if (issues.length) throw new Error(issues.join(' '));
   if (entity instanceof MekEntity) relocateConstructionSpreadSlots(entity, equipment, location, source, mode);
   // Repacking a location replaces the mounts in it.
@@ -1573,11 +1602,12 @@ export function constructionBlockMovePlacements(
   mount: EntityMountedEquipment,
   source: string,
   destination: string,
+  mode: PlacementMode = 'design',
 ): readonly MountPlacement[] {
   const eq = mount.equipment;
   if (!eq?.canSplit() || eq.isSpreadable || !mount.placements?.some((p) => p.location === source))
     throw new Error('This split weapon block is no longer installed.');
-  const issues = equipmentPlacementIssues(entity, eq, destination, mount);
+  const issues = equipmentPlacementBlockers(entity, eq, destination, mount, mode);
   if (issues.length) throw new Error(issues.join(' '));
   const rest = mount.placements.filter((p) => p.location !== source && p.location !== destination);
   const occupied = [...new Set([...rest.map((p) => p.location), destination])];
@@ -1603,8 +1633,9 @@ export function moveConstructionEquipmentBlock(
   mount: EntityMountedEquipment,
   source: string,
   destination: string,
+  mode: PlacementMode = 'design',
 ): EntityMountedEquipment {
-  const placements = constructionBlockMovePlacements(entity, mount, source, destination);
+  const placements = constructionBlockMovePlacements(entity, mount, source, destination, mode);
   const primary = placements.reduce((location, p) => getMekSplitPrimaryLocation(location, p.location), destination);
   if (mount.equipment)
     removeConstructionOmniArmActuators(
@@ -1659,6 +1690,7 @@ export function splitConstructionEquipment(
   location: string,
   count: number,
   secondLocation: string,
+  mode: PlacementMode = 'design',
 ): EntityMountedEquipment {
   const eq = mount.equipment;
   if (!(entity instanceof MekEntity) || !eq?.canSplit() || eq.isSpreadable)
@@ -1673,7 +1705,7 @@ export function splitConstructionEquipment(
   )
     throw new Error('Choose two adjacent non-leg locations.');
   for (const target of [location, secondLocation]) {
-    const issues = equipmentPlacementIssues(entity, eq, target, mount);
+    const issues = equipmentPlacementBlockers(entity, eq, target, mount, mode);
     if (issues.length) throw new Error(issues.join(' '));
   }
   const placements = [

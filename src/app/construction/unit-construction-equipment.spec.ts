@@ -8,7 +8,7 @@ import { CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { By } from '@angular/platform-browser';
 import { UnitConstructionComponent } from './unit-construction.component';
 import { ConstructionForceService, type ConstructionDamageProjection } from './construction-force.service';
-import { createConstructionEntity, installConstructionEquipment } from './domain';
+import { createConstructionEntity } from './domain';
 import { setConstructionBuildingTopology } from './domain/construction-building-topology';
 import { ConstructionTopologyComponent } from './components/construction-topology.component';
 import { StaticEmplacementEntity } from '../models/entity/entities/misc/static-emplacement-entity';
@@ -64,6 +64,15 @@ describe('construction equipment warehouse', () => {
     flags: ['F_MEK_WEAPON', 'F_BALLISTIC'],
     stats: { tonnage: 12, criticalSlots: 7, bv: 123 },
     weapon: { damage: 10, heat: 3, minRange: 4, ranges: [7, 14, 21, 28] },
+  });
+  const navalGun = new WeaponEquipment({
+    id: 'NAC35',
+    name: 'Naval Autocannon (NAC/35)',
+    type: 'weapon',
+    tech,
+    flags: ['F_AERO_WEAPON', 'F_BALLISTIC'],
+    stats: { tonnage: 4000, criticalSlots: 0 },
+    weapon: { capital: true, damage: 35 },
   });
   const tankEquipment = new MiscEquipment({
     id: 'Tank equipment',
@@ -213,6 +222,7 @@ describe('construction equipment warehouse', () => {
         ...massEquipment,
         directLaser,
         autocannon,
+        navalGun,
         tankEquipment,
         buildingLaser,
         jumpJet,
@@ -286,7 +296,7 @@ describe('construction equipment warehouse', () => {
     const checks = signal<EntityValidationResult>({ valid: true, messages: [] });
     spyOn(editor, 'validation').and.callFake(checks);
     for (const [severities, severity, label, cssClass] of [
-      [['info', 'warning', 'error'], 'error', '1 issue', 'has-errors'],
+      [['info', 'warning', 'error'], 'error', 'Invalid · 1 issue', 'has-errors'],
       [['info', 'warning'], 'warning', '1 warning', 'has-warnings'],
       [['info'], 'info', '1 notice', 'has-notices'],
       [[], 'clear', 'Checks passed', ''],
@@ -523,7 +533,7 @@ describe('construction equipment warehouse', () => {
     expect(editor.filteredEquipment()).toEqual(sortEquipment);
   });
 
-  it('combines eligibility and physical-fit filters without relaxing installation rules', () => {
+  it('filters by eligibility and fit while allowing invalid technology in an editable design', () => {
     editor.query.set('technology');
     editor.selectedLocation.set('RA');
     editor.entity().year.set(3000);
@@ -539,7 +549,40 @@ describe('construction equipment warehouse', () => {
       editor.filterByLocation.set(fit);
       expect(editor.filteredEquipment()).withContext(`show incompatible: ${show}, fits in: ${fit}`).toEqual(expected);
     }
-    expect(() => installConstructionEquipment(editor.entity(), future, 'RA')).toThrowError(/Not available/);
+    editor.selectEquipment(future);
+    expect(editor.selectedIssues().join(' ')).toContain('Not available');
+    editor.clickSlot('RA');
+    expect(editor.errors()).toContain(jasmine.objectContaining({
+      code: 'TECH_UNAVAILABLE', mountId: editor.selectedMount()!.mountId,
+    }));
+  });
+
+  it('keeps an incompatible zero-slot weapon on a Mek through native undo and redo', () => {
+    editor.install(navalGun, 'RT');
+    editor.undo();
+    expect(editor.entity().equipment()).toEqual([]);
+    editor.redo();
+    const mounts = editor.entity().equipment();
+    expect(mounts).toHaveSize(1);
+    expect(mounts[0].equipmentId).toBe(navalGun.id);
+    expect(mounts[0].location).toBe('RT');
+    expect(editor.equipmentWarning(mounts[0])).toContain('unit family');
+  });
+
+  it('shows the issues before installing incompatible equipment from the unallocated tray', async () => {
+    editor.entity.set(createConstructionEntity('Aero', registry));
+    editor.selectedLocation.set('Fuselage');
+    editor.installUnallocated(navalGun);
+    await renderWarehouse();
+    const root = fixture.nativeElement as HTMLElement;
+    root.querySelector<HTMLButtonElement>('.unallocated-name')!.click();
+    fixture.detectChanges();
+    const install = root.querySelector<HTMLButtonElement>('.install-equipment')!;
+    expect(install.disabled).toBeFalse();
+    expect(root.querySelector('.installed-inspector')?.textContent).toContain('firing arc');
+    install.click();
+    expect(editor.selectedMount()?.location).toBe('Fuselage');
+    expect(editor.equipmentWarning(editor.selectedMount()!)).toContain('firing arc');
   });
 
   it('keeps location filtering off by default and exposes its disabled dropdown in the filter panel', async () => {
@@ -686,7 +729,7 @@ describe('construction equipment warehouse', () => {
     expect(entity.gyroType()).toBe('Superheavy');
   });
 
-  describe('building topology drops', () => {
+  describe('equipment drops', () => {
     const destination = buildingLocationName({ q: 1, r: 0 }, 2);
     const mouse = (target: EventTarget, type: string, point: { x: number; y: number }) =>
       target.dispatchEvent(
@@ -752,10 +795,91 @@ describe('construction equipment warehouse', () => {
       return point;
     }
     async function release(point: { x: number; y: number }) {
-      mouse(document, 'mouseup', point);
+      mouse(document.elementFromPoint(point.x, point.y) ?? document, 'mouseup', point);
       await fixture.whenStable();
       fixture.detectChanges();
     }
+
+    it('warns outside the clipped fuselage card and keeps an illegal fighter mount through undo and redo', async () => {
+      editor.entity.set(createConstructionEntity('Aero', registry));
+      editor.query.set(navalGun.name);
+      editor.showIncompatibleEquipment.set(true);
+      const root = fixture.nativeElement as HTMLElement;
+      Object.assign(root.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh' });
+      await renderWarehouse();
+      const target = root.querySelector('.critical-grid[data-location="Fuselage"] .inventory-drop')!;
+      target.scrollIntoView({ block: 'center' });
+      await beginDrag(root);
+      const point = moveTo(target);
+      try {
+        const warning = root.querySelector<HTMLElement>('.drop-reason')!;
+        expect(warning.closest('.location-card')).toBeNull();
+        expect(warning.textContent).toContain('unit family');
+        expect(warning.textContent).toContain('firing arc');
+        expect(warning.textContent).toContain('Release to install');
+        const bounds = warning.getBoundingClientRect();
+        expect(bounds.top).toBeGreaterThanOrEqual(0);
+        expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
+        expect(bounds.left).toBeGreaterThanOrEqual(0);
+        expect(bounds.right).toBeLessThanOrEqual(window.innerWidth);
+        expect(target.closest('.drop-rejected')).toBeNull();
+      } finally {
+        await release(point);
+      }
+      expect(editor.dragging()).toBeNull();
+      expect(editor.dragTarget()).toBeNull();
+      expect(root.querySelector('.drop-reason, .cdk-drag-preview')).toBeNull();
+      expect(editor.canSave()).toBeTrue();
+      expect(editor.validation().valid).toBeFalse();
+      expect(editor.errors().some(issue => issue.code === 'OVERWEIGHT')).toBeTrue();
+      const icon = root.querySelector('.critical-grid[data-location="Fuselage"] .equipment-warning-icon')!;
+      expect(icon.getAttribute('aria-label')).toContain('firing arc');
+      expect(icon.getAttribute('aria-label')).toContain('unit family');
+      editor.undo();
+      expect(editor.entity().equipment()).toEqual([]);
+      expect(editor.errors().some(issue => issue.code === 'MOUNT_PLACEMENT')).toBeFalse();
+      editor.redo();
+      const mount = editor.entity().equipment()[0];
+      expect(mount.equipmentId).toBe(navalGun.id);
+      expect(mount.location).toBe('Fuselage');
+      expect(editor.equipmentWarning(mount)).toContain('firing arc');
+      editor.selectMount(mount);
+      editor.moveSelected('Nose');
+      expect(editor.equipmentWarning(editor.selectedMount()!)).not.toContain('firing arc');
+      expect(editor.equipmentWarning(editor.selectedMount()!)).toContain('unit family');
+    });
+
+    it('lets mouseup reach CDK over a rejected slot and accepts the next drag', async () => {
+      editor.query.set(autocannon.name);
+      const root = fixture.nativeElement as HTMLElement;
+      Object.assign(root.style, { position: 'fixed', inset: '0', width: '100vw', height: '100vh' });
+      await renderWarehouse();
+      const target = root.querySelector('.critical-grid[data-location="HD"] .empty-slot')!;
+      target.scrollIntoView({ block: 'center' });
+      await beginDrag(root);
+      const armor = root.querySelector(
+        '.location-card[data-location="HD"] construction-armor-control button:disabled',
+      )!;
+      expect(getComputedStyle(armor).pointerEvents).toBe('none');
+      moveTo(armor);
+      expect(editor.dragTarget()).toBeNull();
+      const point = moveTo(target);
+      try {
+        expect(root.querySelector('.drop-reason.blocked')?.textContent).toContain('critical slots');
+        expect(document.elementFromPoint(point.x, point.y)?.closest(':disabled')).toBeNull();
+      } finally {
+        await release(point);
+      }
+      expect(editor.dragging()).toBeNull();
+      expect(editor.dragTarget()).toBeNull();
+      expect(root.querySelector('.drop-reason, .cdk-drag-preview, .drop-rejected, .cdk-drop-list-dragging')).toBeNull();
+      expect(editor.entity().equipment()).toEqual([]);
+      const valid = root.querySelector('.critical-grid[data-location="RA"] .empty-slot')!;
+      valid.scrollIntoView({ block: 'center' });
+      await beginDrag(root);
+      await release(moveTo(valid));
+      expect(editor.entity().equipment().map(mount => mount.location)).toEqual(['RA']);
+    });
 
     for (const mode of ['top', 'pancake'] as const) {
       it(`installs warehouse equipment on the dropped hex and floor in ${mode} view with undo and redo`, async () => {
@@ -1034,17 +1158,26 @@ describe('construction equipment warehouse', () => {
       }
     });
 
-    it('shows the placement rejection and leaves the building unchanged for incompatible equipment', async () => {
+    it('lets an incompatible building mount be dropped and marks the design invalid', async () => {
       const { root, hex } = await createTopology('top', weapons[0]);
       await beginDrag(root);
       const point = moveTo(hex);
       try {
-        expect(hex.classList.contains('drop-rejected')).toBeTrue();
-        expect(root.querySelector('.equipment-drop-hint.drop-rejected')?.textContent?.trim()).toBeTruthy();
+        expect(hex.classList.contains('drop-rejected')).toBeFalse();
+        expect(root.querySelector('.equipment-drop-hint')?.textContent).toContain('unit family');
       } finally {
         await release(point);
       }
-      expect(editor.entity().equipment().length).toBe(0);
+      const mount = editor.entity().equipment()[0];
+      expect(mount.location).toBe(destination);
+      expect(editor.validation().valid).toBeFalse();
+      expect(editor.equipmentWarning(mount)).toContain('unit family');
+      expect(editor.dragging()).toBeNull();
+      editor.undo();
+      editor.redo();
+      const restored = editor.entity().equipment()[0];
+      expect(restored.location).toBe(destination);
+      expect(editor.equipmentWarning(restored)).toContain('unit family');
     });
   });
 

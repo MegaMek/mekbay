@@ -8,7 +8,13 @@ import { createTestEquipmentRegistry } from '../../models/entity/testing/test-eq
 import { addTestEquipment } from '../../models/entity/testing/test-mounted-equipment';
 import { createConstructionEntity, type ConstructionUnitKind } from './construction-factory';
 import { constructionEquipmentChassisMessages } from './construction-family-rules';
-import { constructionEquipmentApplies, constructionEquipmentEligibilityIssues, equipmentPlacementIssues, installConstructionEquipment } from './construction-rules';
+import {
+  constructionEquipmentApplies,
+  constructionEquipmentEligibilityIssues,
+  equipmentPlacementIssues,
+  installConstructionEquipment,
+  validateConstruction,
+} from './construction-rules';
 import { constructionAdvancedMekMessages } from './construction-advanced-mek-rules';
 
 const technology = { base: 'All', level: 'Standard', advancement: { is: { common: '2500' }, clan: { common: '2500' } } } as const;
@@ -76,8 +82,10 @@ describe('MML construction equipment catalog applicability', () => {
       expect(eligible(mek, item)).toBeTrue();
       expect(eligible(lam, item)).toBeFalse();
     }
-    expect(() => installConstructionEquipment(mek, bay, 'RT')).toThrowError(/requires a LAM/);
-    expect(mek.equipment()).toEqual([]);
+    const mount = installConstructionEquipment(mek, bay, 'RT');
+    expect(validateConstruction(mek).messages).toContain(jasmine.objectContaining({
+      severity: 'error', mountId: mount.mountId, message: jasmine.stringMatching(/requires a LAM/),
+    }));
   });
 
   it('uses chassis shape for turrets and drapes', () => {

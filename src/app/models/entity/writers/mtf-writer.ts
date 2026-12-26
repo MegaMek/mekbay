@@ -242,16 +242,15 @@ function writeMovement(entity: MekEntity, lines: string[]): void {
     // MTF records the integral count here. Fixed sinks outside the engine have their own critical slots.
     lines.push(`base chassis heat sinks:${entity.integralHeatSinks()?.count ?? 0}`);
   }
-  // Nocrit: misc equipment with 0 crit slots, excluding armor, structure, and Clan CASE that
-  // every loader regenerates (Clan chassis with Clan structure; matches MegaMek's Mek.getMtf()).
+  // Slotless mounts, including off-platform weapons and ammo, have no critical row to load them from.
+  // Exclude armor, structure, and Clan CASE that every loader regenerates (Clan chassis with Clan structure).
   // A Clan chassis on IS structure must keep its Clan CASE explicit.
   const nocritMounts = entity.equipment().filter((m) => {
     if (m.allocation.kind !== 'location') return false;
     const eq = m.equipment;
-    if (!eq) return false;
-    if (eq.type !== 'misc') return false;
+    if (!eq || eq.type === 'armor' || eq.type === 'structure' || m.placedCriticalSlotCount) return false;
     // A computer can temporarily occupy no rows while the player replaces the last applicable weapon.
-    if (isTargetingComputerEquipment(eq)) return !m.placedCriticalSlotCount && m.getNumCriticalSlots(entity) === 0;
+    if (isTargetingComputerEquipment(eq)) return m.getNumCriticalSlots(entity) === 0;
     if (eq.critSlots !== 0) return false;
     if (isStandardCaseEquipment(eq) && entity.techBase() === 'Clan' && entity.supportsAutomaticClanCaseAt(m.location))
       return false;

@@ -232,6 +232,7 @@ import {
   getConstructionMassCapacity,
   constructionEquipmentEligibilityIssues,
   equipmentLocationIssues,
+  equipmentPlacementBlockers,
   equipmentPlacementIssues,
   installConstructionEquipment,
   moveConstructionEquipment,
@@ -601,7 +602,10 @@ export class UnitConstructionComponent {
   );
   readonly dropPlans = computed(() => {
     const drag = this.dragging();
-    const mount = this.entity()
+    const target = this.dragTarget();
+    const mode = this.placementMode();
+    const entity = this.entity();
+    const mount = entity
       .equipment()
       .find((mount) => mount.mountId === drag?.mountId);
     const eq = mount?.equipment ?? (drag ? this.registry.findEquipment(drag.equipmentId) : null);
@@ -616,13 +620,12 @@ export class UnitConstructionComponent {
           : this.omniReconfiguration() && !this.reconfiguring() && !this.designEditing()
             ? 'Repair the unit fully before reconfiguring it, or enable Edit design.'
             : 'Fixed design. Enable Edit design to change this equipment.';
+        let warning = '';
         let placements: ReturnType<typeof allocationPlacements>;
         let insertion: ReturnType<typeof planConstructionEquipmentInsertion> | undefined;
-        const target = this.dragTarget();
         const shareSlotIndex = target?.location === location.id ? target.shareSlotIndex : undefined;
         if (eq && !issue) {
           try {
-            const entity = this.entity();
             const splitBlock =
               mount &&
               drag?.sourceLocation &&
@@ -640,21 +643,20 @@ export class UnitConstructionComponent {
                 drag?.sourceSlotIndex,
               );
             } else if (splitBlock && drag.sourceLocation !== location.id) {
-              placements = constructionBlockMovePlacements(entity, mount, drag.sourceLocation!, location.id);
+              placements = constructionBlockMovePlacements(entity, mount, drag.sourceLocation!, location.id, mode);
             } else {
-              const mode = this.placementMode();
-              issue = equipmentPlacementIssues(entity, eq, location.id, mount, mode).join(' ');
+              issue = equipmentPlacementBlockers(entity, eq, location.id, mount, mode).join(' ');
               // Where padding first gives way, the slots are known only once it has moved.
               const makesRoom =
                 entity instanceof MekEntity && planConstructionSpreadRelocation(entity, eq, location.id, mount, mode).length;
               if (!issue && !makesRoom)
-                placements = allocationPlacements(this.entity(), eq, location.id, shareSlotIndex, mount);
+                placements = allocationPlacements(entity, eq, location.id, shareSlotIndex, mount);
               // Reordering retains this mount's existing split allocation.
               if (
                 shareSlotIndex === undefined &&
                 mount &&
                 (mount.placements?.some((p) => p.location === location.id) ||
-                  (!(this.entity() instanceof MekEntity) && mount.location === location.id))
+                  (!(entity instanceof MekEntity) && mount.location === location.id))
               ) {
                 issue = '';
                 placements = mount.placements;
@@ -673,21 +675,21 @@ export class UnitConstructionComponent {
                 location.id,
                 placements,
                 mount,
-                this.dragTarget()?.beforeMountId,
+                target.beforeMountId,
               );
             }
+            if (!issue && mode === 'design' && target?.location === location.id)
+              warning = equipmentPlacementIssues(entity, eq, location.id, mount).join(' ');
           } catch (error) {
             issue = error instanceof Error ? error.message : String(error);
           }
         }
-        return [location.id, { issue, placements, insertion }] as const;
+        return [location.id, { issue, warning, placements, insertion }] as const;
       }),
     );
   });
-  readonly acceptEquipmentDrop = (drag: CdkDrag<DragEquipment>, drop: CdkDropList<DropLocation>) => {
-    if (!this.dragging()) this.dragging.set(drag.data);
-    return !this.dropPlans().get(drop.data.location)?.issue;
-  };
+  readonly acceptEquipmentDrop = (_drag: CdkDrag<DragEquipment>, drop: CdkDropList<DropLocation>) =>
+    this.dropPlans().get(drop.data.location)?.issue === '';
   readonly dropArrangement = computed(() => {
     const target = this.dragTarget();
     return target ? (this.dropPlans().get(target.location)?.insertion?.arrangement ?? null) : null;
@@ -1692,11 +1694,11 @@ export class UnitConstructionComponent {
     this.errors().length ? 'error' : this.warnings().length ? 'warning' : this.notices().length ? 'info' : 'clear',
   );
   readonly validationLabel = computed(() => {
-    const [count, label] = this.errors().length
-      ? ([this.errors().length, 'issue'] as const)
-      : this.warnings().length
-        ? ([this.warnings().length, 'warning'] as const)
-        : ([this.notices().length, 'notice'] as const);
+    const errors = this.errors().length;
+    if (errors) return `Invalid · ${errors} issue${errors === 1 ? '' : 's'}`;
+    const [count, label] = this.warnings().length
+      ? ([this.warnings().length, 'warning'] as const)
+      : ([this.notices().length, 'notice'] as const);
     return count ? `${count} ${label}${count === 1 ? '' : 's'}` : 'Checks passed';
   });
   private readonly mountIssueMessages = computed(() => {
@@ -1831,11 +1833,13 @@ export class UnitConstructionComponent {
     return this.building() ? locations.map((id) => this.locationLabel(id)).join(', ') : locations.join('/');
   });
   readonly selectedIssues = computed(() => {
-    const eq = this.selectedEquipment();
-    if (!eq) return [];
-    return this.addUnallocated()
+    const mount = this.selectedMount() ?? undefined;
+    const eq = this.inspectorEquipment();
+    if (this.selectedSpread()) return this.spreadAutoIssue() ? [this.spreadAutoIssue()] : [];
+    if (!eq || (mount && !this.isMountUnallocated(mount))) return [];
+    return !mount && this.addUnallocated()
       ? constructionEquipmentEligibilityIssues(this.entity(), eq)
-      : equipmentPlacementIssues(this.entity(), eq, this.selectedLocation(), undefined, this.placementMode());
+      : equipmentPlacementIssues(this.entity(), eq, this.selectedLocation(), mount, this.placementMode());
   });
   readonly unallocated = computed(() => {
     const locations = this.locations();
@@ -1864,12 +1868,14 @@ export class UnitConstructionComponent {
       ...new Set([...(this.mountIssueMessages().get(mount.mountId) ?? []), ...(caseWarning ? [caseWarning] : [])]),
     ].join('\n');
   }
-  readonly selectedMountInstallIssues = computed(() => {
+  readonly selectedMountInstallBlocked = computed(() => {
     const mount = this.selectedMount();
-    if (this.selectedSpread()) return this.spreadAutoIssue() ? [this.spreadAutoIssue()] : [];
-    return mount?.equipment && this.isMountUnallocated(mount)
-      ? equipmentPlacementIssues(this.entity(), mount.equipment, this.selectedLocation(), mount, this.placementMode())
-      : [];
+    if (!mount?.equipment) return true;
+    if (this.selectedSpread()) return !!this.spreadAutoIssue();
+    return (
+      equipmentPlacementBlockers(this.entity(), mount.equipment, this.selectedLocation(), mount, this.placementMode())
+        .length > 0
+    );
   });
   readonly acceptUnallocatedDrop = (drag: CdkDrag<DragEquipment>) => {
     if (!drag.data?.mountId) {
@@ -1877,7 +1883,7 @@ export class UnitConstructionComponent {
       return (
         !!equipment &&
         this.canInstall(equipment) &&
-        constructionEquipmentEligibilityIssues(this.entity(), equipment).length === 0
+        !equipmentPlacementBlockers(this.entity(), equipment, undefined, undefined, this.placementMode()).length
       );
     }
     const mount = this.entity()
@@ -2798,6 +2804,7 @@ export class UnitConstructionComponent {
               this.splitLocation(),
               this.splitCount(),
               this.splitSecondLocation(),
+              this.placementMode(),
             ),
           ),
         this.canEditMount(mount),
@@ -2909,8 +2916,8 @@ export class UnitConstructionComponent {
   private updateDragTarget(pointer: { x: number; y: number }): void {
     // CDK reports viewport coordinates, matching elementFromPoint and DOM bounds.
     const element = document.elementFromPoint(pointer.x, pointer.y);
-    const location = element?.closest('[data-location]')?.getAttribute('data-location');
     const grid = element?.closest<HTMLElement>('.critical-grid');
+    const location = (grid ?? element?.closest('.hex-map [data-location]'))?.getAttribute('data-location');
     const y = pointer.y - (grid?.getBoundingClientRect().top ?? 0);
     // Hit-test the original block positions so moving the preview cannot change its own target.
     const beforeMountId =
@@ -2984,7 +2991,10 @@ export class UnitConstructionComponent {
   /** Adds equipment with no location: it waits in the unallocated tray, or is installed if it needs no slot. */
   installUnallocated(eq: Equipment): void {
     this.change(
-      () => this.finishEquipmentEdit(installConstructionEquipment(this.entity(), eq)),
+      () =>
+        this.finishEquipmentEdit(
+          installConstructionEquipment(this.entity(), eq, undefined, undefined, this.placementMode()),
+        ),
       this.canInstall(eq),
     );
   }
@@ -3087,7 +3097,7 @@ export class UnitConstructionComponent {
         !mount.equipment.isSpreadable &&
         new Set(mount.placements?.map((p) => p.location)).size > 1
       ) {
-        placed = moveConstructionEquipmentBlock(entity, mount, data.sourceLocation, destination.location);
+        placed = moveConstructionEquipmentBlock(entity, mount, data.sourceLocation, destination.location, mode);
       } else if (
         mount &&
         (mount.placements?.some((p) => p.location === destination.location) ||

@@ -78,6 +78,7 @@ export class ConstructionTopologyComponent {
   readonly disabled = input(false);
   readonly dropLocation = input<string | null>(null);
   readonly dropIssue = input('');
+  readonly dropWarning = input('');
   readonly equipmentDropped = output<CdkDragDrop<unknown>>();
   readonly editRequested = output<() => void>();
   readonly location = model(buildingLocationName(BUILDING_ORIGIN, 0));

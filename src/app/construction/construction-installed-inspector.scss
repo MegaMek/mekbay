@@ -388,6 +388,21 @@
   }
 }
 
+// Disabled controls swallow mouseup before CDK sees it, including controls inside the armor and map components.
+.construction-shell.dragging ::ng-deep :disabled {
+  pointer-events: none;
+}
+
+.drop-warning,
+.drop-rejected {
+  anchor-name: --equipment-drop;
+  outline-offset: -2px;
+}
+
+.drop-warning {
+  outline: 2px solid var(--bt-yellow);
+}
+
 .drop-rejected {
   outline: 2px solid #dd6d62;
 
@@ -397,14 +412,41 @@
 }
 
 .drop-reason {
-  position: absolute;
-  inset: auto 0 100%;
-  z-index: 4;
-  padding: 8px;
-  color: #fff;
-  background: #692b28;
-  font-size: 11px;
+  // Outside the clipped card. Keep the message at the top if it won't fit above the grid.
+  position: fixed;
+  position-anchor: --equipment-drop;
+  --width: min(320px, 100vw - 24px);
+  width: var(--width);
+  height: fit-content;
+  top: 12px;
+  bottom: calc(anchor(top) + 8px);
+  margin-top: auto;
+  left: calc(50% - var(--width) / 2);
+  left: clamp(12px, anchor(center) - var(--width) / 2, 100vw - var(--width) - 12px);
+  z-index: 10001;
+  padding: 8px 12px;
+  border: 1px solid var(--bt-yellow);
+  color: var(--text-color);
+  background: var(--background-color-menu);
+  box-shadow: 0 4px 12px #0009;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
   pointer-events: none;
+
+  strong,
+  b {
+    display: block;
+    color: var(--bt-yellow);
+  }
+
+  &.blocked {
+    border-color: #ef9292;
+
+    strong {
+      color: #ef9292;
+    }
+  }
 }
 
 .critical-ticks i.armored-tick {
