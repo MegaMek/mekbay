@@ -7,7 +7,7 @@ import { STRUCTURE_TYPE } from '../entity/types';
 import { ArmorEquipment, StructureEquipment } from '../equipment.model';
 import { infernoEffect } from '../rules/inferno-rules';
 import type { BaseEntity } from '../entity/base-entity';
-import { TestAeroSpaceFighterEntity, TestProtoMekEntity, TestQuadMekEntity, TestTankEntity, TestVtolEntity, TestTripodMekEntity } from '../entity/testing/test-entities';
+import { TestAeroSpaceFighterEntity, TestInfantryEntity, TestProtoMekEntity, TestQuadMekEntity, TestTankEntity, TestVtolEntity, TestTripodMekEntity } from '../entity/testing/test-entities';
 import { createNonMekUnit } from './cbt-non-mek-unit';
 import { queryNonMekRuntime } from './non-mek-unit-instance';
 import { projectNonMekRecordSheet } from './non-mek-record-sheet';
@@ -211,6 +211,21 @@ describe('readAttackHitLocation', () => {
             expect(readAttackThermalEffects(fighter, 'front', [machineGun, plasma]).heat).toBe(5);
         });
     }
+
+    it('previews the troopers a weapon eliminates in a conventional platoon, which has no armor material', () => {
+        const entity = new TestInfantryEntity();
+        entity.uuid.set(asUnitUuid('019f6767-0dcb-7bb8-992f-aef08202f5e9'));
+        entity.squadSize.set(7);
+        entity.squadCount.set(4);
+        const ruleset = 'core-2026';
+        const unit = createNonMekUnit(entity, { instanceId: 'unit:platoon', uuid: entity.uuid(),
+            deployment: { id: 'default' }, scenario: { id: 'megamek', ruleset }, initialStateProfileId: 'pristine-non-mek' });
+        const index = unit.getIndex();
+        const member = { entity, force: { getUnitSnapshot: () => ({ entity, index, query: unit.query(), ruleset }) } } as unknown as CBTForceMember;
+        const [platoon] = index.locations.values();
+        expect(attackDamagePreview(member, ruleset)({ kind: 'non-mek', label: platoon.code, locationId: platoon.id, arc: 'front', effects: [] },
+            6, { kind: 'weapon', types: ['M'] })).toBe(6);
+    });
 
     it('previews a TW rifle after a tandem-charge missile strips torso armor through a ProtoMech arm lost earlier in the volley', () => {
         const entity = new TestProtoMekEntity();

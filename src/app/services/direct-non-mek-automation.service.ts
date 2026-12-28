@@ -380,7 +380,7 @@ export class DirectNonMekAutomationService {
             if (face && !missingProtoLocation) {
                 const before = snapshot.query.remainingArmor(face.id, perspective);
                 const armor = resolveArmorDamage(snapshot.ruleset, damage, before,
-                    snapshot.entity.armorAt(location.code)?.type ?? null, group.source, snapshot.entity);
+                    snapshot.entity.armorByLocation().get(location.code)?.type ?? null, group.source, snapshot.entity);
                 if (armor.armorDamage > 0) {
                     if (!(await dispatch({ type: 'damage-armor', faceId: face.id, amount: armor.armorDamage, target },
                         false)).accepted) return null;

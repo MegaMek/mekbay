@@ -12,7 +12,7 @@ import type { CBTForceUnitCommandResult } from '../models/cbt-force.types';
 import { CORE_2026_RULESET } from '../models/cbt-ruleset.model';
 import type { CBTUnitSnapshot } from '../models/cbt-unit-snapshot';
 import { MountedEngine } from '../models/entity/components/engine';
-import { TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestTankEntity, TestVtolEntity } from '../models/entity/testing/test-entities';
+import { TestAeroSpaceFighterEntity, TestBattleArmorEntity, TestInfantryEntity, TestTankEntity, TestVtolEntity } from '../models/entity/testing/test-entities';
 import { createTestEquipmentRegistry } from '../models/entity/testing/test-equipment-registry';
 import {
 addTestEquipment,
@@ -92,6 +92,10 @@ describe('DirectNonMekAutomationService', () => {
         entity.setTonnage(20);
         entity.originalWalkMP.set(1);
         for (const location of entity.locationOrder) entity.setArmorValue(location, 'front', 10);
+        return deployed(entity);
+    }
+
+    function deployed(entity: TestTankEntity | TestVtolEntity | TestInfantryEntity) {
         const runtime = createNonMekRuntimeForTest('vehicle', baseline(), entity, CORE_2026_RULESET);
         const snapshot = (): CBTUnitSnapshot => ({ instanceId: runtime.instanceId, entity, index: runtime.getIndex(), uuid: UUID,
             ruleset: runtime.ruleset(), crewAssignment: runtime.getCrewAssignment(), editContext: { owner: runtime, state: runtime.snapshot() },
@@ -121,6 +125,20 @@ describe('DirectNonMekAutomationService', () => {
         expect(runtime.query().destroyed()).toBeTrue();
         const suit = [...runtime.getIndex().locations.values()].find(loc => loc.code === 'Trooper 1')!;
         expect(runtime.query().remainingArmor(suit.armorFaceIds[0], 'committed')).toBe(5);
+    });
+
+    it('takes accepted weapon hits off a conventional platoon, which has no armor material', async () => {
+        const entity = new TestInfantryEntity();
+        entity.uuid.set(UUID);
+        entity.squadSize.set(7);
+        entity.squadCount.set(4);
+        const unit = deployed(entity);
+        const platoon = unit.location('Infantry');
+        const hit = { locationId: platoon.id, arc: 'front' as const, damage: 6,
+            effects: [], source: { kind: 'weapon' as const, types: ['M' as const] } };
+        expect(await service.applyWeaponHits(unit.force, 'vehicle', [hit, hit], 'pending', unit.dispatch)).toBeTrue();
+        expect(unit.runtime.query().remainingInternal(platoon.id, 'preview')).toBe(16);
+        expect(unit.runtime.query().remainingInternal(platoon.id, 'committed')).toBe(28);
     });
 
     it('applies the TW fuel tank errata to actual tank and VTOL power plants', async () => {

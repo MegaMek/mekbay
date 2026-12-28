@@ -603,7 +603,7 @@ export function attackDamagePreview(
                     remaining -= absorbed;
                 }
                 const armor = armorOf(sectionFace.id);
-                const resolved = resolveArmorDamage(snapshot.ruleset, remaining, armor, snapshot.entity.armorAt(section.code).type,
+                const resolved = resolveArmorDamage(snapshot.ruleset, remaining, armor, snapshot.entity.armorByLocation().get(section.code)?.type ?? null,
                     source, snapshot.entity);
                 ledger.armor.set(sectionFace.id, armor - resolved.armorDamage);
                 if (!topology && !protoTorso) break;
